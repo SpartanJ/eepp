@@ -42,6 +42,8 @@ struct TerminalDisplay::HyperlinkHover {
 #define DIV( n, d ) ( ( ( n ) + ( d ) / 2.0f ) / ( d ) )
 #define DIVI( n, d ) ( ( ( n ) + ( d ) / 2 ) / ( d ) )
 
+static constexpr auto SELECTION_AUTO_SCROLL_INTERVAL = Milliseconds( 16 );
+
 TerminalKeyMap::TerminalKeyMap( const TerminalKey keys[], size_t keysLen,
 								const TerminalScancode platformKeys[], size_t platformKeysLen,
 								const TerminalShortcut shortcuts[], size_t shortcutsLen,
@@ -794,11 +796,16 @@ bool TerminalDisplay::update( bool isMouseOverMe ) {
 		invalidateCursor();
 	}
 	if ( mAlreadyClickedLButton ) {
-		if ( !( mWindow->getInput()->getPressTrigger() & EE_BUTTON_LMASK ) ) {
+		const auto* input = mWindow->getInput();
+		const auto buttons = input->getPressTrigger();
+		if ( !( buttons & EE_BUTTON_LMASK ) ) {
 			finishMouseSelection();
-		} else if ( !isMouseOverMe ) {
-			onMouseMove( mWindow->getInput()->getRelativeMousePos(),
-						 mWindow->getInput()->getPressTrigger() );
+		} else {
+			const auto position = input->getRelativeMousePos();
+			if ( !isMouseOverMe ||
+				 ( ( mDraggingSel || mSelectionChangedByMouse ) && position.y == 0 && !isAltScr() &&
+				   mLastAutoScroll.getElapsedTime() >= SELECTION_AUTO_SCROLL_INTERVAL ) )
+				onMouseMove( position, buttons );
 		}
 	}
 	return true;
@@ -1193,8 +1200,9 @@ void TerminalDisplay::onMouseMove( const Vector2i& pos, const Uint32& flags ) {
 		// Selection auto-scroll follows the terminal's vertical bounds, including padding.
 		const Float relativeY = pos.y - mPosition.y;
 
-		if ( mLastAutoScroll.getElapsedTime() >= Milliseconds( 16 ) ) {
-			if ( relativeY < 0 ) {
+		if ( mLastAutoScroll.getElapsedTime() >= SELECTION_AUTO_SCROLL_INTERVAL ) {
+			// At the top of the screen, the pointer can stop at window pixel zero.
+			if ( relativeY < 0 || pos.y == 0 ) {
 				action( TerminalShortcutAction::SCROLLUP_ROW );
 				mLastAutoScroll.restart();
 			} else if ( relativeY > mSize.getHeight() ) {
@@ -1207,8 +1215,9 @@ void TerminalDisplay::onMouseMove( const Vector2i& pos, const Uint32& flags ) {
 	if ( !isCapturingMouse && ( flags & EE_BUTTON_LMASK ) &&
 		 ( mDraggingSel || getSelectionMode() == SEL_EMPTY || getSelectionMode() == SEL_READY ) ) {
 		auto gridPos{ positionToGrid( pos ) };
-		mSession->selectionExtend(
-			gridPos.x, gridPos.y, modifiers & KEYMOD_SHIFT ? SEL_RECTANGULAR : SEL_REGULAR, false );
+		const auto type =
+			mExtendingSelection ? SEL_KEEP_TYPE : ( shiftPressed ? SEL_RECTANGULAR : SEL_REGULAR );
+		mSession->selectionExtend( gridPos.x, gridPos.y, type, false );
 		mSelectionChangedByMouse = true;
 	}
 	// Shift overrides application mouse capture so the user can select terminal text. Sending the
@@ -1231,17 +1240,26 @@ void TerminalDisplay::onMouseDown( const Vector2i& pos, const Uint32& flags ) {
 
 	auto gridPos{ positionToGrid( pos ) };
 
-	if ( !isCapturingMouse && ( flags & EE_BUTTON_LMASK ) &&
-		 mLastDoubleClick.getElapsedTime() < Milliseconds( 300.f ) ) {
-		mSession->selectionStart( gridPos.x, gridPos.y, SNAP_LINE );
-		mSelectionChangedByMouse = true;
-	} else if ( !isCapturingMouse && ( flags & EE_BUTTON_LMASK ) ) {
-		if ( !mDraggingSel ) {
+	if ( !isCapturingMouse && ( flags & EE_BUTTON_LMASK ) && !mAlreadyClickedLButton ) {
+		// The worker may already have published the selection from the previous mouse gesture.
+		const auto snapshot = shiftPressed ? mSession->snapshot() : nullptr;
+		mExtendingSelection = snapshot && snapshot->hasSelection;
+		const bool snapLine =
+			!mExtendingSelection && mLastDoubleClick.getElapsedTime() < Milliseconds( 300.f );
+		if ( mExtendingSelection ) {
+			mSession->selectionExtend( gridPos.x, gridPos.y, SEL_KEEP_TYPE, false );
+			mSelectionChangedByMouse = true;
+		} else if ( snapLine ) {
+			mSession->selectionStart( gridPos.x, gridPos.y, SNAP_LINE );
+			mSelectionChangedByMouse = true;
+		} else {
 			Clipboard::clearEmulatedPrimarySelection( this );
 			mSession->selectionStart( gridPos.x, gridPos.y, 0 );
+			invalidateLines();
+		}
+		if ( !snapLine ) {
 			mDraggingSel = true;
 			mSelectionOverridesMouseCapture = selectionOverride;
-			invalidateLines();
 			mWindow->getInput()->captureMouse( true );
 		}
 	}
@@ -1333,6 +1351,7 @@ void TerminalDisplay::finishMouseSelection() {
 		publishPrimarySelection();
 	mSelectionChangedByMouse = false;
 	mDraggingSel = false;
+	mExtendingSelection = false;
 	mAlreadyClickedLButton = false;
 	mWindow->getInput()->captureMouse( false );
 	mSelectionOverridesMouseCapture = false;

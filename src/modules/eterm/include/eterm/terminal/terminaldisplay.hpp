@@ -445,6 +445,7 @@ class EE_ETERM_API TerminalDisplay {
 	bool mDraggingSel{ false };
 	bool mSelectionChangedByMouse{ false };
 	bool mSelectionOverridesMouseCapture{ false };
+	bool mExtendingSelection{ false };
 	int mMode{ MODE_VISIBLE | MODE_FOCUSED };
 	TerminalCursorMode mCursorMode{ SteadyUnderline };
 	Clock mClock;

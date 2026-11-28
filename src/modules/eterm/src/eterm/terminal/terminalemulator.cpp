@@ -915,7 +915,7 @@ void TerminalEmulator::selstart( int col, int row, int snap ) {
 void TerminalEmulator::selextend( int col, int row, int type, int done ) {
 	int oldey, oldex, oldsby, oldsey, oldtype;
 
-	if ( mSel.mode == SEL_IDLE )
+	if ( type == SEL_KEEP_TYPE ? !hasSelection() : mSel.mode == SEL_IDLE )
 		return;
 	if ( done && mSel.mode == SEL_EMPTY ) {
 		selclear();
@@ -930,8 +930,9 @@ void TerminalEmulator::selextend( int col, int row, int type, int done ) {
 
 	mSel.oe.x = col;
 	mSel.oe.y = row;
+	if ( type != SEL_KEEP_TYPE )
+		mSel.type = type;
 	selnormalize();
-	mSel.type = type;
 
 	if ( oldey != mSel.oe.y || oldex != mSel.oe.x || oldtype != mSel.type ||
 		 mSel.mode == SEL_EMPTY )
@@ -992,6 +993,7 @@ void TerminalEmulator::selsnap( int* x, int* y, int direction ) {
 			 * Snap around if the word wraps around at the end or
 			 * beginning of a line.
 			 */
+			*x = eeclamp( *x, 0, mTerm.col - 1 );
 			prevgp = &TLINE( *y )[*x];
 			prevdelim = ISDELIM( glyphBaseCodepoint( *prevgp ) );
 			for ( ;; ) {

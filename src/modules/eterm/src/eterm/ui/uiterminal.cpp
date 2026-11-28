@@ -47,6 +47,7 @@ UITerminal::~UITerminal() {
 	if ( mCurrentMenu ) {
 		// The popup lives under the scene, so its callbacks must not outlive this terminal.
 		mCurrentMenu->removeEventsOfType( Event::OnItemClicked );
+		mCurrentMenu->removeEventsOfType( Event::OnMenuHide );
 		mCurrentMenu->removeEventsOfType( Event::OnClose );
 		mCurrentMenu->close();
 	}
@@ -846,6 +847,11 @@ void UITerminal::createDefaultContextMenuOptions( UIPopUpMenu* menu ) {
 	if ( !mCreateDefaultContextMenuOptions )
 		return;
 
+	menuAdd( menu, i18n( "uiterminal_copy", "Copy" ), "copy", "terminal-copy" )
+		->setEnabled( mTerm->hasSelection() );
+	menuAdd( menu, i18n( "uiterminal_paste", "Paste" ), "paste", "terminal-paste" )
+		->setEnabled( !getUISceneNode()->getWindow()->getClipboard()->getText().empty() );
+
 	if ( mContextLinkDetected ) {
 		menuAdd( menu, i18n( "uiterminal_open_link", "Open Link" ), "earth",
 				 "terminal-open-hyperlink" );
@@ -858,6 +864,7 @@ void UITerminal::createDefaultContextMenuOptions( UIPopUpMenu* menu ) {
 		menuAdd( menu, i18n( "uiterminal_copy_hyperlink", "Copy Hyperlink Address" ), "copy",
 				 "terminal-copy-hyperlink" );
 	}
+
 	if ( mTerm->hasSelection() ) {
 		auto sel( mTerm->getSelection() );
 
@@ -867,10 +874,6 @@ void UITerminal::createDefaultContextMenuOptions( UIPopUpMenu* menu ) {
 		}
 	}
 
-	menuAdd( menu, i18n( "uiterminal_copy", "Copy" ), "copy", "terminal-copy" )
-		->setEnabled( mTerm->hasSelection() );
-	menuAdd( menu, i18n( "uiterminal_paste", "Paste" ), "paste", "terminal-paste" )
-		->setEnabled( !getUISceneNode()->getWindow()->getClipboard()->getText().empty() );
 	menu->addSeparator();
 	menuAdd( menu, i18n( "uiterminal_find", "Find..." ), "search", "terminal-find" );
 }
@@ -912,6 +915,13 @@ bool UITerminal::onCreateContextMenu( const Vector2i& position, const Uint32& fl
 	}
 
 	menu->setCloseOnHide( true );
+	menu->on( Event::OnMenuHide, [this]( const Event* event ) {
+		const auto* menu = event->getNode();
+		const auto* focus = getEventDispatcher()->getFocusNode();
+		if ( focus && ( focus == menu || menu->isParentOf( focus ) ) && !inClosingTree() &&
+			 hasVisibility() && isEnabled() )
+			setFocus();
+	} );
 	menu->on( Event::OnItemClicked, [this]( const Event* event ) {
 		if ( !event->getNode()->isType( UI_TYPE_MENUITEM ) )
 			return;

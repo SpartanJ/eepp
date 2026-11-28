@@ -18,6 +18,7 @@
 #include <eepp/system/time.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uithememanager.hpp>
@@ -570,6 +571,46 @@ UTEST( eterm_display, selection_released_outside_publishes_primary ) {
 	EXPECT_FALSE( clipboard->hasPrimarySelection() );
 }
 
+UTEST( eterm_display, selection_shift_click_keeps_the_original_anchor ) {
+	EE::UI::UIApplication app(
+		WindowSettings( 640, 480, "eterm Shift-click selection", WindowStyle::Hidden ),
+		EE::UI::UIApplication::Settings( Sys::getProcessPath() + "../", 1 ) );
+	auto pty = std::make_unique<MockPty>();
+	pty->mBuffer = "abcdefghij\r\nklmnopqrst\r\nuvwxyz";
+	auto session =
+		TerminalSession::create( std::move( pty ), std::make_unique<MockProcess>(), 100 );
+	ASSERT_TRUE( waitForSnapshot( session, []( const TerminalSnapshot& snapshot ) {
+					 return !snapshot.cells.empty() && snapshot.cells.front().u == 'a';
+				 } ) != nullptr );
+	SelectionTestDisplay display( app.getWindow(),
+								  app.getUI()->getUIThemeManager()->getDefaultFont(), session );
+	session->selectionStart( 3, 1, 0 );
+	session->selectionExtend( 5, 1, SEL_REGULAR, false );
+	ASSERT_TRUE( waitForSnapshot( session, []( const TerminalSnapshot& snapshot ) {
+					 return snapshot.selection == "nop";
+				 } ) != nullptr );
+
+	auto* input = app.getWindow()->getInput();
+	InputEvent shift( InputEvent::KeyDown );
+	shift.key = {};
+	shift.key.keysym.sym = KEY_LSHIFT;
+	shift.key.keysym.scancode = input->getScancodeFromKey( KEY_LSHIFT );
+	shift.key.keysym.mod = KEYMOD_LSHIFT;
+	input->processEvent( &shift );
+	const auto cell = display.getCellPixelSize();
+	const Vector2i below{ 11 + 2 * cell.getWidth(), 11 + 2 * cell.getHeight() };
+	display.onMouseDown( below, EE_BUTTON_LMASK );
+	display.onMouseUp( below, EE_BUTTON_LMASK );
+	EXPECT_STDSTREQ( "nopqrst\nuvw", display.getSelection() );
+
+	const Vector2i above{ 11 + cell.getWidth(), 11 };
+	display.onMouseDown( above, EE_BUTTON_LMASK );
+	display.onMouseUp( above, EE_BUTTON_LMASK );
+	EXPECT_STDSTREQ( "bcdefghij\nklmn", display.getSelection() );
+	EXPECT_STDSTREQ( "bcdefghij\nklmn",
+					 app.getWindow()->getClipboard()->getPrimarySelectionText() );
+}
+
 UTEST( eterm_display, selection_auto_scroll_uses_only_vertical_widget_bounds ) {
 	EE::UI::UIApplication app(
 		WindowSettings( 640, 480, "eterm selection auto-scroll", WindowStyle::Hidden ),
@@ -611,17 +652,29 @@ UTEST( eterm_display, selection_auto_scroll_uses_only_vertical_widget_bounds ) {
 					 return snapshot.scrollPosition == 0;
 				 } ) != nullptr );
 
-	// Periodic updates must retain the unclamped Y coordinate outside the window.
+	// The pointer can stay at y=0 while dragging above the first row in Quake mode.
 	display.setPosition( { 100, 0 } );
 	EE::Window::InputEvent motion( EE::Window::InputEvent::MouseMotion );
 	motion.motion = {};
+	motion.motion.x = 150;
+	input->processEvent( &motion );
+	for ( int scrollPosition : { 1, 2 } ) {
+		Sys::sleep( Milliseconds( 20 ) );
+		display.update( true );
+		ASSERT_TRUE(
+			waitForSnapshot( session, [scrollPosition]( const TerminalSnapshot& snapshot ) {
+				return snapshot.scrollPosition == scrollPosition;
+			} ) != nullptr );
+	}
+
+	// Periodic updates must also retain the unclamped Y coordinate outside the window.
 	motion.motion.x = -50;
 	motion.motion.y = -1;
 	input->processEvent( &motion );
 	Sys::sleep( Milliseconds( 20 ) );
 	display.update( false );
 	ASSERT_TRUE( waitForSnapshot( session, []( const TerminalSnapshot& snapshot ) {
-					 return snapshot.scrollPosition == 1;
+					 return snapshot.scrollPosition == 3;
 				 } ) != nullptr );
 	input->injectButtonRelease( EE_BUTTON_LEFT );
 	display.onMouseUp( { 150, 150 }, EE_BUTTON_LMASK );
@@ -2949,6 +3002,8 @@ class HyperlinkTestWidget : public eterm::UI::UITerminal {
 
 	const std::string& contextHyperlink() const { return mContextHyperlink; }
 
+	EE::UI::UIPopUpMenu* getContextMenu() const { return mCurrentMenu; }
+
 	void destroyMenu() {
 		auto* menu = mCurrentMenu;
 		eeDelete( menu );
@@ -3081,7 +3136,9 @@ UTEST( eterm_ui, hyperlink_gestures_balance_mouse_reports_and_retain_menu_contex
 			   std::count( inputPty->mWrites.begin(), inputPty->mWrites.end(), '\033' ) );
 	EXPECT_NE( std::string::npos, inputPty->mWrites.find( 'M' ) );
 	EXPECT_NE( std::string::npos, inputPty->mWrites.find( 'm' ) );
+	terminal->setFocus();
 	ASSERT_TRUE( terminal->onCreateContextMenu( point, EE_BUTTON_RMASK ) );
+	EXPECT_EQ( terminal->getContextMenu(), terminal->getEventDispatcher()->getFocusNode() );
 	EXPECT_STDSTREQ( "https://example.com/", terminal->contextHyperlink() );
 	session->reset();
 	ASSERT_TRUE( waitForSnapshot( session, []( const TerminalSnapshot& value ) {
@@ -3093,6 +3150,10 @@ UTEST( eterm_ui, hyperlink_gestures_balance_mouse_reports_and_retain_menu_contex
 	key.Type = InputEvent::KeyUp;
 	key.key.keysym.mod = 0;
 	input->processEvent( &key );
+	auto* item = terminal->getContextMenu()->find<EE::UI::UIMenuItem>( "terminal-copy-hyperlink" );
+	ASSERT_TRUE( item != nullptr );
+	item->activate();
+	EXPECT_EQ( terminal, terminal->getEventDispatcher()->getFocusNode() );
 	terminal->destroyMenu();
 	eeDelete( terminal );
 }

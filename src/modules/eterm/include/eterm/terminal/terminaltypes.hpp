@@ -146,7 +146,7 @@ enum TerminalGlyphAttribute {
 
 enum TerminalSelectionMode { SEL_IDLE = 0, SEL_EMPTY = 1, SEL_READY = 2 };
 
-enum TerminalSelectionType { SEL_REGULAR = 1, SEL_RECTANGULAR = 2 };
+enum TerminalSelectionType { SEL_KEEP_TYPE = 0, SEL_REGULAR = 1, SEL_RECTANGULAR = 2 };
 
 enum TerminalSelectionSnap { SNAP_WORD = 1, SNAP_LINE = 2 };
 
