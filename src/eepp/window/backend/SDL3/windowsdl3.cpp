@@ -647,6 +647,11 @@ void WindowSDL::setSize( Uint32 width, Uint32 height, bool windowed ) {
 
 	BitOp::setBitFlagValue( &mWindow.WindowConfig.Style, WindowStyle::Fullscreen, !windowed );
 
+	// SDL3 can defer native resizes. Complete the request before reading backing pixels
+	// and notifying scenes, or they can receive the previous size with no later correction.
+	if ( !SDL_SyncWindow( mSDLWindow ) )
+		Log::warning( "Could not synchronize window resize: %s", SDL_GetError() );
+
 	SDL_PumpEvents();
 
 	// The public size is in screen coordinates; rendering and resize callbacks use backing
