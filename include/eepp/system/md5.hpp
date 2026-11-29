@@ -13,13 +13,17 @@ class EE_API MD5 {
 	using Digest = std::array<Uint8, 16>;
 
 	struct Result {
-		Digest digest;
+		Digest digest{};
+		bool valid{ false };
 
-		std::string toHexString() const { return MD5::hexDigest( digest ); }
+		/** Returns an empty string if hashing failed. */
+		std::string toHexString() const { return valid ? MD5::hexDigest( digest ) : ""; }
 
-		bool operator==( const Result& other ) { return digest == other.digest; }
+		bool operator==( const Result& other ) const {
+			return valid == other.valid && digest == other.digest;
+		}
 
-		bool operator!=( const Result& other ) { return digest != other.digest; }
+		bool operator!=( const Result& other ) const { return !( *this == other ); }
 	};
 
 	struct Context {
@@ -33,7 +37,7 @@ class EE_API MD5 {
 	static Result fromStream( IOStream& stream );
 
 	/** Calculates the md5 hash from a file */
-	static Result fromFile( std::string path );
+	static Result fromFile( const std::string& path );
 
 	/** Calculates the md5 hash from memory */
 	static Result fromMemory( const Uint8* data, Uint64 size );

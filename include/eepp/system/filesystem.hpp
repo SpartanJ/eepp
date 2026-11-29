@@ -42,6 +42,16 @@ class EE_API FileSystem {
 	 */
 	static bool fileGet( const std::string& path, std::string& data );
 
+	/** Read at most maxSize bytes from a private regular file. Validates the handle that is
+	 * read, rejects links and shared permissions, and leaves data untouched on failure.
+	 */
+	static bool fileGetPrivate( const std::string& path, std::string& data, size_t maxSize );
+
+	/** Check private file permissions and the containing directory. A missing file can be
+	 * accepted for callers intending to create it.
+	 */
+	static bool isPrivateFile( const std::string& path, bool allowMissing = false );
+
 	/** Copy a file or a directory (recursively) to location.
 	 * @param src Source file / directory Path
 	 * @param dst Destination file path
@@ -90,6 +100,9 @@ class EE_API FileSystem {
 	 * loss is not guaranteed. */
 	static bool fileWriteAtomic( const std::string& filepath, std::string_view data,
 								 bool sync = false );
+
+	/** As above, with owner-only access for the new file on POSIX and Windows. */
+	static bool fileWriteAtomicPrivate( const std::string& filepath, std::string_view data );
 
 	/** Create an exclusive, owner-only directory in the user's temporary directory. Returns its
 	 * path, or empty on failure. The caller owns removal. Prefix must be a single path component.
@@ -171,8 +184,10 @@ class EE_API FileSystem {
 	static bool makeDir( const std::string& path, bool recursive = false,
 						 const Uint16& mode = 0770 );
 
-	/** @return The absolute path of a relative path */
-	static std::string getRealPath( const std::string& path );
+	/** @return The absolute path of a relative path, or the path itself on failure.
+	 * @param resolveSymlinks Also resolve symbolic links and junctions on Windows. POSIX
+	 * always resolves them. */
+	static std::string getRealPath( const std::string& path, bool resolveSymlinks = false );
 
 	/** Convert a size represented in bytes, to a string converted in byes/kb/mb/tb.
 	 * For example 10485760 -> "10.0 MB"
@@ -203,6 +218,9 @@ class EE_API FileSystem {
 
 	/** @returns True if the path provided is relative. */
 	static bool isRelativePath( const std::string& path );
+
+	/** True for local paths independent of the working directory or current drive. */
+	static bool isAbsoluteLocalPath( std::string_view path );
 
 	/** Opens a file path with a path and mode encoded in UTF-8 */
 	static FILE* fopenUtf8( const char* path, const char* mode );

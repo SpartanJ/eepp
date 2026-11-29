@@ -106,7 +106,8 @@ class App : private efsw::FileWatchListener {
 
 	/** Builds a configured terminal that isn't in any tab yet: see configureTab(). */
 	UITerminal* newTerminal( const Sizef& initialSize, const std::string& workingDirectory,
-							 const nlohmann::json* resume = nullptr );
+							 const nlohmann::json* programResume = nullptr,
+							 const nlohmann::json* harnessResume = nullptr );
 
 	UITerminal* createTerminal( UITabWidget* target = nullptr, std::string workingDirectory = {} );
 

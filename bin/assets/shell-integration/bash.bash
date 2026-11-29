@@ -35,3 +35,7 @@ if [[ ${ETERM_SHELL_INTEGRATION-1} != 0 && -n ${ETERM_HARNESS_DIRECTORY-} ]]; th
     source "$__eterm_startup_dir/harness-session.sh"
 fi
 unset __eterm_startup_dir __eterm_noprofile __eterm_norc __eterm_rcfile __eterm_profile
+if [[ ${ETERM_SHELL_INTEGRATION-1} != 0 && -n ${ETERM_PROGRAM_RESUME_HELPER-} ]]; then
+    command "$ETERM_PROGRAM_RESUME_HELPER" --program-resume
+    unset ETERM_PROGRAM_RESUME ETERM_PROGRAM_RESUME_HELPER ETERM_PROGRAM_RESUME_PARENT
+fi

@@ -218,6 +218,36 @@ directory is available or inheritance is disabled, ecode uses its configured pro
 home, or custom directory preference. Explicit build/run and context-menu launch directories take
 priority over inheritance.
 
+## Program resume (OSC 7577)
+
+Open new panes with **Restore Last Session** enabled. Local programs can register
+a restore command using the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume).
+Both controls are under **Settings → Terminal → Behavior**.
+
+- **Resume Trusted Programs** (`recover_trusted_programs`) defaults to on for non-root users on Unix
+  and for non-elevated processes on Windows.
+  The built-in rules accept `pi --session <UUID>`, `omp --resume <UUID>` (or `-r`),
+  `claude --resume <UUID>` (or `-r`), `codex resume <UUID>` and `agy --conversation <UUID>`, and
+  select the program's executable from the application's `PATH`. An absolute path in the report must resolve to that same executable.
+  On Windows the rules also handle the standard npm `.cmd` launchers.
+- **Allow Other Programs to Resume** (`recover_other_programs`) defaults to off and permits other
+  executables and argument combinations, including Pi reports with additional flags. Registered
+  commands run automatically when the terminal is restored. On Windows, general commands must
+  resolve to an `.exe`.
+
+Changes to these controls apply to new panes and to the commands accepted when saving or restoring
+a session.
+
+Close the window with the program running. On restore, eterm runs the program after shell startup
+in fish, Bash, zsh, or PowerShell with shell integration enabled. An accepted native record takes
+priority over the experimental Codex and Claude recovery below. Keep that setting enabled if you
+want recovery for agent versions or launch modes that do not send a usable OSC 7577 report. A
+program should report again after it resumes to register for the next restart.
+
+ecode offers both controls in the same settings category for new terminal tabs in a project.
+Reopen that project to resume its saved programs, or enable ecode’s workspace session restoration
+to reopen the last project on startup.
+
 ## Experimental Codex and Claude session recovery
 
 Standalone eterm can try to reopen a local Codex or Claude conversation when restoring its window.

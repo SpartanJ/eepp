@@ -2,44 +2,56 @@
 #define EE_SYSTEM_SCOPEDOP_HPP
 
 #include <atomic>
-#include <functional>
+#include <type_traits>
+#include <utility>
 
 namespace EE { namespace System {
 
-class ScopedOp {
+/** Runs startOp on construction and endOp on destruction. Pass nullptr to skip startOp.
+ * The operations are stored by type, so no std::function is involved:
+ * ScopedOp restore( nullptr, [&] { stream.seek( position ); } ); */
+template <typename EndOp> class ScopedOp {
   public:
-	explicit ScopedOp( std::function<void()> startOp, std::function<void()> endOp = nullptr ) :
-		mEndOp( endOp ) {
-		if ( startOp )
+	template <typename StartOp>
+	explicit ScopedOp( StartOp&& startOp, EndOp endOp ) : mEndOp( std::move( endOp ) ) {
+		if constexpr ( !std::is_null_pointer_v<std::decay_t<StartOp>> )
 			startOp();
 	}
 
-	~ScopedOp() {
-		if ( mEndOp )
-			mEndOp();
-	}
+	~ScopedOp() { mEndOp(); }
+
+	ScopedOp( const ScopedOp& ) = delete;
+
+	ScopedOp& operator=( const ScopedOp& ) = delete;
 
   private:
-	std::function<void()> mEndOp;
+	EndOp mEndOp;
 };
 
-class ScopedOpOptional {
+/** Like ScopedOp, but both operations run only when cond is true. */
+template <typename EndOp> class ScopedOpOptional {
   public:
-	explicit ScopedOpOptional( bool cond, std::function<void()> startOp,
-							   std::function<void()> endOp = nullptr ) :
-		cond( cond ), mEndOp( endOp ) {
-		if ( cond && startOp )
-			startOp();
+	template <typename StartOp>
+	explicit ScopedOpOptional( bool cond, StartOp&& startOp, EndOp endOp ) :
+		cond( cond ), mEndOp( std::move( endOp ) ) {
+		if constexpr ( !std::is_null_pointer_v<std::decay_t<StartOp>> ) {
+			if ( cond )
+				startOp();
+		}
 	}
 
 	~ScopedOpOptional() {
-		if ( cond && mEndOp )
+		if ( cond )
 			mEndOp();
 	}
 
+	ScopedOpOptional( const ScopedOpOptional& ) = delete;
+
+	ScopedOpOptional& operator=( const ScopedOpOptional& ) = delete;
+
   private:
 	bool cond;
-	std::function<void()> mEndOp;
+	EndOp mEndOp;
 };
 
 class BoolScopedOp {

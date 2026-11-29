@@ -535,8 +535,9 @@ int CodexSessionRelay::run( const std::vector<std::string>& arguments ) {
 						 "retry.\n";
 			return 1;
 		}
-		const int result = Process::runForeground( executable, { "app-server", "daemon", "start" },
-												   { { "ETERM_HARNESS_DIRECTORY", "" } } );
+		const int result = Process::runForeground(
+			executable, { "app-server", "daemon", "start" },
+			{ { "ETERM_HARNESS_DIRECTORY", "" }, { "OSC7577_TOKEN", "" } } );
 		// A connect timeout waits for a pending connection, not for a missing socket to appear.
 		// Cold startup can publish the socket after `start` returns; concurrent pane restores
 		// can also find a daemon another start command is already bringing up.

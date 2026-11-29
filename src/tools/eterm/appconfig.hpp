@@ -12,6 +12,7 @@
 #include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uitabwidget.hpp>
 #include <eepp/window/window.hpp>
+#include <eterm/terminal/programresume.hpp>
 #include <eterm/terminal/programstatusalerts.hpp>
 #include <eterm/ui/terminalpreferences.hpp>
 #include <string>
@@ -44,6 +45,7 @@ struct TerminalConfig : eterm::UI::TerminalPreferences {
 	bool useCustomWorkingDirectory{ false };
 	bool restoreLastSession{ true };
 	bool recoverHarnessSessions{ false };
+	Terminal::ProgramResumePreferences programResume;
 	NewTerminalBehavior newTerminalBehavior{ NewTerminalBehavior::CurrentTabBar };
 };
 
@@ -135,6 +137,8 @@ struct AppConfig {
 	/** Hands over the saved session and removes it, so another instance won't open it again.
 	 * @return null without a readable session. */
 	nlohmann::json takeSession();
+
+	bool canPersistProgramResume() const;
 
 	bool saveSession( const nlohmann::json& session );
 

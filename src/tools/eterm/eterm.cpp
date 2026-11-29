@@ -105,6 +105,20 @@ void App::registerSessionWidgetType() {
 										  if ( auto directory = terminalDirectory( terminal );
 											   !directory.empty() )
 											  session["working_directory"] = std::move( directory );
+										  const auto& preferences = config->terminal.programResume;
+										  if ( preferences.enabled() ) {
+											  const auto& worker =
+												  terminal->getTerm()->getSession();
+											  auto program =
+												  worker ? worker->programResume() : nullptr;
+											  if ( program && config->canPersistProgramResume() &&
+												   ProgramResume::canSave( *program,
+																		   preferences ) ) {
+												  session["program_resume"] =
+													  ProgramResume::descriptor( *program );
+												  return session;
+											  }
+										  }
 										  if ( config->terminal.recoverHarnessSessions ) {
 											  auto resume = harnessRecovery.capture( terminal );
 											  if ( !resume.is_null() )
@@ -157,10 +171,13 @@ void App::finishSessionRestore() {
 				// Split proportions and tab-bar space have settled before starting this shell.
 				// The saved directory can have disappeared.
 				const std::string directory = saved.value( "working_directory", "" );
+				const auto native = saved.find( "program_resume" );
+				const auto fallback = saved.find( "harness_session" );
 				auto* terminal = newTerminal(
 					tabs->getContainerNode()->getPixelsSize(),
 					isUsableDirectory( directory ) ? directory : terminalConfig.workingDirectory,
-					saved.contains( "harness_session" ) ? &saved["harness_session"] : nullptr );
+					native != saved.end() ? &*native : nullptr,
+					fallback != saved.end() ? &*fallback : nullptr );
 				if ( !terminal )
 					return {};
 				std::string title = saved.value( "custom_title", "" );
@@ -559,21 +576,31 @@ std::string App::resolveWorkingDirectory( UITerminal* source ) const {
 }
 
 UITerminal* App::newTerminal( const Sizef& initialSize, const std::string& workingDirectory,
-							  const nlohmann::json* resume ) {
+							  const nlohmann::json* programResume,
+							  const nlohmann::json* harnessResume ) {
 	std::unordered_map<std::string, std::string> environment;
 	HarnessSessionRecovery::resetEnvironment( environment );
 	std::string recoveryDirectory;
 	// ShellIntegration resolves the default shell and sources adapters only for supported shells.
-	if ( config->terminal.recoverHarnessSessions && !terminalConfig.launchExecutable &&
-		 terminalConfig.executeInShell.empty() ) {
-		recoveryDirectory =
-			HarnessSessionRecovery::prepare( environment, resume ? *resume : nlohmann::json{} );
+	auto sessionOptions = config->terminal.sessionOptions();
+	bool resumeNative = false;
+	if ( !terminalConfig.launchExecutable && terminalConfig.executeInShell.empty() ) {
+		const auto& preferences = config->terminal.programResume;
+		sessionOptions.programResume =
+			preferences.enabled() && config->terminal.restoreLastSession && managesSession &&
+			Sys::getEnv( "ETERM_SHELL_INTEGRATION" ) != "0" && config->canPersistProgramResume();
+		resumeNative = sessionOptions.programResume && programResume &&
+					   ProgramResume::prepareLaunch( environment, *programResume, preferences );
+		if ( config->terminal.recoverHarnessSessions ) {
+			recoveryDirectory = HarnessSessionRecovery::prepare(
+				environment, harnessResume && !resumeNative ? *harnessResume : nlohmann::json{} );
+		}
 	}
 	auto display = TerminalDisplay::create(
 		appWindow, terminalFont, config->font.size * scene->getPixelDensity(), initialSize,
 		terminalConfig.program, terminalConfig.arguments, workingDirectory,
 		config->terminal.historySize(), nullptr, config->terminal.useFrameBuffer,
-		!terminalConfig.closeOnExit, environment, config->terminal.sessionOptions() );
+		!terminalConfig.closeOnExit, environment, sessionOptions );
 	if ( !display ) {
 		if ( !recoveryDirectory.empty() )
 			FileSystem::dirRemoveAll( recoveryDirectory );
@@ -1381,6 +1408,8 @@ int App::run( int argc, char* argv[] ) {
 } // namespace eterm
 
 EE_MAIN_FUNC int main( int argc, char* argv[] ) {
+	if ( const auto result = ProgramResume::dispatch( argc, argv ) )
+		return *result;
 	if ( const auto result = HarnessSessionRecovery::command( argc, argv ) )
 		return *result;
 	int result;

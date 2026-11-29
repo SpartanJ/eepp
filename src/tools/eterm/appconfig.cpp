@@ -5,6 +5,7 @@
 #include <eepp/window/platformhelper.hpp>
 #include <eepp/window/runtime.hpp>
 #include <eepp/window/window.hpp>
+#include <eterm/terminal/programresume.hpp>
 #include <nlohmann/json.hpp>
 
 using namespace EE::Graphics;
@@ -88,6 +89,7 @@ void AppConfig::load() {
 		restorePreferencesSection(), "restore_last_session", terminal.restoreLastSession );
 	terminal.recoverHarnessSessions = ini.getValueB(
 		restorePreferencesSection(), "recover_harness_sessions", terminal.recoverHarnessSessions );
+	terminal.programResume.load( ini, restorePreferencesSection() );
 	ui.smoothScroll = ini.getValueB(
 		"ui", "smooth_scroll", ini.getValueB( "terminal", "smooth_scroll", ui.smoothScroll ) );
 	const auto newTerminalBehavior = ini.getValue( "terminal", "new_terminal_behavior", "current" );
@@ -170,6 +172,7 @@ IniFile AppConfig::preferences() const {
 				   terminal.restoreLastSession );
 	ini.setValueB( restorePreferencesSection(), "recover_harness_sessions",
 				   terminal.recoverHarnessSessions );
+	terminal.programResume.save( ini, restorePreferencesSection() );
 	ini.setValueB( "ui", "smooth_scroll", ui.smoothScroll );
 	ini.setValue( "terminal", "new_terminal_behavior",
 				  terminal.newTerminalBehavior == NewTerminalBehavior::VerticalSplit ? "vertical"
@@ -310,13 +313,28 @@ void AppConfig::captureWindowState( EE::Window::Window* window ) {
 	windowState.maximized = window->isMaximized();
 }
 
+bool AppConfig::canPersistProgramResume() const {
+	return FileSystem::isPrivateFile( sessionPath(), true );
+}
+
 nlohmann::json AppConfig::takeSession() {
 	const std::string path = sessionPath();
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	const bool privateSnapshot =
+		terminal.programResume.enabled() &&
+		FileSystem::fileGetPrivate( path, data, ProgramResume::MaxSnapshotSize );
+	if ( !privateSnapshot && !FileSystem::fileGet( path, data ) )
 		return {};
-	FileSystem::fileRemove( path );
-	auto session = nlohmann::json::parse( data, nullptr, false );
+	const bool consumed = FileSystem::fileRemove( path );
+	// Remove untrusted commands before the layout owns the snapshot. A window closed before
+	// deferred restoration completes can write that snapshot back with private permissions.
+	const auto skipProgramResume = []( int, nlohmann::json::parse_event_t event,
+									   nlohmann::json& value ) {
+		return event != nlohmann::json::parse_event_t::key || value != "program_resume";
+	};
+	auto session = nlohmann::json::parse(
+		data, privateSnapshot && consumed ? nlohmann::json::parser_callback_t{} : skipProgramResume,
+		false );
 	return session.is_discarded() ? nlohmann::json{} : session;
 }
 
@@ -325,9 +343,8 @@ bool AppConfig::saveSession( const nlohmann::json& session ) {
 		 !FileSystem::makeDir( mStateDirectory, true ) )
 		return false;
 	// Titles can come from programs, so an invalid sequence must not fail the whole session.
-	return FileSystem::fileWriteAtomic(
-		sessionPath(), session.dump( -1, ' ', false, nlohmann::json::error_handler_t::replace ),
-		true );
+	return FileSystem::fileWriteAtomicPrivate(
+		sessionPath(), session.dump( -1, ' ', false, nlohmann::json::error_handler_t::replace ) );
 }
 
 } // namespace eterm

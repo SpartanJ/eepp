@@ -2,6 +2,7 @@
 #include <eepp/system/filesystem.hpp>
 #if defined( EE_PLATFORM_POSIX )
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 using namespace EE::System;
 
@@ -42,6 +43,42 @@ UTEST( FileSystem, privateTempDirectoryAndAtomicReplacement ) {
 	EXPECT_TRUE( FileSystem::createTempDirectory( "bad/path" ).empty() );
 }
 
+#if EE_PLATFORM == EE_PLATFORM_WIN || \
+	( defined( EE_PLATFORM_POSIX ) && EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN )
+UTEST( FileSystem, privateReadChecksPermissionsLinksAndSize ) {
+	struct Directory {
+		std::string path{ FileSystem::createTempDirectory( "eepp-private-read-" ) };
+		~Directory() {
+			if ( !path.empty() )
+				FileSystem::dirRemoveAll( path );
+		}
+	} directory;
+	ASSERT_FALSE( directory.path.empty() );
+	const auto path = directory.path + "/record";
+	EXPECT_TRUE( FileSystem::isPrivateFile( path, true ) );
+	EXPECT_FALSE( FileSystem::isPrivateFile( path ) );
+	EXPECT_FALSE( FileSystem::isPrivateFile( directory.path + "/", true ) );
+	const std::string bytes( "a\0b", 3 );
+	ASSERT_TRUE( FileSystem::fileWriteAtomicPrivate( path, bytes ) );
+	std::string result = "previous";
+	EXPECT_FALSE( FileSystem::fileGetPrivate( path, result, 2 ) );
+	EXPECT_TRUE( result == "previous" );
+	ASSERT_TRUE( FileSystem::fileGetPrivate( path, result, 3 ) );
+	EXPECT_TRUE( result == bytes );
+#if defined( EE_PLATFORM_POSIX )
+	ASSERT_EQ( chmod( path.c_str(), 0644 ), 0 );
+	EXPECT_FALSE( FileSystem::fileGetPrivate( path, result, 3 ) );
+	ASSERT_EQ( chmod( path.c_str(), 0600 ), 0 );
+	const auto alias = directory.path + "/alias";
+	ASSERT_EQ( link( path.c_str(), alias.c_str() ), 0 );
+	EXPECT_FALSE( FileSystem::fileGetPrivate( path, result, 3 ) );
+	ASSERT_TRUE( FileSystem::fileRemove( alias ) );
+	ASSERT_EQ( symlink( path.c_str(), alias.c_str() ), 0 );
+	EXPECT_FALSE( FileSystem::isPrivateFile( alias, true ) );
+#endif
+}
+#endif
+
 UTEST( FileSystem, absolutePathsAndDriveRelativePaths ) {
 	EXPECT_TRUE( FileSystem::isRelativePath( "relative" ) );
 	EXPECT_TRUE( FileSystem::isRelativePath( "" ) );
@@ -52,5 +89,10 @@ UTEST( FileSystem, absolutePathsAndDriveRelativePaths ) {
 	EXPECT_FALSE( FileSystem::isRelativePath( "//server/share/file" ) );
 	EXPECT_FALSE( FileSystem::isRelativePath( "C:relative" ) );
 	EXPECT_FALSE( FileSystem::isRelativePath( "C:" ) );
+	EXPECT_TRUE( FileSystem::isAbsoluteLocalPath( "C:\\absolute" ) );
+	EXPECT_FALSE( FileSystem::isAbsoluteLocalPath( "C:relative" ) );
+	EXPECT_FALSE( FileSystem::isAbsoluteLocalPath( "\\\\server\\share\\file" ) );
+#else
+	EXPECT_TRUE( FileSystem::isAbsoluteLocalPath( "/absolute" ) );
 #endif
 }

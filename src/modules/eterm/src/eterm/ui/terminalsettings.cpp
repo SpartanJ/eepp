@@ -7,6 +7,7 @@
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uifiledialog.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eterm/terminal/programresume.hpp>
 #include <eterm/ui/programstatusui.hpp>
 #include <eterm/ui/terminalpreferences.hpp>
 #include <eterm/ui/uiterminal.hpp>
@@ -369,6 +370,31 @@ void TerminalSettings::addFrameBuffer( bool& enabled ) {
 					   mScene->i18n( "framebuffer_desc",
 									 "Use framebuffer rendering for newly opened terminals." ) },
 					 &enabled, [actions = mActions]( bool ) { actions->save(); } );
+}
+
+void TerminalSettings::addProgramResume( ProgramResumePreferences& preferences ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN || \
+	( defined( EE_PLATFORM_POSIX ) && EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN )
+	if ( !mScene )
+		return;
+	const auto save = [actions = mActions]( bool ) { actions->save(); };
+	mPanel->addBool(
+		{ "recoverTrustedPrograms", "terminal.behavior",
+		  mScene->i18n( "recover_trusted_programs", "Resume Trusted Programs" ),
+		  mScene->i18n(
+			  "recover_trusted_programs_desc",
+			  "Resume local programs whose executable and arguments match a built-in rule." ) },
+		&preferences.trusted, save );
+	mPanel->addBool(
+		{ "recoverOtherPrograms", "terminal.behavior",
+		  mScene->i18n( "recover_other_programs", "Allow Other Programs to Resume" ),
+		  mScene->i18n( "recover_other_programs_desc",
+						"Allow any local program to register a command that runs when its "
+						"terminal is restored." ) },
+		&preferences.other, save );
+#else
+	(void)preferences;
+#endif
 }
 
 void TerminalSettings::addProgramStatus( ProgramStatusPreferences& preferences,

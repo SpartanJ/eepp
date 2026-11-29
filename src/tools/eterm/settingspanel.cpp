@@ -396,6 +396,7 @@ UIWindow* SettingsPanel::create( App& app ) {
 		  app.i18n( "restore_last_session_desc", "Reopen the tabs, splits and working directories "
 												 "of the previous session at startup." ) },
 		&app.config->terminal.restoreLastSession, [&app]( bool ) { app.savePreferences(); } );
+	terminalSettings.addProgramResume( app.config->terminal.programResume );
 	panel->addBool(
 		{ "recoverHarnessSessions", "terminal.behavior",
 		  app.i18n( "recover_harness_sessions", "Try to Recover Agent Sessions (Experimental)" ),

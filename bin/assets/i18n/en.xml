@@ -945,6 +945,10 @@ the directory tree and in file dialogs to open a folder or file.</string>
 	<string name="grapheme_clustering">Grapheme Clustering</string>
 	<string name="grapheme_clustering_desc">Join emoji sequences, flags and combining characters into single characters (DEC mode 2027).</string>
 	<string name="inherit_working_directory">Inherit Working Directory</string>
+	<string name="recover_trusted_programs">Resume Trusted Programs</string>
+	<string name="recover_trusted_programs_desc">Resume local programs whose executable and arguments match a built-in rule.</string>
+	<string name="recover_other_programs">Allow Other Programs to Resume</string>
+	<string name="recover_other_programs_desc">Allow any local program to register a command that runs when its terminal is restored.</string>
 	<string name="inherit_working_directory_desc">Start new tabs and splits in the source terminal's reported local directory.</string>
 	<string name="allow_osc52_clipboard_write">Allow Programs to Write to Clipboard (OSC 52)</string>
 	<string name="allow_osc52_clipboard_write_desc">Allow terminal programs, including programs over SSH, to change the local clipboard.</string>

@@ -1,6 +1,9 @@
+#include <eepp/system/md5.hpp>
+
+#include <algorithm>
 #include <cstring>
 #include <eepp/system/iostreamfile.hpp>
-#include <eepp/system/md5.hpp>
+#include <limits>
 
 /* Taken from
  * This is an OpenSSL-compatible implementation of the RSA Data Security, Inc.
@@ -290,56 +293,49 @@ void MD5::final( MD5::Digest& result, Context& ctx ) {
 MD5::Result MD5::result( Context& ctx ) {
 	MD5::Digest digest;
 	final( digest, ctx );
-	return { digest };
+	return { digest, true };
 }
 
 MD5::Result MD5::fromStream( IOStream& stream ) {
-	Result res;
+	if ( !stream.isOpen() )
+		return {};
+	const auto size = stream.getSize();
+	if ( size < 0 || stream.seek( 0 ) != 0 || stream.tell() != 0 )
+		return {};
 	Context ctx;
-	Int64 buff_size = 512;
-	Int64 size = (Int64)stream.getSize();
-	char data[512];
-
-	stream.seek( 0 );
-
 	init( ctx );
-
-	while ( size > 0 ) {
-		if ( size > buff_size ) {
-			stream.read( data, buff_size );
-
-			update( ctx, data, buff_size );
-		} else {
-			stream.read( data, size );
-
-			update( ctx, data, size );
-		}
-
-		size -= buff_size;
+	char buffer[512];
+	for ( auto remaining = size; remaining > 0; ) {
+		const auto chunk = std::min( remaining, static_cast<ios_size>( sizeof( buffer ) ) );
+		const auto read = stream.read( buffer, chunk );
+		if ( read <= 0 || read > chunk )
+			return {};
+		update( ctx, buffer, static_cast<unsigned long>( read ) );
+		remaining -= read;
 	}
-
-	final( res.digest, ctx );
-
-	return res;
+	return result( ctx );
 }
 
-MD5::Result MD5::fromFile( std::string path ) {
+MD5::Result MD5::fromFile( const std::string& path ) {
+	if ( path.empty() || path.find( '\0' ) != std::string::npos )
+		return {};
 	IOStreamFile file( path );
 	return fromStream( file );
 }
 
 MD5::Result MD5::fromMemory( const Uint8* data, Uint64 size ) {
-	Result res;
-
+	if ( ( !data && size ) || size > std::numeric_limits<size_t>::max() )
+		return {};
 	Context ctx;
-
 	init( ctx );
-
-	update( ctx, data, size );
-
-	final( res.digest, ctx );
-
-	return res;
+	while ( size ) {
+		const auto chunk = static_cast<unsigned long>(
+			std::min<Uint64>( size, std::numeric_limits<unsigned long>::max() ) );
+		update( ctx, data, chunk );
+		data += chunk;
+		size -= chunk;
+	}
+	return result( ctx );
 }
 
 MD5::Result MD5::fromString( const std::string& str ) {

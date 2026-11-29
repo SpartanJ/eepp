@@ -3,12 +3,12 @@
 #include "codexsessionrelay.hpp"
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <eepp/core/string.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/system/process.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/system/uuid.hpp>
 #include <iostream>
 #include <nlohmann/json.hpp>
 
@@ -47,18 +47,8 @@ bool validDescriptor( const nlohmann::json& value ) {
 	}
 	const auto& kind = value["harness"].get_ref<const std::string&>();
 	const auto& id = value["session_id"].get_ref<const std::string&>();
-	if ( ( kind != "codex" && kind != "claude" ) || id.size() != 36 )
+	if ( ( kind != "codex" && kind != "claude" ) || !UUID::isValidString( id ) )
 		return false;
-	for ( size_t i = 0; i < id.size(); ++i ) {
-		const char c = id[i];
-		if ( i == 8 || i == 13 || i == 18 || i == 23 ) {
-			if ( c != '-' )
-				return false;
-		} else if ( !( ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ) ||
-					   ( c >= 'A' && c <= 'F' ) ) ) {
-			return false;
-		}
-	}
 	for ( const auto* key : { "cwd", "transcript" } ) {
 		if ( !validPath( value[key].get_ref<const std::string&>() ) )
 			return false;
@@ -80,9 +70,7 @@ bool validDescriptor( const nlohmann::json& value ) {
 // inspected only on attach and SessionStart, never per frame.
 ProcessID decimalPid( std::string_view value ) {
 	ProcessID pid = 0;
-	const auto result = std::from_chars( value.data(), value.data() + value.size(), pid );
-	return result.ec == std::errc{} && result.ptr == value.data() + value.size() && pid > 0 ? pid
-																							: 0;
+	return String::fromString( pid, value ) && pid > 0 ? pid : 0;
 }
 
 bool paneChild() {
@@ -291,8 +279,12 @@ std::optional<int> HarnessSessionRecovery::command( int argc, char* argv[] ) {
 			Sys::setEnv( "ETERM_RESUME_SESSION", "" );
 			if ( directory.empty() || !paneChild() || request.empty() )
 				return 0;
+			if ( request.size() > 16384 ) {
+				std::cerr << "eterm: saved resume request is too large; opening a shell.\n";
+				return 0;
+			}
 			auto value = nlohmann::json::parse( request, nullptr, false );
-			if ( request.size() > 16384 || !validDescriptor( value ) ||
+			if ( !validDescriptor( value ) ||
 				 !FileSystem::isDirectory( value["cwd"].get_ref<const std::string&>() ) ||
 				 FileSystem::fileSize( value["transcript"].get_ref<const std::string&>() ) == 0 ) {
 				std::cerr << "eterm: saved agent session is unavailable; opening a shell.\n";

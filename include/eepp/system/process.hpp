@@ -7,8 +7,12 @@
 #include <eepp/system/time.hpp>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
+#if EE_PLATFORM == EE_PLATFORM_WIN
+#include <span>
+#endif
 
 namespace EE { namespace System {
 
@@ -60,6 +64,21 @@ class EE_API Process {
 	typedef std::function<void( const char* bytes, size_t n )> ReadFn;
 
 	static std::vector<std::string> parseArgs( const std::string& str );
+
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	/** Windows-only services. */
+	class EE_API Windows {
+	  public:
+		/** Serialize a full UTF-8 argv, including argv[0], for CreateProcessW. */
+		static std::wstring commandLine( std::span<const std::string_view> argv );
+
+		/** Run an exact executable with a native command line in the calling console, as
+		 * Process::runForeground does. Returns whether the process was started.
+		 */
+		static bool runForeground( const std::string& executable, std::wstring commandLine,
+								   const std::string& workingDirectory, Time grace = Seconds( 2 ) );
+	};
+#endif
 
 	/** Run an interactive child on the caller's terminal. Installs temporary process-wide signal
 	 * handlers: Ctrl-C stays with the foreground terminal group on POSIX; TERM/HUP are forwarded.
@@ -295,6 +314,18 @@ class EE_API Process {
 
 	/** Stops the readers, then frees the pipes and the process state they use. */
 	void release();
+
+  private:
+	bool prepareCreate( Uint32 options );
+
+	template <typename Launch> static int runForegroundImpl( Launch launch, Time grace );
+
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	bool createWindows( const std::string& command, const wchar_t* application,
+						std::wstring& commandLine, Uint32 options,
+						const std::unordered_map<std::string, std::string>& environment,
+						const std::string& workingDirectory );
+#endif
 };
 
 }} // namespace EE::System

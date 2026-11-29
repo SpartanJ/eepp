@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
@@ -7,10 +9,12 @@
 #include <eepp/core/string.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/log.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/system/sys.hpp>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <sstream>
 
 #if EE_PLATFORM == EE_PLATFORM_MACOS || EE_PLATFORM == EE_PLATFORM_IOS
@@ -52,6 +56,7 @@
 // ntsecapi.h (RtlGenRandom) redeclares winternl.h's UNICODE_STRING under MSVC: use bcrypt.
 #include <bcrypt.h>
 #include <psapi.h>
+#include <sddl.h>
 #include <tlhelp32.h>
 // clang-format on
 
@@ -123,6 +128,7 @@ using namespace EE::Network;
 #define PATH_MAX 4096
 #endif
 
+#if EE_PLATFORM != EE_PLATFORM_WIN
 char** _getEnviron() {
 	char** env;
 #if defined( WIN ) && ( _MSC_VER >= 1900 )
@@ -150,6 +156,7 @@ std::unordered_map<std::string, std::string> _getEnvironmentVariables() {
 
 	return ret;
 }
+#endif
 
 namespace EE { namespace System {
 
@@ -1259,8 +1266,85 @@ std::vector<std::string> Sys::getLogicalDrives() {
 #else
 #define PATH_SEP_CHAR ':'
 #endif
+namespace {
+
+std::string whichStrict( const std::string& name,
+						 const std::vector<std::string>& customSearchPaths ) {
+	if ( name.empty() || name.find( '\0' ) != std::string::npos )
+		return {};
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	const auto extensions = Sys::getEnvSplit( "PATHEXT" );
+	const auto extension = String::toLower( FileSystem::fileExtension( name, false ) );
+	const bool hasExtension =
+		!extension.empty() &&
+		std::any_of( extensions.begin(), extensions.end(), [&extension]( const auto& ext ) {
+			return ext.size() > 1 && String::toLower( ext.substr( 1 ) ) == extension;
+		} );
+	const auto executable = []( const std::string& path ) {
+		return FileInfo( path ).isRegularFile();
+	};
+#elif defined( EE_PLATFORM_POSIX )
+	const auto executable = []( const std::string& path ) {
+		return FileInfo( path ).isRegularFile() && access( path.c_str(), X_OK ) == 0;
+	};
+#else
+	const auto executable = []( const std::string& ) { return false; };
+#endif
+	if ( FileSystem::isAbsoluteLocalPath( name ) ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+		if ( !hasExtension || name.find( ':', 2 ) != std::string::npos )
+			return {};
+#endif
+		return executable( name ) ? name : std::string{};
+	}
+	if ( name.find_first_of( EE_PLATFORM == EE_PLATFORM_WIN ? "/\\:" : "/\\" ) !=
+		 std::string::npos )
+		return {};
+	std::string result;
+	std::string candidate;
+	const auto search = [&]( std::string_view directory ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+		if ( directory.size() >= 2 && directory.front() == '"' && directory.back() == '"' )
+			directory = directory.substr( 1, directory.size() - 2 );
+#endif
+		if ( !FileSystem::isAbsoluteLocalPath( directory ) )
+			return true;
+		candidate.assign( directory );
+		FileSystem::dirAddSlashAtEnd( candidate );
+		candidate += name;
+#if EE_PLATFORM == EE_PLATFORM_WIN
+		if ( !hasExtension ) {
+			const auto baseSize = candidate.size();
+			for ( const auto& suffix : extensions ) {
+				candidate.resize( baseSize );
+				candidate += suffix;
+				if ( executable( candidate ) ) {
+					result = std::move( candidate );
+					return false;
+				}
+			}
+			return true;
+		}
+#endif
+		if ( !executable( candidate ) )
+			return true;
+		result = std::move( candidate );
+		return false;
+	};
+	String::splitCb( search, Sys::getEnv( "PATH" ), std::string( 1, PATH_SEP_CHAR ), "", "" );
+	for ( const auto& path : customSearchPaths ) {
+		if ( !result.empty() || !search( path ) )
+			break;
+	}
+	return result;
+}
+
+} // namespace
+
 std::string Sys::which( const std::string& exeName,
-						const std::vector<std::string>& customSearchPaths ) {
+						const std::vector<std::string>& customSearchPaths, bool strict ) {
+	if ( strict )
+		return whichStrict( exeName, customSearchPaths );
 	if ( exeName.find_first_of( FileSystem::getOSSlash() ) != std::string::npos &&
 		 FileSystem::fileExists( exeName ) )
 		return exeName;
@@ -1334,15 +1418,17 @@ std::string Sys::which( const std::string& exeName,
 }
 
 std::string Sys::getEnv( const std::string& name ) {
-#if EE_PLATFORM == EE_PLATFORM_WIN && defined( EE_COMPILER_MSVC )
-	wchar_t* envbuf;
-	size_t envsize;
-	_wdupenv_s( &envbuf, &envsize, String( name ).toWideString().c_str() );
-	std::string env;
-	if ( NULL != envbuf )
-		env = String::fromWide( envbuf ).toUtf8();
-	free( envbuf );
-	return env;
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	const auto key = String( name ).toWideString();
+	const DWORD size = GetEnvironmentVariableW( key.c_str(), nullptr, 0 );
+	if ( !size )
+		return {};
+	std::wstring value( size, L'\0' );
+	const DWORD length = GetEnvironmentVariableW( key.c_str(), value.data(), size );
+	if ( length >= size )
+		return {};
+	value.resize( length );
+	return String( value ).toUtf8();
 #else
 	char* env = ::getenv( name.c_str() );
 	return NULL == env ? std::string() : std::string( env );
@@ -1351,11 +1437,93 @@ std::string Sys::getEnv( const std::string& name ) {
 
 bool Sys::setEnv( const char* name, const char* value ) {
 #if EE_PLATFORM == EE_PLATFORM_WIN
-	return 0 == _putenv_s( name, value );
+	return 0 == _wputenv_s( String( name ).toWideString().c_str(),
+							String( value ).toWideString().c_str() );
 #else
 	return 0 == setenv( name, value, 1 );
 #endif
 }
+
+bool Sys::unsetEnv( const char* name ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	return setEnv( name, "" );
+#else
+	return unsetenv( name ) == 0;
+#endif
+}
+
+#if EE_PLATFORM == EE_PLATFORM_WIN
+namespace {
+
+template <typename Callback> void readWindowsEnvironment( Callback callback ) {
+	auto* inherited = GetEnvironmentStringsW();
+	if ( !inherited )
+		return;
+	const ScopedOp freeEnvironment( nullptr,
+									[inherited] { FreeEnvironmentStringsW( inherited ); } );
+	for ( const wchar_t* entry = inherited; *entry; ) {
+		const std::wstring_view pair( entry );
+		entry += pair.size() + 1;
+		const auto separator = pair.find( L'=', 1 ); // Keep drive-directory entries (=C:).
+		if ( separator != std::wstring_view::npos )
+			callback( pair.substr( 0, separator ), pair.substr( separator + 1 ) );
+	}
+}
+
+} // namespace
+
+std::wstring
+Sys::Windows::environment( const std::unordered_map<std::string, std::string>& overrides,
+						   bool inherit, std::span<const std::string_view> removed ) {
+	const auto compare = []( const std::wstring& left, const std::wstring& right ) {
+		return CompareStringOrdinal( left.c_str(), -1, right.c_str(), -1, TRUE ) == CSTR_LESS_THAN;
+	};
+	std::map<std::wstring, std::wstring, decltype( compare )> environment( compare );
+	if ( inherit )
+		readWindowsEnvironment(
+			[&]( auto key, auto value ) { environment.emplace( key, value ); } );
+	for ( const auto key : removed )
+		environment.erase( String( key ).toWideString() );
+	for ( const auto& [key, value] : overrides )
+		environment[String( key ).toWideString()] = String( value ).toWideString();
+	std::wstring block;
+	for ( const auto& [key, value] : environment ) {
+		block.append( key );
+		block.push_back( L'=' );
+		block.append( value );
+		block.push_back( L'\0' );
+	}
+	if ( block.empty() )
+		block.push_back( L'\0' );
+	block.push_back( L'\0' );
+	return block;
+}
+
+const Sys::Windows::Identity& Sys::Windows::identity() {
+	static const auto identity = [] {
+		Identity result;
+		HANDLE token;
+		if ( !OpenProcessToken( GetCurrentProcess(), TOKEN_QUERY, &token ) )
+			return result;
+		alignas( TOKEN_USER ) std::array<BYTE, sizeof( TOKEN_USER ) + SECURITY_MAX_SID_SIZE> data;
+		TOKEN_ELEVATION elevation{};
+		DWORD size = 0;
+		const bool queried =
+			GetTokenInformation( token, TokenUser, data.data(), data.size(), &size ) &&
+			GetTokenInformation( token, TokenElevation, &elevation, sizeof( elevation ), &size );
+		CloseHandle( token );
+		LPWSTR sid = nullptr;
+		if ( queried && ConvertSidToStringSidW(
+							reinterpret_cast<TOKEN_USER*>( data.data() )->User.Sid, &sid ) ) {
+			const ScopedOp freeSid( nullptr, [sid] { LocalFree( sid ); } );
+			result.sid = String( sid ).toUtf8();
+			result.elevated = elevation.TokenIsElevated != 0;
+		}
+		return result;
+	}();
+	return identity;
+}
+#endif
 
 std::vector<std::string> Sys::getEnvSplit( const std::string& name ) {
 	return String::split( getEnv( name.c_str() ), PATH_SEP_CHAR );
@@ -1509,7 +1677,16 @@ bool Sys::isMobile() {
 }
 
 std::unordered_map<std::string, std::string> Sys::getEnvironmentVariables() {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	std::unordered_map<std::string, std::string> environment;
+	readWindowsEnvironment( [&]( std::wstring_view key, std::wstring_view value ) {
+		environment.emplace( String( std::wstring( key ) ).toUtf8(),
+							 String( std::wstring( value ) ).toUtf8() );
+	} );
+	return environment;
+#else
 	return _getEnvironmentVariables();
+#endif
 }
 
 std::string Sys::getProcessFilePath() {
@@ -1808,6 +1985,27 @@ Sys::ProcessInfo Sys::getProcessInfo( ProcessID pid, bool arguments ) {
 	(void)arguments;
 #endif
 	return info;
+}
+
+std::string Sys::getProcessWorkingDirectory( ProcessID pid ) {
+	if ( pid == 0 || pid > INT_MAX )
+		return {};
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_ANDROID
+	char path[PATH_MAX];
+	const auto link = "/proc/" + std::to_string( pid ) + "/cwd";
+	const auto size = readlink( link.c_str(), path, sizeof( path ) );
+	if ( size > 0 && static_cast<size_t>( size ) < sizeof( path ) )
+		return { path, static_cast<size_t>( size ) };
+#elif EE_PLATFORM == EE_PLATFORM_MACOS
+	struct proc_vnodepathinfo info{};
+	if ( proc_pidinfo( static_cast<int>( pid ), PROC_PIDVNODEPATHINFO, 0, &info, sizeof( info ) ) ==
+		 sizeof( info ) )
+		return info.pvi_cdir.vip_path;
+#else
+	if ( pid == getProcessID() )
+		return FileSystem::getCurrentWorkingDirectory();
+#endif
+	return {};
 }
 
 Int64 Sys::getProcessCreationTime( ProcessID pid ) {

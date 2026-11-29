@@ -126,6 +126,8 @@ struct TerminalSessionOptions {
 	bool graphemeClustering{ true };
 	/** Effective UI scale of the host scene, or zero when the session has no UI. */
 	Float hostUIScale{ 0.f };
+	/** TerminalDisplay gives each PTY a fresh OSC 7577 token and accepts its reports. */
+	bool programResume{ false };
 };
 
 /**
@@ -169,11 +171,13 @@ class EE_ETERM_API TerminalSession final : public std::enable_shared_from_this<T
 													size_t historySize,
 													TerminalColorPalette palette = {} );
 
-	/** Initial policy is applied before the worker can parse any child output. */
-	static std::shared_ptr<TerminalSession> create( PtyPtr&& pty, ProcPtr&& process,
-													size_t historySize,
-													TerminalColorPalette palette,
-													TerminalSessionOptions options );
+	/**
+	 * Initial policy is applied before the worker can parse any child output.
+	 * @param programResumeToken OSC 7577 token given to the child. Empty ignores its reports.
+	 */
+	static std::shared_ptr<TerminalSession>
+	create( PtyPtr&& pty, ProcPtr&& process, size_t historySize, TerminalColorPalette palette,
+			TerminalSessionOptions options, std::string programResumeToken = {} );
 
 	~TerminalSession();
 
@@ -218,10 +222,13 @@ class EE_ETERM_API TerminalSession final : public std::enable_shared_from_this<T
 	void setPromptEventsEnabled( bool enabled );
 	void reset();
 	void terminate();
-	void restart( PtyPtr&& pty, ProcPtr&& process );
+	void restart( PtyPtr&& pty, ProcPtr&& process, std::string programResumeToken = {} );
 	void shutdown();
 
 	std::shared_ptr<const TerminalSnapshot> snapshot() const;
+
+	std::shared_ptr<const ProgramResumeRecord> programResume() const;
+
 	std::vector<Event> drainEvents();
 	std::vector<TerminalGraphicsUpdate> drainGraphicsUpdates();
 	void requestGraphicsResync();
@@ -305,6 +312,7 @@ class EE_ETERM_API TerminalSession final : public std::enable_shared_from_this<T
 	struct RestartCommand {
 		PtyPtr pty;
 		ProcPtr process;
+		std::string resumeToken;
 	};
 	struct SelectionRequestCommand {
 		std::shared_ptr<SelectionResponse> response;
@@ -338,7 +346,8 @@ class EE_ETERM_API TerminalSession final : public std::enable_shared_from_this<T
 		GraphemeClusteringCommand, HostUIScaleCommand>;
 
 	TerminalSession( PtyPtr&& pty, ProcPtr&& process, size_t historySize,
-					 TerminalColorPalette palette, TerminalSessionOptions options );
+					 TerminalColorPalette palette, TerminalSessionOptions options,
+					 std::string programResumeToken );
 
 	void start();
 	bool enqueue( Command&& command );
@@ -351,7 +360,8 @@ class EE_ETERM_API TerminalSession final : public std::enable_shared_from_this<T
 	void wakeWorker();
 	void processCommand( Command&& command );
 	void enqueueEvent( Event event, bool coalescable );
-	void publishSnapshot( std::shared_ptr<const TerminalSnapshot> snapshot );
+	void publishSnapshot( std::shared_ptr<const TerminalSnapshot> snapshot,
+						  std::shared_ptr<const ProgramResumeRecord> resume );
 	std::shared_ptr<WorkerDisplay> mWorkerDisplay;
 	std::unique_ptr<TerminalEmulator> mEmulator;
 	std::thread mWorker;
@@ -381,6 +391,7 @@ class EE_ETERM_API TerminalSession final : public std::enable_shared_from_this<T
 	bool mPtyHungUp{ false };
 	std::atomic<Uint64> mNextScrollCommand{ 0 };
 	std::atomic<Uint64> mLatestSearchRequest{ 0 };
+	std::shared_ptr<const ProgramResumeRecord> mPublishedProgramResume;
 };
 
 }} // namespace eterm::Terminal

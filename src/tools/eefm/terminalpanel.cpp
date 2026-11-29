@@ -5,6 +5,7 @@
 #include <eepp/graphics/fontfamily.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/process.hpp>
+#include <eepp/system/sys.hpp>
 #include <eterm/ui/uiterminal.hpp>
 
 #if EE_PLATFORM == EE_PLATFORM_WIN
@@ -18,7 +19,6 @@
 
 #include <tlhelp32.h>
 #elif EE_PLATFORM == EE_PLATFORM_MACOS
-#include <libproc.h>
 #include <sys/sysctl.h>
 #include <sys/types.h>
 #elif EE_PLATFORM == EE_PLATFORM_BSD
@@ -82,20 +82,12 @@ ShellState shellState( int pid ) {
 				state.busy = tpgid > 0 && tpgid != pgrp;
 		}
 	}
-	char buffer[PATH_MAX];
-	ssize_t length = readlink( ( "/proc/" + std::to_string( pid ) + "/cwd" ).c_str(), buffer,
-							   sizeof( buffer ) - 1 );
-	if ( length > 0 )
-		state.directory.assign( buffer, length );
 #elif EE_PLATFORM == EE_PLATFORM_MACOS
 	struct kinfo_proc info {};
 	size_t size = sizeof( info );
 	int mib[] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
 	if ( sysctl( mib, 4, &info, &size, nullptr, 0 ) == 0 && size > 0 )
 		state.busy = info.kp_eproc.e_tpgid > 0 && info.kp_eproc.e_tpgid != info.kp_eproc.e_pgid;
-	struct proc_vnodepathinfo vnode {};
-	if ( proc_pidinfo( pid, PROC_PIDVNODEPATHINFO, 0, &vnode, sizeof( vnode ) ) == sizeof( vnode ) )
-		state.directory = vnode.pvi_cdir.vip_path;
 #elif EE_PLATFORM == EE_PLATFORM_BSD && defined( __FreeBSD__ )
 	struct kinfo_proc info {};
 	size_t size = sizeof( info );
@@ -114,6 +106,7 @@ ShellState shellState( int pid ) {
 		CloseHandle( snapshot );
 	}
 #endif
+	state.directory = Sys::getProcessWorkingDirectory( pid );
 	return state;
 }
 

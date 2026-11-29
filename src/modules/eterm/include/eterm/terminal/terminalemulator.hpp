@@ -47,6 +47,7 @@
 #include <eterm/terminal/iterminaldisplay.hpp>
 #include <eterm/terminal/kittygraphicsprotocol.hpp>
 #include <eterm/terminal/kittykeyboardprotocol.hpp>
+#include <eterm/terminal/programresume.hpp>
 #include <eterm/terminal/programstatus.hpp>
 #include <eterm/terminal/terminalsearch.hpp>
 #include <eterm/terminal/terminaltypes.hpp>
@@ -366,6 +367,12 @@ class EE_ETERM_API TerminalEmulator final {
 	}
 
 	const ProgramStatusTracker& getProgramStatus() const { return mProgramStatus; }
+
+	void setProgramResumeToken( std::string token );
+
+	std::shared_ptr<const ProgramResumeRecord> getProgramResume() const {
+		return mProgramResume && !hasExited() ? mProgramResume->record() : nullptr;
+	}
 
 	/** OSC 9;4 cannot tell when its program exits, so it expires unless it is refreshed. */
 	void setLegacyProgressTimeout( Time timeout ) { mLegacyProgressTimeout = timeout; }
@@ -690,6 +697,8 @@ class EE_ETERM_API TerminalEmulator final {
 	void reportColorScheme();
 
 	void trimMemory();
+
+	std::unique_ptr<ProgramResume> mProgramResume;
 
 	TerminalEmulator( PtyPtr&& pty, ProcPtr&& process,
 					  const std::shared_ptr<ITerminalDisplay>& display,

@@ -11,6 +11,7 @@
 #include <eepp/ui/uicodeeditor.hpp>
 #include <eepp/window/window.hpp>
 
+#include <eterm/terminal/programresume.hpp>
 #include <eterm/terminal/programstatusalerts.hpp>
 #include <eterm/ui/terminalpreferences.hpp>
 #include <eterm/ui/uiterminal.hpp>
@@ -285,6 +286,7 @@ struct TerminalConfig : eterm::UI::TerminalPreferences {
 	bool exclusiveMode{ false };
 	bool inheritWorkingDirectory{ true };
 	bool useFrameBuffer{ false };
+	ProgramResumePreferences programResume;
 	ProgramStatusPreferences programStatus;
 };
 
@@ -374,13 +376,14 @@ class AppConfig {
 
 	void loadDocuments( UICodeEditorSplitter* editorSplitter, nlohmann::json j,
 						UITabWidget* curTabWidget, ecode::App* app,
-						const std::vector<SessionSnapshotFile>& sessionSnapshotFiles );
+						const std::vector<SessionSnapshotFile>& sessionSnapshotFiles,
+						nlohmann::json& programRecords );
 
 	void editorLoadedCounter( ecode::App* app );
 
 	void loadFileAssociations( const std::string& projectFolder );
 
-	nlohmann::json saveNode( Node* node );
+	nlohmann::json saveNode( Node* node, nlohmann::json* programRecords );
 
 	Mutex tabWidgetTypesMutex;
 	std::unordered_map<std::string, TabWidgetCbs> tabWidgetTypes;

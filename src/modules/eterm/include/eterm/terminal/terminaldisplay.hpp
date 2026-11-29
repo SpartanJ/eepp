@@ -396,6 +396,8 @@ class EE_ETERM_API TerminalDisplay {
 
 	const std::unordered_map<std::string, std::string>& getEnv() { return mEnv; }
 
+	bool isProgramResumeEnabled() const { return mProgramResumeEnabled; }
+
 	const std::string& getWorkingDir() const { return mWorkingDir; }
 
 	/** Last validated local OSC 7 path, or empty if the origin is unknown/remote. */
@@ -568,6 +570,8 @@ class EE_ETERM_API TerminalDisplay {
 	void drawBg( bool toFBO = false );
 
 	void sanitizeInput( std::string& input );
+
+	bool mProgramResumeEnabled{ false };
 };
 
 }} // namespace eterm::Terminal

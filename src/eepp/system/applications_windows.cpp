@@ -18,6 +18,7 @@
 #include <eepp/core/small_vector.hpp>
 #include <eepp/core/string.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/scopedop.hpp>
 
 #include <windows.h>
 
@@ -52,7 +53,7 @@ struct TaskMemory {
 using ItemIdList = std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, TaskMemory>;
 
 std::string takeString( PWSTR text ) {
-	std::unique_ptr<wchar_t, TaskMemory> owned( text );
+	const ScopedOp freeText( nullptr, [text] { CoTaskMemFree( text ); } );
 	return text ? String( text ).toUtf8() : std::string{};
 }
 

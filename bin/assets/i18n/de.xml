@@ -960,6 +960,10 @@ in der Baumansicht und in Öffen-/Schließdialogen aktivieren.</string>
 	<string name="grapheme_clustering">Graphem-Cluster</string>
 	<string name="grapheme_clustering_desc">Emoji-Sequenzen, Flaggen und kombinierende Zeichen zu einzelnen Zeichen zusammenfassen (DEC-Modus 2027).</string>
 	<string name="inherit_working_directory">Arbeitsverzeichnis übernehmen</string>
+	<string name="recover_trusted_programs">Vertrauenswürdige Programme fortsetzen</string>
+	<string name="recover_trusted_programs_desc">Lokale Programme fortsetzen, deren Programmdatei und Argumente einer integrierten Regel entsprechen.</string>
+	<string name="recover_other_programs">Fortsetzen anderer Programme erlauben</string>
+	<string name="recover_other_programs_desc">Jedes lokale Programm darf einen Befehl registrieren, der beim Wiederherstellen seines Terminals ausgeführt wird.</string>
 	<string name="inherit_working_directory_desc">Neue Tabs und Teilungen im gemeldeten lokalen Verzeichnis des ursprünglichen Terminals starten.</string>
 	<string name="allow_osc52_clipboard_write">Programmen das Schreiben in die Zwischenablage erlauben (OSC 52)</string>
 	<string name="allow_osc52_clipboard_write_desc">Terminalprogramme, einschließlich Programmen über SSH, dürfen die lokale Zwischenablage ändern.</string>

@@ -21,10 +21,13 @@
 //  DEALINGS IN THE SOFTWARE.
 
 #include "shellintegration.hpp"
+#include <eepp/core/small_vector.hpp>
+#include <eepp/system/process.hpp>
+#include <eepp/system/sys.hpp>
+#include <eterm/terminal/programresume.hpp>
 
 #ifndef _WIN32
 #include <eepp/system/log.hpp>
-#include <eepp/system/sys.hpp>
 #include <eepp/version.hpp>
 #include <eterm/system/process.hpp>
 #include <poll.h>
@@ -147,6 +150,7 @@ static bool prepareProcessLaunch( const std::string& program, const std::vector<
 	launch.workingDirectory = workingDirectory.empty() ? pw->pw_dir : workingDirectory;
 
 	auto environment = Sys::getEnvironmentVariables();
+	Terminal::ProgramResume::clearLaunch( environment );
 	environment.erase( "COLUMNS" );
 	environment.erase( "LINES" );
 	environment.erase( "TERMCAP" );
@@ -161,6 +165,9 @@ static bool prepareProcessLaunch( const std::string& program, const std::vector<
 	environment["COLORTERM"] = "24bit";
 	for ( const auto& entry : env )
 		environment[entry.first] = entry.second;
+	if ( const auto token = environment.find( "OSC7577_TOKEN" );
+		 token != environment.end() && token->second.empty() )
+		environment.erase( token );
 
 	launch.shellArguments = ShellIntegration::prepare( launch.executable, args, environment );
 	const auto& arguments = launch.shellArguments.empty() ? args : launch.shellArguments;
@@ -259,7 +266,6 @@ Process::createWithPseudoTerminal( const std::string& program, const std::vector
 #include <eterm/system/pipe.hpp>
 #include <eterm/system/process.hpp>
 #include <eterm/terminal/windowserrors.hpp>
-#include <iomanip>
 #include <sstream>
 #define NTDDI_VERSION NTDDI_WIN10_RS5
 #ifdef _WIN32_WINDOWS
@@ -277,38 +283,9 @@ Process::createWithPseudoTerminal( const std::string& program, const std::vector
 #include <windows.h>
 
 using namespace EE;
+using namespace EE::System;
 
 namespace eterm { namespace System {
-
-static std::wstring stringToWideString( const std::string& str ) {
-	if ( str.empty() )
-		return std::wstring();
-	int size_needed = MultiByteToWideChar( CP_UTF8, 0, &str[0], (int)str.size(), NULL, 0 );
-	std::wstring wstrTo( size_needed, 0 );
-	MultiByteToWideChar( CP_UTF8, 0, &str[0], (int)str.size(), &wstrTo[0], size_needed );
-	return wstrTo;
-}
-
-// Quote one argv element using Windows' backslash-before-quote rules. Unlike std::quoted,
-// backslashes are escaped only before a quote or the closing delimiter.
-static void appendQuotedArgument( std::ostream& output, const std::string& argument ) {
-	output << " \"";
-	size_t backslashes = 0;
-	for ( char character : argument ) {
-		if ( character == '\\' ) {
-			++backslashes;
-			continue;
-		}
-		const size_t count = character == '"' ? backslashes * 2 + 1 : backslashes;
-		for ( size_t i = 0; i < count; ++i )
-			output << '\\';
-		output << character;
-		backslashes = 0;
-	}
-	for ( size_t i = 0; i < backslashes * 2; ++i )
-		output << '\\';
-	output << '"';
-}
 
 #define HANDLE_WIN_ERR( err ) HRESULT_FROM_WIN32( err ), PrintWinApiError( err )
 
@@ -421,16 +398,16 @@ std::unique_ptr<Process> Process::createWithPipe( const std::string& program,
 	siStartInfo.dwFlags |= STARTF_USESTDHANDLES;
 
 	std::ostringstream oss;
-	oss << std::quoted( program );
+	oss << '"' << program << '"';
 	for ( auto& arg : args ) {
 		oss << ' ' << arg;
 	}
-	std::wstring commandLine = stringToWideString( oss.str() );
+	std::wstring commandLine = String( oss.str() ).toWideString();
 
 	std::vector<wchar_t> cmdLineMutable( commandLine.begin(), commandLine.end() );
 	cmdLineMutable.push_back( 0 );
 
-	std::wstring workingDir = stringToWideString( workingDirectory );
+	std::wstring workingDir = String( workingDirectory ).toWideString();
 
 	if ( CreateProcessW( NULL, (LPWSTR)cmdLineMutable.data(), NULL, NULL, TRUE, 0, NULL,
 						 workingDir.empty() ? NULL : workingDir.c_str(), &siStartInfo,
@@ -456,15 +433,6 @@ Process::createWithPseudoTerminal( const std::string& program, const std::vector
 								   const std::string& workingDirectory,
 								   Terminal::PseudoTerminal& pseudoTerminal,
 								   const std::unordered_map<std::string, std::string>& env ) {
-	SetEnvironmentVariableA( "WSLENV", "TERM/u" );
-	SetEnvironmentVariableA( "TERM", "xterm-256color" );
-	SetEnvironmentVariableA( "COLORTERM", "24bit" );
-	SetEnvironmentVariableA( "TERM_PROGRAM", "eterm" );
-	SetEnvironmentVariableA( "TERM_PROGRAM_VERSION", EE::Version::getVersionName( false ).c_str() );
-
-	for ( const auto& e : env )
-		SetEnvironmentVariableA( e.first.c_str(), e.second.c_str() );
-
 	HRESULT hr{ E_UNEXPECTED };
 
 	AutoHandle hProcess{};
@@ -480,18 +448,34 @@ Process::createWithPseudoTerminal( const std::string& program, const std::vector
 	PROCESS_INFORMATION piClient{};
 
 	auto shellEnvironment = env;
+	shellEnvironment.try_emplace( "WSLENV", "TERM/u" );
+	shellEnvironment.try_emplace( "TERM", "xterm-256color" );
+	shellEnvironment.try_emplace( "COLORTERM", "24bit" );
+	shellEnvironment.try_emplace( "TERM_PROGRAM", "eterm" );
+	shellEnvironment.try_emplace( "TERM_PROGRAM_VERSION", Version::getVersionName( false ) );
 	const auto shellArguments = ShellIntegration::prepare( program, args, shellEnvironment );
-	std::ostringstream oss;
-	oss << std::quoted( program );
+	if ( const auto token = shellEnvironment.find( "OSC7577_TOKEN" );
+		 token != shellEnvironment.end() && token->second.empty() )
+		shellEnvironment.erase( token );
+	constexpr std::string_view removed[]{ "ETERM_PROGRAM_RESUME", "ETERM_PROGRAM_RESUME_HELPER",
+										  "ETERM_PROGRAM_RESUME_PARENT", "OSC7577_TOKEN" };
+	auto environment = Sys::Windows::environment( shellEnvironment, true, removed );
+	std::wstring commandLine;
 	if ( shellArguments.empty() ) {
+		std::ostringstream oss;
+		oss << '"' << program << '"';
 		for ( const auto& argument : args )
 			oss << ' ' << argument;
+		commandLine = String( oss.str() ).toWideString();
 	} else {
+		SmallVector<std::string_view, 8> argv;
+		argv.emplace_back( program );
 		for ( const auto& argument : shellArguments )
-			appendQuotedArgument( oss, argument );
+			argv.emplace_back( argument );
+		commandLine =
+			EE::System::Process::Windows::commandLine( std::span( argv.data(), argv.size() ) );
 	}
-	std::wstring commandLine = stringToWideString( oss.str() );
-	std::wstring workingDir = stringToWideString( workingDirectory );
+	auto workingDir = String( workingDirectory ).toWideString();
 
 	SIZE_T bytesRequired = 0;
 	InitializeProcThreadAttributeList( NULL, 1, 0, &bytesRequired );
@@ -522,8 +506,7 @@ Process::createWithPseudoTerminal( const std::string& program, const std::vector
 			 NULL,				 // Process handle not inheritable
 			 NULL,				 // Thread handle not inheritable
 			 FALSE,				 // Inherit handles
-			 EXTENDED_STARTUPINFO_PRESENT,					 // Creation flags
-			 NULL,											 // Use parent's environment block
+			 EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, environment.data(),
 			 workingDir.empty() ? NULL : workingDir.c_str(), // Use parent's starting directory
 			 &startupInfo.StartupInfo,						 // Pointer to STARTUPINFO
 			 &piClient )									 // Pointer to PROCESS_INFORMATION

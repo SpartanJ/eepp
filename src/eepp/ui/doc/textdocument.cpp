@@ -1403,7 +1403,7 @@ const std::array<Uint8, 16>& TextDocument::getHash() const {
 }
 
 std::string TextDocument::getHashHexString() const {
-	return MD5::Result{ mHash }.toHexString();
+	return MD5::hexDigest( mHash );
 }
 
 String TextDocument::getText( const TextRange& range ) const {

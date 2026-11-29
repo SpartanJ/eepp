@@ -7,11 +7,23 @@
 #include <eepp/system/monotonicclock.hpp>
 #include <eepp/system/time.hpp>
 
+#if EE_PLATFORM == EE_PLATFORM_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+// utest uses the native performance-counter declarations when windows.h is already included.
+// clang-format off
+#include <windows.h>
+#include <shellapi.h>
+// clang-format on
+#endif
+
 #include "utest.hpp"
 #include "vfs_test_utils.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <cstdlib>
+#include <eepp/core/string.hpp>
 #include <eepp/system/process.hpp>
 #include <eepp/system/sys.hpp>
 #include <optional>
@@ -27,6 +39,21 @@ using namespace EE::System;
 
 using namespace vfstest;
 using EE::System::Process;
+
+#if EE_PLATFORM == EE_PLATFORM_WIN
+UTEST( Process, windowsCommandLinePreservesLiteralArguments ) {
+	constexpr std::string_view argv[]{
+		"C:\\Program Files\\example.exe", "", "/D", "a path\\", "quote\\\\\" here", "caf\xC3\xA9" };
+	const auto line = Process::Windows::commandLine( argv );
+	int count = 0;
+	auto native = CommandLineToArgvW( line.c_str(), &count );
+	ASSERT_TRUE( native != nullptr );
+	EXPECT_EQ( count, static_cast<int>( std::size( argv ) ) );
+	for ( int i = 0; i < count && i < static_cast<int>( std::size( argv ) ); ++i )
+		EXPECT_TRUE( EE::String( native[i] ).toUtf8() == argv[i] );
+	LocalFree( native );
+}
+#endif
 
 UTEST( Process, foregroundReturnsExitCodeAndRestoresHandlers ) {
 #if EE_PLATFORM == EE_PLATFORM_WIN

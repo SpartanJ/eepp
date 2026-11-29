@@ -6,6 +6,9 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+#if EE_PLATFORM == EE_PLATFORM_WIN
+#include <span>
+#endif
 
 namespace EE { namespace System {
 
@@ -138,9 +141,14 @@ class EE_API Sys {
 	static std::vector<std::string> getLogicalDrives();
 
 	/** Finds the location of a binary / executable file.
+	 *  @param strict Accept only a fully qualified local path or a bare name, and search only
+	 *  absolute directories, never the working directory. Candidates must be regular files
+	 *  (executable on POSIX); on Windows they must carry a PATHEXT extension, tried in PATHEXT
+	 *  order for bare names.
 	 *  @return The executable file path, or an empty string if not found. */
 	static std::string which( const std::string& exeName,
-							  const std::vector<std::string>& customSearchPaths = {} );
+							  const std::vector<std::string>& customSearchPaths = {},
+							  bool strict = false );
 
 	/** @return An environment variable */
 	static std::string getEnv( const std::string& name );
@@ -149,6 +157,30 @@ class EE_API Sys {
 	 * @return True if the environment was updated successfully.
 	 */
 	static bool setEnv( const char* name, const char* value );
+
+	/** Remove an environment variable from the current process. */
+	static bool unsetEnv( const char* name );
+
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	/** Windows-only services. */
+	class EE_API Windows {
+	  public:
+		struct Identity {
+			std::string sid;
+			bool elevated{ true };
+		};
+
+		/** Build a double-NUL-terminated UTF-16 child environment block. Overrides and
+		 * removals are case-insensitive, and an override takes precedence over a removal.
+		 */
+		static std::wstring
+		environment( const std::unordered_map<std::string, std::string>& overrides,
+					 bool inherit = true, std::span<const std::string_view> removed = {} );
+
+		/** The process account SID and elevation. The SID is empty if unavailable. */
+		static const Identity& identity();
+	};
+#endif
 
 	/** Fill caller-owned storage using the OS cryptographic random source. Returns false for
 	 * invalid storage, an unavailable source, or unsupported platforms. Zero bytes succeeds.
@@ -192,6 +224,9 @@ class EE_API Sys {
 	/** Inspect one process without polling. Arguments are bounded to 64 KiB and are read only
 	 * when requested; environment variables are not returned. */
 	static ProcessInfo getProcessInfo( ProcessID pid, bool includeArguments = false );
+
+	/** Inspect the working directory of a process. Returns empty if unavailable. */
+	static std::string getProcessWorkingDirectory( ProcessID pid );
 
 	/** @returns The unix timestamp of the process creation time */
 	static Int64 getProcessCreationTime( ProcessID pid );

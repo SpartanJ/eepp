@@ -5597,6 +5597,8 @@ static bool resolveFileArgument( std::string& path ) {
 using namespace ecode;
 
 EE_MAIN_FUNC int main( int argc, char* argv[] ) {
+	if ( const auto result = eterm::Terminal::ProgramResume::dispatch( argc, argv ) )
+		return *result;
 	args::ArgumentParser parser(
 		"ecode", "Environment: set ECODE_CONFIG_PATH to use another configuration directory. "
 				 "--profile takes precedence." );

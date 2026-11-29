@@ -121,6 +121,26 @@ subprocess_create_ex(const char *const command_line[], int options,
                      const char *working_directory,
                      struct subprocess_s *const out_process);
 
+#if defined(_WIN32)
+/// @brief Create a process from native Windows strings.
+/// @param command_line A mutable, already quoted UTF-16 command line, as
+/// CreateProcessW expects it.
+/// @param application An optional UTF-16 path of the executable to run.
+/// @param environment An optional UTF-16 environment block (double NUL
+/// terminated), or NULL to inherit the parent environment.
+/// @param working_directory An optional UTF-16 working directory.
+/// @return On success zero is returned.
+///
+/// eepp supplies native strings so ConPTY, desktop launching and subprocesses
+/// share command-line quoting and environment construction.
+/// subprocess_create_ex is implemented on top of this function.
+subprocess_weak int
+subprocess_create_native(wchar_t *command_line, int options,
+                         const wchar_t *application, wchar_t *environment,
+                         const wchar_t *working_directory,
+                         struct subprocess_s *const out_process);
+#endif
+
 /// @brief Get the standard input file for a process.
 /// @param process The process to query.
 /// @return The file for standard input of the process.
@@ -607,10 +627,11 @@ void subprocess_set_async(struct subprocess_s *const out_process) {
 }
 #endif
 
-int subprocess_create_ex(const char *const commandLine[], int options,
-                         const char *const environment[],
-                         const char* working_directory,
-                         struct subprocess_s *const out_process) {
+#if defined(_WIN32)
+int subprocess_create_native(wchar_t *commandLine, int options,
+                             const wchar_t *application, wchar_t *environment,
+                             const wchar_t *working_directory,
+                             struct subprocess_s *const out_process) {
   if ((options & subprocess_option_inherit_stdio) &&
       (options & (subprocess_option_enable_async |
                   subprocess_option_combined_stdout_stderr))) {
@@ -619,13 +640,8 @@ int subprocess_create_ex(const char *const commandLine[], int options,
   out_process->stdin_file = SUBPROCESS_NULL;
   out_process->stdout_file = SUBPROCESS_NULL;
   out_process->stderr_file = SUBPROCESS_NULL;
-#if defined(_WIN32)
   int fd;
   void *rd, *wr;
-  char *commandLineCombined;
-  subprocess_size_t len;
-  int i, j;
-  int need_quoting;
   unsigned long flags = CREATE_UNICODE_ENVIRONMENT;
   const unsigned long startFUseStdHandles = 0x00000100;
   const unsigned long handleFlagInherit = 0x00000001;
@@ -633,7 +649,6 @@ int subprocess_create_ex(const char *const commandLine[], int options,
   struct subprocess_subprocess_information_s processInfo;
   struct subprocess_security_attributes_s saAttr = {sizeof(saAttr),
                                                     SUBPROCESS_NULL, 1};
-  wchar_t *used_environment = SUBPROCESS_NULL;
   STARTUPINFOW startInfo = { 0,
                                                 SUBPROCESS_NULL,
                                                 SUBPROCESS_NULL,
@@ -662,67 +677,6 @@ int subprocess_create_ex(const char *const commandLine[], int options,
   if (!(options & subprocess_option_inherit_stdio) &&
       subprocess_option_no_window == (options & subprocess_option_no_window)) {
     flags |= createNoWindow;
-  }
-
-  if (subprocess_option_inherit_environment !=
-      (options & subprocess_option_inherit_environment)) {
-    if (SUBPROCESS_NULL == environment) {
-      used_environment = SUBPROCESS_NULL;
-    } else {
-		if ( environment[0] == NULL ) {
-			used_environment = SUBPROCESS_NULL;
-		} else {
-			size_t total_wchars_for_env = 0;
-			for ( i = 0; environment[i] != NULL; i++ ) {
-				int wchars_for_str = MultiByteToWideChar( CP_UTF8, 0, environment[i], -1, NULL, 0 );
-				if ( wchars_for_str == 0 ) {
-					if ( environment[i][0] != '\0' )
-						return -1;
-					wchars_for_str = 1;
-				}
-				total_wchars_for_env += wchars_for_str;
-			}
-			total_wchars_for_env += 1;
-
-			used_environment = (wchar_t*)malloc( total_wchars_for_env * sizeof( wchar_t ) );
-			if ( !used_environment )
-				return -1;
-
-			wchar_t* current_env_ptr = used_environment;
-			size_t remaining_wchar_capacity = total_wchars_for_env;
-			for ( i = 0; environment[i] != NULL; i++ ) {
-				int wchars_for_str = MultiByteToWideChar( CP_UTF8, 0, environment[i], -1, NULL, 0 );
-				if ( wchars_for_str == 0 ) {
-					if ( environment[i][0] != '\0' )
-						return -1;
-					wchars_for_str = 1;
-				}
-
-				if ( wchars_for_str > remaining_wchar_capacity ) {
-					return -1;
-				}
-
-				int wchars_written = MultiByteToWideChar(
-					CP_UTF8, 0, environment[i], -1, current_env_ptr, remaining_wchar_capacity );
-				if ( wchars_written == 0 ||
-					 wchars_written != wchars_for_str ) {
-					return -1;
-				}
-				current_env_ptr += wchars_written;
-				remaining_wchar_capacity -= wchars_written;
-			}
-
-			if ( remaining_wchar_capacity > 0 ) {
-				*current_env_ptr = L'\0';
-			} else {
-				return -1;
-			}
-		}
-    }
-  } else {
-    if (SUBPROCESS_NULL != environment) {
-      return -1;
-    }
   }
 
   if (options & subprocess_option_inherit_stdio) {
@@ -829,6 +783,103 @@ int subprocess_create_ex(const char *const commandLine[], int options,
     out_process->hEventError = SUBPROCESS_NULL;
   }
 
+  if (!CreateProcessW(
+          application, commandLine, SUBPROCESS_NULL, SUBPROCESS_NULL, 1,
+          flags, environment, working_directory, &startInfo,
+          SUBPROCESS_PTR_CAST(LPPROCESS_INFORMATION, &processInfo))) {
+    // The child ends of these pipes have not been transferred to a child.
+    if (!(options & subprocess_option_inherit_stdio)) {
+      CloseHandle(startInfo.hStdInput);
+      CloseHandle(startInfo.hStdOutput);
+      if (startInfo.hStdError != startInfo.hStdOutput)
+        CloseHandle(startInfo.hStdError);
+    }
+    return -1;
+  }
+
+  out_process->hProcess = processInfo.hProcess;
+
+  out_process->hStdInput = (options & subprocess_option_inherit_stdio)
+                               ? SUBPROCESS_NULL
+                               : startInfo.hStdInput;
+
+  // We don't need the handle of the primary thread in the called process.
+  CloseHandle(processInfo.hThread);
+
+  if (!(options & subprocess_option_inherit_stdio) &&
+      SUBPROCESS_NULL != startInfo.hStdOutput) {
+    CloseHandle(startInfo.hStdOutput);
+
+    if (startInfo.hStdError != startInfo.hStdOutput) {
+      CloseHandle(startInfo.hStdError);
+    }
+  }
+
+  out_process->alive = 1;
+
+  out_process->options = options;
+
+  return 0;
+}
+#endif
+
+int subprocess_create_ex(const char *const commandLine[], int options,
+                         const char *const environment[],
+                         const char* working_directory,
+                         struct subprocess_s *const out_process) {
+#if defined(_WIN32)
+  char *commandLineCombined;
+  wchar_t *commandLineCombinedW;
+  wchar_t *working_directoryW = SUBPROCESS_NULL;
+  wchar_t *used_environment = SUBPROCESS_NULL;
+  subprocess_size_t len;
+  int i, j;
+  int need_quoting;
+  int result;
+
+  if (subprocess_option_inherit_environment !=
+      (options & subprocess_option_inherit_environment)) {
+    if (SUBPROCESS_NULL != environment && SUBPROCESS_NULL != environment[0]) {
+      size_t total_wchars_for_env = 0;
+      wchar_t *current_env_ptr;
+      size_t remaining_wchar_capacity;
+      for (i = 0; environment[i] != SUBPROCESS_NULL; i++) {
+        int wchars_for_str =
+            MultiByteToWideChar(CP_UTF8, 0, environment[i], -1, SUBPROCESS_NULL, 0);
+        if (wchars_for_str == 0) {
+          if (environment[i][0] != '\0')
+            return -1;
+          wchars_for_str = 1;
+        }
+        total_wchars_for_env += wchars_for_str;
+      }
+      total_wchars_for_env += 1;
+
+      used_environment = SUBPROCESS_CAST(
+          wchar_t *, malloc(total_wchars_for_env * sizeof(wchar_t)));
+      if (!used_environment)
+        return -1;
+
+      current_env_ptr = used_environment;
+      remaining_wchar_capacity = total_wchars_for_env;
+      for (i = 0; environment[i] != SUBPROCESS_NULL; i++) {
+        int wchars_written = MultiByteToWideChar(
+            CP_UTF8, 0, environment[i], -1, current_env_ptr,
+            SUBPROCESS_CAST(int, remaining_wchar_capacity));
+        if (wchars_written == 0 ||
+            SUBPROCESS_CAST(size_t, wchars_written) >= remaining_wchar_capacity) {
+          free(used_environment);
+          return -1;
+        }
+        current_env_ptr += wchars_written;
+        remaining_wchar_capacity -= wchars_written;
+      }
+      *current_env_ptr = L'\0';
+    }
+  } else if (SUBPROCESS_NULL != environment) {
+    return -1;
+  }
+
   // Combine commandLine together into a single string
   len = 0;
   for (i = 0; commandLine[i]; i++) {
@@ -837,7 +888,7 @@ int subprocess_create_ex(const char *const commandLine[], int options,
 
     // Quote the argument if it has a space in it
     if (strpbrk(commandLine[i], "\t\v ") != SUBPROCESS_NULL ||
-        commandLine[i][0] == SUBPROCESS_NULL)
+        commandLine[i][0] == '\0')
       len += 2;
 
     for (j = 0; '\0' != commandLine[i][j]; j++) {
@@ -861,6 +912,7 @@ int subprocess_create_ex(const char *const commandLine[], int options,
   commandLineCombined = SUBPROCESS_CAST(char *, _alloca(len));
 
   if (!commandLineCombined) {
+    free(used_environment);
     return -1;
   }
 
@@ -873,7 +925,7 @@ int subprocess_create_ex(const char *const commandLine[], int options,
     }
 
     need_quoting = strpbrk(commandLine[i], "\t\v ") != SUBPROCESS_NULL ||
-                   commandLine[i][0] == SUBPROCESS_NULL;;
+                   commandLine[i][0] == '\0';
     if (need_quoting) {
       commandLineCombined[len++] = '"';
     }
@@ -902,55 +954,36 @@ int subprocess_create_ex(const char *const commandLine[], int options,
 
   commandLineCombined[len] = '\0';
 
-  wchar_t* commandLineCombinedW = Utf8ToUtf16_C( commandLineCombined );
-  wchar_t* working_directoryW = Utf8ToUtf16_C( working_directory );
+  commandLineCombinedW = Utf8ToUtf16_C(commandLineCombined);
+  if (working_directory)
+    working_directoryW = Utf8ToUtf16_C(working_directory);
 
-  if (!CreateProcessW(
-          SUBPROCESS_NULL,
-          commandLineCombinedW, // command line
-          SUBPROCESS_NULL,     // process security attributes
-          SUBPROCESS_NULL,     // primary thread security attributes
-          1,                   // handles are inherited
-          flags,               // creation flags
-          used_environment,   // used environment
-          working_directoryW,  // set process working directory
-						SUBPROCESS_PTR_CAST( LPSTARTUPINFOW,
-                              &startInfo), // STARTUPINFO pointer
-          SUBPROCESS_PTR_CAST(LPPROCESS_INFORMATION, &processInfo))) {
-	  free( commandLineCombinedW );
-	  free( used_environment );
-	  free( working_directoryW );
+  if (!commandLineCombinedW ||
+      (working_directory && !working_directoryW)) {
+    free(commandLineCombinedW);
+    free(working_directoryW);
+    free(used_environment);
     return -1;
   }
 
-  free( commandLineCombinedW );
-  free( used_environment );
-  free( working_directoryW );
+  result = subprocess_create_native(commandLineCombinedW, options,
+                                    SUBPROCESS_NULL, used_environment,
+                                    working_directoryW, out_process);
 
-  out_process->hProcess = processInfo.hProcess;
+  free(commandLineCombinedW);
+  free(used_environment);
+  free(working_directoryW);
 
-  out_process->hStdInput = (options & subprocess_option_inherit_stdio)
-                               ? SUBPROCESS_NULL
-                               : startInfo.hStdInput;
-
-  // We don't need the handle of the primary thread in the called process.
-  CloseHandle(processInfo.hThread);
-
-  if (!(options & subprocess_option_inherit_stdio) &&
-      SUBPROCESS_NULL != startInfo.hStdOutput) {
-    CloseHandle(startInfo.hStdOutput);
-
-    if (startInfo.hStdError != startInfo.hStdOutput) {
-      CloseHandle(startInfo.hStdError);
-    }
-  }
-
-  out_process->alive = 1;
-
-  out_process->options = options;
-
-  return 0;
+  return result;
 #else
+  if ((options & subprocess_option_inherit_stdio) &&
+      (options & (subprocess_option_enable_async |
+                  subprocess_option_combined_stdout_stderr))) {
+    return -1;
+  }
+  out_process->stdin_file = SUBPROCESS_NULL;
+  out_process->stdout_file = SUBPROCESS_NULL;
+  out_process->stderr_file = SUBPROCESS_NULL;
   int stdinfd[2];
   int stdoutfd[2];
   int stderrfd[2];

@@ -1,8 +1,10 @@
 #include <eepp/system/filesystem.hpp>
 
 #include <algorithm>
+#include <cerrno>
 #include <climits>
 #include <eepp/system/iostreamfile.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/system/uuid.hpp>
 #include <fcntl.h>
@@ -18,6 +20,7 @@
 #endif
 #include <windows.h>
 
+#include <aclapi.h>
 #include <io.h>
 #include <sddl.h>
 #else
@@ -101,6 +104,173 @@ bool FileSystem::fileGet( const std::string& path, std::string& data ) {
 	}
 
 	return false;
+}
+
+namespace {
+
+#if EE_PLATFORM == EE_PLATFORM_WIN
+bool privateWindowsHandle( HANDLE file, bool directory ) {
+	BY_HANDLE_FILE_INFORMATION info{};
+	if ( !GetFileInformationByHandle( file, &info ) ||
+		 ( info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ) ||
+		 ( ( info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 ) != directory ||
+		 ( !directory && info.nNumberOfLinks != 1 ) )
+		return false;
+
+	PSID owner = nullptr;
+	PACL dacl = nullptr;
+	PSECURITY_DESCRIPTOR descriptor = nullptr;
+	if ( GetSecurityInfo( file, SE_FILE_OBJECT,
+						  OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr,
+						  &dacl, nullptr, &descriptor ) != ERROR_SUCCESS )
+		return false;
+	const ScopedOp freeSecurity( nullptr, [descriptor] { LocalFree( descriptor ); } );
+	PSID current = nullptr;
+	if ( !ConvertStringSidToSidW( String( Sys::Windows::identity().sid ).toWideString().c_str(),
+								  &current ) )
+		return false;
+	const ScopedOp freeUser( nullptr, [current] { LocalFree( current ); } );
+	if ( !owner || !dacl ||
+		 ( !EqualSid( current, owner ) &&
+		   !( Sys::Windows::identity().elevated &&
+			  IsWellKnownSid( owner, WinBuiltinAdministratorsSid ) ) ) )
+		return false;
+	constexpr DWORD WriteAccess = FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_WRITE_EA |
+								  FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES | DELETE | WRITE_DAC |
+								  WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
+	for ( DWORD i = 0; i < dacl->AceCount; ++i ) {
+		void* ace = nullptr;
+		if ( !GetAce( dacl, i, &ace ) )
+			return false;
+		const auto& header = *static_cast<ACE_HEADER*>( ace );
+		if ( ( header.AceFlags & INHERIT_ONLY_ACE ) || header.AceType == ACCESS_DENIED_ACE_TYPE )
+			continue;
+		if ( header.AceType != ACCESS_ALLOWED_ACE_TYPE )
+			return false;
+		auto& allow = *static_cast<ACCESS_ALLOWED_ACE*>( ace );
+		auto* sid = &allow.SidStart;
+		if ( EqualSid( current, sid ) || IsWellKnownSid( sid, WinCreatorOwnerRightsSid ) ||
+			 IsWellKnownSid( sid, WinLocalSystemSid ) ||
+			 ( directory && IsWellKnownSid( sid, WinBuiltinAdministratorsSid ) ) )
+			continue;
+		if ( !directory || ( allow.Mask & WriteAccess ) )
+			return false;
+	}
+	return true;
+}
+
+#endif
+
+bool accessPrivateFile( const std::string& path, bool allowMissing, std::string* data,
+						size_t maxSize ) {
+	if ( path.empty() || path.back() == '/' || path.find( '\0' ) != std::string::npos )
+		return false;
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	if ( path.back() == '\\' || path.find( ':', 2 ) != std::string::npos ||
+		 ( path.size() >= 2 && path[1] == ':' && !FileSystem::isAbsoluteLocalPath( path ) ) )
+		return false;
+	auto directory = FileSystem::fileRemoveFileName( path );
+#else
+	const auto separator = path.rfind( '/' );
+	auto directory = path.substr( 0, separator == std::string::npos ? 0 : separator + 1 );
+#endif
+	if ( directory.empty() )
+		directory = ".";
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	if ( Sys::Windows::identity().sid.empty() )
+		return false;
+	while ( directory.size() > 3 && ( directory.back() == '\\' || directory.back() == '/' ) )
+		directory.pop_back();
+	const auto parent = CreateFileW(
+		String( directory ).toWideString().c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+		FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+		FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr );
+	if ( parent == INVALID_HANDLE_VALUE )
+		return false;
+	const ScopedOp closeParent( nullptr, [parent] { CloseHandle( parent ); } );
+	if ( !privateWindowsHandle( parent, true ) )
+		return false;
+	const auto file = CreateFileW( String( path ).toWideString().c_str(),
+								   READ_CONTROL | FILE_READ_ATTRIBUTES | FILE_READ_DATA,
+								   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+								   OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr );
+	if ( file == INVALID_HANDLE_VALUE )
+		return allowMissing && GetLastError() == ERROR_FILE_NOT_FOUND;
+	const bool valid = privateWindowsHandle( file, false );
+	if ( !valid || !data ) {
+		CloseHandle( file );
+		return valid;
+	}
+	const int descriptor =
+		_open_osfhandle( reinterpret_cast<intptr_t>( file ), _O_RDONLY | _O_BINARY | _O_NOINHERIT );
+	if ( descriptor < 0 ) {
+		CloseHandle( file );
+		return false;
+	}
+	FILE* stream = _fdopen( descriptor, "rb" );
+	if ( !stream )
+		_close( descriptor );
+#elif defined( EE_PLATFORM_POSIX ) && EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
+	if ( getuid() != geteuid() || getgid() != getegid() )
+		return false;
+	while ( directory.size() > 1 && directory.back() == '/' )
+		directory.pop_back();
+	const int parent = ::open( directory.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC );
+	if ( parent < 0 )
+		return false;
+	struct stat info{};
+	if ( fstat( parent, &info ) != 0 || info.st_uid != getuid() || ( info.st_mode & 0022 ) ) {
+		::close( parent );
+		return false;
+	}
+	const auto name = path.substr( separator == std::string::npos ? 0 : separator + 1 );
+	const int descriptor =
+		openat( parent, name.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC );
+	const bool missing = descriptor < 0 && errno == ENOENT;
+	::close( parent );
+	if ( descriptor < 0 )
+		return allowMissing && missing;
+	const bool valid = fstat( descriptor, &info ) == 0 && S_ISREG( info.st_mode ) &&
+					   info.st_uid == getuid() && info.st_nlink == 1 && !( info.st_mode & 0077 );
+	if ( !valid || !data ) {
+		::close( descriptor );
+		return valid;
+	}
+	FILE* stream = fdopen( descriptor, "rb" );
+	if ( !stream )
+		::close( descriptor );
+#else
+	(void)allowMissing;
+	(void)data;
+	(void)maxSize;
+	FILE* stream = nullptr;
+#endif
+	if ( !stream )
+		return false;
+	const ScopedOp closeStream( nullptr, [stream] { std::fclose( stream ); } );
+	std::string result;
+	char buffer[4096];
+	while ( result.size() < maxSize ) {
+		const size_t count =
+			std::fread( buffer, 1, std::min( sizeof( buffer ), maxSize - result.size() ), stream );
+		if ( !count )
+			break;
+		result.append( buffer, count );
+	}
+	if ( std::fgetc( stream ) != EOF || std::ferror( stream ) )
+		return false;
+	*data = std::move( result );
+	return true;
+}
+
+} // namespace
+
+bool FileSystem::fileGetPrivate( const std::string& path, std::string& data, size_t maxSize ) {
+	return accessPrivateFile( path, false, &data, maxSize );
+}
+
+bool FileSystem::isPrivateFile( const std::string& path, bool allowMissing ) {
+	return accessPrivateFile( path, allowMissing, nullptr, 0 );
 }
 
 bool FileSystem::fileCopy( const std::string& src, const std::string& dst ) {
@@ -207,14 +377,40 @@ bool FileSystem::fileWrite( const std::string& filepath, std::string_view data )
 	return fileWrite( filepath, (const Uint8*)data.data(), (Uint32)data.size() );
 }
 
-bool FileSystem::fileWriteAtomic( const std::string& filepath, std::string_view data, bool sync ) {
+static bool writeAtomic( const std::string& filepath, std::string_view data, bool sync,
+						 bool ownerOnly ) {
 	if ( filepath.empty() || filepath.find( '\0' ) != std::string::npos )
 		return false;
 	const auto temporary = filepath + "." + UUID().toString() + ".tmp";
 #if EE_PLATFORM == EE_PLATFORM_WIN
-	const int descriptor =
-		_wopen( String( temporary ).toWideString().c_str(),
-				_O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE );
+	const auto path = String( temporary ).toWideString();
+	int descriptor;
+	if ( ownerOnly ) {
+		const auto& sid = Sys::Windows::identity().sid;
+		if ( sid.empty() )
+			return false;
+		const auto dacl = L"D:P(A;;FA;;;" + String( sid ).toWideString() + L')';
+		PSECURITY_DESCRIPTOR security = nullptr;
+		if ( !ConvertStringSecurityDescriptorToSecurityDescriptorW( dacl.c_str(), SDDL_REVISION_1,
+																	&security, nullptr ) )
+			return false;
+		SECURITY_ATTRIBUTES attributes{ sizeof( SECURITY_ATTRIBUTES ), security, FALSE };
+		const HANDLE file = CreateFileW( path.c_str(), GENERIC_WRITE, 0, &attributes, CREATE_NEW,
+										 FILE_ATTRIBUTE_NORMAL, nullptr );
+		LocalFree( security );
+		if ( file == INVALID_HANDLE_VALUE )
+			return false;
+		descriptor =
+			_open_osfhandle( reinterpret_cast<intptr_t>( file ), _O_BINARY | _O_NOINHERIT );
+		if ( descriptor < 0 ) {
+			CloseHandle( file );
+			FileSystem::fileRemove( temporary );
+		}
+	} else {
+		descriptor =
+			_wopen( path.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT,
+					_S_IREAD | _S_IWRITE );
+	}
 #else
 	int flags = O_WRONLY | O_CREAT | O_EXCL;
 #ifdef O_CLOEXEC
@@ -235,13 +431,13 @@ bool FileSystem::fileWriteAtomic( const std::string& filepath, std::string_view 
 #else
 		::close( descriptor );
 #endif
-		fileRemove( temporary );
+		FileSystem::fileRemove( temporary );
 		return false;
 	}
 	bool written = data.empty() || std::fwrite( data.data(), 1, data.size(), file ) == data.size();
 #if defined( EE_PLATFORM_POSIX )
 	struct stat existing{};
-	if ( ::stat( filepath.c_str(), &existing ) == 0 )
+	if ( !ownerOnly && ::stat( filepath.c_str(), &existing ) == 0 )
 		written = fchmod( fileno( file ), existing.st_mode & 0777 ) == 0 && written;
 #endif
 	if ( sync ) {
@@ -261,12 +457,20 @@ bool FileSystem::fileWriteAtomic( const std::string& filepath, std::string_view 
 						  String( filepath ).toWideString().c_str(), MOVEFILE_REPLACE_EXISTING ) )
 			return true;
 #else
-		if ( fileMove( temporary, filepath ) )
+		if ( FileSystem::fileMove( temporary, filepath ) )
 			return true;
 #endif
 	}
-	fileRemove( temporary );
+	FileSystem::fileRemove( temporary );
 	return false;
+}
+
+bool FileSystem::fileWriteAtomic( const std::string& filepath, std::string_view data, bool sync ) {
+	return writeAtomic( filepath, data, sync, false );
+}
+
+bool FileSystem::fileWriteAtomicPrivate( const std::string& filepath, std::string_view data ) {
+	return writeAtomic( filepath, data, true, true );
 }
 
 std::string FileSystem::createTempDirectory( std::string_view prefix ) {
@@ -496,8 +700,51 @@ bool FileSystem::makeDir( const std::string& path, bool recursive, const Uint16&
 	return eepp_mkdir( path, mode );
 }
 
-std::string FileSystem::getRealPath( const std::string& path ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+// Resolves symbolic links and junctions of an existing path. Returns empty on failure.
+static std::string resolveFinalPath( const std::string& path ) {
+	if ( path.empty() || path.find( '\0' ) != std::string::npos )
+		return {};
+	const auto file = CreateFileW( String( path ).toWideString().c_str(), FILE_READ_ATTRIBUTES,
+								   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+								   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr );
+	if ( file == INVALID_HANDLE_VALUE )
+		return {};
+	const ScopedOp closeFile( nullptr, [file] { CloseHandle( file ); } );
+	wchar_t buffer[MAX_PATH + 4];
+	const auto length =
+		GetFinalPathNameByHandleW( file, buffer, std::size( buffer ), FILE_NAME_NORMALIZED );
+	if ( !length )
+		return {};
+	std::wstring wide;
+	const wchar_t* resolved = buffer;
+	if ( length >= std::size( buffer ) ) {
+		wide.resize( length );
+		const auto actual =
+			GetFinalPathNameByHandleW( file, wide.data(), length, FILE_NAME_NORMALIZED );
+		if ( !actual || actual >= length )
+			return {};
+		resolved = wide.c_str();
+	}
+	const auto full = String( resolved ).toUtf8();
+	if ( String::startsWith( full, "\\\\?\\UNC\\" ) )
+		return "\\\\" + full.substr( 8 );
+	return String::startsWith( full, "\\\\?\\" ) ? full.substr( 4 ) : full;
+}
+#endif
+
+std::string FileSystem::getRealPath( const std::string& path, bool resolveSymlinks ) {
 	std::string realPath;
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	if ( resolveSymlinks ) {
+		realPath = resolveFinalPath( path );
+		if ( !realPath.empty() )
+			return realPath;
+	}
+#else
+	// realpath always resolves symbolic links.
+	(void)resolveSymlinks;
+#endif
 #ifdef EE_PLATFORM_POSIX
 	char dir[PATH_MAX];
 	if ( realpath( path.c_str(), &dir[0] ) )
@@ -834,6 +1081,16 @@ std::string FileSystem::fileGetNumberedFileNameFromPath( std::string directoryPa
 	}
 
 	return "";
+}
+
+bool FileSystem::isAbsoluteLocalPath( std::string_view path ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	return path.size() >= 3 &&
+		   ( ( path[0] >= 'A' && path[0] <= 'Z' ) || ( path[0] >= 'a' && path[0] <= 'z' ) ) &&
+		   path[1] == ':' && ( path[2] == '/' || path[2] == '\\' );
+#else
+	return !path.empty() && path.front() == '/';
+#endif
 }
 
 bool FileSystem::isRelativePath( const std::string& path ) {

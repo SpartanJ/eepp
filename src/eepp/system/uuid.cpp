@@ -1,12 +1,13 @@
 #include <eepp/system/uuid.hpp>
 
+#include <array>
 #include <random>
 
 namespace EE { namespace System {
 
 namespace {
 
-static inline uint64_t hexToUint64( const std::string& hex ) {
+static inline uint64_t hexToUint64( std::string_view hex ) {
 	uint64_t result = 0;
 	for ( char c : hex ) {
 		result <<= 4;
@@ -58,13 +59,22 @@ void UUID::refresh() {
 	mLow = ( mLow & ~( (uint64_t)0x3 << 62 ) ) | ( (uint64_t)0x2 << 62 );
 }
 
-std::optional<UUID> UUID::fromString( const std::string_view& uuidStr ) {
-	// Check length (36 characters including hyphens)
-	if ( uuidStr.length() != 36 )
-		return {};
+bool UUID::isValidString( std::string_view id ) {
+	if ( id.size() != 36 )
+		return false;
+	for ( size_t i = 0; i < id.size(); ++i ) {
+		const char c = id[i];
+		const bool separator = i == 8 || i == 13 || i == 18 || i == 23;
+		if ( separator ? c != '-'
+					   : !( ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ) ||
+							( c >= 'A' && c <= 'F' ) ) )
+			return false;
+	}
+	return true;
+}
 
-	// Verify hyphen positions
-	if ( uuidStr[8] != '-' || uuidStr[13] != '-' || uuidStr[18] != '-' || uuidStr[23] != '-' )
+std::optional<UUID> UUID::fromString( const std::string_view& uuidStr ) {
+	if ( !isValidString( uuidStr ) )
 		return {};
 
 	// Verify version (must be '4' for UUIDv4)
@@ -78,22 +88,16 @@ std::optional<UUID> UUID::fromString( const std::string_view& uuidStr ) {
 		return {};
 
 	// Remove hyphens and convert to lowercase
-	std::string hexStr;
+	std::array<char, 32> hexStr;
+	size_t pos = 0;
 	for ( char c : uuidStr ) {
-		if ( c != '-' ) {
-			if ( !std::isxdigit( c ) )
-				return {};
-			hexStr += std::tolower( c );
-		}
+		if ( c != '-' )
+			hexStr[pos++] = c >= 'A' && c <= 'F' ? c + 'a' - 'A' : c;
 	}
 
-	// Verify length after removing hyphens (32 hex chars)
-	if ( hexStr.length() != 32 )
-		return {};
-
 	// Convert to 128-bit binary (two 64-bit parts)
-	uint64_t high_ = hexToUint64( hexStr.substr( 0, 16 ) );
-	uint64_t low_ = hexToUint64( hexStr.substr( 16, 16 ) );
+	uint64_t high_ = hexToUint64( { hexStr.data(), 16 } );
+	uint64_t low_ = hexToUint64( { hexStr.data() + 16, 16 } );
 
 	return UUID{ high_, low_ };
 }

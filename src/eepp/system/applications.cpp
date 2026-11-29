@@ -5,6 +5,7 @@
 #include <eepp/core/small_vector.hpp>
 #include <eepp/core/string.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/process.hpp>
 #include <eepp/system/sys.hpp>
 #include <mutex>
 
@@ -386,25 +387,11 @@ bool Applications::spawn( const std::vector<std::string>& argv, const std::strin
 	if ( argv.empty() )
 		return false;
 #if EE_PLATFORM == EE_PLATFORM_WIN
-	std::string commandLine;
-	for ( const auto& arg : argv ) {
-		if ( !commandLine.empty() )
-			commandLine += ' ';
-		commandLine += '"';
-		size_t slashes = 0;
-		for ( char c : arg ) {
-			if ( c == '\\' ) {
-				++slashes;
-				continue;
-			}
-			commandLine.append( c == '"' ? slashes * 2 + 1 : slashes, '\\' );
-			commandLine += c;
-			slashes = 0;
-		}
-		commandLine.append( slashes * 2, '\\' );
-		commandLine += '"';
-	}
-	std::wstring wide = String( commandLine ).toWideString();
+	SmallVector<std::string_view, 16> arguments;
+	arguments.reserve( argv.size() );
+	for ( const auto& arg : argv )
+		arguments.emplace_back( arg );
+	auto wide = Process::Windows::commandLine( std::span( arguments.data(), arguments.size() ) );
 	std::wstring dir = String( workingDir ).toWideString();
 	STARTUPINFOW si{};
 	si.cb = sizeof( si );

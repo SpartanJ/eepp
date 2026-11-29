@@ -200,7 +200,8 @@ class TerminalSession::WorkerDisplay final : public ITerminalDisplay {
 			if ( auto* process = mEmulator->getProcess() )
 				snapshot->processId = process->pid();
 		}
-		mSession.publishSnapshot( std::move( snapshot ) );
+		mSession.publishSnapshot( std::move( snapshot ),
+								  mEmulator ? mEmulator->getProgramResume() : nullptr );
 	}
 
 	void bell() { mSession.enqueueEvent( { EventType::Bell }, false ); }
@@ -410,17 +411,20 @@ std::shared_ptr<TerminalSession> TerminalSession::create( PtyPtr&& pty, ProcPtr&
 std::shared_ptr<TerminalSession> TerminalSession::create( PtyPtr&& pty, ProcPtr&& process,
 														  size_t historySize,
 														  TerminalColorPalette palette,
-														  TerminalSessionOptions options ) {
+														  TerminalSessionOptions options,
+														  std::string programResumeToken ) {
 	if ( !pty || !process )
 		return nullptr;
-	auto session = std::shared_ptr<TerminalSession>( new TerminalSession(
-		std::move( pty ), std::move( process ), historySize, std::move( palette ), options ) );
+	auto session = std::shared_ptr<TerminalSession>(
+		new TerminalSession( std::move( pty ), std::move( process ), historySize,
+							 std::move( palette ), options, std::move( programResumeToken ) ) );
 	session->start();
 	return session;
 }
 
 TerminalSession::TerminalSession( PtyPtr&& pty, ProcPtr&& process, size_t historySize,
-								  TerminalColorPalette palette, TerminalSessionOptions options ) {
+								  TerminalColorPalette palette, TerminalSessionOptions options,
+								  std::string programResumeToken ) {
 	mWorkerDisplay = std::make_shared<WorkerDisplay>( *this, std::move( palette ) );
 	mEmulator = TerminalEmulator::create( std::move( pty ), std::move( process ), mWorkerDisplay,
 										  historySize );
@@ -429,6 +433,7 @@ TerminalSession::TerminalSession( PtyPtr&& pty, ProcPtr&& process, size_t histor
 	mEmulator->setOsc8HyperlinksEnabled( options.enableOsc8Hyperlinks );
 	mEmulator->setGraphemeClusteringEnabled( options.graphemeClustering );
 	mEmulator->setHostUIScale( options.hostUIScale );
+	mEmulator->setProgramResumeToken( std::move( programResumeToken ) );
 	mEmulator->redraw();
 #ifdef _WIN32
 	mWakeupEvent = CreateEventW( nullptr, FALSE, FALSE, nullptr );
@@ -673,12 +678,13 @@ void TerminalSession::terminate() {
 	enqueue( TerminateCommand{} );
 }
 
-void TerminalSession::restart( PtyPtr&& pty, ProcPtr&& process ) {
+void TerminalSession::restart( PtyPtr&& pty, ProcPtr&& process, std::string programResumeToken ) {
 	if ( !pty || !process ) {
 		enqueueEvent( { EventType::RestartFailure, "Invalid PTY or process" }, false );
 		return;
 	}
-	enqueue( RestartCommand{ std::move( pty ), std::move( process ) } );
+	enqueue(
+		RestartCommand{ std::move( pty ), std::move( process ), std::move( programResumeToken ) } );
 }
 
 void TerminalSession::requestGraphicsResync() {
@@ -753,11 +759,18 @@ void TerminalSession::enqueueEvent( Event event, bool coalescable ) {
 	mEvents.emplace_back( std::move( event ) );
 }
 
-void TerminalSession::publishSnapshot( std::shared_ptr<const TerminalSnapshot> snapshot ) {
+std::shared_ptr<const ProgramResumeRecord> TerminalSession::programResume() const {
+	std::lock_guard<std::mutex> lock( mPublishedSnapshotMutex );
+	return mPublishedProgramResume;
+}
+
+void TerminalSession::publishSnapshot( std::shared_ptr<const TerminalSnapshot> snapshot,
+									   std::shared_ptr<const ProgramResumeRecord> resume ) {
 	const Uint64 generation = snapshot->generation;
 	{
 		std::lock_guard<std::mutex> lock( mPublishedSnapshotMutex );
 		mPublishedSnapshot = std::move( snapshot );
+		mPublishedProgramResume = std::move( resume );
 	}
 	Event event{ EventType::SnapshotReady };
 	event.generation = generation;
@@ -904,6 +917,7 @@ void TerminalSession::processCommand( Command&& command ) {
 			} else if constexpr ( std::is_same_v<T, RestartCommand> ) {
 				mEmulator->clearHistory();
 				mEmulator->setPtyAndProcess( std::move( value.pty ), std::move( value.process ) );
+				mEmulator->setProgramResumeToken( std::move( value.resumeToken ) );
 				mPtyHangupReported = false;
 				mPtyHungUp = false;
 				mEmulator->redraw();

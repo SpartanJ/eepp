@@ -949,6 +949,7 @@ void UITerminal::restart() {
 	auto* scene = getUISceneNode();
 	TerminalSessionOptions options;
 	options.hostUIScale = scene->getPixelDensity();
+	options.programResume = mTerm->isProgramResumeEnabled();
 	if ( mTerm && mTerminalEventCallbackId )
 		mTerm->popEventCallback( mTerminalEventCallbackId );
 	mTerm = TerminalDisplay::create(

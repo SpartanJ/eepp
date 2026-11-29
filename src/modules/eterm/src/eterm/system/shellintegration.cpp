@@ -10,7 +10,8 @@ namespace eterm { namespace System {
 // Shared by Unix PTYs and ConPTY. Let PowerShell load its profiles normally, then install the
 // hook through -Command. Commands, scripts and unrecognized startup options remain untouched.
 static std::string powerShellIntegrationCommand( const std::string& program,
-												 const std::vector<std::string>& args ) {
+												 const std::vector<std::string>& args,
+												 bool resumeProgram ) {
 	const auto shell = String::toLower( FileSystem::fileNameFromPath( program ) );
 	if ( shell != "pwsh" && shell != "pwsh.exe" && shell != "powershell" &&
 		 shell != "powershell.exe" )
@@ -37,6 +38,19 @@ static std::string powerShellIntegrationCommand( const std::string& program,
 		command += character;
 	}
 	command += "' } catch {}"; // An execution policy may disallow scripts; keep the shell usable.
+	if ( resumeProgram ) {
+		// Invoke the native helper as a command even when profiles or integration scripts cannot
+		// load. PowerShell must wait for a GUI subsystem helper just as it does for a console app.
+		command += R"ps(;
+if ($env:ETERM_PROGRAM_RESUME_HELPER -and $env:ETERM_SHELL_INTEGRATION -ne '0') {
+    try {
+        Start-Process -FilePath $env:ETERM_PROGRAM_RESUME_HELPER -ArgumentList '--program-resume' -NoNewWindow -Wait
+    } finally {
+        Remove-Item Env:ETERM_PROGRAM_RESUME, Env:ETERM_PROGRAM_RESUME_HELPER, Env:ETERM_PROGRAM_RESUME_PARENT -ErrorAction SilentlyContinue
+    }
+}
+)ps";
+	}
 	return command;
 }
 
@@ -54,6 +68,10 @@ if status is-interactive; and test "$ETERM_SHELL_INTEGRATION" != 0
     __eterm_report_working_directory
     if set -q ETERM_HARNESS_FISH; and test -n "$ETERM_HARNESS_FISH"
         source "$ETERM_HARNESS_FISH"
+    end
+    if set -q ETERM_PROGRAM_RESUME_HELPER; and test -n "$ETERM_PROGRAM_RESUME_HELPER"
+        command "$ETERM_PROGRAM_RESUME_HELPER" --program-resume
+        set -e ETERM_PROGRAM_RESUME ETERM_PROGRAM_RESUME_HELPER ETERM_PROGRAM_RESUME_PARENT
     end
 end
 )fish";
@@ -144,7 +162,8 @@ ShellIntegration::prepare( const std::string& executable, const std::vector<std:
 	if ( ( enabled != environment.end() && enabled->second == "0" ) ||
 		 ( enabled == environment.end() && Sys::getEnv( "ETERM_SHELL_INTEGRATION" ) == "0" ) )
 		return {};
-	auto command = powerShellIntegrationCommand( executable, args );
+	auto command = powerShellIntegrationCommand(
+		executable, args, environment.count( "ETERM_PROGRAM_RESUME_HELPER" ) != 0 );
 	if ( !command.empty() ) {
 		std::vector<std::string> modified;
 		modified.reserve( args.size() + 3 );

@@ -432,7 +432,7 @@ std::shared_ptr<TerminalDisplay> TerminalDisplay::create(
 #endif
 	}
 
-	if ( program.find_first_of( ' ' ) != std::string::npos ) {
+	if ( program.find_first_of( ' ' ) != std::string::npos && !FileSystem::fileExists( program ) ) {
 		auto programSplit = String::split( program, ' ' );
 		if ( !programSplit.empty() ) {
 			program = programSplit[0];
@@ -447,8 +447,14 @@ std::shared_ptr<TerminalDisplay> TerminalDisplay::create(
 
 	Sizei termSize( gridSizeFromTermDimensions( font, fontSize, pixelsSize ) );
 	std::unique_ptr<IPseudoTerminal> pseudoTerminal = nullptr;
+	auto environment = env;
+	auto resumeToken = options.programResume ? ProgramResume::createToken() : std::string{};
+	if ( !resumeToken.empty() || environment.count( "OSC7577_TOKEN" ) ||
+		 !Sys::getEnv( "OSC7577_TOKEN" ).empty() )
+		environment["OSC7577_TOKEN"] = resumeToken;
 	auto process = processFactory->createWithPseudoTerminal(
-		program, args, workingDir, termSize.getWidth(), termSize.getHeight(), pseudoTerminal, env );
+		program, args, workingDir, termSize.getWidth(), termSize.getHeight(), pseudoTerminal,
+		environment );
 
 	if ( !pseudoTerminal ) {
 		fprintf( stderr, "Failed to create pseudo terminal\n" );
@@ -471,9 +477,18 @@ std::shared_ptr<TerminalDisplay> TerminalDisplay::create(
 
 	if ( options.hostUIScale <= 0.f && window )
 		options.hostUIScale = window->getPixelDensity();
+	terminal->mProgramResumeEnabled = options.programResume;
+	if ( const auto token = environment.find( "OSC7577_TOKEN" ); token != environment.end() )
+		token->second.clear();
+	// The request is for the first shell only. A process restart gets a new token but no
+	// copy of the previous restore command.
+	if ( const auto resume = environment.find( "ETERM_RESUME_SESSION" );
+		 resume != environment.end() )
+		resume->second.clear();
+	ProgramResume::clearLaunch( environment );
 	terminal->mSession =
 		TerminalSession::create( std::move( pseudoTerminal ), std::move( process ), historySize,
-								 terminal->makeColorPalette(), options );
+								 terminal->makeColorPalette(), options, std::move( resumeToken ) );
 	if ( !terminal->mSession ) {
 		if ( freeProcessFactory )
 			eeSAFE_DELETE( processFactory );
@@ -485,7 +500,7 @@ std::shared_ptr<TerminalDisplay> TerminalDisplay::create(
 	terminal->mSession->setPresentationRate( presentationRateForWindow( window ) );
 	terminal->mProgram = std::move( program );
 	terminal->mArgs = std::move( args );
-	terminal->mEnv = env;
+	terminal->mEnv = std::move( environment );
 	terminal->mWorkingDir = workingDir;
 	terminal->mKeepAlive = keepAlive;
 	terminal->mHistorySize = historySize;
@@ -2537,10 +2552,17 @@ void TerminalDisplay::onProcessExit( int exitCode ) {
 
 	Sizei termSize( mColumns, mRows );
 	std::unique_ptr<IPseudoTerminal> pseudoTerminal = nullptr;
+	std::string resumeToken;
+	if ( mProgramResumeEnabled ) {
+		resumeToken = ProgramResume::createToken();
+		mEnv["OSC7577_TOKEN"] = resumeToken;
+	}
 
 	auto process =
 		processFactory->createWithPseudoTerminal( mProgram, mArgs, mWorkingDir, termSize.getWidth(),
 												  termSize.getHeight(), pseudoTerminal, mEnv );
+	if ( mProgramResumeEnabled )
+		mEnv["OSC7577_TOKEN"].clear();
 
 	if ( !pseudoTerminal ) {
 		eeSAFE_DELETE( processFactory );
@@ -2556,7 +2578,8 @@ void TerminalDisplay::onProcessExit( int exitCode ) {
 		return;
 	}
 
-	mSession->restart( std::move( pseudoTerminal ), std::move( process ) );
+	mSession->restart( std::move( pseudoTerminal ), std::move( process ),
+					   std::move( resumeToken ) );
 
 	eeSAFE_DELETE( processFactory );
 }

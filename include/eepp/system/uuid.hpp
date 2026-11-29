@@ -25,6 +25,9 @@ class EE_API UUID {
 
 	static std::optional<UUID> fromString( const std::string_view& str );
 
+	/** Check the canonical hexadecimal and hyphen layout, independently of version and variant. */
+	static bool isValidString( std::string_view str );
+
 	std::string toString() const;
 
 	void refresh();

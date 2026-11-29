@@ -5,6 +5,7 @@
 #include <csignal>
 #include <eepp/core/debug.hpp>
 #include <eepp/core/memorymanager.hpp>
+#include <eepp/core/small_vector.hpp>
 #include <eepp/core/string.hpp>
 #include <eepp/system/clock.hpp>
 #include <eepp/system/filesystem.hpp>
@@ -93,6 +94,39 @@ std::vector<std::string> Process::parseArgs( const std::string& str ) {
 	return res;
 }
 
+#if EE_PLATFORM == EE_PLATFORM_WIN
+std::wstring Process::Windows::commandLine( std::span<const std::string_view> argv ) {
+	if ( argv.empty() )
+		return {};
+	std::string commandLine;
+	// The executable name (argv[0]) uses different quoting rules from subsequent arguments.
+	commandLine += '"';
+	commandLine += argv.front();
+	commandLine += '"';
+	for ( const auto arg : argv.subspan( 1 ) ) {
+		commandLine += ' ';
+		if ( !arg.empty() && arg.find_first_of( " \t\v\r\n\"" ) == std::string_view::npos ) {
+			commandLine += arg;
+			continue;
+		}
+		commandLine += '"';
+		size_t slashes = 0;
+		for ( char c : arg ) {
+			if ( c == '\\' ) {
+				++slashes;
+				continue;
+			}
+			commandLine.append( c == '"' ? slashes * 2 + 1 : slashes, '\\' );
+			commandLine += c;
+			slashes = 0;
+		}
+		commandLine.append( slashes * 2, '\\' );
+		commandLine += '"';
+	}
+	return String( commandLine ).toWideString();
+}
+#endif
+
 namespace {
 
 std::mutex foregroundMutex;
@@ -142,16 +176,44 @@ int Process::runForeground( const std::string& executable,
 							const std::vector<std::string>& arguments,
 							const std::unordered_map<std::string, std::string>& environment,
 							const std::string& workingDirectory, Time grace ) {
+	if ( executable.empty() )
+		return 127;
+	return runForegroundImpl(
+		[&]( Process& child ) {
+			return child.create( executable, arguments,
+								 InheritEnvironment | InheritStdio | SearchUserPath, environment,
+								 workingDirectory );
+		},
+		grace );
+}
+
+#if EE_PLATFORM == EE_PLATFORM_WIN
+bool Process::Windows::runForeground( const std::string& executable, std::wstring commandLine,
+									  const std::string& workingDirectory, Time grace ) {
+	if ( executable.empty() || commandLine.empty() )
+		return false;
+	const auto application = String( executable ).toWideString();
+	bool started = false;
+	runForegroundImpl(
+		[&]( Process& child ) {
+			started =
+				child.createWindows( executable, application.c_str(), commandLine,
+									 InheritEnvironment | InheritStdio, {}, workingDirectory );
+			return started;
+		},
+		grace );
+	return started;
+}
+#endif
+
+template <typename Launch> int Process::runForegroundImpl( Launch launch, Time grace ) {
 #if EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
-	(void)executable;
-	(void)arguments;
-	(void)environment;
-	(void)workingDirectory;
+	(void)launch;
 	(void)grace;
 	return 127;
 #else
 	std::unique_lock<std::mutex> lock( foregroundMutex, std::try_to_lock );
-	if ( !lock.owns_lock() || executable.empty() )
+	if ( !lock.owns_lock() )
 		return 127;
 	foregroundSignal = 0;
 	struct Handlers {
@@ -183,8 +245,7 @@ int Process::runForeground( const std::string& executable,
 	Process child;
 	// No NewProcessGroup: on Windows it disables Ctrl-C in the child, which must receive the
 	// console's events itself, like the terminal's foreground process group on POSIX.
-	if ( !child.create( executable, arguments, InheritEnvironment | InheritStdio | SearchUserPath,
-						environment, workingDirectory ) )
+	if ( !launch( child ) )
 		return 127;
 	Clock stopping;
 	bool requested = false;
@@ -250,10 +311,7 @@ bool Process::create( const std::string& command, const std::string& args, Uint3
 	return create( command, parseArgs( args ), options, environment, workingDirectory );
 }
 
-bool Process::create( const std::string& command, const std::vector<std::string>& cmdArr,
-					  Uint32 options,
-					  const std::unordered_map<std::string, std::string>& environment,
-					  const std::string& workingDirectory ) {
+bool Process::prepareCreate( Uint32 options ) {
 	if ( ( options & InheritStdio ) && ( options & ( EnableAsync | CombinedStdoutStderr ) ) )
 		return false;
 	if ( mProcess ) {
@@ -267,10 +325,60 @@ bool Process::create( const std::string& command, const std::vector<std::string>
 	mShuttingDown = false;
 	mKilled = false;
 	mKilling = false;
-	std::vector<const char*> strings;
-	std::string rcommand;
 	mProcess = eeMalloc( sizeof( subprocess_s ) );
 	memset( mProcess, 0, sizeof( subprocess_s ) );
+	return true;
+}
+
+#if EE_PLATFORM == EE_PLATFORM_WIN
+bool Process::createWindows( const std::string& command, const wchar_t* application,
+							 std::wstring& commandLine, Uint32 options,
+							 const std::unordered_map<std::string, std::string>& environment,
+							 const std::string& workingDirectory ) {
+	if ( !prepareCreate( options ) )
+		return false;
+	std::wstring block;
+	if ( !environment.empty() )
+		block = Sys::Windows::environment( environment, options & InheritEnvironment );
+	const auto cwd = String( workingDirectory ).toWideString();
+	if ( subprocess_create_native( commandLine.data(), options, application,
+								   block.empty() ? nullptr : block.data(),
+								   cwd.empty() ? nullptr : cwd.c_str(), PROCESS_PTR ) != 0 ) {
+		release();
+		return false;
+	}
+	mCmdLine = command;
+	return true;
+}
+#endif
+
+bool Process::create( const std::string& command, const std::vector<std::string>& cmdArr,
+					  Uint32 options,
+					  const std::unordered_map<std::string, std::string>& environment,
+					  const std::string& workingDirectory ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	std::string resolved;
+	if ( !environment.empty() && !FileSystem::fileExists( command ) ) {
+		resolved = Sys::which( command );
+		if ( resolved.empty() )
+			return false;
+	} else if ( ( options & UseAbsolutePath ) &&
+				command.find_first_of( "\\/" ) == std::string::npos ) {
+		resolved = Sys::which( command );
+	}
+	const auto& program = resolved.empty() ? command : resolved;
+	SmallVector<std::string_view, 16> argv;
+	argv.reserve( 1 + cmdArr.size() );
+	argv.emplace_back( program );
+	for ( const auto& arg : cmdArr )
+		argv.emplace_back( arg );
+	auto line = Windows::commandLine( std::span( argv.data(), argv.size() ) );
+	return createWindows( program, nullptr, line, options, environment, workingDirectory );
+#else
+	if ( !prepareCreate( options ) )
+		return false;
+	std::vector<const char*> strings;
+	std::string rcommand;
 	if ( !environment.empty() ) {
 		if ( FileSystem::fileExists( command ) ) {
 			rcommand = command;
@@ -350,6 +458,7 @@ bool Process::create( const std::string& command, const std::vector<std::string>
 								   !workingDirectory.empty() ? workingDirectory.c_str() : nullptr,
 								   PROCESS_PTR );
 	return ret;
+#endif
 }
 
 size_t Process::readAllStdOut( std::string& buffer, Time timeout ) {

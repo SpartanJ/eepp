@@ -3483,6 +3483,11 @@ void TerminalEmulator::publishProgramStatus() {
 		dpy->onProgramStatusChange( std::move( status ) );
 }
 
+void TerminalEmulator::setProgramResumeToken( std::string token ) {
+	mProgramResume =
+		token.empty() ? nullptr : std::make_unique<ProgramResume>( std::move( token ) );
+}
+
 void TerminalEmulator::strhandle( void ) {
 	char* p = NULL;
 	int j, narg, par;
@@ -3507,6 +3512,13 @@ void TerminalEmulator::strhandle( void ) {
 	}
 	if ( mStrescseq.type == ']' ) {
 		const std::string_view sequence{ mStrescseq.buf, mStrescseq.len };
+		if ( sequence.starts_with( ProgramResume::Prefix ) ) {
+			if ( mProgramResume && mProcess && mProcess->pid() > 0 &&
+				 mProgramResume->report( sequence.substr( ProgramResume::Prefix.size() ),
+										 mProcess->pid() ) )
+				mDirty = true;
+			return;
+		}
 		if ( sequence.substr( 0, 2 ) == "7;" ) {
 			handleWorkingDirectory( sequence.substr( 2 ) );
 			return;
@@ -3832,9 +3844,13 @@ void TerminalEmulator::strappend( const char* data, size_t len ) {
 	memcpy( &mStrescseq.buf[mStrescseq.len], data, len );
 	mStrescseq.len += len;
 	// Checked after appending: only then does a chunk's first bytes identify the sequence.
-	if ( mStrescseq.type == ']' &&
-		 ProgramStatusTracker::isOversized( { mStrescseq.buf, mStrescseq.len } ) )
-		mStrescseq.discarded = true;
+	if ( mStrescseq.type == ']' ) {
+		const std::string_view sequence{ mStrescseq.buf, mStrescseq.len };
+		if ( ProgramStatusTracker::isOversized( sequence ) ||
+			 ( sequence.size() > ProgramResume::MaxBodySize + ProgramResume::Prefix.size() &&
+			   sequence.starts_with( ProgramResume::Prefix ) ) )
+			mStrescseq.discarded = true;
+	}
 }
 
 void TerminalEmulator::sendbreak( const TerminalArg* ) {

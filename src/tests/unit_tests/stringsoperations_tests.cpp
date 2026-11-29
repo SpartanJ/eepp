@@ -1,11 +1,14 @@
 #include "scopedenvironmentvariable.hpp"
 #include "utest.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <eepp/core/string.hpp>
 #include <eepp/core/utf.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/iostreamstring.hpp>
 #include <eepp/system/md5.hpp>
+#include <eepp/system/sha256.hpp>
 #include <eepp/system/sys.hpp>
 #include <filesystem>
 #include <limits>
@@ -129,6 +132,84 @@ UTEST( String, md5StringViewHashesBytes ) {
 	// A default-constructed view has a null pointer and hashes as empty input.
 	EXPECT_STDSTREQ( MD5::fromString( std::string_view{} ).toHexString(),
 					 "d41d8cd98f00b204e9800998ecf8427e" );
+}
+
+UTEST( MD5, distinguishesFailedReadsFromEmptyInput ) {
+	const auto temp = FileSystem::createTempDirectory( "md5-test-" );
+	ASSERT_FALSE( temp.empty() );
+	ScopedTestDirectory cleanup( temp );
+	const auto path = ( std::filesystem::path( temp ) / "data" ).string();
+	const auto missing = MD5::fromFile( path );
+	EXPECT_FALSE( missing.valid );
+	EXPECT_TRUE( missing.toHexString().empty() );
+	EXPECT_FALSE( MD5::fromMemory( nullptr, 1 ).valid );
+
+	ASSERT_TRUE( FileSystem::fileWrite( path, std::string_view{} ) );
+	const auto empty = MD5::fromFile( path );
+	EXPECT_TRUE( empty.valid );
+	EXPECT_TRUE( empty != missing );
+	EXPECT_STDSTREQ( empty.toHexString(), "d41d8cd98f00b204e9800998ecf8427e" );
+
+	class ShortReadStream : public IOStreamString {
+	  public:
+		ios_size read( char* data, ios_size size ) override {
+			const auto available = IOStreamString::getSize() - tell();
+			return IOStreamString::read( data, std::min<ios_size>( { size, available, 2 } ) );
+		}
+
+		ios_size getSize() override { return promisedSize; }
+
+		ios_size promisedSize{ 3 };
+	} stream;
+	stream.write( std::string( "abc" ) );
+	const auto digest = MD5::fromStream( stream );
+	EXPECT_TRUE( digest.valid );
+	EXPECT_STDSTREQ( digest.toHexString(), "900150983cd24fb0d6963f7d28e17f72" );
+	stream.promisedSize = 4;
+	EXPECT_FALSE( MD5::fromStream( stream ).valid );
+}
+
+UTEST( SHA256, stringResultsAndIncrementalHash ) {
+	constexpr auto expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+	const auto hash = SHA256::fromString( "abc" );
+	EXPECT_TRUE( hash.valid );
+	EXPECT_STDSTREQ( hash.toHexString().data(), expected );
+	EXPECT_STDSTREQ( SHA256::fromString( std::string_view{} ).toHexString().data(),
+					 "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" );
+	EXPECT_STDSTREQ( SHA256::fromString( "a\0\xc3\xa9"sv ).toHexString().data(),
+					 "e7308e4f6aa65075aa49a043ed17c0d14b719ea2a57c53b590cdb602808f2e03" );
+	EXPECT_TRUE( SHA256::fromString( String::fromUtf8( "\xc3\xa9"sv ) ) ==
+				 SHA256::fromString( "\xc3\xa9"sv ) );
+
+	SHA256::Context ctx;
+	SHA256::init( ctx );
+	SHA256::update( ctx, "a", 1 );
+	SHA256::update( ctx, nullptr, 0 );
+	SHA256::update( ctx, "bc", 2 );
+	EXPECT_TRUE( SHA256::result( ctx ) == hash );
+	EXPECT_FALSE( SHA256::result( ctx ).valid );
+
+	SHA256::init( ctx );
+	SHA256::update( ctx, "abc", 3 );
+	SHA256::Digest digest;
+	EXPECT_TRUE( SHA256::final( digest, ctx ) );
+	EXPECT_STDSTREQ( SHA256::hexDigest( digest ).data(), expected );
+}
+
+UTEST( SHA256, streamAndFileHashAllBytes ) {
+	std::string data( 10000, 'a' );
+	constexpr auto expected = "27dd1f61b867b6a0f6e9d8a41c43231de52107e53ae424de8f847b821db4b711";
+	IOStreamString stream;
+	stream.write( data );
+	EXPECT_STDSTREQ( SHA256::fromStream( stream ).toHexString().data(), expected );
+
+	const auto temp = FileSystem::createTempDirectory( "sha256-test-" );
+	ASSERT_FALSE( temp.empty() );
+	ScopedTestDirectory cleanup( temp );
+	const auto path = ( std::filesystem::path( temp ) / "data" ).string();
+	EXPECT_FALSE( SHA256::fromFile( path ).valid );
+	ASSERT_TRUE( FileSystem::fileWrite( path, std::string_view( data ) ) );
+	EXPECT_STDSTREQ( SHA256::fromFile( path ).toHexString().data(), expected );
 }
 
 UTEST( String, numberClean ) {

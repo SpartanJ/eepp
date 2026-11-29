@@ -519,6 +519,13 @@ UITerminal* TerminalManager::createNewTerminal(
 		}
 	}
 
+	auto sessionOptions = mApp->termConfig().sessionOptions();
+#if EE_PLATFORM == EE_PLATFORM_WIN || \
+	( defined( EE_PLATFORM_POSIX ) && EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN )
+	sessionOptions.programResume = program.empty() && mApp->termConfig().programResume.enabled() &&
+								   !mApp->getCurrentProject().empty() &&
+								   Sys::getEnv( "ETERM_SHELL_INTEGRATION" ) != "0";
+#endif
 	if ( program.empty() && !mApp->termConfig().shell.empty() )
 		program = mApp->termConfig().shell;
 
@@ -530,7 +537,7 @@ UITerminal* TerminalManager::createNewTerminal(
 		mApp->getTerminalFont() ? mApp->getTerminalFont() : mApp->getFontMono(),
 		mApp->termConfig().fontSize.asPixels( 0, Sizef(), mApp->getDisplayDPI() ), initialSize,
 		std::move( program ), std::move( args ), directory, mApp->termConfig().historySize(),
-		nullptr, getUseFrameBuffer(), keepAlive, env, mApp->termConfig().sessionOptions() );
+		nullptr, getUseFrameBuffer(), keepAlive, env, sessionOptions );
 	UITerminal* term = display ? UITerminal::New( display ) : nullptr;
 
 	if ( term == nullptr || term->getTerm() == nullptr ) {

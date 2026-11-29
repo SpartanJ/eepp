@@ -25,6 +25,7 @@ class UISettingsPanel;
 namespace eterm::Terminal {
 
 class TerminalColorScheme;
+struct ProgramResumePreferences;
 struct ProgramStatusPreferences;
 
 } // namespace eterm::Terminal
@@ -77,6 +78,9 @@ class EE_ETERM_API TerminalSettings {
 
 	void addProgramStatus( Terminal::ProgramStatusPreferences& preferences,
 						   ProgramStatusUI& status );
+
+	/** OSC 7577 controls. Adds nothing on platforms without program resume. */
+	void addProgramResume( Terminal::ProgramResumePreferences& preferences );
 
   private:
 	struct Actions {

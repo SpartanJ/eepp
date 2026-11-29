@@ -739,6 +739,10 @@ file in the directory tree.</string>
 	<string name="grapheme_clustering">字素簇</string>
 	<string name="grapheme_clustering_desc">将表情符号序列、旗帜和组合字符合并为单个字符（DEC 模式 2027）。</string>
 	<string name="inherit_working_directory">继承工作目录</string>
+	<string name="recover_trusted_programs">恢复受信任的程序</string>
+	<string name="recover_trusted_programs_desc">恢复可执行文件和参数符合内置规则的本地程序。</string>
+	<string name="recover_other_programs">允许恢复其他程序</string>
+	<string name="recover_other_programs_desc">允许任何本地程序注册命令，在恢复其终端时运行该命令。</string>
 	<string name="inherit_working_directory_desc">在源终端报告的本地目录中启动新标签页和分割窗格。</string>
 	<string name="allow_osc52_clipboard_write">允许程序写入剪贴板 (OSC 52)</string>
 	<string name="allow_osc52_clipboard_write_desc">允许终端程序（包括通过 SSH 运行的程序）修改本地剪贴板。</string>

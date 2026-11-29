@@ -1431,6 +1431,7 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 	terminalSettings.addBehavior( terminalPreferences );
 	terminalSettings.addProgramStatus( terminalPreferences.programStatus,
 									   terminalManager->programStatus() );
+	terminalSettings.addProgramResume( terminalPreferences.programResume );
 	addBool(
 		panel,
 		{ "inheritWorkingDirectory", "terminal.behavior",

@@ -8,6 +8,7 @@
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/iostreamfile.hpp>
 #include <eepp/system/md5.hpp>
+#include <eepp/system/sha256.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/tools/uiaudioplayer.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
@@ -20,6 +21,7 @@
 
 using namespace EE::Network;
 using namespace eterm::UI;
+using eterm::Terminal::ProgramResume;
 using json = nlohmann::json;
 using namespace std::literals;
 
@@ -322,6 +324,7 @@ void AppConfig::load( const std::string& confPath, std::string& keybindingsPath,
 	term.warnBeforeClosingTab = ini.getValueB( "terminal", "warn_before_closing_tab", true );
 	term.exclusiveMode = ini.getValueB( "terminal", "exclusive_mode", false );
 	term.inheritWorkingDirectory = ini.getValueB( "terminal", "inherit_working_directory", true );
+	term.programResume.load( ini, "terminal" );
 	term.useFrameBuffer = ini.getValueB( "terminal", "framebuffer", term.useFrameBuffer );
 	term.programStatus.load( ini );
 
@@ -527,6 +530,7 @@ void AppConfig::save( const std::vector<std::string>& recentFiles,
 	ini.setValueB( "terminal", "warn_before_closing_tab", term.warnBeforeClosingTab );
 	ini.setValueB( "terminal", "exclusive_mode", term.exclusiveMode );
 	ini.setValueB( "terminal", "inherit_working_directory", term.inheritWorkingDirectory );
+	term.programResume.save( ini, "terminal" );
 	ini.setValueB( "terminal", "framebuffer", term.useFrameBuffer );
 	term.programStatus.save( ini );
 	ini.setValueB( "window", "vsync", context.VSync );
@@ -578,7 +582,7 @@ struct ProjectPath {
 	}
 };
 
-json AppConfig::saveNode( Node* node ) {
+json AppConfig::saveNode( Node* node, json* programRecords ) {
 	json res;
 	if ( node->isType( UI_TYPE_SPLITTER ) ) {
 		UISplitter* splitter = node->asType<UISplitter>();
@@ -586,10 +590,10 @@ json AppConfig::saveNode( Node* node ) {
 		res["split"] = splitter->getSplitPartition().toString();
 		res["orientation"] =
 			splitter->getOrientation() == UIOrientation::Horizontal ? "horizontal" : "vertical";
-		res["first"] = saveNode( splitter->getFirstWidget() );
-		res["last"] = saveNode( splitter->getLastWidget() );
+		res["first"] = saveNode( splitter->getFirstWidget(), programRecords );
+		res["last"] = saveNode( splitter->getLastWidget(), programRecords );
 	} else if ( node->isType( UI_TYPE_NODELINK ) && node->asType<UINodeLink>()->getNodeLink() ) {
-		return saveNode( node->asType<UINodeLink>()->getNodeLink() );
+		return saveNode( node->asType<UINodeLink>()->getNodeLink(), programRecords );
 	} else if ( node->isType( UI_TYPE_TABWIDGET ) ) {
 		UITabWidget* tabWidget = node->asType<UITabWidget>();
 		std::vector<json> files;
@@ -612,12 +616,20 @@ json AppConfig::saveNode( Node* node ) {
 					files.emplace_back( f );
 				}
 			} else if ( ownedWidget->isType( UI_TYPE_TERMINAL ) ) {
-				UITerminal* term = ownedWidget->asType<UITerminal>();
+				auto* terminal = ownedWidget->asType<UITerminal>();
 				json f;
 				f["type"] = "terminal";
-				if ( term->isUsingCustomTitle() )
-					f["title"] = term->getTitle();
-				files.emplace_back( f );
+				if ( terminal->isUsingCustomTitle() )
+					f["title"] = terminal->getTitle();
+				if ( programRecords ) {
+					const auto& session = terminal->getTerm()->getSession();
+					const auto program = session ? session->programResume() : nullptr;
+					if ( program && ProgramResume::canSave( *program, term.programResume ) ) {
+						f["program_resume_index"] = programRecords->size();
+						programRecords->push_back( ProgramResume::descriptor( *program ) );
+					}
+				}
+				files.emplace_back( std::move( f ) );
 			} else if ( ownedWidget->isType( UI_TYPE_IMAGE_VIEWER ) ) {
 				UIImageViewer* iv = ownedWidget->asType<UIImageViewer>();
 				if ( iv->getImagePath().empty() )
@@ -676,6 +688,10 @@ void AppConfig::saveProject( std::string projectFolder, UICodeEditorSplitter* ed
 		FileSystem::makeDir( projectsPath );
 	MD5::Result hash = MD5::fromString( projectFolder );
 	std::string projectCfgPath( projectsPath + hash.toHexString() + ".cfg" );
+	const auto programPath = projectCfgPath + ".resume.json";
+	auto programRecords = json::array();
+	const bool savePrograms =
+		term.programResume.enabled() && FileSystem::isPrivateFile( programPath, true );
 	IniFile cfg( projectCfgPath, false );
 	cfg.setValue( "path", "folder_path", projectFolder );
 	cfg.setValueB( "project_tree", "show_hidden_files", showHiddenFiles );
@@ -697,20 +713,42 @@ void AppConfig::saveProject( std::string projectFolder, UICodeEditorSplitter* ed
 	cfg.setValue( "build", "build_name", buildConfig.buildName );
 	cfg.setValue( "build", "build_type", buildConfig.buildType );
 	cfg.setValue( "build", "run_name", buildConfig.runName );
-	cfg.setValue( "nodes", "documents",
-				  saveNode( editorSplitter->getBaseLayout()->getFirstChild() ).dump() );
+	const auto layout = saveNode( editorSplitter->getBaseLayout()->getFirstChild(),
+								  savePrograms ? &programRecords : nullptr )
+							.dump();
+	cfg.setValue( "nodes", "documents", layout );
 	for ( const auto& langExt : docConfig.languagesExtensions.priorities )
 		cfg.setValue( "languages_extensions", langExt.first, langExt.second );
 	cfg.deleteKey( "files" );
+	bool savedLayout = true;
 	if ( onlyIfNeeded ) {
 		IOStreamString stringFile;
 		cfg.writeStream( stringFile );
 		if ( !FileSystem::fileExists( cfg.path() ) ||
 			 MD5::fromString( stringFile.getStream() ) != MD5::fromFile( cfg.path() ) ) {
-			FileSystem::fileWrite( cfg.path(), stringFile.getStream() );
+			savedLayout = FileSystem::fileWrite( cfg.path(), stringFile.getStream() );
 		}
 	} else {
-		cfg.writeFile();
+		savedLayout = cfg.writeFile();
+	}
+	// Commands may contain secrets. Keep them out of project preferences and bind them to
+	// the matching layout so an interrupted save cannot put a command in a different pane.
+	const auto layoutHash = savedLayout && !programRecords.empty()
+								? SHA256::fromString( layout ).toHexString()
+								: SHA256::HexDigest{};
+	if ( layoutHash.front() ) {
+		const json resume{ { "layout", layoutHash.data() },
+						   { "records", std::move( programRecords ) } };
+		const auto data = resume.dump();
+		std::string previous;
+		const bool unchanged =
+			onlyIfNeeded &&
+			FileSystem::fileGetPrivate( programPath, previous, ProgramResume::MaxSnapshotSize ) &&
+			previous == data;
+		if ( !unchanged && !FileSystem::fileWriteAtomicPrivate( programPath, data ) )
+			FileSystem::fileRemove( programPath );
+	} else if ( FileSystem::fileExists( programPath ) ) {
+		FileSystem::fileRemove( programPath );
 	}
 
 	if ( pluginManager ) {
@@ -818,7 +856,8 @@ void AppConfig::editorLoadedCounter( ecode::App* app ) {
 
 void AppConfig::loadDocuments( UICodeEditorSplitter* editorSplitter, json j,
 							   UITabWidget* curTabWidget, ecode::App* app,
-							   const std::vector<SessionSnapshotFile>& sessionSnapshotFiles ) {
+							   const std::vector<SessionSnapshotFile>& sessionSnapshotFiles,
+							   json& programRecords ) {
 	if ( j["type"] == "tabwidget" ) {
 		Int64 currentPage = j["current_page"];
 		size_t totalToLoad = j["files"].size();
@@ -906,8 +945,16 @@ void AppConfig::loadDocuments( UICodeEditorSplitter* editorSplitter, json j,
 						curTabWidget );
 				}
 			} else if ( file["type"] == "terminal" ) {
+				std::unordered_map<std::string, std::string> environment;
+				const auto index = file.find( "program_resume_index" );
+				if ( index != file.end() && index->is_number_unsigned() &&
+					 index->get<Uint64>() < programRecords.size() ) {
+					json resume = std::move( programRecords[index->get<size_t>()] );
+					ProgramResume::prepareLaunch( environment, resume, term.programResume );
+				}
 				app->getTerminalManager()->createNewTerminal(
-					file.contains( "title" ) ? file["title"] : "", curTabWidget );
+					file.contains( "title" ) ? file["title"] : "", curTabWidget, "", "", {},
+					environment );
 
 				if ( curTabWidget->getTabCount() == totalToLoad )
 					curTabWidget->setTabSelected(
@@ -961,9 +1008,11 @@ void AppConfig::loadDocuments( UICodeEditorSplitter* editorSplitter, json j,
 		if ( nullptr == splitter )
 			return;
 
-		loadDocuments( editorSplitter, j["first"], curTabWidget, app, sessionSnapshotFiles );
+		loadDocuments( editorSplitter, j["first"], curTabWidget, app, sessionSnapshotFiles,
+					   programRecords );
 		UITabWidget* tabWidget = splitter->getLastWidget()->asType<UITabWidget>();
-		loadDocuments( editorSplitter, j["last"], tabWidget, app, sessionSnapshotFiles );
+		loadDocuments( editorSplitter, j["last"], tabWidget, app, sessionSnapshotFiles,
+					   programRecords );
 
 		splitter->setSplitPartition( StyleSheetLength( j["split"].get<std::string>() ) );
 	}
@@ -1059,9 +1108,27 @@ void AppConfig::loadProject( std::string projectFolder, UICodeEditorSplitter* ed
 		curTabWidget = editorSplitter->getFirstTabWidget();
 
 	if ( cfg.keyValueExists( "nodes", "documents" ) ) {
+		const auto layout = cfg.getValue( "nodes", "documents" );
+		const auto programPath = projectCfgPath + ".resume.json";
+		std::string resumeData;
+		const bool readPrograms =
+			term.programResume.enabled() &&
+			FileSystem::fileGetPrivate( programPath, resumeData, ProgramResume::MaxSnapshotSize );
+		// Consume before invoking any command, including when the setting has since been disabled.
+		const bool consumed = FileSystem::fileRemove( programPath );
+		json programRecords;
+		if ( readPrograms && consumed ) {
+			auto resume = json::parse( resumeData, nullptr, false );
+			if ( resume.is_object() && resume.contains( "layout" ) &&
+				 resume.contains( "records" ) && resume["records"].is_array() ) {
+				const auto layoutHash = SHA256::fromString( layout ).toHexString();
+				if ( layoutHash.front() && resume["layout"] == layoutHash.data() )
+					programRecords = std::move( resume["records"] );
+			}
+		}
 		json j;
 		try {
-			j = json::parse( cfg.getValue( "nodes", "documents" ) );
+			j = json::parse( layout );
 		} catch ( const json::exception& e ) {
 			Log::error( "AppConfig::loadProject: error loading project: %s", e.what() );
 		}
@@ -1075,7 +1142,8 @@ void AppConfig::loadProject( std::string projectFolder, UICodeEditorSplitter* ed
 					}
 				} );
 			}
-			loadDocuments( editorSplitter, j, curTabWidget, app, sessionSnapshotFiles );
+			loadDocuments( editorSplitter, j, curTabWidget, app, sessionSnapshotFiles,
+						   programRecords );
 		}
 	}
 

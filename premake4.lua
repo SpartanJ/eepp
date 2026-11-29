@@ -1210,7 +1210,7 @@ function build_eterm_module( shared )
 		kind(shared and "SharedLib" or "StaticLib")
 		language "C++"
 		set_targetdir("libs/" .. os.get_real() .. "/")
-		includedirs { "include", "src/modules/eterm/include/", "src/modules/eterm/src/" }
+		includedirs { "include", "src/modules/eterm/include/", "src/modules/eterm/src/", "src/thirdparty" }
 		files { "src/modules/eterm/src/**.cpp" }
 		defines { shared and "EE_ETERM_EXPORTS" or "EE_ETERM_STATIC" }
 		if os_ishost("msys") then
