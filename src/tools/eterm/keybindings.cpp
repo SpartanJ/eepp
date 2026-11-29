@@ -39,7 +39,7 @@ KeyBindings::ShortcutMap App::getDefaultKeybindings() const {
 		{ { KEY_S, modifier | secondary }, "terminal-rename" },
 		{ { KEY_COMMA, modifier }, "open-settings" },
 		{ { KEY_W, actionModifier }, "close-tab" },
-		{ { KEY_F11, modifier | KEYMOD_SHIFT }, "debug-widget-tree-view" },
+		{ { KEY_F11, modifier | KEYMOD_LALT | KEYMOD_SHIFT }, "debug-widget-tree-view" },
 		{ { KEY_PAGEDOWN, KEYMOD_CTRL }, "next-tab" },
 		{ { KEY_PAGEUP, KEYMOD_CTRL }, "previous-tab" },
 		{ { KEY_TAB, KEYMOD_CTRL }, "next-tab" },

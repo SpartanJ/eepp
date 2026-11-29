@@ -338,3 +338,43 @@ UTEST( InputEvent, cocoaSDL2ReceivesCopyOnlyFilesFromOtherApplications ) {
 	EXPECT_EQ( [native draggingEntered:info], NSDragOperationNone );
 }
 #endif
+
+UTEST( UIApplicationMacOS, BorderlessWindowCanSlideAboveTheScreen ) {
+	UIApplication app( WindowSettings( 320, 240, "Offscreen borderless positioning",
+									   WindowStyle::Borderless | WindowStyle::Hidden ),
+					   UIApplication::Settings{}, ContextSettings( false, 0, 0 ) );
+	auto* window = app.getWindow();
+	ASSERT_TRUE( window != nullptr );
+	NSWindow* native = static_cast<NSWindow*>( window->getWindowHandler() );
+	ASSERT_TRUE( native != nil );
+	const CGFloat screenTop = NSMaxY( NSScreen.screens.firstObject.frame );
+	// SDL caches the requested position even when Cocoa constrains the actual frame. Check
+	// the native content frame, including intermediate positions above the menu bar.
+	// Hidden windows skip AppKit's constraint pass, so invoke that pass explicitly too.
+	for ( int top : { 38, -20, -120, -240, -120, -20, 38 } ) {
+		window->setPosition( 100, top );
+		const NSRect content = [native contentRectForFrameRect:native.frame];
+		EXPECT_NEAR( screenTop - NSMaxY( content ), top, 0.5 );
+		EXPECT_NEAR( NSMinX( content ), 100, 0.5 );
+		const NSRect constrained = [native constrainFrameRect:native.frame
+													 toScreen:NSScreen.screens.firstObject];
+		EXPECT_NEAR( screenTop - NSMaxY( constrained ), top, 0.5 );
+		EXPECT_FALSE( native.visible );
+	}
+}
+
+UTEST( UIApplicationMacOS, TitledWindowsKeepNativeFrameConstraints ) {
+	UIApplication app( WindowSettings( 320, 240, "Titled window positioning",
+									   WindowStyle::Titlebar | WindowStyle::Hidden ),
+					   UIApplication::Settings{}, ContextSettings( false, 0, 0 ) );
+	auto* window = app.getWindow();
+	ASSERT_TRUE( window != nullptr );
+	NSWindow* native = static_cast<NSWindow*>( window->getWindowHandler() );
+	ASSERT_TRUE( native != nil );
+	auto requested = native.frame;
+	requested.origin.y = NSMaxY( NSScreen.screens.firstObject.frame );
+	const NSRect constrained = [native constrainFrameRect:requested
+												 toScreen:NSScreen.screens.firstObject];
+	EXPECT_TRUE( NSMaxY( constrained ) < NSMaxY( requested ) );
+	EXPECT_FALSE( native.visible );
+}

@@ -2114,6 +2114,7 @@ solution "eepp"
 		includedirs { "include", "src" }
 		files { "src/eepp/ui/platform/macos/macosmenubar.mm",
 				"src/eepp/window/platform/macos/platformhelper.mm",
+				"src/eepp/window/platform/macos/windowposition.mm",
 				"src/eepp/ui/accessibility/accessibilitybackendmacos.mm",
 				"src/eepp/system/fileassociation_macos.mm",
 				"src/eepp/system/applications_macos.mm",

@@ -293,6 +293,13 @@ bool AppConfig::saveWindowState() {
 	return mState.writeFileAtomic();
 }
 
+bool AppConfig::takeQuakeShortcutIntroduction() {
+	if ( mState.getValueB( "quake", "shortcut_introduction_shown" ) )
+		return false;
+	mState.setValueB( "quake", "shortcut_introduction_shown", true );
+	return true;
+}
+
 bool AppConfig::takeQuakeShortcutUnavailableNotice() {
 	if ( mState.getValueB( "quake", "shortcut_unavailable_notice_shown" ) )
 		return false;

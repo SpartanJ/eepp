@@ -64,7 +64,7 @@ struct QuakeConfig {
 	int heightPercent{ 90 };
 	int animationMs{ 160 };
 	UIHorizontalAlignment horizontalAlignment{ UIHorizontalAlignment::Center };
-	bool launchHidden{ true };
+	bool launchHidden{ false };
 	bool hideOnFocusLoss{ false };
 };
 
@@ -128,6 +128,9 @@ struct AppConfig {
 	bool savePreferences();
 
 	bool saveWindowState();
+
+	/** Record the first shortcut introduction in Quake state. */
+	bool takeQuakeShortcutIntroduction();
 
 	/** Record the first unavailable-backend notice in Quake state. */
 	bool takeQuakeShortcutUnavailableNotice();

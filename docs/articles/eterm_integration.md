@@ -2,15 +2,16 @@
 
 ## Quake mode
 
-Run `eterm --quake` to start the drop-down terminal. It starts hidden by default when its global
-shortcut is available. Run the command again to show or raise the console, or to hide it when
+Run `eterm --quake` to start the drop-down terminal. It starts visibly by default and introduces
+the active global shortcut on the first successful registration. Enable **Launch Hidden** to start hidden on later
+launches. Run the command again to show or raise the console, or to hide it when
 it has keyboard focus. A desktop shortcut can run the same command even without a global
 shortcut backend. In that case, Quake starts visibly and reports the unavailable backend in a
 dialog once per profile. Later launches log the failure to standard error.
 
-eterm opens a dialog about a shortcut only when no Quake shortcut works, or when a change you
-just made fails. While one shortcut still toggles the console, problems with the other go to
-standard error and appear next to it in **Settings → General → Global Shortcuts**, for example
+After the first-run introduction, eterm opens a dialog about a shortcut only when no Quake
+shortcut works, or when a change you just made fails. While one shortcut still toggles the console,
+problems with the other go to standard error and appear next to it in **Settings → General → Global Shortcuts**, for example
 `(in use)`, `(invalid)`, or **Not assigned in desktop settings**.
 
 Quake mode runs a single console across profiles. Launch options such as `--profile` and
@@ -18,8 +19,9 @@ Quake mode runs a single console across profiles. Launch options such as `--prof
 it. The terminal, tabs, and running programs stay alive while the console is hidden.
 
 Where the desktop supports built-in global shortcuts, **Mod+Shift+F11** toggles the console by
-default. Mod is Command on macOS and Ctrl on Linux, BSD, and Windows. Saved shortcuts carry forward. Set `--quake-shortcut=alt+f1` to override the primary
-shortcut for one launch. Both the primary and the optional secondary shortcut toggle the same
+default. The local widget inspector uses **Mod+Alt+Shift+F11** to avoid intercepting it.
+Mod is Command on macOS and Ctrl on Linux, BSD, and Windows. Saved shortcuts carry forward.
+Set `--quake-shortcut=alt+f1` to override the primary shortcut for one launch. Both the primary and the optional secondary shortcut toggle the same
 console. If neither shortcut works, eterm shows the console and reports the problem.
 
 eterm always links the static Global Shortcuts module. Linux and BSD builds enable its X11 and
@@ -43,7 +45,7 @@ width_percent = 100
 height_percent = 90
 horizontal_alignment = center
 animation_ms = 160
-launch_hidden = 1
+launch_hidden = 0
 hide_on_focus_loss = 0
 tab_position = bottom
 always_show_tab_bar = 1
@@ -53,7 +55,7 @@ restore_last_session = 1
 
 In a Quake window, use **Settings → Window → Quake Mode** to set width and height as percentages
 of the display's usable area, choose left, center, or right alignment, and set slide duration in
-milliseconds. Set the duration to `0` for an instant toggle. Turn off **Launch Hidden** to show the
+milliseconds. Set the duration to `0` for an instant toggle. Turn on **Launch Hidden** to hide the
 window on startup. Turn on **Hide on Focus Loss** to hide the window when you switch away. Set
 the built-in shortcuts in **Settings → General → Global Shortcuts** when available. Clear the
 secondary field to disable it. Changes apply to the running window. **Launch Hidden** controls the

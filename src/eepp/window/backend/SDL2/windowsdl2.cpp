@@ -28,6 +28,7 @@
 
 #if EE_PLATFORM == EE_PLATFORM_MACOS
 #include <eepp/window/draganddrop/cocoadraganddrop.hpp>
+#include <eepp/window/platform/macos/windowposition.hpp>
 #endif
 
 #if EE_PLATFORM == EE_PLATFORM_WIN || defined( EE_X11_PLATFORM )
@@ -405,6 +406,10 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 
 #ifdef EE_USE_WMINFO
 	mWMinfo = eeNew( WMInfo, ( mSDLWindow ) );
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+	if ( mWindow.WindowConfig.Style & WindowStyle::Borderless )
+		Private::WindowPosition::allowOffscreen( getWindowHandler() );
+#endif
 #endif
 
 	if ( nullptr == Renderer::existsSingleton() ) {
@@ -645,8 +650,10 @@ void WindowSDL::setSize( Uint32 width, Uint32 height, bool windowed ) {
 		height = mWindow.DesktopResolution.getHeight();
 	}
 
-	if ( this->isWindowed() == windowed && width == mWindow.WindowConfig.Width &&
-		 height == mWindow.WindowConfig.Height )
+	int screenWidth = 0, screenHeight = 0;
+	SDL_GetWindowSize( mSDLWindow, &screenWidth, &screenHeight );
+	if ( this->isWindowed() == windowed && width == static_cast<Uint32>( screenWidth ) &&
+		 height == static_cast<Uint32>( screenHeight ) )
 		return;
 
 	Log::debug( "Switching from %s to %s. Width: %d Height %d.",
@@ -655,9 +662,6 @@ void WindowSDL::setSize( Uint32 width, Uint32 height, bool windowed ) {
 
 	Uint32 oldWidth = mWindow.WindowConfig.Width;
 	Uint32 oldHeight = mWindow.WindowConfig.Height;
-
-	mWindow.WindowConfig.Width = width;
-	mWindow.WindowConfig.Height = height;
 
 	if ( windowed ) {
 		mWindow.WindowSize = Sizei( width, height );
@@ -670,9 +674,6 @@ void WindowSDL::setSize( Uint32 width, Uint32 height, bool windowed ) {
 	} else {
 		SDL_SetWindowFullscreen( mSDLWindow, windowed ? 0 : SDL_WINDOW_FULLSCREEN );
 	}
-
-	if ( windowed )
-		mLastWindowedSize = Sizei( width, height );
 
 	SDL_SetWindowSize( mSDLWindow, width, height );
 
@@ -690,11 +691,26 @@ void WindowSDL::setSize( Uint32 width, Uint32 height, bool windowed ) {
 
 	BitOp::setBitFlagValue( &mWindow.WindowConfig.Style, WindowStyle::Fullscreen, !windowed );
 
+	SDL_PumpEvents();
+
+	// The public size is in screen coordinates; rendering and resize callbacks use backing
+	// pixels. Query after pumping native changes, before discarding duplicate resize events.
+	int pixelWidth = 0, pixelHeight = 0;
+	SDL_GL_GetDrawableSize( mSDLWindow, &pixelWidth, &pixelHeight );
+	if ( pixelWidth > 0 && pixelHeight > 0 ) {
+		width = pixelWidth;
+		height = pixelHeight;
+	}
+	mWindow.WindowConfig.Width = width;
+	mWindow.WindowConfig.Height = height;
+	if ( windowed ) {
+		mWindow.WindowSize = Sizei( width, height );
+		mLastWindowedSize = Sizei( width, height );
+	}
 	mDefaultView.reset( Rectf( 0, 0, width, height ) );
+	resizeRuntimeRenderTarget( width, height );
 
 	setup2D( false );
-
-	SDL_PumpEvents();
 
 	SDL_FlushEvent( SDL_WINDOWEVENT );
 

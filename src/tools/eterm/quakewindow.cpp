@@ -367,6 +367,27 @@ void QuakeWindow::finishShortcuts( ShortcutRequest request, std::optional<Shortc
 		showUnavailable( result.error().message, startupBackendUnavailable );
 		return;
 	}
+	if ( request == ShortcutRequest::Startup && anyUsable( result.value() ) &&
+		 mConfig.takeQuakeShortcutIntroduction() ) {
+		showImmediately();
+		const auto labels = shortcutLabels();
+		String message = mScene.i18n( "quake_shortcut_introduction",
+									  "Show or hide this terminal from any application with:" );
+		for ( size_t i = 0; i < labels.size(); ++i ) {
+			const auto* binding = findBinding( result.value(), ToggleIds[i] );
+			if ( binding && isUsable( *binding ) )
+				message += "\n" + labels[i];
+		}
+		message += "\n\n" +
+				   mScene.i18n(
+					   "quake_shortcut_introduction_settings",
+					   "Change the shortcuts in Settings > General > Global Shortcuts.\n"
+					   "Enable Launch Hidden in Settings > Window > Quake Mode to start hidden." );
+		showShortcutMessage( message );
+		if ( !mConfig.saveWindowState() )
+			Log::error( "Could not save eterm window state to %s", mConfig.getStateDirectory() );
+	}
+
 	auto issue = bindingIssue( result.value() );
 	if ( issue.empty() )
 		issue = std::move( parseError );
