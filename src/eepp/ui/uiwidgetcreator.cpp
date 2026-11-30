@@ -24,6 +24,7 @@
 #include <eepp/ui/uihtmltable.hpp>
 #include <eepp/ui/uihtmltextarea.hpp>
 #include <eepp/ui/uiimage.hpp>
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uilistbox.hpp>
 #include <eepp/ui/uilistview.hpp>
@@ -383,6 +384,14 @@ void UIWidgetCreator::createBaseWidgetList() {
 		registeredWidget["markdownview"] = UIMarkdownView::New;
 		registeredWidget["scrollablemarkdownview"] = UIScrollableMarkdownView::New;
 		registeredWidget["mergeview"] = Tools::UIMergeView::New;
+
+		registeredWidget["rellayce"] = UIRelativeLayoutCommandExecuter::New;
+		registeredWidget["hboxce"] = UIHLinearLayoutCommandExecuter::New;
+		registeredWidget["vboxce"] = UIVLinearLayoutCommandExecuter::New;
+		registeredWidget["scrollviewce"] = UIScrollViewCommandExecuter::New;
+		registeredWidget["flowlayoutce"] = UIFlowLayoutCommandExecuter::New;
+		registeredWidget["gridlayoutce"] = UIGridLayoutCommandExecuter::New;
+		registeredWidget["splitterce"] = UISplitterCommandExecuter::New;
 
 		// Aliases
 		registeredWidget["hbox"] = UILinearLayout::NewHorizontal;

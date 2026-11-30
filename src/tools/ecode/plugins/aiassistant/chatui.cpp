@@ -13,6 +13,7 @@
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uidropdownmodellist.hpp>
 #include <eepp/ui/uiicon.hpp>
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
 #include <eepp/ui/uiloader.hpp>
 #include <eepp/ui/uimarkdownview.hpp>
 #include <eepp/ui/uimessagebox.hpp>
@@ -22,6 +23,7 @@
 #include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uitableview.hpp>
 #include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uitooltip.hpp>
 #include <eepp/ui/uiwindow.hpp>
 #include <eepp/window/clipboard.hpp>

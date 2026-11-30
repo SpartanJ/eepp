@@ -12,7 +12,7 @@ UTEST( WindowResize, ProgrammaticResizeKeepsDrawableAndSceneInPixels ) {
 	auto* window = app.getWindow();
 	ASSERT_TRUE( window != nullptr );
 	const auto scale = window->getScale();
-	for ( const auto size : { Sizei( 400, 260 ), Sizei( 360, 300 ), Sizei( 360, 300 ) } ) {
+	for ( const auto& size : { Sizei( 400, 260 ), Sizei( 360, 300 ), Sizei( 360, 300 ) } ) {
 		window->setSize( size.getWidth(), size.getHeight() );
 		const Sizei pixels( size.getWidth() * scale, size.getHeight() * scale );
 		EXPECT_TRUE( window->getSize() == pixels );

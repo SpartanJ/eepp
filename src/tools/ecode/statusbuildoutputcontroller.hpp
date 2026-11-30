@@ -16,10 +16,14 @@ using namespace EE;
 using namespace EE::UI;
 using namespace EE::UI::Tools;
 
-namespace ecode {
+namespace EE::UI {
 
 class UIRelativeLayoutCommandExecuter;
 class UIHLinearLayoutCommandExecuter;
+
+} // namespace EE::UI
+
+namespace ecode {
 
 struct StatusMessage {
 	ProjectOutputParserTypes type;

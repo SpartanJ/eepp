@@ -1,10 +1,10 @@
 #include "statusdebuggercontroller.hpp"
 #include "../../appconfig.hpp"
 #include "../../uirightpanel.hpp"
-#include "../../widgetcommandexecuter.hpp"
 #include "../plugincontextprovider.hpp"
 #include "eepp/ui/uiwidgetcreator.hpp"
 #include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
 #include <nlohmann/json.hpp>
 
 namespace ecode {

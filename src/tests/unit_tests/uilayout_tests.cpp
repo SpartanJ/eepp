@@ -1,6 +1,8 @@
 #include "utest.hpp"
+#include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uitextview.hpp>
@@ -8,6 +10,67 @@
 
 using namespace EE;
 using namespace EE::UI;
+
+UTEST( UILayoutCommands, BuiltInLayoutsScopeCommandsAndLetUnhandledKeysBubble ) {
+	UIApplication app( WindowSettings{ 320, 240, "Layout shortcuts" } );
+	auto* scene = app.getUI();
+	auto* root = scene->loadLayoutFromString( R"xml(
+		<vboxce id="scope">
+			<rellayce id="relative" />
+			<hboxce id="horizontal"><widget id="focused" /></hboxce>
+			<vboxce id="vertical" />
+			<scrollviewce id="scroll" />
+			<flowlayoutce id="flow" />
+			<gridlayoutce id="grid" />
+			<splitterce id="splitter" />
+		</vboxce>
+	)xml" );
+	ASSERT_TRUE( root );
+	auto* parentScope = dynamic_cast<UIVLinearLayoutCommandExecuter*>( root );
+	ASSERT_TRUE( parentScope );
+
+	const KeyBindings::Shortcut shortcut( KEY_F, KeyMod::getDefaultModifier() );
+	int parentCalls = 0;
+	parentScope->getKeyBindings().addKeybind( shortcut, "parent" );
+	parentScope->setCommand( "parent", [&] { ++parentCalls; } );
+	const struct {
+		const char* id;
+		Uint32 type;
+	} variants[] = {
+		{ "relative", UI_TYPE_RELATIVE_LAYOUT }, { "horizontal", UI_TYPE_LINEAR_LAYOUT },
+		{ "vertical", UI_TYPE_LINEAR_LAYOUT },	 { "scroll", UI_TYPE_SCROLLVIEW },
+		{ "flow", UI_TYPE_FLOW_LAYOUT },		 { "grid", UI_TYPE_GRID_LAYOUT },
+		{ "splitter", UI_TYPE_SPLITTER } };
+	for ( const auto& variant : variants ) {
+		auto* widget = root->find<UIWidget>( variant.id );
+		ASSERT_TRUE( widget && widget->isType( variant.type ) );
+		auto* commands = dynamic_cast<WidgetCommandExecuter*>( widget );
+		ASSERT_TRUE( commands );
+		EXPECT_TRUE( widget->getOwnKeyBindings() == &commands->getKeyBindings() );
+
+		int localCalls = 0;
+		commands->getKeyBindings().addKeybind( shortcut, "local" );
+		commands->setCommand( "local", [&] { ++localCalls; } );
+		if ( auto* child = widget->find( "focused" ) )
+			child->setFocus();
+		else
+			widget->setFocus();
+
+		const auto previousParentCalls = parentCalls;
+		auto* dispatcher = scene->getEventDispatcher();
+		dispatcher->sendKeyDown( shortcut.key, SCANCODE_F, 0, shortcut.mod );
+		EXPECT_EQ( 1, localCalls );
+		EXPECT_EQ( previousParentCalls, parentCalls );
+		commands->unsetCommand( "local" );
+		dispatcher->sendKeyDown( shortcut.key, SCANCODE_F, 0, shortcut.mod );
+		EXPECT_EQ( previousParentCalls + 1, parentCalls );
+	}
+
+	EXPECT_EQ( UIOrientation::Horizontal,
+			   root->find<UILinearLayout>( "horizontal" )->getOrientation() );
+	EXPECT_EQ( UIOrientation::Vertical,
+			   root->find<UILinearLayout>( "vertical" )->getOrientation() );
+}
 
 UTEST( UINode, PixelSizesClampToZeroWithoutExplicitMinimums ) {
 	for ( Float density : { 1.f, 2.f } ) {

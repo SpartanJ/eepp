@@ -1388,6 +1388,33 @@ vertical
 `UITabWidget` and `UITabWidgetSplitter` are higher-level containers rather than low-level generic
 layout algorithms and belong in the widget/application references.
 
+### Layouts with keyboard commands
+
+Use a command-enabled layout to scope shortcuts to a panel. The focused widget handles the key
+first. If it leaves the key unhandled, the layout can run its command. Keys without a matching
+command retain the layout’s default behavior and can continue to its parent.
+
+| XML tag | C++ class |
+| --- | --- |
+| `<rellayce>` | `UIRelativeLayoutCommandExecuter` |
+| `<hboxce>` | `UIHLinearLayoutCommandExecuter` |
+| `<vboxce>` | `UIVLinearLayoutCommandExecuter` |
+| `<scrollviewce>` | `UIScrollViewCommandExecuter` |
+| `<flowlayoutce>` | `UIFlowLayoutCommandExecuter` |
+| `<gridlayoutce>` | `UIGridLayoutCommandExecuter` |
+| `<splitterce>` | `UISplitterCommandExecuter` |
+
+The scroll, flow, grid, and splitter variants use their base widget’s CSS element tag.
+
+Include `<eepp/ui/uilayoutcommandexecuter.hpp>` and use `setCommand()` and `getKeyBindings()` on
+the widget. This snippet binds Mod+F on a `<vboxce id="search_panel">` to an `openSearch` callback.
+
+```cpp
+auto* panel = root->find<UIVLinearLayoutCommandExecuter>( "search_panel" );
+panel->setCommand( "find", openSearch );
+panel->getKeyBindings().addKeybindString( "mod+f", "find" );
+```
+
 ---
 
 ## 45. Production patterns

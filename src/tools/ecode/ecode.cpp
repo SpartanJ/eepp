@@ -5258,9 +5258,6 @@ void App::init( InitParameters& params, LogFileFamily& logFileFamily ) {
 		UIWidgetCreator::registerWidget( "globalsearchbar", UIGlobalSearchBar::New );
 		UIWidgetCreator::registerWidget( "mainlayout", UIMainLayout::New );
 		UIWidgetCreator::registerWidget( "statusbar", UIStatusBar::New );
-		UIWidgetCreator::registerWidget( "rellayce", UIRelativeLayoutCommandExecuter::New );
-		UIWidgetCreator::registerWidget( "hboxce", UIHLinearLayoutCommandExecuter::New );
-		UIWidgetCreator::registerWidget( "vboxce", UIVLinearLayoutCommandExecuter::New );
 		UIWidgetCreator::registerWidget( "treeviewfs", UITreeViewFS::New );
 
 		mUISceneNode->loadLayoutFromString( baseUI, nullptr, APP_LAYOUT_STYLE_MARKER );

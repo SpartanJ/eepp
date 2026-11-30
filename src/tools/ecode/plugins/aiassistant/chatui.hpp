@@ -21,6 +21,7 @@ class UISceneNode;
 class UIDropDownList;
 class UIPushButton;
 class UITableView;
+class UIVLinearLayoutCommandExecuter;
 }} // namespace EE::UI
 
 namespace EE { namespace Graphics {
@@ -33,7 +34,6 @@ using namespace EE::Graphics;
 
 namespace ecode {
 
-class UIVLinearLayoutCommandExecuter;
 class AIAssistantPlugin;
 
 class LLMChat {

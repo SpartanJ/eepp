@@ -258,6 +258,8 @@ class EE_API UIMultiDiffView : public UILinearLayout {
 
 	UIScrollView* getScrollView() const { return mScrollView; }
 
+	void showFindReplace();
+
 	void setViewMode( UIDiffView::ViewMode mode );
 
 	UIDiffView::ViewMode getViewMode() const { return mViewMode; }

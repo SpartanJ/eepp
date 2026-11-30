@@ -2,10 +2,16 @@
 #include "notificationcenter.hpp"
 #include "plugins/plugincontextprovider.hpp"
 #include "projectdirectorytree.hpp"
-#include "widgetcommandexecuter.hpp"
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/tools/uidocfindreplace.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
+#include <eepp/window/clipboard.hpp>
+#include <eepp/window/input.hpp>
 
 namespace ecode {
+
+using namespace EE::System;
 
 StatusBuildOutputController::StatusBuildOutputController( UISplitter* mainSplitter,
 														  UISceneNode* uiSceneNode,

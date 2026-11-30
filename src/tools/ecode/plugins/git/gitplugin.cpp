@@ -20,6 +20,7 @@
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uidropdownmodellist.hpp>
 #include <eepp/ui/uiiconthememanager.hpp>
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
 #include <eepp/ui/uiloader.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uiradiobutton.hpp>
@@ -3531,19 +3532,24 @@ void GitPlugin::showGitHistory( const Git::Commit* commit ) {
 
 	if ( !mDetachedHistory.view ||
 		 !mManager->getSplitter()->ownedWidgetExists( mDetachedHistory.view ) ) {
-		mDetachedHistory.view = getUISceneNode()
-									->loadLayoutFromString( R"xml(
-			<Splitter id="git_history_detached" lw="mp" lh="mp" orientation="horizontal"
-					  splitter-partition="55%">
-				<vbox lw="0" lw8="1" lh="mp">
-					<TreeView id="git_history_detached_tree" lw="mp" lh="mp" />
-				</vbox>
-			</Splitter>
+		auto* view = getUISceneNode()
+						 ->loadLayoutFromString( R"xml(
+			<vboxce id="git_history_detached" lw="mp" lh="mp">
+				<Splitter id="git_history_detached_splitter" lw="mp" lh="mp"
+						  orientation="horizontal">
+					<vbox lw="0" lw8="1" lh="mp">
+						<TreeView id="git_history_detached_tree" lw="mp" lh="mp" />
+					</vbox>
+				</Splitter>
+			</vboxce>
 		)xml" )
-									->asType<UISplitter>();
-		mDetachedHistory.view->setAlwaysShowSplitter( false );
-		mDetachedHistory.view->setHideSplitterOnEdge( true );
-		mDetachedHistory.view->setSplitPartition( StyleSheetLength( "100%" ) );
+						 ->asType<UIVLinearLayoutCommandExecuter>();
+		mDetachedHistory.view = view;
+		mDetachedHistory.details.bindFindShortcut( *this, *view );
+		auto* splitter = view->find<UISplitter>( "git_history_detached_splitter" );
+		splitter->setAlwaysShowSplitter( false );
+		splitter->setHideSplitterOnEdge( true );
+		splitter->setSplitPartition( StyleSheetLength( "100%" ) );
 		mDetachedHistory.tree =
 			mDetachedHistory.view->find<UITreeView>( "git_history_detached_tree" );
 		mDetachedHistory.tree->setModel( mHistoryModel );
@@ -3587,7 +3593,6 @@ void GitPlugin::showGitHistory( const Git::Commit* commit ) {
 					openDetachedCommitDetails( node->commit );
 			}
 		} );
-		auto* view = mDetachedHistory.view;
 		mDetachedHistory.closeConnection =
 			view->connect( Event::OnClose, [this, view]( const Event* ) {
 				if ( mDetachedHistory.view != view )
@@ -3642,12 +3647,13 @@ void GitPlugin::openDetachedCommitDetails( const Git::Commit& commit ) {
 
 void GitPlugin::ensureDetachedCommitDetailsHost() {
 	if ( !mDetachedHistory.detailsHost ) {
+		auto* splitter = mDetachedHistory.view->find<UISplitter>( "git_history_detached_splitter" );
 		mDetachedHistory.detailsHost = UILinearLayout::NewVertical();
 		mDetachedHistory.detailsHost->setId( "git_history_detached_details" );
 		mDetachedHistory.detailsHost->setLayoutSizePolicy( SizePolicy::MatchParent,
 														   SizePolicy::MatchParent );
-		mDetachedHistory.detailsHost->setParent( mDetachedHistory.view );
-		mDetachedHistory.view->setSplitPartition( StyleSheetLength( "55%" ) );
+		mDetachedHistory.detailsHost->setParent( splitter );
+		splitter->setSplitPartition( StyleSheetLength( "55%" ) );
 	}
 }
 
@@ -3662,6 +3668,19 @@ void GitPlugin::openWorkingTreeDetails( bool detached ) {
 		ensureDetachedCommitDetailsHost();
 	( detached ? mDetachedHistory.details : mCommitDetails )
 		.openCommitDetails( *this, commit, detached, true );
+}
+
+void GitPlugin::CommitDetailsState::bindFindShortcut( GitPlugin& plugin,
+													  WidgetCommandExecuter& commands ) {
+	commands.getKeyBindings().addKeybind( { KEY_F, KeyMod::getDefaultModifier() }, "find-replace" );
+	commands.setCommand( "find-replace", [this, &plugin, lifetime = plugin.mLifetime.weakHandle()] {
+		if ( !lifetime || !diff )
+			return;
+		const auto* tab =
+			this == &plugin.mDetachedHistory.details ? plugin.mDetachedHistory.view : view;
+		if ( plugin.mManager->getSplitter()->getCurWidget() == tab )
+			diff->showFindReplace();
+	} );
 }
 
 void GitPlugin::CommitDetailsState::openCommitDetails( GitPlugin& plugin, const Git::Commit& commit,
@@ -3679,7 +3698,7 @@ void GitPlugin::CommitDetailsState::openCommitDetails( GitPlugin& plugin, const 
 	const bool createView = !view;
 	if ( createView ) {
 		view = plugin.getUISceneNode()->loadLayoutFromString( R"xml(
-			<vbox id="git_commit_details" lw="mp" lh="mp">
+			<vboxce id="git_commit_details" lw="mp" lh="mp">
 				<vbox lw="mp" lh="wc" padding="4dp">
 					<hbox lw="mp" lh="wc">
 						<TextView id="git_commit_author" lw="wc" lh="wc" focusable="false" />
@@ -3710,8 +3729,9 @@ void GitPlugin::CommitDetailsState::openCommitDetails( GitPlugin& plugin, const 
 				<TextView id="git_commit_files_status" lw="mp" lh="wc" padding="8dp"
 						  focusable="false" />
 				<vbox id="git_commit_diff" lw="mp" lh="0" lw8="1" />
-			</vbox>
+			</vboxce>
 		)xml" );
+		bindFindShortcut( plugin, *view->asType<UIVLinearLayoutCommandExecuter>() );
 		if ( detached )
 			view->setParent( plugin.mDetachedHistory.detailsHost );
 		auto* state = this;
@@ -4133,14 +4153,14 @@ void GitPlugin::buildSidePanelTab() {
 				<vbox id="git_status" lw="mp" lh="mp">
 					<TreeView id="git_status_tree" lw="mp" lh="mp" />
 				</vbox>
-				<vbox id="git_history" lw="mp" lh="mp">
+				<vboxce id="git_history" lw="mp" lh="mp">
 					<hbox lw="mp" lh="wc" padding="4dp">
 						<DropDownModelList id="git_history_ref" lw="0" lw8="1" lh="wc" margin-right="2dp" menu-width-mode="expand-if-needed" />
 						<PushButton id="git_history_refresh" text="@string(git_history_refresh, Refresh)" icon="icon(refresh, 12dp)" text-as-fallback="true" margin-right="2dp" />
 						<PushButton id="git_history_open" tooltip="@string(git_show_in_history, Show in Git History)" icon="icon(history, 12dp)" />
 					</hbox>
 					<GitHistoryTreeView id="git_history_tree" lw="mp" lh="0" lw8="1" />
-				</vbox>
+				</vboxce>
 			</StackWidget>
 		</vbox>
 		<TextView id="git_no_content" lw="mp" lh="wc" word-wrap="true" visible="false" text='@string(git_no_git_repo, "Current folder is not a Git repository.")' margin="8dp" text-align="center" />
@@ -4283,6 +4303,8 @@ void GitPlugin::buildSidePanelTab() {
 	mStackMap[0] = mTabContents->find<UIWidget>( "git_branches" );
 	mStackMap[1] = mTabContents->find<UIWidget>( "git_status" );
 	mStackMap[2] = mTabContents->find<UIWidget>( "git_history" );
+	mCommitDetails.bindFindShortcut( *this,
+									 *mStackMap[2]->asType<UIVLinearLayoutCommandExecuter>() );
 
 	mPanelSwicher->on( Event::OnItemSelected, [this, listBox]( const Event* ) {
 		mStackWidget->setActiveWidget( mStackMap[listBox->getItemSelectedIndex()] );

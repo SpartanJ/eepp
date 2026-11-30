@@ -2,7 +2,6 @@
 #define ECODE_STATUSTERMINALCONTROLLER_HPP
 
 #include "uistatusbar.hpp"
-#include "widgetcommandexecuter.hpp"
 
 #include <eepp/ui/tools/uicodeeditorsplitter.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -13,6 +12,12 @@ using namespace EE;
 using namespace EE::UI;
 using namespace EE::UI::Tools;
 using namespace eterm::UI;
+
+namespace EE::UI {
+
+class UIHLinearLayoutCommandExecuter;
+
+} // namespace EE::UI
 
 namespace ecode {
 

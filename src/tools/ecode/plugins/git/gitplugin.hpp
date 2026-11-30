@@ -207,6 +207,8 @@ class GitPlugin : public PluginBase {
 
 		void loadCommitFiles( GitPlugin& plugin, bool detached );
 
+		void bindFindShortcut( GitPlugin& plugin, WidgetCommandExecuter& commands );
+
 		void cancelDiffPreparation() {
 			if ( diffPreparationCancelled )
 				diffPreparationCancelled->store( true, std::memory_order_relaxed );
@@ -235,7 +237,7 @@ class GitPlugin : public PluginBase {
 		}
 	};
 	struct DetachedHistoryState {
-		UISplitter* view{ nullptr };
+		UIWidget* view{ nullptr };
 		UITreeView* tree{ nullptr };
 		UIWidget* detailsHost{ nullptr };
 		EventConnection closeConnection;

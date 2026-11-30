@@ -1,8 +1,8 @@
 #include "statusappoutputcontroller.hpp"
 #include "notificationcenter.hpp"
 #include "plugins/plugincontextprovider.hpp"
-#include "widgetcommandexecuter.hpp"
 #include <eepp/ui/tools/uidocfindreplace.hpp>
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
 
 namespace ecode {

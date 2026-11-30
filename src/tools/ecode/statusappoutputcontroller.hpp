@@ -16,9 +16,13 @@ using namespace EE;
 using namespace EE::UI;
 using namespace EE::UI::Tools;
 
-namespace ecode {
+namespace EE::UI {
 
 class UIHLinearLayoutCommandExecuter;
+
+} // namespace EE::UI
+
+namespace ecode {
 
 class StatusAppOutputController : public StatusBarElement {
   public:

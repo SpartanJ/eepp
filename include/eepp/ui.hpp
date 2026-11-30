@@ -144,6 +144,7 @@
 #include <eepp/ui/uiimage.hpp>
 #include <eepp/ui/uiitemcontainer.hpp>
 #include <eepp/ui/uilayout.hpp>
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
 #include <eepp/ui/uilayouter.hpp>
 #include <eepp/ui/uilayoutermanager.hpp>
 #include <eepp/ui/uilinearlayout.hpp>

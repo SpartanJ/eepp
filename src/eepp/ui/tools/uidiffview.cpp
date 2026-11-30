@@ -110,6 +110,7 @@ class UIDiffView::MultiFileScrollView : public UIScrollView {
 
 	void setViewMode( ViewMode mode );
 	void setFilesCollapsed( bool collapsed );
+	void showFindReplace();
 	bool handleFindKey( const KeyEvent& event );
 
   protected:
@@ -125,7 +126,6 @@ class UIDiffView::MultiFileScrollView : public UIScrollView {
 	FindBar* mFindBar{ nullptr };
 	ViewMode mViewMode{ ViewMode::Unified };
 
-	void showFindReplace();
 	void setFindAreaHeight( Float height );
 };
 
@@ -551,6 +551,10 @@ void UIMultiDiffView::setCollapsed( bool collapsed ) {
 	mCollapsed = collapsed;
 	UIDiffView::setMultiFileCollapsed( mScrollView, collapsed );
 	updateFilesToggle();
+}
+
+void UIMultiDiffView::showFindReplace() {
+	static_cast<UIDiffView::MultiFileScrollView*>( mScrollView )->showFindReplace();
 }
 
 Uint32 UIMultiDiffView::onKeyDown( const KeyEvent& event ) {

@@ -1,5 +1,6 @@
 #include "statusterminalcontroller.hpp"
 #include "ecode.hpp"
+#include <eepp/ui/uilayoutcommandexecuter.hpp>
 
 namespace ecode {
 
