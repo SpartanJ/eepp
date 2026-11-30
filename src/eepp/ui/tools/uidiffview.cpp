@@ -99,6 +99,319 @@ static Sprite* setImageViewerImage( UIImageViewer* viewer, Image* image ) {
 	return spritePtr;
 }
 
+class UIDiffView::MultiFileScrollView : public UIScrollView {
+  public:
+	explicit MultiFileScrollView( UIWidget* findArea = nullptr ) : mFindArea( findArea ) {}
+
+	void load( PreparedMultiFileDiff& prepared, const std::string& repoPath, ViewMode mode,
+			   bool interactiveFileHeaders );
+
+	const std::vector<UIDiffView*>& getDiffViews() const { return mDiffViews; }
+
+	void setViewMode( ViewMode mode );
+	void setFilesCollapsed( bool collapsed );
+	bool handleFindKey( const KeyEvent& event );
+
+  protected:
+	Uint32 onKeyDown( const KeyEvent& event ) override;
+	void onChildCountChange( Node* child, const bool& removed ) override;
+	void onSizeChange() override;
+
+  private:
+	class FindBar;
+
+	std::vector<UIDiffView*> mDiffViews;
+	UIWidget* mFindArea{ nullptr };
+	FindBar* mFindBar{ nullptr };
+	ViewMode mViewMode{ ViewMode::Unified };
+
+	void showFindReplace();
+	void setFindAreaHeight( Float height );
+};
+
+class UIDiffView::MultiFileScrollView::FindBar : public UIDocFindReplace {
+  public:
+	FindBar( MultiFileScrollView& view, UIWidget* parent ) :
+		UIDocFindReplace( parent, {}, getDefaultKeybindings(), handleSearch ), mView( view ) {
+		setReplaceDisabled( true );
+		const auto updateArea = [this, parent]( const Event* ) {
+			mView.setFindAreaHeight( isVisible() ? getSize().getHeight() : 0 );
+			setPosition( eemax( 0.f, parent->getSize().getWidth() - getSize().getWidth() ),
+						 getPosition().y );
+		};
+		on( Event::OnSizeChange, updateArea );
+		on( Event::OnVisibleChange, updateArea );
+	}
+
+	void show( bool = false ) override {
+		UIDocFindReplace::show();
+		if ( mReady && mMatchIndex != NoMatch )
+			editorAt( mMatchIndex )->setHighlightWord( mSearchState );
+	}
+
+	void hide() override {
+		UIDocFindReplace::hide();
+		if ( mMatchIndex != NoMatch ) {
+			auto* editor = editorAt( mMatchIndex );
+			editor->setHighlightWord( {} );
+			if ( !diffAt( mMatchIndex )->isCollapsed() ) {
+				editor->setFocus();
+				return;
+			}
+		}
+		mView.setFocus();
+	}
+
+	void clearMatch() {
+		if ( mMatchIndex == NoMatch )
+			return;
+		auto* editor = editorAt( mMatchIndex );
+		editor->setHighlightWord( {} );
+		auto& doc = editor->getDocument();
+		if ( doc.getSelection( true ) == mMatch )
+			doc.setSelection( doc.getSelection().start() );
+		mMatchIndex = NoMatch;
+	}
+
+	void restart() {
+		if ( isVisible() && !mSearchState.text.empty() )
+			runSearch( SearchAction::Restart, handleSearch );
+	}
+
+  private:
+	static constexpr size_t NoMatch = static_cast<size_t>( -1 );
+	MultiFileScrollView& mView;
+	size_t mMatchIndex{ NoMatch };
+	TextRange mMatch;
+
+	static bool handleSearch( UIDocFindReplace& bar, const TextSearchParams& search,
+							  SearchAction action ) {
+		return static_cast<FindBar&>( bar ).find( search, action );
+	}
+
+	size_t editorsPerFile() const { return mView.mViewMode == ViewMode::Unified ? 1 : 2; }
+
+	UIDiffView* diffAt( size_t index ) const { return mView.mDiffViews[index / editorsPerFile()]; }
+
+	UICodeEditor* editorAt( size_t index ) const {
+		auto* diff = diffAt( index );
+		if ( editorsPerFile() == 1 )
+			return diff->getEditor();
+		return index % 2 == 0 ? diff->getLeftEditor() : diff->getRightEditor();
+	}
+
+	bool find( const TextSearchParams& search, SearchAction action ) {
+		if ( action == SearchAction::Restart || search.text.empty() )
+			clearMatch();
+		const size_t count = mView.mDiffViews.size() * editorsPerFile();
+		if ( search.text.empty() || count == 0 )
+			return false;
+
+		String unescaped;
+		if ( search.escapeSequences )
+			unescaped = String::unescape( search.text );
+		const auto& text = search.escapeSequences ? unescaped : search.text;
+		const bool forward = action != SearchAction::Previous;
+		const bool hasMatch = mMatchIndex != NoMatch;
+		size_t index = hasMatch ? mMatchIndex : ( forward ? 0 : count - 1 );
+		// After wrapping, search the starting editor again from its other end.
+		for ( size_t visited = 0; visited < count + hasMatch; ++visited ) {
+			auto* diff = diffAt( index );
+			if ( !diff->isImageDiff() ) {
+				auto* editor = editorAt( index );
+				TextPosition from;
+				if ( visited == 0 && hasMatch ) {
+					const auto selection =
+						diff->isCollapsed() ? mMatch : editor->getDocument().getSelection( true );
+					from = forward ? selection.end() : selection.start();
+				}
+				const auto found = findInEditor( *diff, *editor, search, text, from, forward );
+				if ( found.isValid() ) {
+					if ( index != mMatchIndex )
+						clearMatch();
+					mMatchIndex = index;
+					mMatch = found;
+					diff->setCollapsed( false );
+					editor->getDocument().setSelection( forward ? found.reversed() : found );
+					editor->setHighlightWord( search );
+					reveal( *editor, forward ? found.end() : found.start() );
+					return true;
+				}
+			}
+			index = forward ? ( index + 1 ) % count : ( index == 0 ? count - 1 : index - 1 );
+		}
+
+		clearMatch();
+		return false;
+	}
+
+	static TextRange findInEditor( const UIDiffView& diff, UICodeEditor& editor,
+								   const TextSearchParams& search, const String& text,
+								   TextPosition from, bool forward ) {
+		const auto findInDoc = [&]( TextDocument& doc ) {
+			const auto range = doc.getDocRange();
+			if ( !from.isValid() )
+				from = forward ? range.start() : range.end();
+			return forward ? doc.find( text, from, search.caseSensitive, search.wholeWord,
+									   search.type, range )
+								 .result
+						   : doc.findLast( text, from, search.caseSensitive, search.wholeWord,
+										   search.type, range )
+								 .result;
+		};
+		if ( !diff.isCollapsed() )
+			return findInDoc( editor.getDocument() );
+
+		// Collapsing empties the editors. Only expand this file if its displayed text matches.
+		String contents;
+		const auto& lines = diff.getDiffLines();
+		for ( size_t i = 0; i < lines.size(); ++i ) {
+			if ( diff.isViewLine( i ) )
+				diff.appendEditorLine( contents, lines[i], &editor );
+		}
+		if ( contents.empty() )
+			return {};
+		TextDocument doc( false );
+		doc.textInput( contents, false );
+		return findInDoc( doc );
+	}
+
+	void reveal( UICodeEditor& editor, const TextPosition& pos ) {
+		mView.getUISceneNode()->flushDirtyStyleAndLayout();
+		editor.scrollTo( pos );
+		auto* viewport = mView.getContainer();
+		const Float height = viewport->getPixelsSize().getHeight();
+		const Float maxScroll = mView.getScrollView()->getPixelsSize().getHeight() - height;
+		if ( maxScroll <= 0 || height <= 0 )
+			return;
+		const auto match = editor.getScreenPosition( pos );
+		const Float y = match.Top - viewport->getScreenPos().y;
+		if ( y < 0 || y + match.getHeight() > height ) {
+			auto* bar = mView.getVerticalScrollBar();
+			const Float delta = y - ( height - match.getHeight() ) * 0.5f;
+			bar->setValue( bar->getValue() + delta / maxScroll );
+		}
+	}
+};
+
+void UIDiffView::MultiFileScrollView::load( PreparedMultiFileDiff& prepared,
+											const std::string& repoPath, ViewMode mode,
+											bool interactiveFileHeaders ) {
+	auto* uiSceneNode = SceneManager::instance()->getUISceneNode();
+	const bool wasLoading = uiSceneNode && uiSceneNode->isLoading();
+	if ( uiSceneNode )
+		uiSceneNode->setIsLoading( true );
+
+	mViewMode = mode;
+	auto* content = UILinearLayout::NewVertical();
+	content->setParent( this );
+	content->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::WrapContent );
+	mDiffViews.reserve( prepared.patches.size() );
+	for ( auto& patch : prepared.patches ) {
+		auto* diffView = UIDiffView::New();
+		diffView->setViewMode( mode );
+		diffView->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::WrapContent );
+		diffView->setParent( content );
+		diffView->setHeadersVisible( true );
+		diffView->setViewModeToggleVisible( false );
+		diffView->setCompleteViewToggleVisible( false );
+		diffView->setInteractiveFileHeader( interactiveFileHeaders );
+		diffView->loadPreparedPatch( std::move( patch ), "", "", repoPath );
+		for ( auto* editor :
+			  { diffView->getEditor(), diffView->getLeftEditor(), diffView->getRightEditor() } ) {
+			editor->setFindReplaceEnabled( false );
+			editor->getDocument().setCommand( "find-replace", [this] { showFindReplace(); } );
+		}
+		mDiffViews.emplace_back( diffView );
+	}
+
+	if ( uiSceneNode ) {
+		uiSceneNode->setIsLoading( wasLoading );
+		if ( !wasLoading ) {
+			// Invalidate the completed tree once to avoid scanning a growing dirty set for
+			// each intermediate editor, scroll bar and toggle.
+			uiSceneNode->invalidateStyle( this, true );
+			uiSceneNode->invalidateStyleState( this, true, true );
+		}
+	}
+}
+
+void UIDiffView::MultiFileScrollView::setViewMode( ViewMode mode ) {
+	const bool changed = mViewMode != mode;
+	if ( changed && mFindBar )
+		mFindBar->clearMatch();
+	mViewMode = mode;
+	for ( auto* diff : mDiffViews )
+		diff->setViewMode( mode );
+	if ( changed && mFindBar )
+		mFindBar->restart();
+}
+
+void UIDiffView::MultiFileScrollView::setFilesCollapsed( bool collapsed ) {
+	if ( mFindBar )
+		mFindBar->clearMatch();
+	for ( auto* diff : mDiffViews )
+		diff->setCollapsed( collapsed );
+}
+
+void UIDiffView::MultiFileScrollView::showFindReplace() {
+	if ( !mFindBar ) {
+		auto context = getUISceneNode()->makeCurrent();
+		if ( !mFindArea ) {
+			// The bare scroll viewer owns a fixed row alongside its scrolling container.
+			mFindArea = UIWidget::New();
+			mFindArea->setFlags( UI_OWNS_CHILDREN_POSITION );
+			mFindArea->setParent( this );
+			mFindArea->setSize( getSize().getWidth(), 0 );
+			mFindArea->setClipType( ClipType::BorderBox );
+		}
+		mFindBar = eeNew( FindBar, ( *this, mFindArea ) );
+	}
+	mFindBar->show();
+}
+
+void UIDiffView::MultiFileScrollView::setFindAreaHeight( Float height ) {
+	const auto size = mFindArea->getSize();
+	if ( size.getHeight() == height )
+		return;
+	mFindArea->setSize( size.getWidth(), height );
+	if ( mFindArea->getParent() == this )
+		setPaddingTop( getPadding().Top + height - size.getHeight() );
+}
+
+void UIDiffView::MultiFileScrollView::onChildCountChange( Node* child, const bool& removed ) {
+	if ( child == mFindArea )
+		UITouchDraggableWidget::onChildCountChange( child, removed );
+	else
+		UIScrollView::onChildCountChange( child, removed );
+}
+
+void UIDiffView::MultiFileScrollView::onSizeChange() {
+	UIScrollView::onSizeChange();
+	if ( mFindArea && mFindArea->getParent() == this )
+		mFindArea->setSize( getSize().getWidth(), mFindArea->getSize().getHeight() );
+}
+
+bool UIDiffView::MultiFileScrollView::handleFindKey( const KeyEvent& event ) {
+	const KeyBindings::Shortcut shortcut( event.getKeyCode(), event.getMod() );
+	if ( event.getKeyCode() == KEY_F &&
+		 KeyBindings::sanitizeShortcut( shortcut ) ==
+			 KeyBindings::sanitizeShortcut( { KEY_F, KeyMod::getDefaultModifier() } ) ) {
+		showFindReplace();
+		return true;
+	}
+	if ( mFindBar && mFindBar->isVisible() ) {
+		const auto command = mFindBar->getKeyBindings().getCommandFromKeyBind( shortcut );
+		if ( command == "repeat-find" || command == "find-prev" || command == "close-find-replace" )
+			return mFindBar->execute( command );
+	}
+	return false;
+}
+
+Uint32 UIDiffView::MultiFileScrollView::onKeyDown( const KeyEvent& event ) {
+	return handleFindKey( event ) ? 1 : UIScrollView::onKeyDown( event );
+}
+
 UIScrollView* UIDiffView::NewMultiFileDiffViewer( const std::string& patchText,
 												  const std::string& repoPath, ViewMode viewMode,
 												  bool interactiveFileHeaders ) {
@@ -113,41 +426,9 @@ UIDiffView::NewMultiFileDiffViewer( std::shared_ptr<PreparedMultiFileDiff> prepa
 	if ( !preparedDiff )
 		return nullptr;
 
-	auto* uiSceneNode = SceneManager::instance()->getUISceneNode();
-	const bool wasLoading = uiSceneNode && uiSceneNode->isLoading();
-	if ( uiSceneNode )
-		uiSceneNode->setIsLoading( true );
-
-	auto scrollView = UIScrollView::New();
-	auto vbox = UILinearLayout::NewVertical();
-	vbox->setParent( scrollView );
-	vbox->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::WrapContent );
-
-	for ( auto& patch : preparedDiff->patches ) {
-		auto* diffView = UIDiffView::New();
-		diffView->setViewMode( viewMode );
-		diffView->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::WrapContent );
-		diffView->setParent( vbox );
-		diffView->setHeadersVisible( true );
-		diffView->setViewModeToggleVisible( false );
-		diffView->setCompleteViewToggleVisible( false );
-		diffView->setInteractiveFileHeader( interactiveFileHeaders );
-		diffView->loadPreparedPatch( std::move( patch ), "", "", repoPath );
-	}
-
-	if ( uiSceneNode ) {
-		uiSceneNode->setIsLoading( wasLoading );
-		if ( !wasLoading ) {
-			// A diff view owns several editors, scroll bars, toggles and image viewers. Queueing
-			// each intermediate widget separately makes style invalidation scan an ever-growing
-			// dirty set. One recursive invalidation of the completed tree provides the same final
-			// styling.
-			uiSceneNode->invalidateStyle( scrollView, true );
-			uiSceneNode->invalidateStyleState( scrollView, true, true );
-		}
-	}
-
-	return scrollView;
+	auto* view = eeNew( MultiFileScrollView, () );
+	view->load( *preparedDiff, repoPath, viewMode, interactiveFileHeaders );
+	return view;
 }
 
 std::vector<UIDiffView*> UIDiffView::multiFileDiffViews( UIScrollView* multiDiff ) {
@@ -156,11 +437,19 @@ std::vector<UIDiffView*> UIDiffView::multiFileDiffViews( UIScrollView* multiDiff
 }
 
 void UIDiffView::setMultiFileViewMode( UIScrollView* multiDiff, ViewMode mode ) {
+	if ( auto* view = dynamic_cast<MultiFileScrollView*>( multiDiff ) ) {
+		view->setViewMode( mode );
+		return;
+	}
 	for ( auto* diff : multiFileDiffViews( multiDiff ) )
 		diff->setViewMode( mode );
 }
 
 void UIDiffView::setMultiFileCollapsed( UIScrollView* multiDiff, bool collapsed ) {
+	if ( auto* view = dynamic_cast<MultiFileScrollView*>( multiDiff ) ) {
+		view->setFilesCollapsed( collapsed );
+		return;
+	}
 	for ( auto* diff : multiFileDiffViews( multiDiff ) )
 		diff->setCollapsed( collapsed );
 }
@@ -219,7 +508,13 @@ UIMultiDiffView::UIMultiDiffView() : UILinearLayout( "multidiffview", UIOrientat
 	mFilesStatus->setLayoutGravity( UI_VALIGN_CENTER );
 	mFilesStatus->setUsingCustomStyling( true );
 
-	mScrollView = UIScrollView::New();
+	auto* searchArea = UIWidget::New();
+	searchArea->setFlags( UI_OWNS_CHILDREN_POSITION );
+	searchArea->setParent( this );
+	searchArea->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	searchArea->setClipType( ClipType::BorderBox );
+
+	mScrollView = eeNew( UIDiffView::MultiFileScrollView, ( searchArea ) );
 	mScrollView->setParent( this );
 	mScrollView->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
 	mScrollView->setLayoutWeight( 1 );
@@ -230,50 +525,23 @@ UIMultiDiffView::UIMultiDiffView() : UILinearLayout( "multidiffview", UIOrientat
 void UIMultiDiffView::load( std::shared_ptr<UIDiffView::PreparedMultiFileDiff> preparedDiff,
 							const std::string& repoPath, UIDiffView::ViewMode viewMode,
 							bool interactiveFileHeaders ) {
-	auto* uiSceneNode = SceneManager::instance()->getUISceneNode();
-	const bool wasLoading = uiSceneNode && uiSceneNode->isLoading();
-	if ( uiSceneNode )
-		uiSceneNode->setIsLoading( true );
-
 	mViewMode = viewMode;
 	mFileCount = preparedDiff->patches.size();
 	mAddedLines = preparedDiff->addedLines;
 	mRemovedLines = preparedDiff->removedLines;
-	auto* content = UILinearLayout::NewVertical();
-	content->setParent( mScrollView );
-	content->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::WrapContent );
-	mDiffViews.reserve( preparedDiff->patches.size() );
-	for ( auto& patch : preparedDiff->patches ) {
-		auto* diffView = UIDiffView::New();
-		diffView->setViewMode( viewMode );
-		diffView->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::WrapContent );
-		diffView->setParent( content );
-		diffView->setHeadersVisible( true );
-		diffView->setViewModeToggleVisible( false );
-		diffView->setCompleteViewToggleVisible( false );
-		diffView->setInteractiveFileHeader( interactiveFileHeaders );
-		diffView->loadPreparedPatch( std::move( patch ), "", "", repoPath );
-		mDiffViews.emplace_back( diffView );
-	}
-
+	auto* scroll = static_cast<UIDiffView::MultiFileScrollView*>( mScrollView );
+	scroll->load( *preparedDiff, repoPath, viewMode, interactiveFileHeaders );
+	mDiffViews = scroll->getDiffViews();
 	updateFilesToggle();
 	updateModeToggle();
 	updateStatus();
-	if ( uiSceneNode ) {
-		uiSceneNode->setIsLoading( wasLoading );
-		if ( !wasLoading ) {
-			uiSceneNode->invalidateStyle( this, true );
-			uiSceneNode->invalidateStyleState( this, true, true );
-		}
-	}
 }
 
 void UIMultiDiffView::setViewMode( UIDiffView::ViewMode mode ) {
 	if ( mViewMode == mode )
 		return;
 	mViewMode = mode;
-	for ( auto* diff : mDiffViews )
-		diff->setViewMode( mode );
+	UIDiffView::setMultiFileViewMode( mScrollView, mode );
 	updateModeToggle();
 }
 
@@ -281,9 +549,14 @@ void UIMultiDiffView::setCollapsed( bool collapsed ) {
 	if ( mCollapsed == collapsed )
 		return;
 	mCollapsed = collapsed;
-	for ( auto* diff : mDiffViews )
-		diff->setCollapsed( collapsed );
+	UIDiffView::setMultiFileCollapsed( mScrollView, collapsed );
 	updateFilesToggle();
+}
+
+Uint32 UIMultiDiffView::onKeyDown( const KeyEvent& event ) {
+	return static_cast<UIDiffView::MultiFileScrollView*>( mScrollView )->handleFindKey( event )
+			   ? 1
+			   : UILinearLayout::onKeyDown( event );
 }
 
 void UIMultiDiffView::setToolbarVisible( bool visible ) {
@@ -1063,6 +1336,28 @@ void UIDiffView::onSizeChange() {
 	updateModeButton();
 }
 
+bool UIDiffView::isViewLine( size_t line ) const {
+	if ( mShowCompleteView )
+		return true;
+	constexpr size_t context = 3;
+	const size_t start = line > context ? line - context : 0;
+	const size_t end = std::min( mLines.size() - 1, line + context );
+	for ( size_t i = start; i <= end; ++i ) {
+		const auto type = mLines[i].type;
+		if ( type != DiffLineType::Common && type != DiffLineType::Header )
+			return true;
+	}
+	return false;
+}
+
+void UIDiffView::appendEditorLine( String& text, const DiffLine& line,
+								   const UICodeEditor* editor ) const {
+	if ( !( line.type == DiffLineType::Added && editor == mLeftEditor ) &&
+		 !( line.type == DiffLineType::Removed && editor == mRightEditor ) )
+		text += line.text;
+	text += '\n';
+}
+
 void UIDiffView::updateEditorsText() {
 	String cleanText;
 	String leftText;
@@ -1071,38 +1366,14 @@ void UIDiffView::updateEditorsText() {
 	Int64 largestLineNum = 99999;
 
 	for ( size_t i = 0; i < mLines.size(); ++i ) {
-		largestLineNum = std::max( { largestLineNum, mLines[i].oldLineNum, mLines[i].newLineNum } );
-		if ( mCollapsed )
+		const auto& line = mLines[i];
+		largestLineNum = std::max( { largestLineNum, line.oldLineNum, line.newLineNum } );
+		if ( mCollapsed || !isViewLine( i ) )
 			continue;
-		bool showLine = mShowCompleteView;
-
-		if ( !showLine ) {
-			int ctx = 3;
-			int start = std::max( 0, (int)i - ctx );
-			int end = std::min( (int)mLines.size() - 1, (int)i + ctx );
-			for ( int j = start; j <= end; ++j ) {
-				if ( mLines[j].type != DiffLineType::Common &&
-					 mLines[j].type != DiffLineType::Header ) {
-					showLine = true;
-					break;
-				}
-			}
-		}
-
-		if ( showLine ) {
-			mViewLines.push_back( i );
-			if ( mLines[i].type == DiffLineType::Added ) {
-				leftText += "\n";
-				rightText += mLines[i].text + "\n";
-			} else if ( mLines[i].type == DiffLineType::Removed ) {
-				leftText += mLines[i].text + "\n";
-				rightText += "\n";
-			} else {
-				leftText += mLines[i].text + "\n";
-				rightText += mLines[i].text + "\n";
-			}
-			cleanText += mLines[i].text + "\n";
-		}
+		mViewLines.push_back( i );
+		appendEditorLine( cleanText, line, mEditor );
+		appendEditorLine( leftText, line, mLeftEditor );
+		appendEditorLine( rightText, line, mRightEditor );
 	}
 
 	mEditor->getDocument().reset();

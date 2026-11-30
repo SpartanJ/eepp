@@ -3,8 +3,10 @@
 #include <eepp/graphics/image.hpp>
 #include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/sys.hpp>
 #include <eepp/ui/doc/textdocument.hpp>
 #include <eepp/ui/tools/uidiffview.hpp>
+#include <eepp/ui/tools/uidocfindreplace.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
@@ -159,6 +161,130 @@ diff --git a/second.txt b/second.txt
 	eeDelete( viewer );
 }
 
+UTEST( UIDiffView, MultiFileFindNavigatesInDisplayOrder ) {
+	UIApplication app(
+		WindowSettings{ 800, 300, "eepp - unit tests" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	std::string patch = R"patch(diff --git a/first.txt b/first.txt
+--- a/first.txt
++++ b/first.txt
+@@ -1 +1 @@
+-match match old
++match new
+diff --git a/middle.txt b/middle.txt
+--- a/middle.txt
++++ b/middle.txt
+@@ -1 +1,41 @@
+-before
+)patch";
+	for ( int i = 0; i < 41; ++i )
+		patch += "+filler\n";
+	patch += R"patch(diff --git a/last.txt b/last.txt
+--- a/last.txt
++++ b/last.txt
+@@ -1 +1 @@
+-before
++match last )patch";
+	patch += std::string( 210, 'x' ) + " needle\n";
+
+	auto* viewer = UIMultiDiffView::New( patch );
+	const auto& files = viewer->getDiffViews();
+	ASSERT_EQ( size_t{ 3 }, files.size() );
+	auto* scene = app.getUI();
+	scene->flushDirtyStyleAndLayout();
+	auto* first = files.front()->getEditor();
+	auto* last = files.back()->getEditor();
+	last->setFocus();
+	auto* dispatcher = scene->getEventDispatcher();
+	const auto mod = KeyMod::getDefaultModifier();
+	dispatcher->sendKeyDown( KEY_F, SCANCODE_F, 0, mod );
+	scene->update( Time::Zero );
+	scene->update( Seconds( 0.25f ) );
+	scene->flushDirtyStyleAndLayout();
+	auto* bar = viewer->querySelector<UIDocFindReplace>( "docfindreplace" );
+	ASSERT_TRUE( bar && bar->isVisible() && bar->isReplaceDisabled() );
+	EXPECT_FALSE( last->getFindReplace() );
+	auto* input = bar->querySelector<UITextInput>( ".input-find" );
+	ASSERT_TRUE( input );
+	EXPECT_TRUE( dispatcher->getFocusNode() == input );
+	const auto barPosition = bar->getScreenPos();
+	EXPECT_NEAR( viewer->getScreenPos().x + viewer->getPixelsSize().getWidth(),
+				 barPosition.x + bar->getPixelsSize().getWidth(), 1.f );
+
+	input->setText( "match" );
+	EXPECT_TRUE( first->getDocument().getSelection( true ).start() == TextPosition( 0, 0 ) );
+	EXPECT_TRUE( first->getDocument().getSelectedText() == "match" );
+	dispatcher->sendKeyDown( KEY_RETURN, SCANCODE_RETURN, 0, 0 );
+	EXPECT_TRUE( first->getDocument().getSelection( true ).start() == TextPosition( 0, 6 ) );
+	dispatcher->sendKeyDown( KEY_G, SCANCODE_G, 0, mod );
+	EXPECT_TRUE( first->getDocument().getSelection( true ).start() == TextPosition( 1, 0 ) );
+	dispatcher->sendKeyDown( KEY_G, SCANCODE_G, 0, mod );
+	EXPECT_FALSE( first->getDocument().hasSelection() );
+	EXPECT_TRUE( last->getDocument().getSelectedText() == "match" );
+	EXPECT_TRUE( bar->getScreenPos() == barPosition );
+	auto* viewport = viewer->getScrollView()->getContainer();
+	const auto match = last->getScreenPosition( last->getDocument().getSelection().start() );
+	EXPECT_GE( match.Top, viewport->getScreenPos().y );
+	EXPECT_LE( match.Bottom, viewport->getScreenPos().y + viewport->getPixelsSize().getHeight() );
+
+	dispatcher->sendKeyDown( KEY_G, SCANCODE_G, 0, mod );
+	EXPECT_TRUE( first->getDocument().getSelection( true ).start() == TextPosition( 0, 0 ) );
+	dispatcher->sendKeyDown( KEY_G, SCANCODE_G, 0, mod | KEYMOD_SHIFT );
+	EXPECT_TRUE( last->getDocument().getSelectedText() == "match" );
+
+	viewer->setViewMode( UIDiffView::ViewMode::SideBySide );
+	auto* left = files.front()->getLeftEditor();
+	auto* right = files.front()->getRightEditor();
+	EXPECT_TRUE( left->getDocument().getSelectedText() == "match" );
+	dispatcher->sendKeyDown( KEY_G, SCANCODE_G, 0, mod );
+	dispatcher->sendKeyDown( KEY_G, SCANCODE_G, 0, mod );
+	EXPECT_TRUE( right->getDocument().getSelectedText() == "match" );
+
+	input->setText( "needle" );
+	auto* lastRight = files.back()->getRightEditor();
+	const auto needle = lastRight->getDocument().getSelection( true );
+	EXPECT_TRUE( lastRight->getDocument().getSelectedText() == "needle" );
+	EXPECT_GT( lastRight->getScroll().x, 0.f );
+	EXPECT_GE( lastRight->getScreenPosition( needle.start() ).Left,
+			   lastRight->getScreenPos().x + lastRight->getGutterWidth() );
+	EXPECT_LE( lastRight->getScreenPosition( needle.end() ).Left,
+			   viewport->getScreenPos().x + viewport->getPixelsSize().getWidth() );
+
+	viewer->setCollapsed( true );
+	input->setText( "last" );
+	EXPECT_TRUE( files.front()->isCollapsed() );
+	EXPECT_TRUE( files[1]->isCollapsed() );
+	EXPECT_FALSE( files.back()->isCollapsed() );
+	EXPECT_TRUE( lastRight->getDocument().getSelectedText() == "last" );
+	input->setText( "LAST" );
+	EXPECT_TRUE( lastRight->getDocument().getSelectedText() == "last" );
+	dispatcher->sendKeyDown( KEY_S, SCANCODE_S, 0, mod );
+	EXPECT_TRUE( input->hasClass( "error" ) );
+	dispatcher->sendKeyDown( KEY_S, SCANCODE_S, 0, mod );
+	EXPECT_TRUE( lastRight->getDocument().getSelectedText() == "last" );
+	input->setText( "l[a]st" );
+	dispatcher->sendKeyDown( KEY_P, SCANCODE_P, 0, mod );
+	EXPECT_TRUE( lastRight->getDocument().getSelectedText() == "last" );
+	input->setText( "missing" );
+	EXPECT_TRUE( input->hasClass( "error" ) );
+	input->setText( "" );
+	EXPECT_FALSE( input->hasClass( "error" ) );
+	EXPECT_FALSE( lastRight->getDocument().hasSelection() );
+	dispatcher->sendKeyDown( KEY_ESCAPE, SCANCODE_ESCAPE, 0, 0 );
+	dispatcher->sendKeyDown( KEY_F, SCANCODE_F, 0, mod );
+	scene->update( Seconds( 0.25f ) );
+	scene->update( Seconds( 0.25f ) );
+	EXPECT_TRUE( bar->isVisible() );
+	EXPECT_TRUE( dispatcher->getFocusNode() == input );
+	EXPECT_EQ( 0.f, bar->getPosition().y );
+	dispatcher->sendKeyDown( KEY_ESCAPE, SCANCODE_ESCAPE, 0, 0 );
+	scene->update( Seconds( 0.25f ) );
+	scene->update( Seconds( 0.25f ) );
+	EXPECT_FALSE( bar->isVisible() );
+
+	eeDelete( viewer );
+}
+
 UTEST( UIDiffView, PreparedMultiFileDiffBuildsViewer ) {
 	std::string patchText = R"patch(diff --git a/first.txt b/first.txt
 --- a/first.txt
@@ -171,7 +297,7 @@ diff --git a/second.txt b/second.txt
 +++ b/second.txt
 @@ -1 +1 @@
 -before
-+after
++new second
 )patch";
 
 	std::shared_ptr<UIDiffView::PreparedMultiFileDiff> prepared;
@@ -179,15 +305,44 @@ diff --git a/second.txt b/second.txt
 		[&prepared, &patchText] { prepared = UIDiffView::prepareMultiFileDiff( patchText ); } );
 	worker.join();
 	ASSERT_TRUE( prepared );
-	UIApplication app( WindowSettings{ 800, 600, "eepp - unit tests" } );
+	UIApplication app(
+		WindowSettings{ 800, 600, "eepp - unit tests" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
 	auto* viewer = UIDiffView::NewMultiFileDiffViewer( std::move( prepared ), "",
 													   UIDiffView::ViewMode::SideBySide );
 	ASSERT_TRUE( viewer );
+	viewer->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
 	auto diffViews = viewer->findAllByType<UIDiffView>( UI_TYPE_DIFF_VIEW );
 	ASSERT_EQ( size_t{ 2 }, diffViews.size() );
 	EXPECT_TRUE( diffViews[0]->getFileName().toUtf8() == "first.txt" );
 	EXPECT_TRUE( diffViews[1]->getFileName().toUtf8() == "second.txt" );
 	EXPECT_EQ( UIDiffView::ViewMode::SideBySide, diffViews[0]->getViewMode() );
+
+	auto* scene = app.getUI();
+	scene->flushDirtyStyleAndLayout();
+	auto* right = diffViews[0]->getRightEditor();
+	right->setFocus();
+	auto* dispatcher = scene->getEventDispatcher();
+	const auto mod = KeyMod::getDefaultModifier();
+	dispatcher->sendKeyDown( KEY_F, SCANCODE_F, 0, mod );
+	scene->update( Time::Zero );
+	scene->update( Seconds( 0.25f ) );
+	scene->flushDirtyStyleAndLayout();
+	auto* bar = viewer->querySelector<UIDocFindReplace>( "docfindreplace" );
+	ASSERT_TRUE( bar && bar->isVisible() );
+	EXPECT_FALSE( right->getFindReplace() );
+	EXPECT_FALSE( viewer->getContainer()->isParentOf( bar ) );
+	EXPECT_GE( viewer->getContainer()->getScreenPos().y,
+			   bar->getScreenPos().y + bar->getPixelsSize().getHeight() );
+	auto* input = bar->querySelector<UITextInput>( ".input-find" );
+	ASSERT_TRUE( input );
+	input->setText( "new" );
+	EXPECT_TRUE( right->getDocument().getSelectedText() == "new" );
+	dispatcher->sendKeyDown( KEY_G, SCANCODE_G, 0, mod );
+	EXPECT_FALSE( right->getDocument().hasSelection() );
+	EXPECT_TRUE( diffViews[1]->getRightEditor()->getDocument().getSelectedText() == "new" );
+	UIDiffView::setMultiFileViewMode( viewer, UIDiffView::ViewMode::Unified );
+	EXPECT_TRUE( diffViews[0]->getEditor()->getDocument().getSelectedText() == "new" );
 
 	eeDelete( viewer );
 }

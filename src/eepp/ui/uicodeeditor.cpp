@@ -2715,10 +2715,22 @@ void UICodeEditor::scrollToVisibleIndex( Int64 visibleIndex, bool centered,
 void UICodeEditor::scrollTo( TextRange position, bool centered, bool forceExactPosition,
 							 bool scrollX ) {
 	position.normalize();
-	Rectf scrollArea = getVisibleScrollArea();
 	Vector2f offsetStart = getTextPositionOffset( position.start() ).asFloat();
 	Vector2f offsetEnd = getTextPositionOffset( position.end() ).asFloat();
 
+	if ( scrollX && mLongestLineWidthDirty && offsetEnd.x > mLongestLineWidth &&
+		 offsetEnd.x > mScroll.x + getViewportWidth() && needsHorizontalLength() ) {
+		// A new document may still be waiting for the deferred width scan. Measure only
+		// the destination line so an explicit scroll can reveal it immediately.
+		const Float width = getLineWidth( position.end().line() );
+		if ( width > mLongestLineWidth ) {
+			mLongestLineWidth = width;
+			mLongestLineIndex = position.end().line();
+			updateScrollBar();
+		}
+	}
+
+	Rectf scrollArea = getVisibleScrollArea();
 	Float lineHeight = getLineHeight();
 	Int64 minDistance = mHScrollBar->isVisible() ? 3 : 2;
 	scrollArea.Top += lineHeight;

@@ -8,6 +8,8 @@
 
 namespace EE { namespace UI { namespace Tools {
 
+static constexpr auto FIND_BAR_VISIBILITY = String::hash( "docfindreplace-visibility" );
+
 const char DOC_FIND_REPLACE_XML[] = R"xml(
 <hbox class="ce_find_replace_box" layout_width="wrap_content" layout_height="wrap_content" layout_gravity="right|top" margin_right="32dp">
 	<Widget class="expander" layout_width="2dp" layout_height="match_parent" />
@@ -68,6 +70,11 @@ void UIDocFindReplace::setDoc( const std::shared_ptr<Doc::TextDocument>& doc ) {
 
 UIDocFindReplace::UIDocFindReplace( UIWidget* parent, const std::shared_ptr<Doc::TextDocument>& doc,
 									std::unordered_map<std::string, std::string> keybindings ) :
+	UIDocFindReplace( parent, doc, std::move( keybindings ), nullptr ) {}
+
+UIDocFindReplace::UIDocFindReplace( UIWidget* parent, const std::shared_ptr<Doc::TextDocument>& doc,
+									std::unordered_map<std::string, std::string> keybindings,
+									SearchHandler searchHandler ) :
 	UILinearLayout( "docfindreplace", UIOrientation::Horizontal ),
 	WidgetCommandExecuter( getInput() ),
 	mDoc( doc ) {
@@ -104,11 +111,11 @@ UIDocFindReplace::UIDocFindReplace( UIWidget* parent, const std::shared_ptr<Doc:
 
 	mFindInput = querySelector<UITextInput>( ".input-find" );
 	mFindInput->setEscapePastedText( true );
-	UICodeEditor* editor =
-		getParent()->isType( UI_TYPE_CODEEDITOR ) ? getParent()->asType<UICodeEditor>() : nullptr;
 
-	mFindInput->on( Event::OnTextChanged,
-					[this, editor]( const Event* ) { refreshHighlight( editor ); } );
+	const auto restartSearch = [this, searchHandler]( const auto& ) {
+		runSearch( SearchAction::Restart, searchHandler );
+	};
+	mFindInput->on( Event::OnTextChanged, restartSearch );
 	mFindInput->on( Event::OnTextPasted, [this]( const Event* ) {
 		if ( mFindInput->getUISceneNode()->getWindow()->getClipboard()->getText().find( '\n' ) !=
 			 String::InvalidPos ) {
@@ -118,44 +125,31 @@ UIDocFindReplace::UIDocFindReplace( UIWidget* parent, const std::shared_ptr<Doc:
 	} );
 
 	setCommand( "close-find-replace", [this] { hide(); } );
-	setCommand( "repeat-find", [this] { findNextText( mSearchState ); } );
+	setCommand( "repeat-find",
+				[this, searchHandler] { runSearch( SearchAction::Next, searchHandler ); } );
 	setCommand( "replace-all", [this] {
-		if ( mReplaceDisabled )
+		if ( mReplaceDisabled || !mDoc )
 			return;
 		/*size_t count = */ replaceAll( mSearchState, mReplaceInput->getText() );
 		mReplaceInput->setFocus();
 	} );
 	setCommand( "find-and-replace", [this] {
-		if ( mReplaceDisabled )
+		if ( mReplaceDisabled || !mDoc )
 			return;
 		findAndReplace( mSearchState, mReplaceInput->getText() );
 	} );
-	setCommand( "find-prev", [this] { findPrevText( mSearchState ); } );
+	setCommand( "find-prev",
+				[this, searchHandler] { runSearch( SearchAction::Previous, searchHandler ); } );
 	setCommand( "replace-selection", [this] {
 		if ( mReplaceDisabled )
 			return;
 		replaceSelection( mSearchState, mReplaceInput->getText() );
 	} );
-	setCommand( "change-case", [this, editor] {
-		mCaseSensitive->setSelected( !mCaseSensitive->isSelected() );
-		refreshHighlight( editor );
-	} );
-	setCommand( "change-whole-word", [this, editor] {
-		mWholeWord->setSelected( !mWholeWord->isSelected() );
-		refreshHighlight( editor );
-	} );
-	setCommand( "change-escape-sequence", [this, editor] {
-		mEscapeSequences->setSelected( !mEscapeSequences->isSelected() );
-		refreshHighlight( editor );
-	} );
-	setCommand( "toggle-lua-pattern", [this, editor] {
-		mLuaPattern->setSelected( !mLuaPattern->isSelected() );
-		refreshHighlight( editor );
-	} );
-	setCommand( "toggle-regex", [this, editor] {
-		mRegEx->setSelected( !mRegEx->isSelected() );
-		refreshHighlight( editor );
-	} );
+	setCommand( "change-case", [this] { mCaseSensitive->toggleSelection(); } );
+	setCommand( "change-whole-word", [this] { mWholeWord->toggleSelection(); } );
+	setCommand( "change-escape-sequence", [this] { mEscapeSequences->toggleSelection(); } );
+	setCommand( "toggle-lua-pattern", [this] { mLuaPattern->toggleSelection(); } );
+	setCommand( "toggle-regex", [this] { mRegEx->toggleSelection(); } );
 
 	mCaseSensitive->setTooltipText( mCaseSensitive->getTooltipText() + " (" +
 									getKeyBindings().getCommandKeybindString( "change-case" ) +
@@ -217,30 +211,28 @@ UIDocFindReplace::UIDocFindReplace( UIWidget* parent, const std::shared_ptr<Doc:
 	mDataBinds.emplace_back(
 		UIDataBindBool::New( &mSearchState.escapeSequences, mEscapeSequences ) );
 
-	mLuaPattern->on( Event::OnValueChange, [this, editor]( const Event* ) {
+	mLuaPattern->on( Event::OnValueChange, [this, searchHandler]( const Event* ) {
 		if ( mChangingPattern )
 			return;
 		BoolScopedOp op( mChangingPattern, true );
 		mSearchState.type = mLuaPattern->isSelected() ? TextDocument::FindReplaceType::LuaPattern
 													  : TextDocument::FindReplaceType::Normal;
 		mRegEx->setSelected( false );
-		refreshHighlight( editor );
+		runSearch( SearchAction::Restart, searchHandler );
 	} );
 
-	mRegEx->on( Event::OnValueChange, [this, editor]( const Event* ) {
+	mRegEx->on( Event::OnValueChange, [this, searchHandler]( const Event* ) {
 		if ( mChangingPattern )
 			return;
 		BoolScopedOp op( mChangingPattern, true );
 		mSearchState.type = mRegEx->isSelected() ? TextDocument::FindReplaceType::RegEx
 												 : TextDocument::FindReplaceType::Normal;
 		mLuaPattern->setSelected( false );
-		refreshHighlight( editor );
+		runSearch( SearchAction::Restart, searchHandler );
 	} );
 
-	auto valueChangeCb = [this, editor]( const auto& ) { refreshHighlight( editor ); };
-
 	for ( const auto& db : mDataBinds )
-		db->onValueChangeCb = valueChangeCb;
+		db->onValueChangeCb = restartSearch;
 
 	setVisible( false );
 
@@ -254,16 +246,22 @@ UIDocFindReplace::UIDocFindReplace( UIWidget* parent, const std::shared_ptr<Doc:
 
 void UIDocFindReplace::show( bool expanded ) {
 	if ( !mReady ) {
-		runOnMainThread( [this] { show(); } );
+		runOnMainThread( [this, expanded] { show( expanded ); } );
 		return;
 	}
 
-	if ( !isVisible() ) {
+	const bool interrupted = removeActionsByTag( FIND_BAR_VISIBILITY );
+	const bool opening = !isVisible();
+	if ( opening )
 		setVisible( true );
-		Float startX = eemax( 0.f, getParent()->getSize().getWidth() - getSize().getWidth() );
-		setPosition( startX, -getSize().getHeight() );
-		runAction( Actions::Move::New( { startX, getPosition().y }, { startX, 0 }, Seconds( 0.2f ),
-									   Ease::QuadraticIn ) );
+	const Float startX = eemax( 0.f, getParent()->getSize().getWidth() - getSize().getWidth() );
+	setPosition( startX, opening ? -getSize().getHeight() : getPosition().y );
+	if ( opening || interrupted ) {
+		auto* action =
+			Actions::MoveCoordinate::New( getPosition().y, 0, Seconds( 0.2f ), Ease::QuadraticIn,
+										  Actions::MoveCoordinate::CoordinateY );
+		action->setTag( FIND_BAR_VISIBILITY );
+		runAction( action );
 	}
 
 	UICodeEditor* editor =
@@ -274,7 +272,7 @@ void UIDocFindReplace::show( bool expanded ) {
 	mFindInput->getDocument().selectAll();
 	mFindInput->setFocus();
 
-	if ( mDoc->getSelection().hasSelection() ) {
+	if ( mDoc && mDoc->getSelection().hasSelection() ) {
 		String text = mDoc->getSelectedText();
 
 		if ( !mDoc->getSelection().inSameLine() )
@@ -290,7 +288,7 @@ void UIDocFindReplace::show( bool expanded ) {
 
 	mSearchState.text = mFindInput->getText();
 
-	if ( !expanded ) {
+	if ( !expanded || mReplaceDisabled ) {
 		mToggle->removeClass( "enabled" );
 		mReplaceBox->removeClass( "enabled" );
 	} else {
@@ -301,15 +299,19 @@ void UIDocFindReplace::show( bool expanded ) {
 	if ( editor ) {
 		editor->setHighlightTextRange( mSearchState.range );
 		editor->setHighlightWord( mSearchState );
-		mDoc->setActiveClient( editor );
+		if ( mDoc )
+			mDoc->setActiveClient( editor );
 	}
 }
 
 void UIDocFindReplace::hide() {
-	runAction( Actions::Sequence::New(
-		Actions::Move::New( getPosition(), { getPosition().x, -getSize().getHeight() },
-							Seconds( 0.2f ), Ease::QuadraticOut ),
-		Actions::Visible::New( false ) ) );
+	removeActionsByTag( FIND_BAR_VISIBILITY );
+	auto* action = Actions::Sequence::New(
+		Actions::MoveCoordinate::New( getPosition().y, -getSize().getHeight(), Seconds( 0.2f ),
+									  Ease::QuadraticOut, Actions::MoveCoordinate::CoordinateY ),
+		Actions::Visible::New( false ) );
+	action->setTag( FIND_BAR_VISIBILITY );
+	runAction( action );
 
 	UICodeEditor* editor =
 		getParent()->isType( UI_TYPE_CODEEDITOR ) ? getParent()->asType<UICodeEditor>() : nullptr;
@@ -455,6 +457,26 @@ bool UIDocFindReplace::findAndReplace( TextSearchParams& search, const String& r
 		return true;
 	} else {
 		return findNextText( search );
+	}
+}
+
+void UIDocFindReplace::runSearch( SearchAction action, SearchHandler searchHandler ) {
+	if ( searchHandler ) {
+		mSearchState.text = mFindInput->getText();
+		if ( searchHandler( *this, mSearchState, action ) || mSearchState.text.empty() )
+			mFindInput->removeClass( "error" );
+		else
+			mFindInput->addClass( "error" );
+	} else if ( mDoc ) {
+		if ( action == SearchAction::Next ) {
+			findNextText( mSearchState );
+		} else if ( action == SearchAction::Previous ) {
+			findPrevText( mSearchState );
+		} else {
+			refreshHighlight( getParent()->isType( UI_TYPE_CODEEDITOR )
+								  ? getParent()->asType<UICodeEditor>()
+								  : nullptr );
+		}
 	}
 }
 

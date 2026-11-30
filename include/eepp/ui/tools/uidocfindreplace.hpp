@@ -46,6 +46,9 @@ class EE_API UIDocFindReplace : public UILinearLayout, public WidgetCommandExecu
 	void setReplaceDisabled( bool replaceDisabled );
 
   protected:
+	enum class SearchAction { Restart, Next, Previous };
+	using SearchHandler = bool ( * )( UIDocFindReplace&, const TextSearchParams&, SearchAction );
+
 	bool mReady{ false };
 	bool mReplaceDisabled{ false };
 	bool mChangingPattern{ false };
@@ -65,6 +68,9 @@ class EE_API UIDocFindReplace : public UILinearLayout, public WidgetCommandExecu
 	UIDocFindReplace(
 		UIWidget* parent, const std::shared_ptr<Doc::TextDocument>& doc,
 		std::unordered_map<std::string, std::string> keybindings = getDefaultKeybindings() );
+	UIDocFindReplace( UIWidget* parent, const std::shared_ptr<Doc::TextDocument>& doc,
+					  std::unordered_map<std::string, std::string> keybindings,
+					  SearchHandler searchHandler );
 
 	TextSearchParams mSearchState;
 	String mLastSearch;
@@ -78,6 +84,8 @@ class EE_API UIDocFindReplace : public UILinearLayout, public WidgetCommandExecu
 	int replaceAll( TextSearchParams& search, const String& replace );
 
 	virtual Uint32 onKeyDown( const KeyEvent& event );
+
+	void runSearch( SearchAction action, SearchHandler searchHandler );
 
 	void refreshHighlight( UICodeEditor* editor );
 

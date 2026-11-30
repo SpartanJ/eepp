@@ -215,6 +215,10 @@ class EE_API UIDiffView : public UIWidget, public WidgetCommandExecuter {
 
 	void updateEditorsText();
 
+	bool isViewLine( size_t line ) const;
+
+	void appendEditorLine( String& text, const DiffLine& line, const UICodeEditor* editor ) const;
+
 	void updateButtonsText();
 
 	void updateButtonsVisibility();
@@ -234,6 +238,9 @@ class EE_API UIDiffView : public UIWidget, public WidgetCommandExecuter {
 	void updateImagesPosAndSize();
 
 	void updateFileHeaderInfo();
+
+  private:
+	class MultiFileScrollView;
 };
 
 class EE_API UIMultiDiffView : public UILinearLayout {
@@ -293,6 +300,8 @@ class EE_API UIMultiDiffView : public UILinearLayout {
 	void updateModeToggle();
 
 	void updateStatus();
+
+	virtual Uint32 onKeyDown( const KeyEvent& event ) override;
 
 	virtual void onThemeLoaded() override;
 };
