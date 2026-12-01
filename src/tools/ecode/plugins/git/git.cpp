@@ -774,7 +774,9 @@ std::string Git::setSafeDirectory( const std::string& projectDir ) const {
 }
 
 Git::Result Git::pull( const std::string& projectDir ) {
-	return gitSimple( "pull --prune", projectDir );
+	// Recurse so initialized submodules are checked out at the commits recorded by the pulled
+	// superproject, instead of being left behind as modified submodules.
+	return gitSimple( "pull --prune --recurse-submodules", projectDir );
 }
 
 Git::PushTarget Git::resolvePush( const std::string& branch, const std::string& projectDir ) const {
