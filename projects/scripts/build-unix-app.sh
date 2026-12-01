@@ -6,12 +6,22 @@ shift
 source "$(cd "$(dirname "$0")" && pwd)/app-package.sh"
 package_init "$@"
 cd "$PACKAGE_ROOT"
+HOST_ARCH=$(uname -m)
+case "$HOST_ARCH" in aarch64) HOST_ARCH=arm64 ;; amd64) HOST_ARCH=x86_64 ;; i686) HOST_ARCH=x86 ;; esac
 if command -v nproc >/dev/null 2>&1; then
 	JOBS=$(nproc)
 else
 	JOBS=$(getconf NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)
 fi
 if ! $SKIP_BUILD; then
+	if [ "$PLATFORM" = linux ] && [ "$ARCH" != "$HOST_ARCH" ] &&
+		[ -z "${PKG_CONFIG_LIBDIR:-}" ] && [ -n "${CXX:-${CC:-}}" ]; then
+		# Premake's dependency checks must see the target's development packages.
+		if target_multiarch=$("${CXX:-$CC}" -print-multiarch 2>/dev/null) &&
+			[ -n "$target_multiarch" ]; then
+			export PKG_CONFIG_LIBDIR="/usr/lib/$target_multiarch/pkgconfig:/usr/share/pkgconfig"
+		fi
+	fi
 	package_premake
 	"$PREMAKE" --disable-static-build "--with-backend=$BACKEND" ${DEBUG_SYMBOLS:+$DEBUG_SYMBOLS} ${STATIC_CPP:+$STATIC_CPP} gmake
 	MAKE=make
@@ -61,8 +71,6 @@ DESKTOP
 	# the host's ldd cannot inspect a foreign executable and may try to run its loader.
 	SDL_NAME=libSDL2-2.0.so.0
 	[ "$BACKEND" != SDL3 ] || SDL_NAME=libSDL3.so.0
-	HOST_ARCH=$(uname -m)
-	case "$HOST_ARCH" in aarch64) HOST_ARCH=arm64 ;; amd64) HOST_ARCH=x86_64 ;; i686) HOST_ARCH=x86 ;; esac
 	if [ "$PLATFORM" = linux ] && [ "$ARCH" != "$HOST_ARCH" ]; then
 		[ -n "${CXX:-${CC:-}}" ] || package_error "Cross packaging requires CXX or CC for target $ARCH"
 		SDL_PATH=$("${CXX:-$CC}" "-print-file-name=$SDL_NAME")

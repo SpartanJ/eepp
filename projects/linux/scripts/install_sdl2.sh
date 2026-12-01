@@ -22,35 +22,23 @@ for arg in "$@"; do
 	esac
 done
 
-# Function to install dependencies
 install_dependencies() {
+    local build_tools=(build-essential pkg-config unzip wget wayland-protocols)
+    local sdl_libraries=(
+        libasound2-dev libdbus-1-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev
+        libglu1-mesa-dev libibus-1.0-dev libpulse-dev libsndio-dev libudev-dev libwayland-dev
+        libx11-dev libxcb1-dev libxcb-xkb-dev libxcursor-dev libxext-dev libxi-dev
+        libxinerama-dev libxkbcommon-dev libxkbcommon-x11-dev libxrandr-dev libxss-dev
+        libxt-dev libxv-dev libxxf86vm-dev
+    )
+    if [ "$ARCH" = "aarch64" ]; then
+        build_tools+=(gcc-aarch64-linux-gnu g++-aarch64-linux-gnu)
+        # Keep SDL libraries on the target architecture so their multiarch
+        # dependencies do not need matching versions on both mirrors.
+        sdl_libraries=("${sdl_libraries[@]/%/:arm64}" libdecor-0-dev:arm64)
+    fi
     sudo apt-get update
-    sudo apt-get install -y build-essential pkg-config unzip wget wayland-protocols \
-                            libasound2-dev \
-                            libdbus-1-dev \
-                            libegl1-mesa-dev \
-                            libgl1-mesa-dev \
-                            libgles2-mesa-dev \
-                            libglu1-mesa-dev \
-                            libibus-1.0-dev \
-                            libpulse-dev \
-                            libsndio-dev \
-                            libudev-dev \
-                            libwayland-dev \
-                            libx11-dev \
-                            libxcb1-dev \
-                            libxcb-xkb-dev \
-                            libxcursor-dev \
-                            libxext-dev \
-                            libxi-dev \
-                            libxinerama-dev \
-                            libxkbcommon-dev \
-                            libxkbcommon-x11-dev \
-                            libxrandr-dev \
-                            libxss-dev \
-                            libxt-dev \
-                            libxv-dev \
-                            libxxf86vm-dev || exit
+    sudo apt-get install -y "${build_tools[@]}" "${sdl_libraries[@]}"
 }
 
 # Ubuntu 20.04 is the x86-64 release baseline and has no libdecor development package.
@@ -76,34 +64,6 @@ install_libdecor() {
     sudo ninja -C "libdecor-$version/build" install
 }
 
-# Function to install cross-compile dependencies for aarch64
-install_cross_dependencies() {
-    sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu unzip wget wayland-protocols || exit
-    sudo apt-get install -y libasound2-dev:arm64 \
-                            libdbus-1-dev:arm64 \
-                            libegl1-mesa-dev:arm64 \
-                            libgl1-mesa-dev:arm64 \
-                            libgles2-mesa-dev:arm64 \
-                            libglu1-mesa-dev:arm64 \
-                            libibus-1.0-dev:arm64 \
-                            libpulse-dev:arm64 \
-                            libsndio-dev:arm64 \
-                            libudev-dev:arm64 \
-                            libwayland-dev:arm64 \
-                            libx11-dev:arm64 \
-                            libxcursor-dev:arm64 \
-                            libxext-dev:arm64 \
-                            libxi-dev:arm64 \
-                            libxinerama-dev:arm64 \
-                            libxkbcommon-dev:arm64 \
-                            libxrandr-dev:arm64 \
-                            libxss-dev:arm64 \
-                            libxt-dev:arm64 \
-                            libxv-dev:arm64 \
-                            libxxf86vm-dev:arm64 \
-                            libdecor-0-dev:arm64 || exit
-}
-
 # Function to configure for cross-compilation
 configure_for_aarch64() {
     export CC=aarch64-linux-gnu-gcc
@@ -111,13 +71,9 @@ configure_for_aarch64() {
     export AR=aarch64-linux-gnu-ar
     export RANLIB=aarch64-linux-gnu-ranlib
     export STRIP=aarch64-linux-gnu-strip
+    export PKG_CONFIG_LIBDIR="${PKG_CONFIG_LIBDIR:-/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig}"
     ./configure --host=aarch64-linux-gnu --prefix=/usr --enable-video-x11 --enable-video-wayland --enable-wayland-shared --enable-libdecor --enable-libdecor-shared || exit
 }
-
-# Parse options
-if [ "$ARCH" == "aarch64" ]; then
-    install_cross_dependencies
-fi
 
 # Create a temporary directory for the SDL2 build
 BUILD_DIR="$(pwd)/sdl2_build"

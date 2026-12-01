@@ -182,6 +182,31 @@ if [ "$1" = -u ]; then update_info=$2; shift 2; fi
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Cannot resolve libSDL2-2.0.so.0", result.stdout)
 
+    def test_linux_cross_build_uses_target_pkg_config(self):
+        self.command("uname", "echo x86_64")
+        runtime = Path(self.runtime.name) / "libSDL2-2.0.so.0"
+        runtime.write_text("ARM64 SDL2 runtime")
+        self.command("aarch64-linux-gnu-g++", f'''
+case "$1" in
+    -print-multiarch) echo aarch64-linux-gnu ;;
+    -print-file-name=libSDL2-2.0.so.0) echo "{runtime}" ;;
+    *) exit 1 ;;
+esac
+''')
+        self.env["CXX"] = str(self.commands / "aarch64-linux-gnu-g++")
+        reported_path = self.root / "pkg-config-libdir"
+        self.command("premake4", f'printf "%s\\n" "$PKG_CONFIG_LIBDIR" > "{reported_path}"')
+        self.command("make", "exit 0")
+        self.env.pop("PKG_CONFIG_LIBDIR", None)
+        args = ("sample", "--arch", "aarch64", "--source-dir", self.source, "--output-dir", self.output)
+        self.run_script("linux/build.app.sh", *args)
+        self.assertEqual(reported_path.read_text().strip(),
+                         "/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig")
+
+        self.env["PKG_CONFIG_LIBDIR"] = "/custom/target/pkgconfig"
+        self.run_script("linux/build.app.sh", *args)
+        self.assertEqual(reported_path.read_text().strip(), self.env["PKG_CONFIG_LIBDIR"])
+
     def test_anylinux_is_additional_and_keeps_conventional_runtime(self):
         self.command("uname", '[ "$1" != -s ] || { echo Linux; exit; }; echo x86_64')
         self.env["QUICK_SHARUN"] = str(self.commands / "quick-sharun")

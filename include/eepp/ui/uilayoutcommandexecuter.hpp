@@ -17,6 +17,12 @@ namespace Private {
 template <typename Layout>
 class LayoutCommandExecuter : public Layout, public WidgetCommandExecuter {
   protected:
+	// MSVC can instantiate a derived move constructor during DLL export. Keep it
+	// from selecting the forwarding constructor for this non-movable base.
+	LayoutCommandExecuter( const LayoutCommandExecuter& ) = delete;
+
+	LayoutCommandExecuter( LayoutCommandExecuter&& ) = delete;
+
 	template <typename... Args>
 	explicit LayoutCommandExecuter( Args&&... args ) :
 		Layout( std::forward<Args>( args )... ), WidgetCommandExecuter( this->getInput() ) {}
