@@ -31,6 +31,9 @@ const char* PaneLayout = R"xml(
 			 tooltip='@string(eefm_show_operations, "Show Operations")' />
 			<ProgressBar class="transfer_bar" layout_width="0" layout_weight="0.2" min-width="0"
 			 layout_gravity="center_vertical" display-percent="false" />
+			<Loader class="operation_loader" lw="14dp" lh="14dp" outline-thickness="2dp"
+			 layout_gravity="center_vertical" margin-right="4dp" fill-color="var(--primary)"
+			 visible="false" />
 			<PushButton class="transfer_cancel tool" layout_width="wrap_content" layout_height="wrap_content"
 			 layout_gravity="center_vertical" icon="action-close"
 			 tooltip='@string(eefm_cancel_all_operations, "Cancel All Operations")' />
@@ -214,6 +217,8 @@ void PaneManager::createPane( int index, UIWidget* parent ) {
 	p.transferBox = p.root->findByClass( "pane_transfer" );
 	p.transferBar = p.root->findByClass<UIProgressBar>( "transfer_bar" );
 	p.transferText = p.root->findByClass<UIPushButton>( "transfer_text" );
+	p.operationLoader = p.root->findByClass( "operation_loader" );
+	p.operationCancel = p.root->findByClass( "transfer_cancel" );
 	p.filterBar = p.root->findByClass( "pane_filter_bar" );
 	p.filterInput = p.root->findByClass<UITextInput>( "filter_input" );
 	p.filterLock = p.root->findByClass<UIPushButton>( "filter_lock" );
@@ -340,16 +345,14 @@ void PaneManager::createPane( int index, UIWidget* parent ) {
 			navigate( tab, Location::parse( pane.location.input->getText().toUtf8() ) );
 	} );
 
-	// The label is a keyboard-accessible trigger; the progress bar opens the same popup.
-	for ( UIWidget* trigger :
-		  { static_cast<UIWidget*>( p.transferText ), static_cast<UIWidget*>( p.transferBar ) } ) {
+	// The label is a keyboard-accessible trigger; the indicators open the same popup.
+	for ( UIWidget* trigger : { static_cast<UIWidget*>( p.transferText ),
+								static_cast<UIWidget*>( p.transferBar ), p.operationLoader } ) {
 		trigger->onClick(
 			[this, index]( const MouseEvent* ) { mApp.fileOps().showOperations( index ); } );
 	}
-	// Transfers
-	p.root->findByClass( "transfer_cancel" )->onClick( [this, index]( const MouseEvent* ) {
-		mApp.fileOps().cancelTransfers( index );
-	} );
+	p.operationCancel->onClick(
+		[this, index]( const MouseEvent* ) { mApp.fileOps().cancelPaneOperations( index ); } );
 
 	// Filter bar
 	p.filterMode->getListBox()->addListBoxItems(

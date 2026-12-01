@@ -293,3 +293,29 @@ UTEST( VFSBenchmark, sftpRoundTrips ) {
 	printf( "  write 32 MiB: %s %8.1f ms | read 32 MiB: %s %8.1f ms\n", written ? "ok" : "FAILED",
 			writeMs, read ? "ok" : "FAILED", readMs );
 }
+
+/** Optional: set EEPP_BENCH_ARCHIVE=/path/to/archive.7z (any format the installed libarchive
+ * reads). Extracts the whole archive the way eefm's Extract does, into a temporary folder. */
+UTEST( VFSBenchmark, archiveExtraction ) {
+	const char* env = std::getenv( "EEPP_BENCH_ARCHIVE" );
+	if ( !env || !*env ) {
+		printf( "  EEPP_BENCH_ARCHIVE not set, archive extraction benchmark skipped\n" );
+		return;
+	}
+	VirtualFileSystem vfs;
+	const URI root = ArchiveProvider::makeURI( URI::fromFSPath( env ) );
+	const std::string dir = benchDir( "archive" );
+	ASSERT_TRUE( FileSystem::makeDir( dir, true ) );
+	CopyOptions options;
+	options.overwrite = OverwritePolicy::MergeDirectories;
+	Clock clock;
+	auto extracted = wait( vfs.copy( root, URI::fromFSPath( dir ), options ).completion() );
+	const double extractMs = ms( clock );
+	ASSERT_TRUE( extracted.hasValue() );
+	printf( "  extract %llu files, %.1f MiB: %8.1f ms (%.1f MiB/s)\n",
+			static_cast<unsigned long long>( extracted.value().filesTransferred ),
+			extracted.value().bytesTransferred / 1048576.0, extractMs,
+			extracted.value().bytesTransferred / 1048576.0 / ( extractMs / 1000.0 ) );
+	EXPECT_FALSE( extracted.value().partial() );
+	FileSystem::dirRemoveAll( dir );
+}

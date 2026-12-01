@@ -282,6 +282,13 @@ void SettingsActions::showSettings() {
 						applyFilesConfig();
 						savePreferences();
 					} );
+	panel->addBool(
+		{ "countBeforeDelete", "files.behavior",
+		  mUI->i18n( "eefm_count_before_delete", "Count Items Before Deleting on Local Disks" ),
+		  mUI->i18n( "eefm_count_before_delete_desc",
+					 "Scan local selections before permanent deletion to show a total. Large "
+					 "selections may take longer to start." ) },
+		&mApp.config().files.countBeforeDelete, [this]( bool ) { savePreferences(); } );
 	panel->addBool( { "smoothScroll", "files.behavior",
 					  mUI->i18n( "eefm_smooth_scroll", "Smooth Scrolling" ),
 					  mUI->i18n( "eefm_smooth_scroll_desc",

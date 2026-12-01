@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <eepp/core/containers.hpp>
+#include <eepp/system/clock.hpp>
 #include <eepp/vfs/archive/libarchive.hpp>
+#include <eepp/vfs/detail/archiveextraction.hpp>
 #include <eepp/vfs/detail/archivelocation.hpp>
 #include <eepp/vfs/detail/memoryhandles.hpp>
 #include <eepp/vfs/path.hpp>
@@ -13,6 +15,8 @@
 
 namespace EE { namespace VFS {
 
+using detail::ArchiveExtraction;
+using detail::ArchiveIndexProgressCallback;
 using detail::ArchiveLocation;
 using detail::LibArchive;
 using detail::LibArchiveReader;
@@ -35,6 +39,49 @@ struct ArchiveNode {
 	Uint64 entry = NoEntry;
 };
 
+/** Where a closed member's reader waits, positioned after its entry, for an open of a later one. */
+class ArchiveReaderSlot {
+  public:
+	/** @param anyDecoder Keep every decoder. The index's shared slot keeps only bounded TAR
+	 * decoders, suspended so that an idle reader holds no descriptor. */
+	explicit ArchiveReaderSlot( bool anyDecoder ) : mAnyDecoder( anyDecoder ) {}
+
+	/** The waiting reader if it is positioned before entry; its position goes to position. */
+	std::unique_ptr<LibArchiveReader> take( Uint64 entry, Uint64& position ) {
+		std::lock_guard<std::mutex> lock( mMutex );
+		if ( !mReader || mEntry >= entry )
+			return {};
+		position = mEntry;
+		return std::move( mReader );
+	}
+
+	/** Keeps reader, positioned at entry, in place of the waiting one. Call it where the
+	 * archive's calls run. */
+	void recycle( std::unique_ptr<LibArchiveReader> reader, Uint64 entry ) {
+		if ( !mAnyDecoder && ( !reader->canReuse() || !reader->suspend() ) )
+			return;
+		std::unique_ptr<LibArchiveReader> retired;
+		{
+			std::lock_guard<std::mutex> lock( mMutex );
+			retired = std::move( mReader );
+			mReader = std::move( reader );
+			mEntry = entry;
+		}
+		// Native reader teardown never holds the slot lock.
+	}
+
+	std::unique_ptr<LibArchiveReader> release() {
+		std::lock_guard<std::mutex> lock( mMutex );
+		return std::move( mReader );
+	}
+
+  private:
+	std::mutex mMutex;
+	std::unique_ptr<LibArchiveReader> mReader;
+	Uint64 mEntry = NoEntry;
+	bool mAnyDecoder;
+};
+
 /** Immutable index; readers are independent and retain the library and revision they opened. */
 struct ArchiveIndex {
 	std::string path;
@@ -43,31 +90,9 @@ struct ArchiveIndex {
 	std::shared_ptr<LibArchive> library;
 	FileRevision revision;
 	LocalIOScheduler::Route route;
-
-	struct IdleReader {
-		std::unique_ptr<LibArchiveReader> reader;
-		Uint64 entry = NoEntry;
-	};
-
-	IdleReader takeReader( Uint64 entry ) {
-		std::lock_guard<std::mutex> lock( mReaderMutex );
-		if ( mIdle.reader && mIdle.entry < entry )
-			return std::move( mIdle );
-		return {};
-	}
-
-	void recycleReader( std::unique_ptr<LibArchiveReader> reader, Uint64 entry ) {
-		if ( !reader )
-			return;
-		IdleReader retired;
-		{
-			std::lock_guard<std::mutex> lock( mReaderMutex );
-			retired = std::move( mIdle );
-			mIdle = { std::move( reader ), entry };
-		}
-		// Native reader teardown never holds the index lock. At most one idle reader is kept,
-		// allowing sequential copies to advance without replaying each entry's archive prefix.
-	}
+	/** At most one idle reader is kept, allowing sequential copies to advance without replaying
+	 * each entry's archive prefix. */
+	ArchiveReaderSlot idle{ false };
 
 	VFSResult<size_t> find( std::string member, const URI& uri, bool follow = true,
 							std::string* resolved = nullptr ) const {
@@ -125,7 +150,8 @@ struct ArchiveIndex {
 		return Err( VFSError( VFSErrorCode::TooManySymlinks, uri ) );
 	}
 
-	VFSResult<void> index( LibArchiveReader& reader, const URI& uri, CancellationToken token ) {
+	VFSResult<void> index( LibArchiveReader& reader, const URI& uri, CancellationToken token,
+						   ArchiveIndexProgressCallback& onProgress ) {
 		VFSFileInfo root;
 		root.name = "/";
 		root.type = FileType::Directory;
@@ -133,6 +159,7 @@ struct ArchiveIndex {
 		nodes.push_back( { std::move( root ), {}, {}, NoEntry } );
 		paths.emplace( "", 0 );
 		size_t budget = MaxMetadata;
+		System::Clock progressClock;
 		for ( Uint64 ordinal = 0;; ++ordinal ) {
 			auto next = reader.next( token );
 			if ( !next )
@@ -142,6 +169,11 @@ struct ArchiveIndex {
 			if ( ordinal >= MaxEntries )
 				return Err( VFSError( VFSErrorCode::InvalidOperation, uri,
 									  "Archive has too many entries" ) );
+			if ( onProgress && ( ordinal == 0 ||
+								 progressClock.getElapsedTime() >= System::Milliseconds( 200 ) ) ) {
+				progressClock.restart();
+				onProgress( ordinal + 1 );
+			}
 			const char* raw = reader.path();
 			if ( !raw )
 				return Err( VFSError( VFSErrorCode::Unsupported, uri,
@@ -231,51 +263,58 @@ struct ArchiveIndex {
 		return Ok();
 	}
 
-  private:
-	std::mutex mReaderMutex;
-	IdleReader mIdle;
-};
+	/** child as a listing of its parent reports it: a hard link takes its target's metadata, and a
+	 * symbolic link its target's type and size. */
+	VFSFileInfo listedInfo( size_t child, const std::string& parent ) const {
+		auto info = nodes[child].info;
+		if ( !info.isSymlink() && nodes[child].hardLink.empty() )
+			return info;
+		// Without the listed directory's URI: its trailing slash would require a directory target.
+		auto target = find( parent.empty() ? info.name : parent + "/" + info.name, URI() );
+		if ( !target )
+			return info;
+		if ( !nodes[child].hardLink.empty() ) {
+			std::string name = std::move( info.name );
+			info = nodes[target.value()].info;
+			info.name = std::move( name );
+			info.hidden = info.name.starts_with( '.' );
+		} else {
+			info.targetType = nodes[target.value()].info.type;
+			if ( auto size = nodes[target.value()].info.size() )
+				info.setSize( *size );
+		}
+		return info;
+	}
 
-class ArchiveFile : public FileHandleImpl, public std::enable_shared_from_this<ArchiveFile> {
-  public:
-	ArchiveFile( std::shared_ptr<LocalIOScheduler> scheduler, std::shared_ptr<ArchiveIndex> index,
-				 std::unique_ptr<LibArchiveReader> reader, size_t node, URI uri ) :
-		mScheduler( std::move( scheduler ) ),
-		mIndex( std::move( index ) ),
-		mReader( std::move( reader ) ),
-		mUri( std::move( uri ) ),
-		mNode( static_cast<Uint32>( node ) ) {}
-
-	static VFSResult<std::unique_ptr<LibArchiveReader>> openReader( ArchiveIndex& index,
-																	size_t node, const URI& uri,
-																	CancellationToken token,
-																	bool reuse = true ) {
-		auto current = LocalProvider::statSync( URI::fromFSPath( index.path ), index.path, true );
-		if ( !current || current.value().revision != index.revision )
+	/** A reader positioned at node's entry: slot's waiting reader when it is before the entry,
+	 * otherwise a new one. Blocking: call it where the archive's calls run. */
+	VFSResult<std::unique_ptr<LibArchiveReader>>
+	openReader( size_t node, const URI& uri, CancellationToken token, ArchiveReaderSlot* slot ) {
+		auto current = LocalProvider::statSync( URI::fromFSPath( path ), path, true );
+		if ( !current || current.value().revision != revision )
 			return Err( VFSError( VFSErrorCode::ChangedExternally, uri,
 								  "Archive changed while opening entry" ) );
-		auto idle =
-			reuse ? index.takeReader( index.nodes[node].entry ) : ArchiveIndex::IdleReader{};
-		auto reader = std::move( idle.reader );
-		Uint64 first = reader ? idle.entry + 1 : 0;
+		Uint64 position = NoEntry;
+		auto reader = slot ? slot->take( nodes[node].entry, position ) : nullptr;
+		Uint64 first = 0;
 		if ( reader ) {
+			first = position + 1;
 			reader->setURI( uri );
 			auto resumed = reader->resume( token );
 			if ( !resumed )
 				return Err( std::move( resumed ).error() );
 		} else {
-			reader = std::make_unique<LibArchiveReader>( index.library, index.path, uri );
+			reader = std::make_unique<LibArchiveReader>( library, path, uri );
 			auto opened = reader->open( token );
 			if ( !opened )
 				return Err( std::move( opened ).error() );
-			first = 0;
 		}
-		current = LocalProvider::statSync( URI::fromFSPath( index.path ), index.path, true );
-		if ( !current || current.value().revision != index.revision )
+		current = LocalProvider::statSync( URI::fromFSPath( path ), path, true );
+		if ( !current || current.value().revision != revision )
 			return Err( VFSError( VFSErrorCode::ChangedExternally, uri,
 								  "Archive changed while opening entry" ) );
 		reader->setURI( uri );
-		for ( Uint64 i = first; i <= index.nodes[node].entry; ++i ) {
+		for ( Uint64 i = first; i <= nodes[node].entry; ++i ) {
 			auto next = reader->next( token );
 			if ( !next )
 				return Err( std::move( next ).error() );
@@ -284,6 +323,20 @@ class ArchiveFile : public FileHandleImpl, public std::enable_shared_from_this<A
 		}
 		return Ok( std::move( reader ) );
 	}
+};
+
+class ArchiveFile : public FileHandleImpl, public std::enable_shared_from_this<ArchiveFile> {
+  public:
+	/** @param slot Where close() leaves the reader for a later entry. */
+	ArchiveFile( std::shared_ptr<LocalIOScheduler> scheduler, std::shared_ptr<ArchiveIndex> index,
+				 std::unique_ptr<LibArchiveReader> reader, std::shared_ptr<ArchiveReaderSlot> slot,
+				 size_t node, URI uri ) :
+		mScheduler( std::move( scheduler ) ),
+		mIndex( std::move( index ) ),
+		mReader( std::move( reader ) ),
+		mSlot( std::move( slot ) ),
+		mUri( std::move( uri ) ),
+		mNode( static_cast<Uint32>( node ) ) {}
 
 	VFSTask<size_t> read( Uint64 offset, std::span<Uint8> data, CancellationToken token ) override {
 		auto work = [self = shared_from_this(), offset,
@@ -336,13 +389,11 @@ class ArchiveFile : public FileHandleImpl, public std::enable_shared_from_this<A
 		return mScheduler->submit<void>(
 			mIndex->route, [self = shared_from_this()]() -> VFSResult<void> {
 				std::lock_guard<std::mutex> lock( self->mMutex );
-				if ( self->mReusable && self->mReader && self->mReader->canReuse() &&
-					 self->mReader->suspend() ) {
-					self->mIndex->recycleReader( std::move( self->mReader ),
-												 self->mIndex->nodes[self->mNode].entry );
-				} else {
-					self->mReader.reset();
+				if ( self->mReusable && self->mReader ) {
+					self->mSlot->recycle( std::move( self->mReader ),
+										  self->mIndex->nodes[self->mNode].entry );
 				}
+				self->mReader.reset();
 				return Ok();
 			} );
 	}
@@ -361,7 +412,7 @@ class ArchiveFile : public FileHandleImpl, public std::enable_shared_from_this<A
 		if ( size && offset >= *size )
 			return Ok( size_t( 0 ) );
 		if ( offset < mPosition ) {
-			auto reopened = openReader( *mIndex, mNode, mUri, token, false );
+			auto reopened = mIndex->openReader( mNode, mUri, token, nullptr );
 			if ( !reopened )
 				return Err( std::move( reopened ).error() );
 			mReader = std::move( reopened ).value();
@@ -409,13 +460,43 @@ class ArchiveFile : public FileHandleImpl, public std::enable_shared_from_this<A
 	std::shared_ptr<LocalIOScheduler> mScheduler;
 	std::shared_ptr<ArchiveIndex> mIndex;
 	std::unique_ptr<LibArchiveReader> mReader;
+	std::shared_ptr<ArchiveReaderSlot> mSlot;
 	std::mutex mMutex;
 	URI mUri;
 	Uint64 mPosition = 0;
 	Uint32 mNode; // The index is capped at MaxEntries, well below UINT32_MAX.
 	bool mReusable = true;
 };
+
 } // namespace
+
+namespace detail {
+
+/** The extraction job's forward decoder, and the index whose revision its plan describes. */
+class ArchiveExtractionReader {
+  public:
+	ArchiveExtractionReader( std::shared_ptr<LocalIOScheduler> scheduler,
+							 std::shared_ptr<ArchiveIndex> index ) :
+		scheduler( std::move( scheduler ) ), index( std::move( index ) ) {}
+
+	~ArchiveExtractionReader() {
+		// Native teardown can touch the backing file: run it where the archive's calls run.
+		if ( auto reader = slot->release() ) {
+			scheduler->submit<void>( index->route,
+									 [reader = std::move( reader )]() mutable -> VFSResult<void> {
+										 reader.reset();
+										 return Ok();
+									 } );
+		}
+	}
+
+	std::shared_ptr<LocalIOScheduler> scheduler;
+	std::shared_ptr<ArchiveIndex> index;
+	/** Shared with the payloads open through it, which return the decoder on close. */
+	std::shared_ptr<ArchiveReaderSlot> slot{ std::make_shared<ArchiveReaderSlot>( true ) };
+};
+
+} // namespace detail
 
 class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderImpl> {
   public:
@@ -436,7 +517,8 @@ class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderI
 	}
 
 	template <typename T, typename F>
-	VFSTask<T> run( const URI& uri, CancellationToken token, F&& fn ) {
+	VFSTask<T> run( const URI& uri, CancellationToken token, F&& fn,
+					ArchiveIndexProgressCallback onIndexProgress = {} ) {
 		if ( token.isCancellationRequested() )
 			return readyError<T>( cancelledError( uri ) );
 		auto address = ArchiveLocation::parse( uri, "archive" );
@@ -454,10 +536,11 @@ class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderI
 		return scheduler->submitResolved<T>(
 			path, true,
 			[self = shared_from_this(), uri, path, member = std::move( member ),
-			 token = std::move( token ), fn = std::forward<F>( fn )]() mutable -> VFSResult<T> {
+			 token = std::move( token ), fn = std::forward<F>( fn ),
+			 onIndexProgress = std::move( onIndexProgress )]() mutable -> VFSResult<T> {
 				if ( token.isCancellationRequested() )
 					return Err( cancelledError( uri ) );
-				auto index = self->load( path, uri, token );
+				auto index = self->load( path, uri, token, onIndexProgress );
 				if ( !index )
 					return Err( std::move( index ).error() );
 				return fn( std::move( index ).value(), member, uri, token );
@@ -473,7 +556,8 @@ class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderI
 	};
 
 	VFSResult<std::shared_ptr<ArchiveIndex>> load( const std::string& path, const URI& uri,
-												   CancellationToken token ) {
+												   CancellationToken token,
+												   ArchiveIndexProgressCallback& onProgress ) {
 		auto loaded = library( uri );
 		if ( !loaded )
 			return Err( std::move( loaded ).error() );
@@ -495,6 +579,8 @@ class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderI
 				}
 			}
 		}
+		if ( onProgress )
+			onProgress( 0 );
 		auto index = std::make_shared<ArchiveIndex>();
 		index->path = path;
 		index->revision = revision;
@@ -504,7 +590,7 @@ class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderI
 		auto opened = reader.open( token );
 		if ( !opened )
 			return Err( std::move( opened ).error() );
-		auto indexed = index->index( reader, uri, token );
+		auto indexed = index->index( reader, uri, token, onProgress );
 		if ( !indexed )
 			return Err( std::move( indexed ).error() );
 		auto after = LocalProvider::statSync( backing, path, true );
@@ -590,6 +676,12 @@ ProviderCapabilities ArchiveProvider::capabilities( const URI& ) const {
 
 VFSTask<VFSFileInfo> ArchiveProvider::stat( const URI& uri, const StatOptions& options,
 											CancellationToken token ) {
+	return stat( uri, options, std::move( token ), {} );
+}
+
+VFSTask<VFSFileInfo> ArchiveProvider::stat( const URI& uri, const StatOptions& options,
+											CancellationToken token,
+											ArchiveIndexProgressCallback onIndexProgress ) {
 	return mImpl->run<VFSFileInfo>(
 		uri, std::move( token ),
 		[options]( const std::shared_ptr<ArchiveIndex>& index, const std::string& member,
@@ -602,7 +694,8 @@ VFSTask<VFSFileInfo> ArchiveProvider::stat( const URI& uri, const StatOptions& o
 				info.name = member.substr( member.find_last_of( '/' ) + 1 );
 			info.hidden = info.name.starts_with( '.' );
 			return Ok( std::move( info ) );
-		} );
+		},
+		std::move( onIndexProgress ) );
 }
 
 VFSTask<DirectoryHandle> ArchiveProvider::openDirectory( const URI& uri,
@@ -623,24 +716,7 @@ VFSTask<DirectoryHandle> ArchiveProvider::openDirectory( const URI& uri,
 			for ( auto child : folder.children ) {
 				if ( token.isCancellationRequested() )
 					return Err( cancelledError( uri ) );
-				auto info = index->nodes[child].info;
-				if ( info.isSymlink() || !index->nodes[child].hardLink.empty() ) {
-					auto target =
-						index->find( member.empty() ? info.name : member + "/" + info.name, uri );
-					if ( target ) {
-						if ( !index->nodes[child].hardLink.empty() ) {
-							std::string name = std::move( info.name );
-							info = index->nodes[target.value()].info;
-							info.name = std::move( name );
-							info.hidden = info.name.starts_with( '.' );
-						} else {
-							info.targetType = index->nodes[target.value()].info.type;
-							if ( auto size = index->nodes[target.value()].info.size() )
-								info.setSize( *size );
-						}
-					}
-				}
-				entries.push_back( std::move( info ) );
+				entries.push_back( index->listedInfo( child, member ) );
 			}
 			return Ok( DirectoryHandle(
 				uri, std::make_shared<detail::VectorDirectoryImpl>( std::move( entries ) ) ) );
@@ -667,12 +743,105 @@ VFSTask<FileHandle> ArchiveProvider::open( const URI& uri, const OpenOptions& op
 			if ( !node.info.isRegularFile() || node.entry == NoEntry )
 				return Err( VFSError( VFSErrorCode::Unsupported, uri,
 									  "Archive entry is not a regular file" ) );
-			auto reader = ArchiveFile::openReader( *index, found.value(), uri, token );
+			auto reader = index->openReader( found.value(), uri, token, &index->idle );
+			if ( !reader )
+				return Err( std::move( reader ).error() );
+			// The index's slot lives as long as the index the file holds.
+			std::shared_ptr<ArchiveReaderSlot> slot( index, &index->idle );
+			return Ok( FileHandle(
+				uri, std::make_shared<ArchiveFile>( scheduler, std::move( index ),
+													std::move( reader ).value(), std::move( slot ),
+													found.value(), uri ) ) );
+		} );
+}
+
+VFSTask<ArchiveExtraction>
+ArchiveProvider::planExtraction( const URI& uri, CancellationToken token,
+								 ArchiveIndexProgressCallback onIndexProgress ) {
+	return mImpl->run<ArchiveExtraction>(
+		uri, std::move( token ),
+		[scheduler = mImpl->scheduler]( std::shared_ptr<ArchiveIndex> index,
+										const std::string& member, const URI& uri,
+										CancellationToken token ) -> VFSResult<ArchiveExtraction> {
+			auto found = index->find( member, uri );
+			if ( !found )
+				return Err( std::move( found ).error() );
+			if ( !index->nodes[found.value()].info.isDirectory() )
+				return Err( VFSError( VFSErrorCode::NotDirectory, uri ) );
+			ArchiveExtraction plan;
+			// Pairs of ( entry, position in plan.files ), sorted into archive order below.
+			std::vector<std::pair<Uint64, size_t>> order;
+			// A queue visits shallower directories first, so every parent precedes its children.
+			std::vector<std::pair<size_t, std::string>> folders{ { found.value(), std::string() } };
+			for ( size_t next = 0; next < folders.size(); ++next ) {
+				if ( token.isCancellationRequested() )
+					return Err( cancelledError( uri ) );
+				const size_t folder = folders[next].first;
+				// Moved out: adding children below can reallocate the queue.
+				const std::string path = std::move( folders[next].second );
+				const std::string listed = member.empty() ? path
+										   : path.empty() ? member
+														  : member + "/" + path;
+				for ( auto child : index->nodes[folder].children ) {
+					const auto& node = index->nodes[child];
+					std::string childPath =
+						path.empty() ? node.info.name : path + "/" + node.info.name;
+					if ( node.info.isDirectory() ) {
+						plan.directories.push_back( { childPath, node.info, false } );
+						folders.emplace_back( child, std::move( childPath ) );
+						continue;
+					}
+					order.emplace_back( node.entry, plan.files.size() );
+					const bool streamed = node.info.type == FileType::Regular &&
+										  node.hardLink.empty() && node.entry != NoEntry;
+					plan.files.push_back(
+						{ std::move( childPath ), index->listedInfo( child, listed ), streamed } );
+				}
+			}
+			std::sort( order.begin(), order.end() );
+			std::vector<ArchiveExtraction::Member> files;
+			files.reserve( order.size() );
+			for ( const auto& [entry, position] : order )
+				files.push_back( std::move( plan.files[position] ) );
+			plan.files = std::move( files );
+			plan.reader = std::make_shared<detail::ArchiveExtractionReader>( std::move( scheduler ),
+																			 std::move( index ) );
+			return Ok( std::move( plan ) );
+		},
+		std::move( onIndexProgress ) );
+}
+
+VFSTask<FileHandle> ArchiveProvider::openExtracted( const URI& uri,
+													const ArchiveExtraction& extraction,
+													CancellationToken token ) {
+	if ( token.isCancellationRequested() )
+		return readyError<FileHandle>( cancelledError( uri ) );
+	auto address = ArchiveLocation::parse( uri, "archive" );
+	if ( !address )
+		return readyError<FileHandle>( std::move( address ).error() );
+	std::string member = std::move( address ).value().member;
+	while ( !member.empty() && member.front() == '/' )
+		member.erase( member.begin() );
+	const auto& job = extraction.reader;
+	return job->scheduler->submit<FileHandle>(
+		job->index->route,
+		[job, uri, member = std::move( member ),
+		 token = std::move( token )]() -> VFSResult<FileHandle> {
+			auto found = job->index->find( member, uri, false );
+			if ( !found )
+				return Err( std::move( found ).error() );
+			const auto& node = job->index->nodes[found.value()];
+			if ( node.info.type != FileType::Regular || !node.hardLink.empty() ||
+				 node.entry == NoEntry ) {
+				return Err( VFSError( VFSErrorCode::Unsupported, uri,
+									  "Archive entry is not a streamed payload" ) );
+			}
+			auto reader = job->index->openReader( found.value(), uri, token, job->slot.get() );
 			if ( !reader )
 				return Err( std::move( reader ).error() );
 			return Ok( FileHandle( uri, std::make_shared<ArchiveFile>(
-											scheduler, std::move( index ),
-											std::move( reader ).value(), found.value(), uri ) ) );
+											job->scheduler, job->index, std::move( reader ).value(),
+											job->slot, found.value(), uri ) ) );
 		} );
 }
 

@@ -73,6 +73,8 @@ struct Pane {
 	UIWidget* transferBox{ nullptr };
 	UIProgressBar* transferBar{ nullptr };
 	UIPushButton* transferText{ nullptr };
+	UIWidget* operationLoader{ nullptr };
+	UIWidget* operationCancel{ nullptr };
 	UIWidget* filterBar{ nullptr };
 	UITextInput* filterInput{ nullptr };
 	UIPushButton* filterLock{ nullptr };

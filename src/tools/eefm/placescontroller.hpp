@@ -50,6 +50,8 @@ class PlacesController {
 	/** Writes the places configuration. */
 	void saveConfig();
 
+	bool isEjecting() const { return mEjecting; }
+
   private:
 	void ejectDevice( const URI& uri );
 

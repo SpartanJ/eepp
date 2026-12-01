@@ -3,7 +3,9 @@
 
 #include "pane.hpp"
 
+#include <eepp/core/cancellationtoken.hpp>
 #include <eepp/system/applications.hpp>
+#include <eepp/vfs/removeprogress.hpp>
 #include <eepp/vfs/transfer.hpp>
 #include <eepp/vfs/virtualfilesystem.hpp>
 #include <eepp/window/draganddrop.hpp>
@@ -11,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace eefm {
@@ -109,13 +112,13 @@ class FileOperations {
 	/** Toggles the live operations popup anchored to this pane's status indicator. */
 	void showOperations( int paneIndex );
 
-	/** Cancels the transfers shown in pane paneIndex. */
-	void cancelTransfers( int paneIndex );
+	/** Cancels the operations in this pane that support cancellation. */
+	void cancelPaneOperations( int paneIndex );
 
-	/** Cancels transfers and property measurements before the VFS is destroyed. */
+	/** Cancels outstanding work before the VFS is destroyed. */
 	void cancelOperations();
 
-	/** Includes transfers, archive-name checks, and background file changes. */
+	/** Includes file jobs, background changes, and work in file operation dialogs. */
 	bool hasRunningOperations() const;
 
   private:
@@ -147,13 +150,27 @@ class FileOperations {
 	};
 
 	struct ActiveTransfer {
-		Uint64 id;
-		int pane;
-		String label;
 		Transfer transfer;
 		TransferProgressSubscription subscription;
-		TransferProgress progress;
 		std::shared_ptr<TransferBatch> batch;
+	};
+
+	struct ActiveRemoval {
+		CancellationSource cancel;
+		std::shared_ptr<RemoveProgress> progress;
+	};
+
+	struct ActiveOperation {
+		String label;
+		TransferProgress progress;
+		std::variant<std::monostate, ActiveTransfer, ActiveRemoval> work;
+		int pane;
+
+		bool canCancel() const;
+
+		bool isCancelling() const;
+
+		void cancel();
 	};
 
 	/** Where a drop lands: a folder row, else the folder of the pane under the pointer. */
@@ -182,11 +199,23 @@ class FileOperations {
 
 	void openWithCommand( const std::vector<URI>& uris );
 
+	/** Downloads remote files to a local cache before calling done. */
+	void withLocalFiles( const std::vector<URI>& uris,
+						 std::function<void( std::vector<std::string> )> done );
+
 	/** Files in the clipboard: copied here or in another file manager (text/uri-list, with the
 	 * GNOME / KDE cut markers). */
 	ClipboardFiles clipboardFiles() const;
 
-	void restoreFromTrash( const std::vector<URI>& uris );
+	void restoreFromTrash( const std::vector<URI>& uris, int paneIndex );
+
+	void startRemoval( std::vector<URI> selection, int paneIndex );
+
+	void deleteNext( Uint64 id, std::vector<URI> selection );
+
+	void updateRemovalLabel( ActiveOperation& operation );
+
+	void updateRemovalProgress();
 
 	void newTextFile( FileTab* tab );
 
@@ -212,25 +241,26 @@ class FileOperations {
 	void startTransfer( const URI& source, const URI& destination,
 						const std::shared_ptr<TransferBatch>& batch );
 
-	void cancelTransfer( Uint64 id );
+	void cancelOperation( Uint64 id );
 
-	void updateTransfers();
+	void finishOperation( Uint64 id );
+
+	void updateOperations();
 
 	void reportError( const String& action, const VFSError& error );
 
-	/** Runs work (blocking, it returns an error message) on the pool, then refresh on the UI
-	 * thread; a failure is reported under errorTitle. */
-	void runInBackground( const std::string& path, std::function<std::string()> work,
-						  std::function<void()> refresh, String errorTitle );
+	/** Runs a desktop trash job on the local I/O pool and reports its result on the UI thread. */
+	void runTrashOperation( int paneIndex, URI uri, String label, String errorTitle,
+							std::function<std::string()> work );
 
 	App& mApp;
 	UISceneNode* mUI;
 	VirtualFileSystem* mVFS;
-	std::map<Uint64, ActiveTransfer> mTransfers;
+	std::map<Uint64, ActiveOperation> mOperations;
 	std::vector<std::weak_ptr<PropertiesDialog>> mProperties;
 	std::vector<std::weak_ptr<BulkRenameDialog>> mRenames;
 	std::weak_ptr<OperationsPopup> mOperationsPopup;
-	Uint64 mLastTransferId{ 0 };
+	Uint64 mLastOperationId{ 0 };
 	/** Rejects application discovery results from superseded context menu requests. */
 	Uint64 mContextMenuGeneration{ 0 };
 	/** Fallback for backends without clipboard MIME data: the files copied here, while the
@@ -238,8 +268,9 @@ class FileOperations {
 	std::vector<URI> mClipboard;
 	std::string mClipboardText;
 	bool mClipboardCut{ false };
-	/** UI-thread count for file operations that do not have a Transfer yet (or at all). */
+	/** UI-thread count for work without a row in the operations popup. */
 	Uint32 mPendingOperations{ 0 };
+	Uint32 mRunningRemovals{ 0 };
 	/** Files dropped from other applications in the current frame, and where. */
 	std::vector<URI> mDroppedFiles;
 	std::optional<Vector2f> mDropPosition;

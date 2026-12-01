@@ -95,6 +95,9 @@ class EE_VFS_API LibArchiveReader {
 
 	VFSResult<void> open( CancellationToken token );
 
+	/** Decoders opened by this process: tests use it to check that extraction reads forward. */
+	static Uint64 decodersOpened();
+
 	VFSResult<bool> next( CancellationToken token );
 
 	VFSResult<size_t> read( std::span<Uint8> data, CancellationToken token );

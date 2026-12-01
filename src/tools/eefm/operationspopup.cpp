@@ -85,8 +85,14 @@ void OperationsPopup::fit() {
 	UIPopUp::align( &mAnchor, mBox, true );
 }
 
+String OperationsPopup::byteProgressText( UISceneNode& scene, Uint64 done, Uint64 total ) {
+	return String::format( scene.i18n( "eefm_operation_bytes", "%s of %s" ).toUtf8(),
+						   FileSystem::sizeToString( done ), FileSystem::sizeToString( total ) );
+}
+
 void OperationsPopup::update( Uint64 id, const String& label, const TransferProgress& progress,
-							  bool cancelling ) {
+							  bool transfer, bool cancellable, bool cancelling,
+							  bool openingSource ) {
 	if ( !isOpen() )
 		return;
 	auto it =
@@ -107,6 +113,8 @@ void OperationsPopup::update( Uint64 id, const String& label, const TransferProg
   <ProgressBar class="operation_progress" lw="0" layout_weight="1" lh="12dp"
    layout_gravity="center_vertical" display-percent="false" />
   <TextView class="operation_percent" lw="44dp" lh="wc" text-align="right" />
+  <Loader class="operation_loader" lw="14dp" lh="14dp" outline-thickness="2dp"
+   layout_gravity="center_vertical" fill-color="var(--primary)" visible="false" />
  </hbox>
  <TextView class="operation_status" lw="mp" lh="wc" color="var(--font-hint)" margin-top="4dp" />
 </vbox>
@@ -120,6 +128,7 @@ void OperationsPopup::update( Uint64 id, const String& label, const TransferProg
 				 root->findByClass<UITextView>( "operation_status" ),
 				 root->findByClass<UITextView>( "operation_percent" ),
 				 root->findByClass<UIProgressBar>( "operation_progress" ),
+				 root->findByClass( "operation_loader" ),
 				 root->findByClass<UIPushButton>( "operation_cancel" ),
 				 {},
 				 {} };
@@ -137,40 +146,52 @@ void OperationsPopup::update( Uint64 id, const String& label, const TransferProg
 	row.label->setTooltipText( label );
 	const bool source = !progress.currentSource.empty();
 	const auto& uri = source ? progress.currentSource : progress.currentDestination;
-	if ( row.showingSource != source || row.path != uri.getPath() ) {
+	row.detail->setVisible( !uri.empty() );
+	if ( row.showingSource != source || row.path != uri.getPath() ||
+		 row.openingSource != openingSource ) {
 		row.path = uri.getPath();
 		row.showingSource = source;
+		row.openingSource = openingSource;
 		const auto path = Location::clipboardText( uri );
-		row.detail->setText( path );
+		if ( openingSource && source ) {
+			row.detail->setText( String::format(
+				mScene.i18n( "eefm_opening_archive_entry", "Opening %s..." ).toUtf8(),
+				Location::displayName( uri ).toUtf8() ) );
+		} else {
+			row.detail->setText( path );
+		}
 		row.detail->setTooltipText( path );
 	}
-	const bool known = progress.bytesTotal && *progress.bytesTotal > 0;
-	const Float percent =
-		known ? std::min( 100., 100. * progress.bytesDone / *progress.bytesTotal ) : 0;
+	const auto& total = transfer ? progress.bytesTotal : progress.filesTotal;
+	const auto done = transfer ? progress.bytesDone : progress.filesDone;
+	const bool known = total && *total > 0;
+	const Float percent = known ? std::min( 100., 100. * done / *total ) : 0;
 	row.bar->setProgress( percent );
-	const int rounded = known ? static_cast<int>( percent ) : -1;
+	row.bar->setVisible( total.has_value() );
+	row.percent->setVisible( transfer && known );
+	row.loader->setVisible( !total.has_value() );
+	const int rounded = transfer && known ? static_cast<int>( percent ) : -1;
 	if ( row.percentage != rounded ) {
 		row.percentage = rounded;
-		row.percent->setText( known ? String::toString( rounded ) + '%' : "" );
+		row.percent->setText( rounded >= 0 ? String::toString( rounded ) + '%' : "" );
 	}
 	row.cancel->setEnabled( !cancelling );
-	if ( row.done == progress.bytesDone && row.total == progress.bytesTotal &&
-		 row.cancelling == cancelling )
+	row.cancel->setVisible( cancellable );
+	if ( row.done == done && row.total == total && row.cancelling == cancelling )
 		return;
-	row.done = progress.bytesDone;
-	row.total = progress.bytesTotal;
+	row.done = done;
+	row.total = total;
 	row.cancelling = cancelling;
 	if ( cancelling ) {
 		row.status->setText( mScene.i18n( "eefm_cancelling", "Cancelling..." ) );
-	} else if ( !progress.bytesTotal ) {
+	} else if ( !transfer ) {
+		row.status->setText( String{} );
+	} else if ( !total ) {
 		row.status->setText( mScene.i18n( "eefm_preparing_operation", "Preparing..." ) );
-	} else if ( progress.bytesDone >= *progress.bytesTotal ) {
+	} else if ( done >= *total ) {
 		row.status->setText( mScene.i18n( "eefm_finalizing_operation", "Finalizing..." ) );
 	} else {
-		row.status->setText(
-			String::format( mScene.i18n( "eefm_operation_bytes", "%s of %s" ).toUtf8(),
-							FileSystem::sizeToString( progress.bytesDone ),
-							FileSystem::sizeToString( *progress.bytesTotal ) ) );
+		row.status->setText( byteProgressText( mScene, done, *total ) );
 	}
 }
 

@@ -371,19 +371,36 @@ UTEST( VFSLocal, recursiveRemovalPreservesLinkTargetsAndHonorsCancellation ) {
 	const URI tree = tmp.uri().withAppendedSegment( "tree" );
 	const URI nested = tree.withAppendedSegment( "nested" );
 	const URI outside = tmp.uri().withAppendedSegment( "outside" );
+	const URI outsideDir = tmp.uri().withAppendedSegment( "outside-dir" );
 	ASSERT_TRUE( waitFor( vfs.makeDirs( nested ) ) );
+	ASSERT_TRUE( waitFor( vfs.makeDirs( outsideDir ) ) );
 	ASSERT_TRUE( writeString( vfs, nested.withAppendedSegment( "file" ), "delete" ) );
 	ASSERT_TRUE( writeString( vfs, outside, "keep" ) );
+	ASSERT_TRUE( writeString( vfs, outsideDir.withAppendedSegment( "keep" ), "keep" ) );
 	ASSERT_EQ( 0,
 			   ::symlink( outside.getFSPath().c_str(), ( nested.getFSPath() + "/link" ).c_str() ) );
 	ASSERT_EQ( 0, ::symlink( "missing", ( nested.getFSPath() + "/broken" ).c_str() ) );
 	CancellationSource cancellation;
 	cancellation.cancel();
-	EXPECT_EQ( VFSErrorCode::Cancelled, codeOf( waitFor( vfs.remove( tree, RemoveOptions{ true },
-																	 cancellation.token() ) ) ) );
+	auto progress = std::make_shared<RemoveProgress>();
+	const URI directoryLink = nested.withAppendedSegment( "directory-link" );
+	ASSERT_EQ( 0, ::symlink( outsideDir.getFSPath().c_str(), directoryLink.getFSPath().c_str() ) );
+	EXPECT_TRUE( waitFor( vfs.countRemovalItems( { directoryLink }, progress ) ) );
+	ASSERT_TRUE( progress->itemsTotal() );
+	EXPECT_EQ( 1u, *progress->itemsTotal() );
+	EXPECT_TRUE( waitFor( vfs.countRemovalItems( { tree }, progress ) ) );
+	ASSERT_TRUE( progress->itemsTotal() );
+	EXPECT_EQ( 6u, *progress->itemsTotal() );
+	EXPECT_EQ( 0u, progress->itemsRemoved.load() );
+	EXPECT_EQ( VFSErrorCode::Cancelled,
+			   codeOf( waitFor(
+				   vfs.remove( tree, RemoveOptions{ true }, cancellation.token(), progress ) ) ) );
+	EXPECT_EQ( 0u, progress->itemsRemoved.load() );
 	EXPECT_STDSTREQ( "delete", readString( vfs, nested.withAppendedSegment( "file" ) ) );
-	EXPECT_TRUE( waitFor( vfs.remove( tree, RemoveOptions{ true } ) ) );
+	EXPECT_TRUE( waitFor( vfs.remove( tree, RemoveOptions{ true }, {}, progress ) ) );
+	EXPECT_EQ( 6u, progress->itemsRemoved.load() );
 	EXPECT_STDSTREQ( "keep", readString( vfs, outside ) );
+	EXPECT_STDSTREQ( "keep", readString( vfs, outsideDir.withAppendedSegment( "keep" ) ) );
 	EXPECT_EQ( VFSErrorCode::NotFound, codeOf( waitFor( vfs.stat( tree ) ) ) );
 #if defined( O_SEARCH ) || defined( O_PATH )
 	// Removing a known entry does not require permission to list its parent directory.
@@ -642,6 +659,98 @@ UTEST( VFSOrchestration, writeAllCreateParentsAndMakeDirs ) {
 	// makeDirs through a file fails with NotDirectory.
 	auto through = waitFor( vfs.makeDirs( nested.withAppendedSegment( "z" ) ) );
 	EXPECT_EQ( VFSErrorCode::NotDirectory, codeOf( through ) );
+}
+
+UTEST( VFSOrchestration, recursiveRemovalCountsSuccessfulEntriesBeforeFailure ) {
+	const URI tree( "mem://test/tree" );
+	auto progress = std::make_shared<RemoveProgress>();
+	class Provider : public MemoryProvider {
+	  public:
+		URI blocked;
+		Uint64 countBeforeFailure{ 0 };
+		std::shared_ptr<RemoveProgress> progress;
+
+		VFSTask<void> remove( const URI& uri, const RemoveOptions& options,
+							  CancellationToken token ) override {
+			if ( uri == blocked ) {
+				countBeforeFailure = progress->itemsRemoved.load();
+				return readyError<void>( VFSErrorCode::PermissionDenied, uri );
+			}
+			return MemoryProvider::remove( uri, options, std::move( token ) );
+		}
+	};
+	VirtualFileSystem vfs;
+	auto provider = std::make_shared<Provider>();
+	provider->blocked = tree;
+	provider->progress = progress;
+	provider->putFile( tree.withAppendedSegment( "nested" ).withAppendedSegment( "file" ), "" );
+	vfs.registerProvider( provider );
+
+	auto result = waitFor( vfs.remove( tree, RemoveOptions{ true }, {}, progress ) );
+	EXPECT_EQ( VFSErrorCode::PermissionDenied, codeOf( result ) );
+	EXPECT_EQ( 2u, provider->countBeforeFailure );
+	EXPECT_EQ( 2u, progress->itemsRemoved.load() );
+
+	provider->blocked = URI();
+	EXPECT_TRUE( waitFor( vfs.remove( tree, {}, {}, progress ) ) );
+	EXPECT_EQ( 3u, progress->itemsRemoved.load() );
+	EXPECT_EQ( VFSErrorCode::NotFound, codeOf( waitFor( vfs.remove( tree, {}, {}, progress ) ) ) );
+	EXPECT_EQ( 3u, progress->itemsRemoved.load() );
+}
+
+UTEST( VFSOrchestration, countsLocalRemovalBatchBeforeDeletingAndFallsBackOnIncompleteScan ) {
+	TempDir tmp;
+	VirtualFileSystem vfs;
+	const URI tree = tmp.uri().withAppendedSegment( "tree" );
+	const URI nested = tree.withAppendedSegment( "nested" );
+	const URI single = tmp.uri().withAppendedSegment( "single" );
+	ASSERT_TRUE( waitFor( vfs.makeDirs( nested ) ) );
+	ASSERT_TRUE( writeString( vfs, nested.withAppendedSegment( ".hidden" ), "" ) );
+	ASSERT_TRUE( writeString( vfs, single, "" ) );
+	auto progress = std::make_shared<RemoveProgress>();
+
+	CancellationSource cancellation;
+	cancellation.cancel();
+	EXPECT_EQ( VFSErrorCode::Cancelled,
+			   codeOf( waitFor(
+				   vfs.countRemovalItems( { tree, single }, progress, cancellation.token() ) ) ) );
+	EXPECT_FALSE( progress->itemsTotal() );
+	EXPECT_TRUE( waitFor( vfs.countRemovalItems( { tree, single }, progress ) ) );
+	ASSERT_TRUE( progress->itemsTotal() );
+	EXPECT_EQ( 4u, *progress->itemsTotal() );
+	EXPECT_EQ( 0u, progress->itemsRemoved.load() );
+
+	EXPECT_TRUE( waitFor(
+		vfs.countRemovalItems( { tree, tmp.uri().withAppendedSegment( "missing" ) }, progress ) ) );
+	EXPECT_FALSE( progress->itemsTotal() );
+	EXPECT_TRUE( waitFor( vfs.stat( single ) ) );
+	EXPECT_TRUE( waitFor( vfs.remove( tree, RemoveOptions{ true }, {}, progress ) ) );
+	EXPECT_EQ( 3u, progress->itemsRemoved.load() );
+}
+
+UTEST( VFSOrchestration, skipsCountingRemoteRootsAndNestedNetworkMounts ) {
+	TempDir tmp;
+	const URI tree = tmp.uri().withAppendedSegment( "tree" );
+	const URI mounted = tree.withAppendedSegment( "mounted" );
+	ASSERT_TRUE( FileSystem::makeDir( mounted.getFSPath(), true ) );
+	auto pool = ThreadPool::createShared( 1 );
+	auto scheduler = std::make_shared<LocalIOScheduler>(
+		pool, Seconds( 5 ),
+		[&mounted]( const std::string& path ) -> std::optional<LocalIOScheduler::NetworkMount> {
+			if ( URI::fromFSPath( path ).isSameOrChildOf( mounted ) )
+				return LocalIOScheduler::NetworkMount{ mounted.getFSPath(), "test" };
+			return std::nullopt;
+		} );
+	VirtualFileSystem vfs;
+	vfs.registerProvider( std::make_shared<LocalProvider>( scheduler ) );
+	auto progress = std::make_shared<RemoveProgress>();
+	EXPECT_TRUE( waitFor( vfs.countRemovalItems( { URI( "sftp://unused/tree" ) }, progress ) ) );
+	EXPECT_FALSE( progress->itemsTotal() );
+	EXPECT_TRUE( waitFor( vfs.countRemovalItems( { mounted }, progress ) ) );
+	EXPECT_FALSE( progress->itemsTotal() );
+	EXPECT_TRUE( waitFor( vfs.countRemovalItems( { tree }, progress ) ) );
+	EXPECT_FALSE( progress->itemsTotal() );
+	EXPECT_TRUE( FileSystem::isDirectory( mounted.getFSPath() ) );
 }
 
 UTEST( VFSOrchestration, streamSizeLimits ) {

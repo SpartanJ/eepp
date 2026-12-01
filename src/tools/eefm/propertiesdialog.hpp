@@ -59,6 +59,9 @@ class PropertiesDialog : public std::enable_shared_from_this<PropertiesDialog> {
 
 	void cancel();
 
+	/** Whether permission or ownership changes are being applied. */
+	bool isApplying() const { return mApplying; }
+
   private:
 	void populate( FileTab* tab );
 

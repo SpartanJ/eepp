@@ -653,7 +653,7 @@ int App::run( int argc, char* argv[] ) {
 	int result = mApp->run();
 	mIPC.close();
 	// Producers stop before the executor they deliver to goes away: continuations hold it by
-	// reference. Running transfers are cancelled (destroying the VFS waits for them).
+	// reference. Cancel active file jobs before destroying the VFS, which waits for them.
 	mFileOperations->cancelOperations();
 	mPreviewPanel->cancel();
 	mQuickPreview->cancel();
@@ -1129,7 +1129,7 @@ void App::quit() {
 		saveState();
 		mApp->requestQuit();
 	};
-	if ( !mFileOperations->hasRunningOperations() ) {
+	if ( !mFileOperations->hasRunningOperations() && !mPlacesController->isEjecting() ) {
 		finish();
 		return;
 	}
@@ -1138,8 +1138,8 @@ void App::quit() {
 	mQuitDialog = UIMessageBox::New(
 		UIMessageBox::OK_CANCEL,
 		mUI->i18n( "eefm_confirm_exit_operations",
-				   "File operations are still running. Exiting now will interrupt them and may "
-				   "leave files incomplete or cause data loss.\n\n"
+				   "File operations are still running. Exiting now may interrupt them, leave "
+				   "changes incomplete, or cause data loss.\n\n"
 				   "Are you sure you want to exit?" ) );
 	mQuitDialog->setId( "quit_confirmation" );
 	mQuitDialog->setTitle( mUI->i18n( "eefm_operations_in_progress", "Operations in Progress" ) );

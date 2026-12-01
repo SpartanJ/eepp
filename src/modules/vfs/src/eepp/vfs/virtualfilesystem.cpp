@@ -466,8 +466,16 @@ VFSTask<void> VirtualFileSystem::makeDirs( const URI& uri, const MkDirOptions& o
 
 namespace {
 
+VFSResult<void> removeEntry( VFSProvider& provider, const URI& uri, const CancellationToken& token,
+							 RemoveProgress* progress ) {
+	auto result = await( provider.remove( uri, {}, token ) );
+	if ( result && progress )
+		progress->itemsRemoved.fetch_add( 1, std::memory_order_relaxed );
+	return result;
+}
+
 VFSResult<void> removeTree( VFSProvider& provider, const URI& uri, const CancellationToken& token,
-							int depth ) {
+							RemoveProgress* progress, int depth ) {
 	if ( token.isCancellationRequested() )
 		return Err( cancelledError( uri ) );
 	if ( depth > 512 )
@@ -493,12 +501,10 @@ VFSResult<void> removeTree( VFSProvider& provider, const URI& uri, const Cancell
 				// Remove inspected links themselves. This pathname fallback requires a stable tree:
 				// a later directory/link replacement can redirect openDirectory or child
 				// operations.
-				VFSResult<void> removed =
-					entry.type == FileType::Directory
-						? removeTree( provider, uri.withAppendedSegment( entry.name ), token,
-									  depth + 1 )
-						: await(
-							  provider.remove( uri.withAppendedSegment( entry.name ), {}, token ) );
+				const auto child = uri.withAppendedSegment( entry.name );
+				auto removed = entry.type == FileType::Directory
+								   ? removeTree( provider, child, token, progress, depth + 1 )
+								   : removeEntry( provider, child, token, progress );
 				if ( !removed )
 					return removed;
 			}
@@ -507,20 +513,136 @@ VFSResult<void> removeTree( VFSProvider& provider, const URI& uri, const Cancell
 		}
 		handle.close();
 	}
-	return await( provider.remove( uri, {}, token ) );
+	return removeEntry( provider, uri, token, progress );
+}
+
+bool localRemovalPath( LocalIOScheduler& scheduler, const URI& uri ) {
+	auto path = LocalProvider::toNativePath( uri );
+	return path && !scheduler.resolvedRouteFor( path.value(), false ).isNetworkMount();
+}
+
+VFSResult<Uint64> countRemovalTree( LocalProvider& provider, LocalIOScheduler& scheduler,
+									const URI& uri, const CancellationToken& token,
+									unsigned depth ) {
+	if ( token.isCancellationRequested() )
+		return Err( cancelledError( uri ) );
+	if ( depth > 256 ) {
+		return Err( VFSError( VFSErrorCode::TooManySymlinks, uri, "Directory tree too deep" ) );
+	}
+	// Roots are checked before scanning any of them. Check descendants before asking the
+	// provider for metadata so a nested network mount cannot hold up the pre-scan.
+	if ( depth > 0 && !localRemovalPath( scheduler, uri ) )
+		return Err( VFSError( VFSErrorCode::Unsupported, uri, "Network mount in removal tree" ) );
+	auto info = await( provider.stat( uri, StatOptions{ false }, token ) );
+	if ( !info )
+		return Err( std::move( info ).error() );
+	if ( info.value().type != FileType::Directory )
+		return Ok( Uint64{ 1 } );
+	auto opened = await( provider.openDirectory(
+		uri, DirectoryOpenOptions{ DirectoryMetadata::NamesAndTypes, false }, token ) );
+	if ( !opened )
+		return Err( std::move( opened ).error() );
+	auto directory = std::move( opened ).value();
+	Uint64 total = 1;
+	for ( ;; ) {
+		auto batch = await( directory.read( 512, token ) );
+		if ( !batch )
+			return Err( std::move( batch ).error() );
+		for ( const auto& entry : batch.value().entries ) {
+			if ( token.isCancellationRequested() )
+				return Err( cancelledError( uri ) );
+			if ( entry.type != FileType::Directory && entry.type != FileType::Unknown ) {
+				++total;
+				continue;
+			}
+			if ( !VFSPath::validName( entry.name, uri ) )
+				return Err(
+					VFSError( VFSErrorCode::ProtocolError, uri, "Invalid directory entry name" ) );
+			auto children =
+				countRemovalTree( provider, scheduler, entry.uriIn( uri ), token, depth + 1 );
+			if ( !children )
+				return children;
+			total += children.value();
+		}
+		if ( batch.value().endOfDirectory )
+			return Ok( total );
+	}
 }
 
 } // namespace
 
 VFSTask<void> VirtualFileSystem::remove( const URI& uri, const RemoveOptions& options,
 										 CancellationToken token ) {
+	return remove( uri, options, std::move( token ), {} );
+}
+
+VFSTask<void> VirtualFileSystem::remove( const URI& uri, const RemoveOptions& options,
+										 CancellationToken token,
+										 std::shared_ptr<RemoveProgress> progress ) {
 	auto provider = providerFor( uri );
 	if ( !provider )
 		return unsupportedScheme<void>( uri );
-	if ( !options.recursive || provider->capabilities( uri ).has( VFSCapability::RecursiveRemove ) )
+	if ( !options.recursive ) {
+		auto task = provider->remove( uri, options, std::move( token ) );
+		if ( !progress )
+			return task;
+		return std::move( task ).then(
+			[progress = std::move( progress )]( VFSResult<void> result ) {
+				if ( result )
+					progress->itemsRemoved.fetch_add( 1, std::memory_order_relaxed );
+				return result;
+			} );
+	}
+	if ( provider->capabilities( uri ).has( VFSCapability::RecursiveRemove ) ) {
+#if EE_PLATFORM != EE_PLATFORM_WIN
+		if ( progress && typeid( *provider ) == typeid( LocalProvider ) ) {
+			return static_cast<LocalProvider&>( *provider )
+				.removeRecursive( uri, std::move( token ), std::move( progress ) );
+		}
+#endif
 		return provider->remove( uri, options, std::move( token ) );
-	return orchestrate<void>( [provider, uri, token]() -> VFSResult<void> {
-		return removeTree( *provider, uri, token, 0 );
+	}
+	return orchestrate<void>( [provider = std::move( provider ), uri, token = std::move( token ),
+							   progress = std::move( progress )] {
+		return removeTree( *provider, uri, token, progress.get(), 0 );
+	} );
+}
+
+VFSTask<void> VirtualFileSystem::countRemovalItems( std::vector<URI> roots,
+													std::shared_ptr<RemoveProgress> progress,
+													CancellationToken token ) {
+	if ( !progress || roots.empty() )
+		return readyValue<void>();
+	progress->mItemsTotal.store( 0, std::memory_order_relaxed );
+	auto provider = std::dynamic_pointer_cast<LocalProvider>( this->provider( "file" ) );
+	if ( !provider || std::any_of( roots.begin(), roots.end(),
+								   []( const URI& uri ) { return uri.getScheme() != "file"; } ) ) {
+		return readyValue<void>();
+	}
+	return orchestrate<void>( [provider = std::move( provider ), roots = std::move( roots ),
+							   progress = std::move( progress ),
+							   token = std::move( token )]() -> VFSResult<void> {
+		auto& scheduler = *provider->mScheduler;
+		for ( const auto& root : roots ) {
+			if ( token.isCancellationRequested() )
+				return Err( cancelledError( root ) );
+			if ( !localRemovalPath( scheduler, root ) )
+				return Ok();
+		}
+		Uint64 total = 0;
+		for ( const auto& root : roots ) {
+			auto count = countRemovalTree( *provider, scheduler, root, token, 0 );
+			if ( !count ) {
+				if ( count.error().is( VFSErrorCode::Cancelled ) )
+					return Err( std::move( count ).error() );
+				return Ok();
+			}
+			total += count.value();
+		}
+		if ( token.isCancellationRequested() )
+			return Err( cancelledError( roots.back() ) );
+		progress->mItemsTotal.store( total, std::memory_order_relaxed );
+		return Ok();
 	} );
 }
 

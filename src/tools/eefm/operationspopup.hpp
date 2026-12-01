@@ -39,9 +39,11 @@ class OperationsPopup : public std::enable_shared_from_this<OperationsPopup> {
 
 	void close();
 
+	static String byteProgressText( UISceneNode& scene, Uint64 done, Uint64 total );
+
 	/** Creates widgets only for new jobs; existing rows receive coalesced progress updates. */
-	void update( Uint64 id, const String& label, const TransferProgress& progress,
-				 bool cancelling );
+	void update( Uint64 id, const String& label, const TransferProgress& progress, bool transfer,
+				 bool cancellable, bool cancelling, bool openingSource );
 
 	void remove( Uint64 id );
 
@@ -54,6 +56,7 @@ class OperationsPopup : public std::enable_shared_from_this<OperationsPopup> {
 		UITextView* status;
 		UITextView* percent;
 		UIProgressBar* bar;
+		UIWidget* loader;
 		UIPushButton* cancel;
 		std::string path;
 		std::optional<Uint64> total;
@@ -61,6 +64,7 @@ class OperationsPopup : public std::enable_shared_from_this<OperationsPopup> {
 		int percentage{ -1 };
 		bool showingSource{ false };
 		bool cancelling{ false };
+		bool openingSource{ false };
 	};
 
 	void populate();

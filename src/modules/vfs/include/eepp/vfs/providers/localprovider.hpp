@@ -9,6 +9,8 @@
 
 namespace EE { namespace VFS {
 
+struct RemoveProgress;
+
 namespace detail {
 class FileWriter;
 }
@@ -89,9 +91,11 @@ class EE_VFS_API LocalProvider : public VFSProvider {
 
   private:
 	friend class detail::FileWriter;
+	friend class VirtualFileSystem;
 
 #if EE_PLATFORM != EE_PLATFORM_WIN
-	friend class VirtualFileSystem;
+	VFSTask<void> removeRecursive( const URI& uri, CancellationToken token,
+								   std::shared_ptr<RemoveProgress> progress );
 
 	VFSTask<void> rename( const URI& from, const URI& to, const RenameOptions& options,
 						  CancellationToken token, bool allowFallback );

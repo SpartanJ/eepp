@@ -1,6 +1,7 @@
 #ifndef EE_VFS_PROVIDERS_ARCHIVEPROVIDER_HPP
 #define EE_VFS_PROVIDERS_ARCHIVEPROVIDER_HPP
 
+#include <eepp/core/small_unique_function.hpp>
 #include <eepp/vfs/config.hpp>
 #include <eepp/vfs/provider.hpp>
 #include <eepp/vfs/providers/localioscheduler.hpp>
@@ -11,6 +12,14 @@
 namespace EE { namespace VFS {
 
 class ArchiveProviderImpl;
+
+namespace detail {
+
+using ArchiveIndexProgressCallback = SmallUniqueFunction<void( Uint64 ), 24>;
+
+struct ArchiveExtraction;
+
+} // namespace detail
 
 /** Runtime capabilities of the installed libarchive 3.x library. Only built-in decoders are
  * enabled: the provider never delegates decompression to external commands. */
@@ -81,6 +90,22 @@ class EE_VFS_API ArchiveProvider : public VFSProvider {
 								  CancellationToken token ) override;
 
   private:
+	friend class TransferEngine;
+
+	VFSTask<VFSFileInfo> stat( const URI& uri, const StatOptions& options, CancellationToken token,
+							   detail::ArchiveIndexProgressCallback onIndexProgress );
+
+	/** Plans the extraction of the directory at uri: its members in archive order, with one
+	 * forward decoder for the regular payloads. */
+	VFSTask<detail::ArchiveExtraction>
+	planExtraction( const URI& uri, CancellationToken token,
+					detail::ArchiveIndexProgressCallback onIndexProgress );
+
+	/** Opens a streamed payload of extraction with its decoder: entries before it are skipped,
+	 * never decoded again. Members must be opened in the plan's order. */
+	VFSTask<FileHandle> openExtracted( const URI& uri, const detail::ArchiveExtraction& extraction,
+									   CancellationToken token );
+
 	std::shared_ptr<ArchiveProviderImpl> mImpl;
 };
 

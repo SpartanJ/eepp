@@ -56,12 +56,16 @@ class TransferState {
 	}
 
 	/** Applies mutate( TransferProgress& ) and notifies subscribers, throttled unless force. */
-	template <typename F> void updateProgress( F&& mutate, bool force = false ) {
+	template <typename F>
+	void updateProgress( F&& mutate, bool force = false,
+						 std::optional<TransferActivity> activity = std::nullopt ) {
 		std::vector<std::shared_ptr<Delivery>> targets;
 		TransferProgress snapshot;
 		{
 			std::lock_guard<std::mutex> lock( mMutex );
 			mutate( mProgress );
+			if ( activity )
+				mActivity = *activity;
 			if ( !force &&
 				 mThrottle.getElapsedTime().asMicroseconds() < ProgressIntervalMicroseconds ) {
 				mDirty = true;
@@ -77,6 +81,15 @@ class TransferState {
 				targets.push_back( subscription.second );
 		}
 		publish( targets, snapshot );
+	}
+
+	TransferActivity activity() const {
+		std::lock_guard<std::mutex> lock( mMutex );
+		return mActivity;
+	}
+
+	void updateActivity( TransferActivity activity ) {
+		updateProgress( []( TransferProgress& ) {}, true, activity );
 	}
 
 	/** Publishes a throttled-away update, if any. */
@@ -140,6 +153,7 @@ class TransferState {
 	VFSTask<TransferResult> mCompletion;
 	mutable std::mutex mMutex;
 	TransferProgress mProgress;
+	TransferActivity mActivity;
 	std::vector<std::pair<Uint64, std::shared_ptr<Delivery>>> mSubscriptions;
 	System::Clock mThrottle;
 	Uint64 mLastSubscriptionId{ 0 };

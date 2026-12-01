@@ -4,6 +4,7 @@
 
 #include <eepp/vfs/path.hpp>
 #include <eepp/vfs/providers/localprovider.hpp>
+#include <eepp/vfs/removeprogress.hpp>
 
 #include <atomic>
 #include <cerrno>
@@ -726,7 +727,7 @@ namespace {
 class LocalTreeRemover {
   public:
 	static VFSResult<void> remove( std::string path, const CancellationToken& token,
-								   bool networkMount ) {
+								   RemoveProgress* progress, bool networkMount ) {
 		while ( path.size() > 1 && path.back() == '/' )
 			path.pop_back();
 		const size_t slash = path.find_last_of( '/' );
@@ -773,7 +774,7 @@ class LocalTreeRemover {
 
 			~Parent() { ::close( fd ); }
 		} directory{ fd };
-		return removeAt( directory.fd, name.c_str(), path, token, 0 );
+		return removeAt( directory.fd, name.c_str(), path, token, progress, 0 );
 	}
 
   private:
@@ -789,7 +790,8 @@ class LocalTreeRemover {
 	}
 
 	static VFSResult<void> removeAt( int parent, const char* name, std::string& path,
-									 const CancellationToken& token, unsigned depth ) {
+									 const CancellationToken& token, RemoveProgress* progress,
+									 unsigned depth ) {
 		if ( token.isCancellationRequested() )
 			return Err( cancelledError( URI::fromFSPath( path ) ) );
 		// Bound both open descriptors and recursive stack use. Worker threads on macOS can
@@ -806,6 +808,8 @@ class LocalTreeRemover {
 			// replaced this entry after the stat.
 			if ( ::unlinkat( parent, name, 0 ) != 0 )
 				return Err( errnoError( path, "Cannot remove entry" ) );
+			if ( progress )
+				progress->itemsRemoved.fetch_add( 1, std::memory_order_relaxed );
 			return Ok();
 		}
 		int fd;
@@ -850,7 +854,7 @@ class LocalTreeRemover {
 			}
 			path.push_back( '/' );
 			path.append( entry->d_name );
-			auto result = removeAt( fd, entry->d_name, path, token, depth + 1 );
+			auto result = removeAt( fd, entry->d_name, path, token, progress, depth + 1 );
 			path.resize( pathLength );
 			if ( !result )
 				return result;
@@ -866,6 +870,8 @@ class LocalTreeRemover {
 			return Err( cancelledError( URI::fromFSPath( path ) ) );
 		if ( ::unlinkat( parent, name, AT_REMOVEDIR ) != 0 )
 			return Err( errnoError( path, "Cannot remove directory" ) );
+		if ( progress )
+			progress->itemsRemoved.fetch_add( 1, std::memory_order_relaxed );
 		return Ok();
 	}
 };
@@ -874,13 +880,8 @@ class LocalTreeRemover {
 
 VFSTask<void> LocalProvider::remove( const URI& uri, const RemoveOptions& options,
 									 CancellationToken token ) {
-	if ( options.recursive ) {
-		return run<void>( uri, LastLink::Keep, token,
-						  [scheduler = mScheduler, token]( const std::string& path ) {
-							  return LocalTreeRemover::remove(
-								  path, token, scheduler->routeFor( path ).isNetworkMount() );
-						  } );
-	}
+	if ( options.recursive )
+		return removeRecursive( uri, std::move( token ), {} );
 	return run<void>(
 		uri, LastLink::Keep, std::move( token ), []( const std::string& path ) -> VFSResult<void> {
 			struct stat st;
@@ -891,6 +892,17 @@ VFSTask<void> LocalProvider::remove( const URI& uri, const RemoveOptions& option
 				return Err( errnoError( path, "remove failed" ) );
 			return Ok();
 		} );
+}
+
+VFSTask<void> LocalProvider::removeRecursive( const URI& uri, CancellationToken token,
+											  std::shared_ptr<RemoveProgress> progress ) {
+	return run<void>( uri, LastLink::Keep, token,
+					  [scheduler = mScheduler, token,
+					   progress = std::move( progress )]( const std::string& path ) {
+						  return LocalTreeRemover::remove(
+							  path, token, progress.get(),
+							  scheduler->routeFor( path ).isNetworkMount() );
+					  } );
 }
 
 namespace {

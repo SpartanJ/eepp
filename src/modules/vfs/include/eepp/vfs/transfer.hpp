@@ -44,6 +44,13 @@ struct EE_VFS_API TransferProgress {
 	std::optional<Uint64> filesTotal;
 };
 
+enum class TransferPhase : Uint8 { None, IndexingArchive, OpeningSource };
+
+struct EE_VFS_API TransferActivity {
+	Uint64 entriesIndexed{ 0 };
+	TransferPhase phase{ TransferPhase::None };
+};
+
 struct EE_VFS_API TransferResult {
 	Uint64 bytesTransferred{ 0 };
 	Uint64 filesTransferred{ 0 };
@@ -114,6 +121,9 @@ class EE_VFS_API Transfer {
 	 * an exception stops this subscription's delivery and propagates to its executor or caller. */
 	TransferProgressSubscription onProgress( TransferProgressCallback callback,
 											 Executor* deliveryExecutor = nullptr );
+
+	/** Latest activity, also reported through onProgress when the phase or index count changes. */
+	TransferActivity activity() const;
 
 	/** Requests cancellation. ZIP creation discards its temporary output. Copy/move complete
 	 * with VFSErrorCode::Cancelled; files fully

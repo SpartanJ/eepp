@@ -21,20 +21,49 @@ namespace eefm {
 
 using namespace EE::VFS;
 
+namespace {
+
+const auto RemovalProgressAction = String::hash( "eefm-removal-progress" );
+
+} // namespace
+
 FileOperations::FileOperations( App& app ) : mApp( app ), mUI( app.ui() ), mVFS( app.vfs() ) {}
 
 FileOperations::~FileOperations() = default;
 
+bool FileOperations::ActiveOperation::canCancel() const {
+	return !std::holds_alternative<std::monostate>( work );
+}
+
+bool FileOperations::ActiveOperation::isCancelling() const {
+	if ( auto* transfer = std::get_if<ActiveTransfer>( &work ) )
+		return transfer->batch->cancelled;
+	if ( auto* removal = std::get_if<ActiveRemoval>( &work ) )
+		return removal->cancel.isCancellationRequested();
+	return false;
+}
+
+void FileOperations::ActiveOperation::cancel() {
+	if ( auto* transfer = std::get_if<ActiveTransfer>( &work ) ) {
+		transfer->batch->cancelled = true;
+		transfer->transfer.cancel();
+	} else if ( auto* removal = std::get_if<ActiveRemoval>( &work ) ) {
+		removal->cancel.cancel();
+	}
+}
+
 void FileOperations::cancelOperations() {
 	cancelContextMenu();
+	if ( mRunningRemovals > 0 ) {
+		mUI->removeActionsByTag( RemovalProgressAction );
+		mRunningRemovals = 0;
+	}
 	if ( auto popup = mOperationsPopup.lock() )
 		popup->close();
 	mOperationsPopup.reset();
-	for ( auto& transfer : mTransfers ) {
-		transfer.second.batch->cancelled = true;
-		transfer.second.transfer.cancel();
-	}
-	mTransfers.clear();
+	for ( auto& entry : mOperations )
+		entry.second.cancel();
+	mOperations.clear();
 	for ( auto& weak : mProperties ) {
 		if ( auto dialog = weak.lock() )
 			dialog->cancel();
@@ -48,12 +77,18 @@ void FileOperations::cancelOperations() {
 }
 
 bool FileOperations::hasRunningOperations() const {
-	if ( !mTransfers.empty() || mPendingOperations > 0 )
+	if ( !mOperations.empty() || mPendingOperations > 0 )
 		return true;
-	return std::any_of( mRenames.begin(), mRenames.end(), []( const auto& weak ) {
-		auto dialog = weak.lock();
-		return dialog && dialog->isRunning();
-	} );
+	// Size measurements in properties dialogs are read-only: only applied changes count.
+	return std::any_of( mRenames.begin(), mRenames.end(),
+						[]( const auto& weak ) {
+							auto dialog = weak.lock();
+							return dialog && dialog->isRunning();
+						} ) ||
+		   std::any_of( mProperties.begin(), mProperties.end(), []( const auto& weak ) {
+			   auto dialog = weak.lock();
+			   return dialog && dialog->isApplying();
+		   } );
 }
 
 void FileOperations::showOperations( int paneIndex ) {
@@ -63,33 +98,31 @@ void FileOperations::showOperations( int paneIndex ) {
 		if ( samePane )
 			return;
 	}
-	if ( std::none_of( mTransfers.begin(), mTransfers.end(), [paneIndex]( const auto& entry ) {
+	if ( std::none_of( mOperations.begin(), mOperations.end(), [paneIndex]( const auto& entry ) {
 			 return entry.second.pane == paneIndex;
-		 } ) )
+		 } ) ) {
 		return;
-	auto popup = OperationsPopup::show( *mUI, *mApp.panes().pane( paneIndex ).transferText,
-										paneIndex, [this]( Uint64 id ) { cancelTransfer( id ); } );
-	mOperationsPopup = popup;
-	updateTransfers();
-}
-
-void FileOperations::cancelTransfer( Uint64 id ) {
-	auto it = mTransfers.find( id );
-	if ( it == mTransfers.end() )
-		return;
-	it->second.batch->cancelled = true;
-	it->second.transfer.cancel();
-	updateTransfers();
-}
-
-void FileOperations::cancelTransfers( int paneIndex ) {
-	for ( auto& transfer : mTransfers ) {
-		if ( transfer.second.pane == paneIndex ) {
-			transfer.second.batch->cancelled = true;
-			transfer.second.transfer.cancel();
-		}
 	}
-	updateTransfers();
+	auto popup = OperationsPopup::show( *mUI, *mApp.panes().pane( paneIndex ).transferText,
+										paneIndex, [this]( Uint64 id ) { cancelOperation( id ); } );
+	mOperationsPopup = popup;
+	updateOperations();
+}
+
+void FileOperations::cancelOperation( Uint64 id ) {
+	auto it = mOperations.find( id );
+	if ( it == mOperations.end() )
+		return;
+	it->second.cancel();
+	updateOperations();
+}
+
+void FileOperations::cancelPaneOperations( int paneIndex ) {
+	for ( auto& entry : mOperations ) {
+		if ( entry.second.pane == paneIndex )
+			entry.second.cancel();
+	}
+	updateOperations();
 }
 
 void FileOperations::addDroppedFile( URI uri, std::optional<Vector2f> position ) {
@@ -109,27 +142,31 @@ void FileOperations::reportError( const String& action, const VFSError& error ) 
 										action.toUtf8(), error.toString() ) );
 }
 
-void FileOperations::runInBackground( const std::string& path, std::function<std::string()> work,
-									  std::function<void()> refresh, String errorTitle ) {
-	++mPendingOperations;
+void FileOperations::runTrashOperation( int paneIndex, URI uri, String label, String errorTitle,
+										std::function<std::string()> work ) {
+	const auto id = ++mLastOperationId;
+	const auto path = uri.getFSPath();
+	mOperations.emplace( id, ActiveOperation{ std::move( label ),
+											  TransferProgress{ .currentSource = std::move( uri ) },
+											  {},
+											  paneIndex } );
+	updateOperations();
 	// Where the VFS runs the calls on path: on a network mount that stopped answering, the work
 	// fails after the timeout instead of holding one of eefm's threads.
 	mVFS->localIO()
 		.submitResolved<std::string>(
 			path, false,
 			[work = std::move( work )]() -> VFSResult<std::string> { return Ok( work() ); } )
-		.then( mApp.executor(), [this, refresh = std::move( refresh ),
-								 errorTitle =
-									 std::move( errorTitle )]( VFSResult<std::string> result ) {
-			--mPendingOperations;
+		.then( mApp.executor(), [this, id, errorTitle = std::move( errorTitle )](
+									VFSResult<std::string> result ) {
+			finishOperation( id );
 			const std::string error =
 				result ? std::move( result ).value() : std::move( result ).error().message;
-			if ( !error.empty() )
+			if ( !error.empty() ) {
 				Dialogs::showError(
 					mUI, String::format( mUI->i18n( "eefm_operation_error", "%s:\n%s" ).toUtf8(),
 										 errorTitle.toUtf8(), error ) );
-			if ( refresh )
-				refresh();
+			}
 		} );
 }
 
@@ -260,8 +297,7 @@ void downloadLocalCopies( VirtualFileSystem* vfs, Executor& executor, UISceneNod
 			paths.erase( std::remove_if( paths.begin(), paths.end(),
 										 []( const std::string& path ) { return path.empty(); } ),
 						 paths.end() );
-			if ( !paths.empty() )
-				done( std::move( paths ) );
+			done( std::move( paths ) );
 		}
 	};
 	auto pending = std::make_shared<Pending>(
@@ -316,33 +352,42 @@ void downloadLocalCopies( VirtualFileSystem* vfs, Executor& executor, UISceneNod
 	pending->complete();
 }
 
-/** Calls done( localPaths ) with local copies of uris (remote files are downloaded to a cache
- * folder first). */
-void withLocalFiles( VirtualFileSystem* vfs, Executor& executor, UISceneNode* ui,
-					 const std::vector<URI>& uris,
-					 std::function<void( std::vector<std::string> )> done ) {
-	if ( std::any_of( uris.begin(), uris.end(),
-					  []( const URI& uri ) { return uri.getScheme() != "file"; } ) ) {
-		Dialogs::confirm(
-			ui, ui->i18n( "eefm_open_local_copy", "Open Local Copy" ),
-			String::format( ui->i18n( "eefm_local_copy_question",
-									  "These files will open as local copies. Changes are not "
-									  "uploaded to the original location. Each open creates a new "
-									  "copy; previous copies remain in %s. Continue?" )
-								.toUtf8(),
-							remoteCacheDirectory() ),
-			[vfs, &executor, ui, uris, done = std::move( done )]( bool accepted ) mutable {
-				if ( !accepted )
-					return;
-				// Download below without asking a second time.
-				downloadLocalCopies( vfs, executor, ui, uris, std::move( done ) );
-			} );
+} // namespace
+
+void FileOperations::withLocalFiles( const std::vector<URI>& uris,
+									 std::function<void( std::vector<std::string> )> done ) {
+	if ( uris.empty() )
+		return;
+	// Every download may fail: open only what is left, if anything.
+	auto open = [done = std::move( done )]( std::vector<std::string> paths ) {
+		if ( !paths.empty() )
+			done( std::move( paths ) );
+	};
+	if ( std::none_of( uris.begin(), uris.end(),
+					   []( const URI& uri ) { return uri.getScheme() != "file"; } ) ) {
+		downloadLocalCopies( mVFS, mApp.executor(), mUI, uris, std::move( open ) );
 		return;
 	}
-	downloadLocalCopies( vfs, executor, ui, uris, std::move( done ) );
+	Dialogs::confirm(
+		mUI, mUI->i18n( "eefm_open_local_copy", "Open Local Copy" ),
+		String::format( mUI->i18n( "eefm_local_copy_question",
+								   "These files will open as local copies. Changes are not "
+								   "uploaded to the original location. Each open creates a new "
+								   "copy; previous copies remain in %s. Continue?" )
+							.toUtf8(),
+						remoteCacheDirectory() ),
+		[this, uris, open = std::move( open )]( bool accepted ) mutable {
+			if ( !accepted )
+				return;
+			++mPendingOperations;
+			downloadLocalCopies(
+				mVFS, mApp.executor(), mUI, uris,
+				[this, open = std::move( open )]( std::vector<std::string> paths ) {
+					--mPendingOperations;
+					open( std::move( paths ) );
+				} );
+		} );
 }
-
-} // namespace
 
 void FileOperations::openFiles( const std::vector<URI>& uris ) {
 	if ( uris.empty() )
@@ -424,7 +469,7 @@ void FileOperations::runProgram( const std::string& path, bool confirm ) {
 void FileOperations::openDocuments( const std::vector<URI>& uris ) {
 	if ( uris.empty() )
 		return;
-	withLocalFiles( mVFS, mApp.executor(), mUI, uris, [this]( std::vector<std::string> paths ) {
+	withLocalFiles( uris, [this]( std::vector<std::string> paths ) {
 		for ( const auto& path : paths ) {
 #if EE_PLATFORM != EE_PLATFORM_MACOS && EE_PLATFORM != EE_PLATFORM_WIN
 			const std::string& mime =
@@ -452,7 +497,7 @@ void FileOperations::openWithCommand( const std::vector<URI>& uris ) {
 		[this, uris]( std::optional<std::string> command ) {
 			if ( !command || String::trim( *command ).empty() )
 				return;
-			withLocalFiles( mVFS, mApp.executor(), mUI, uris,
+			withLocalFiles( uris,
 							[this, command = *command]( std::vector<std::string> paths ) {
 								if ( !Applications::launchCommand( command, paths ) ) {
 									Dialogs::showError(
@@ -467,8 +512,7 @@ void FileOperations::openWithCommand( const std::vector<URI>& uris ) {
 
 void FileOperations::openWith( const std::vector<URI>& uris, Application app ) {
 	withLocalFiles(
-		mVFS, mApp.executor(), mUI, uris,
-		[this, app = std::move( app )]( std::vector<std::string> paths ) {
+		uris, [this, app = std::move( app )]( std::vector<std::string> paths ) {
 			mApp.pool()
 				->submit( [app = std::move( app ), paths = std::move( paths )]() mutable {
 					return Applications::launch( app, paths ) ? std::string{}
@@ -919,7 +963,7 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 		} else if ( id == "trash" ) {
 			moveToTrash();
 		} else if ( id == "restore" ) {
-			restoreFromTrash( uris );
+			restoreFromTrash( uris, tab->pane->index );
 		} else if ( id == "delete" ) {
 			deleteSelection();
 		} else if ( id == "add-place" ) {
@@ -1175,9 +1219,10 @@ void FileOperations::compressFiles( std::vector<URI> sources, URI destination, i
 				return;
 			}
 			// A running ZIP has not published its destination yet. Reserve its name too.
-			const bool pending =
-				std::any_of( mTransfers.begin(), mTransfers.end(), [&target]( const auto& entry ) {
-					return entry.second.batch->kind == TransferKind::Compress &&
+			const bool pending = std::any_of(
+				mOperations.begin(), mOperations.end(), [&target]( const auto& entry ) {
+					const auto* transfer = std::get_if<ActiveTransfer>( &entry.second.work );
+					return transfer && transfer->batch->kind == TransferKind::Compress &&
 						   entry.second.progress.currentDestination == target;
 				} );
 			if ( existing || pending ) {
@@ -1275,32 +1320,35 @@ void FileOperations::trackTransfer( Transfer transfer, URI destination,
 	const auto kind = batch->kind;
 	// A multi-entry paste is one operation: retain its identity as the next entry starts.
 	if ( batch->id == 0 )
-		batch->id = ++mLastTransferId;
+		batch->id = ++mLastOperationId;
 	const Uint64 id = batch->id;
-	ActiveTransfer active{ id, batch->pane, std::move( label ), std::move( transfer ), {},
-						   {}, batch };
-	// ZIP progress retains this destination once scanning finishes; reserve it while queued.
-	if ( kind == TransferKind::Compress )
-		active.progress.currentDestination = destination;
-	active.subscription = active.transfer.onProgress(
+	auto subscription = transfer.onProgress(
 		[this, id]( const TransferProgress& progress ) {
-			auto it = mTransfers.find( id );
-			if ( it != mTransfers.end() ) {
+			auto it = mOperations.find( id );
+			if ( it != mOperations.end() ) {
 				it->second.progress = progress;
-				updateTransfers();
+				updateOperations();
 			}
 		},
 		&mApp.executor() );
-	auto completion = active.transfer.completion();
-	mTransfers.emplace( id, std::move( active ) );
-	updateTransfers();
+	auto completion = transfer.completion();
+	// ZIP progress retains this destination once scanning finishes; reserve it while queued.
+	ActiveOperation operation{
+		std::move( label ),
+		{},
+		ActiveTransfer{ std::move( transfer ), std::move( subscription ), batch },
+		batch->pane };
+	if ( kind == TransferKind::Compress )
+		operation.progress.currentDestination = destination;
+	mOperations.emplace( id, std::move( operation ) );
+	updateOperations();
 	std::move( completion )
-		.then( mApp.executor(), [this, id, destination, kind,
+		.then( mApp.executor(), [this, id, destination = std::move( destination ), kind,
 								 batch]( VFSResult<TransferResult>&& result ) {
-			auto it = mTransfers.find( id );
-			String label = it != mTransfers.end() ? it->second.label : String();
-			if ( it != mTransfers.end() )
-				mTransfers.erase( it );
+			auto it = mOperations.find( id );
+			if ( it == mOperations.end() )
+				return;
+			String label = std::move( it->second.label );
 			if ( result ) {
 				if ( result.value().filesSkipped > batch->conflictsSkipped ) {
 					Dialogs::showMessage(
@@ -1330,17 +1378,15 @@ void FileOperations::trackTransfer( Transfer transfer, URI destination,
 							tab->model->refresh();
 					}
 				}
-				startNextTransfer( batch );
-				if ( mTransfers.find( id ) == mTransfers.end() ) {
-					if ( auto popup = mOperationsPopup.lock() )
-						popup->remove( id );
+				if ( !batch->cancelled && batch->next < batch->entries.size() ) {
+					mOperations.erase( it );
+					startNextTransfer( batch );
+				} else {
+					finishOperation( id );
 				}
-				updateTransfers();
 				return;
 			}
-			if ( auto popup = mOperationsPopup.lock() )
-				popup->remove( id );
-			updateTransfers();
+			finishOperation( id );
 			if ( result.error().is( VFSErrorCode::Cancelled ) ) {
 				batch->cancelled = true;
 				if ( batch->dialog && !batch->dialog->isClosing() )
@@ -1352,36 +1398,92 @@ void FileOperations::trackTransfer( Transfer transfer, URI destination,
 		} );
 }
 
-void FileOperations::updateTransfers() {
+void FileOperations::finishOperation( Uint64 id ) {
+	mOperations.erase( id );
+	if ( auto popup = mOperationsPopup.lock() )
+		popup->remove( id );
+	updateOperations();
+}
+
+void FileOperations::updateOperations() {
 	auto popup = mOperationsPopup.lock();
 	for ( auto& pane : mApp.panes().all() ) {
 		size_t count = 0;
 		Uint64 done = 0, total = 0;
-		String label;
-		for ( const auto& entry : mTransfers ) {
-			if ( entry.second.pane != pane->index )
+		const String* label = nullptr;
+		String indexingLabel;
+		bool unknownTotal = false, canCancel = false;
+		bool hasTransfers = false, hasRemovals = false;
+		for ( const auto& [id, operation] : mOperations ) {
+			if ( operation.pane != pane->index )
 				continue;
 			++count;
-			if ( popup && popup->isOpen() && popup->pane() == pane->index ) {
-				popup->update( entry.first, entry.second.label, entry.second.progress,
-							   entry.second.batch->cancelled );
+			const bool cancellable = operation.canCancel(), cancelling = operation.isCancelling();
+			const auto* activeTransfer = std::get_if<ActiveTransfer>( &operation.work );
+			const bool transfer = activeTransfer != nullptr;
+			const auto activity =
+				transfer ? activeTransfer->transfer.activity() : TransferActivity{};
+			String archiveStatus;
+			if ( activity.phase == TransferPhase::IndexingArchive ) {
+				if ( activity.entriesIndexed == 0 ) {
+					archiveStatus = mUI->i18n( "eefm_indexing_archive", "Indexing archive..." );
+				} else if ( activity.entriesIndexed == 1 ) {
+					archiveStatus = mUI->i18n( "eefm_archive_one_entry_indexed",
+											   "Indexing archive... 1 entry found" );
+				} else {
+					archiveStatus = String::format(
+						mUI->i18n( "eefm_archive_entries_indexed",
+								   "Indexing archive... %llu entries found" )
+							.toUtf8(),
+						static_cast<unsigned long long>( activity.entriesIndexed ) );
+				}
 			}
-			label = entry.second.label;
-			done += entry.second.progress.bytesDone;
-			total += entry.second.progress.bytesTotal.value_or( 0 );
+			if ( popup && popup->isOpen() && popup->pane() == pane->index ) {
+				popup->update( id, archiveStatus.empty() ? operation.label : archiveStatus,
+							   operation.progress, transfer, cancellable, cancelling,
+							   activity.phase == TransferPhase::OpeningSource );
+			}
+			if ( count == 1 ) {
+				label = &operation.label;
+				indexingLabel = std::move( archiveStatus );
+			}
+			const auto& jobTotal =
+				transfer ? operation.progress.bytesTotal : operation.progress.filesTotal;
+			done += transfer ? operation.progress.bytesDone : operation.progress.filesDone;
+			total += jobTotal.value_or( 0 );
+			unknownTotal |= !jobTotal.has_value();
+			hasTransfers |= transfer;
+			hasRemovals |= std::holds_alternative<ActiveRemoval>( operation.work );
+			canCancel |= cancellable && !cancelling;
 		}
 		pane->transferBox->setVisible( count > 0 );
 		if ( count == 0 ) {
+			pane->operationLoader->setVisible( false );
 			if ( popup && popup->pane() == pane->index )
 				popup->close();
 			continue;
 		}
-		if ( count > 1 )
-			label = String::format( mUI->i18n( "eefm_operations_count", "%zu operations" ).toUtf8(),
-									count );
-		pane->transferText->setText( label );
-		pane->transferBar->setProgress(
-			total > 0 ? static_cast<Float>( done ) * 100.f / static_cast<Float>( total ) : 0.f );
+		if ( count == 1 ) {
+			if ( !indexingLabel.empty() ) {
+				pane->transferText->setText( indexingLabel );
+			} else if ( hasTransfers && !unknownTotal && total > 0 ) {
+				pane->transferText->setText(
+					OperationsPopup::byteProgressText( *mUI, done, total ) + " · " + *label );
+			} else {
+				pane->transferText->setText( *label );
+			}
+		} else {
+			pane->transferText->setText( String::format(
+				mUI->i18n( "eefm_operations_count", "%zu operations" ).toUtf8(), count ) );
+		}
+		const bool determinate = !unknownTotal && !( hasTransfers && hasRemovals );
+		pane->transferBar->setVisible( determinate );
+		pane->operationLoader->setVisible( !determinate );
+		pane->operationCancel->setEnabled( canCancel );
+		pane->transferBar->setProgress( determinate && total > 0
+											? static_cast<Float>( done ) * 100.f /
+												  static_cast<Float>( total )
+											: 0.f );
 	}
 }
 
@@ -1412,22 +1514,22 @@ void FileOperations::moveToTrash() {
 							 "Do you really want to move these %zu items to the trash?" )
 					  .toUtf8(),
 				  uris.size() );
-	Dialogs::confirm( mUI, mUI->i18n( "eefm_move_to_trash", "Move to Trash" ), message,
-					  [this, uris]( bool accepted ) {
-						  if ( !accepted )
-							  return;
-						  std::vector<std::string> paths;
-						  for ( const auto& uri : uris )
-							  paths.push_back( uri.getFSPath() );
-						  const auto routingPath = paths.front();
-						  runInBackground(
-							  routingPath,
-							  [paths = std::move( paths ), translator = &mUI->getTranslator()] {
-								  return Trash::moveToTrash( paths, *translator );
-							  },
-							  nullptr,
-							  mUI->i18n( "eefm_trash_failed", "Could not move to the trash" ) );
-					  } );
+	Dialogs::confirm(
+		mUI, mUI->i18n( "eefm_move_to_trash", "Move to Trash" ), message,
+		[this, uris = std::move( uris ), paneIndex = tab->pane->index]( bool accepted ) {
+			if ( !accepted )
+				return;
+			std::vector<std::string> paths;
+			paths.reserve( uris.size() );
+			for ( const auto& uri : uris )
+				paths.push_back( uri.getFSPath() );
+			runTrashOperation( paneIndex, uris.front(),
+							   mUI->i18n( "eefm_moving_to_trash", "Moving to Trash..." ),
+							   mUI->i18n( "eefm_trash_failed", "Could not move to the trash" ),
+							   [paths = std::move( paths ), translator = &mUI->getTranslator()] {
+								   return Trash::moveToTrash( paths, *translator );
+							   } );
+		} );
 }
 
 void FileOperations::deleteSelection() {
@@ -1449,50 +1551,161 @@ void FileOperations::deleteSelection() {
 										 "items?\nThis action cannot be undone." )
 								  .toUtf8(),
 							  selection.size() );
-	Dialogs::confirm(
-		mUI, mUI->i18n( "eefm_delete", "Delete" ), message, [this, selection]( bool accepted ) {
-			if ( !accepted )
+	Dialogs::confirm( mUI, mUI->i18n( "eefm_delete", "Delete" ), message,
+					  [this, selection = std::move( selection ),
+					   paneIndex = tab->pane->index]( bool accepted ) mutable {
+						  if ( accepted )
+							  startRemoval( std::move( selection ), paneIndex );
+					  } );
+}
+
+void FileOperations::startRemoval( std::vector<URI> selection, int paneIndex ) {
+	const bool count =
+		mApp.config().files.countBeforeDelete && selection.front().getScheme() == "file";
+	const auto id = ++mLastOperationId;
+	auto label = count ? mUI->i18n( "eefm_counting_removal_items", "Counting items..." )
+					   : mUI->i18n( "eefm_deleting", "Deleting..." );
+	auto& operation =
+		mOperations
+			.emplace( id, ActiveOperation{ std::move( label ),
+										   {},
+										   ActiveRemoval{ {}, std::make_shared<RemoveProgress>() },
+										   paneIndex } )
+			.first->second;
+	if ( mRunningRemovals++ == 0 ) {
+		mUI->setInterval( [this] { updateRemovalProgress(); }, Milliseconds( 200 ),
+						  RemovalProgressAction );
+	}
+	// Consume the selection from the back while keeping its original order.
+	std::reverse( selection.begin(), selection.end() );
+	if ( !count ) {
+		deleteNext( id, std::move( selection ) );
+		return;
+	}
+	const auto& removal = std::get<ActiveRemoval>( operation.work );
+	updateOperations();
+	auto counting = mVFS->countRemovalItems( selection, removal.progress, removal.cancel.token() );
+	std::move( counting )
+		.then( mApp.executor(),
+			   [this, id, selection = std::move( selection )]( VFSResult<void> result ) mutable {
+				   auto it = mOperations.find( id );
+				   // Shutdown clears the operations before their continuations are dropped.
+				   if ( it == mOperations.end() )
+					   return;
+				   auto& operation = it->second;
+				   auto& removal = std::get<ActiveRemoval>( operation.work );
+				   if ( !result && result.error().is( VFSErrorCode::Cancelled ) )
+					   removal.cancel.cancel();
+				   operation.progress.filesTotal = removal.progress->itemsTotal();
+				   updateRemovalLabel( operation );
+				   deleteNext( id, std::move( selection ) );
+			   } );
+}
+
+void FileOperations::deleteNext( Uint64 id, std::vector<URI> selection ) {
+	auto it = mOperations.find( id );
+	// Shutdown clears the operations, and the removal count, before continuations are dropped.
+	if ( it == mOperations.end() )
+		return;
+	auto& operation = it->second;
+	const auto& removal = std::get<ActiveRemoval>( operation.work );
+	if ( selection.empty() || removal.cancel.isCancellationRequested() ) {
+		if ( --mRunningRemovals == 0 )
+			mUI->removeActionsByTag( RemovalProgressAction );
+		finishOperation( id );
+		return;
+	}
+	operation.progress.currentSource = std::move( selection.back() );
+	selection.pop_back();
+	updateOperations();
+	mVFS->remove( operation.progress.currentSource, RemoveOptions{ true }, removal.cancel.token(),
+				  removal.progress )
+		.then( mApp.executor(), [this, id, selection = std::move( selection )](
+									VFSResult<void>&& result ) mutable {
+			auto it = mOperations.find( id );
+			if ( it == mOperations.end() )
 				return;
-			for ( const auto& uri : selection ) {
-				bool trashed = Trash::contains( uri );
-				++mPendingOperations;
-				mVFS->remove( uri, RemoveOptions{ true } )
-					.then( mApp.executor(), [this, uri, trashed]( VFSResult<void>&& result ) {
-						--mPendingOperations;
-						if ( !result ) {
-							reportError( String::format( mUI->i18n( "eefm_delete_failed",
-																	"Could not delete %s" )
-															 .toUtf8(),
-														 uri.getLastPathSegment() ),
-										 result.error() );
-							return;
-						}
-						// Deleting from the trash also drops what the trash recorded about it.
-						if ( trashed && uri.getScheme() == "file" )
-							mVFS->localIO().submitResolved<void>(
-								uri.getFSPath(), false,
-								[path = uri.getFSPath()]() -> VFSResult<void> {
-									Trash::forget( path );
-									return Ok();
-								} );
+			auto& operation = it->second;
+			const auto& uri = operation.progress.currentSource;
+			if ( !result ) {
+				if ( operation.progress.filesTotal ) {
+					operation.progress.filesTotal.reset();
+					updateRemovalLabel( operation );
+				}
+				reportError( String::format(
+								 mUI->i18n( "eefm_delete_failed", "Could not delete %s" ).toUtf8(),
+								 uri.getLastPathSegment() ),
+							 result.error() );
+			} else if ( Trash::contains( uri ) ) {
+				// Deleting from the trash also drops what the trash recorded about it.
+				const auto path = uri.getFSPath();
+				mVFS->localIO()
+					.submitResolved<void>( path, false,
+										   [path]() -> VFSResult<void> {
+											   Trash::forget( path );
+											   return Ok();
+										   } )
+					.then( mApp.executor(), [this, id, selection = std::move( selection )](
+												VFSResult<void>&& ) mutable {
+						deleteNext( id, std::move( selection ) );
 					} );
+				return;
 			}
+			deleteNext( id, std::move( selection ) );
 		} );
 }
 
-void FileOperations::restoreFromTrash( const std::vector<URI>& uris ) {
+void FileOperations::updateRemovalLabel( ActiveOperation& operation ) {
+	const auto done = operation.progress.filesDone;
+	if ( operation.progress.filesTotal ) {
+		operation.label = String::format(
+			mUI->i18n( "eefm_deleted_items_of_total", "%llu of %llu items deleted" ).toUtf8(),
+			static_cast<unsigned long long>( done ),
+			static_cast<unsigned long long>( *operation.progress.filesTotal ) );
+	} else if ( done == 0 ) {
+		operation.label = mUI->i18n( "eefm_deleting", "Deleting..." );
+	} else if ( done == 1 ) {
+		operation.label = mUI->i18n( "eefm_deleted_one_item", "1 item deleted" );
+	} else {
+		operation.label =
+			String::format( mUI->i18n( "eefm_deleted_items", "%llu items deleted" ).toUtf8(),
+							static_cast<unsigned long long>( done ) );
+	}
+}
+
+void FileOperations::updateRemovalProgress() {
+	bool changed = false;
+	for ( auto& entry : mOperations ) {
+		auto& operation = entry.second;
+		const auto* removal = std::get_if<ActiveRemoval>( &operation.work );
+		if ( !removal )
+			continue;
+		const auto done = removal->progress->itemsRemoved.load( std::memory_order_relaxed );
+		if ( done == operation.progress.filesDone )
+			continue;
+		operation.progress.filesDone = done;
+		if ( operation.progress.filesTotal && done > *operation.progress.filesTotal )
+			operation.progress.filesTotal.reset();
+		updateRemovalLabel( operation );
+		changed = true;
+	}
+	if ( changed )
+		updateOperations();
+}
+
+void FileOperations::restoreFromTrash( const std::vector<URI>& uris, int paneIndex ) {
+	if ( uris.empty() )
+		return;
 	std::vector<std::string> paths;
+	paths.reserve( uris.size() );
 	for ( const auto& uri : uris )
 		paths.push_back( uri.getFSPath() );
-	if ( paths.empty() )
-		return;
-	const auto routingPath = paths.front();
-	runInBackground(
-		routingPath,
-		[paths = std::move( paths ), translator = &mUI->getTranslator()] {
-			return Trash::restore( paths, *translator );
-		},
-		nullptr, mUI->i18n( "eefm_restore_failed", "Could not restore" ) );
+	runTrashOperation( paneIndex, uris.front(),
+					   mUI->i18n( "eefm_restoring_from_trash", "Restoring from Trash..." ),
+					   mUI->i18n( "eefm_restore_failed", "Could not restore" ),
+					   [paths = std::move( paths ), translator = &mUI->getTranslator()] {
+						   return Trash::restore( paths, *translator );
+					   } );
 }
 
 void FileOperations::emptyTrash() {
@@ -1500,13 +1713,13 @@ void FileOperations::emptyTrash() {
 		mUI, mUI->i18n( "eefm_empty_trash", "Empty Trash" ),
 		mUI->i18n( "eefm_confirm_empty_trash",
 				   "Do you really want to empty the trash? All items will be deleted." ),
-		[this]( bool accepted ) {
+		[this, paneIndex = mApp.panes().activeIndex()]( bool accepted ) {
 			if ( accepted ) {
-				const auto trash = Trash::location();
-				runInBackground(
-					trash ? trash->getFSPath() : std::string(),
-					[translator = &mUI->getTranslator()] { return Trash::empty( *translator ); },
-					nullptr, mUI->i18n( "eefm_empty_trash_failed", "Could not empty the trash" ) );
+				runTrashOperation(
+					paneIndex, Trash::location().value_or( URI{} ),
+					mUI->i18n( "eefm_emptying_trash", "Emptying Trash..." ),
+					mUI->i18n( "eefm_empty_trash_failed", "Could not empty the trash" ),
+					[translator = &mUI->getTranslator()] { return Trash::empty( *translator ); } );
 			}
 		} );
 }
@@ -1586,14 +1799,17 @@ void FileOperations::newTextFile( FileTab* tab ) {
 			++mPendingOperations;
 			mVFS->open( parent.withAppendedSegment( *name ),
 						OpenFlags::Write | OpenFlags::Create | OpenFlags::Exclusive )
-				.then( mApp.executor(), [this]( VFSResult<FileHandle>&& handle ) {
+				.then( []( VFSResult<FileHandle>&& handle ) -> VFSTask<void> {
+					if ( !handle )
+						return readyError<void>( std::move( handle ).error() );
+					return handle.value().close();
+				} )
+				.then( mApp.executor(), [this]( VFSResult<void>&& result ) {
 					--mPendingOperations;
-					if ( !handle ) {
+					if ( !result ) {
 						reportError( mUI->i18n( "eefm_new_file_failed", "Could not create file" ),
-									 handle.error() );
-						return;
+									 result.error() );
 					}
-					handle.value().close();
 				} );
 		} );
 }
@@ -1675,12 +1891,14 @@ void FileOperations::dropArchiveEntries( DataDrop drop ) {
 		return;
 	// Only a D-Bus call, Ark writes the files itself: on eefm's pool, not where the folder's
 	// calls run. The folder's watcher shows the extracted files as Ark writes them.
+	++mPendingOperations;
 	mApp.pool()
 		->submit( [drop = std::move( drop ), folder = std::move( *folder ),
 				   translator = &mUI->getTranslator()] {
 			return ArkDrop::extract( drop, folder, *translator );
 		} )
 		.then( mApp.executor(), [this]( std::string error ) {
+			--mPendingOperations;
 			if ( !error.empty() ) {
 				Dialogs::showError( mUI, mUI->i18n( "eefm_extract_failed", "Could not extract" ) +
 											 ":\n" + String::fromUtf8( error ) );

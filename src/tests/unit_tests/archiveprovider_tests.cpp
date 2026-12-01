@@ -17,7 +17,9 @@
 #include <eepp/system/iostreamfile.hpp>
 #include <eepp/system/iostreammemory.hpp>
 #include <eepp/system/packfileindex.hpp>
+#include <eepp/vfs/archive/libarchive.hpp>
 #include <eepp/vfs/providers/archiveprovider.hpp>
+#include <eepp/vfs/providers/memoryprovider.hpp>
 #include <filesystem>
 #include <fstream>
 
@@ -267,6 +269,198 @@ UTEST( ArchiveProvider, extractRootIntoExistingFolder ) {
 	ASSERT_TRUE( empty );
 	EXPECT_TRUE( empty.value().isDirectory() );
 	EXPECT_STDSTREQ( "hidden", readString( vfs, root.withAppendedSegment( ".hidden" ) ) );
+}
+
+UTEST( ArchiveProvider, extractionStreamsInterleavedMembersWithOneDecoder ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	if ( !available( utest_result, vfs ) )
+		return;
+	TarFixture tar;
+	tar.entry( "a/1", "a1" );
+	tar.entry( "b/1", "b1" );
+	tar.entry( "a/2", "a2" );
+	tar.entry( "empty/", "", '5' );
+	const std::string path = temp.path + "interleaved.tar.gz";
+	ASSERT_TRUE( tar.write( path, true ) );
+	const URI root = ArchiveProvider::makeURI( URI::fromFSPath( path ) );
+	// Index first: only the extraction's decoders are counted.
+	ASSERT_TRUE( waitFor( vfs.listAll( root ) ).hasValue() );
+	const auto opened = VFS::detail::LibArchiveReader::decodersOpened();
+	const URI output = temp.uri().withAppendedSegment( "out" );
+	auto copied = waitFor( vfs.copy( root, output ).completion() );
+	ASSERT_TRUE( copied.hasValue() );
+	EXPECT_FALSE( copied.value().partial() );
+	EXPECT_EQ( 3u, copied.value().filesTransferred );
+	// A tree walk visits a/1, a/2, b/1: b/1 is behind the reader and needs a second decoder.
+	EXPECT_EQ( 1u, VFS::detail::LibArchiveReader::decodersOpened() - opened );
+	const URI a = output.withAppendedSegment( "a" );
+	EXPECT_STDSTREQ( "a1", readString( vfs, a.withAppendedSegment( "1" ) ) );
+	EXPECT_STDSTREQ( "a2", readString( vfs, a.withAppendedSegment( "2" ) ) );
+	EXPECT_STDSTREQ(
+		"b1", readString( vfs, output.withAppendedSegment( "b" ).withAppendedSegment( "1" ) ) );
+	auto empty = waitFor( vfs.stat( output.withAppendedSegment( "empty" ) ) );
+	ASSERT_TRUE( empty.hasValue() );
+	EXPECT_TRUE( empty.value().isDirectory() );
+}
+
+UTEST( ArchiveProvider, extractionResolvesEachDirectoryOnce ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	if ( !available( utest_result, vfs ) )
+		return;
+	TarFixture tar;
+	tar.entry( "a/1", "a1" );
+	tar.entry( "b/1", "b1" );
+	tar.entry( "a/2", "a2" );
+	tar.entry( "c/1", "c1" );
+	tar.entry( "b/2", "b2" );
+	tar.entry( "link", "", '2', "a/2" );
+	tar.entry( "hard", "", '1', "a/1" );
+	const std::string path = temp.path + "directories.tar.gz";
+	ASSERT_TRUE( tar.write( path, true ) );
+	const URI root = ArchiveProvider::makeURI( URI::fromFSPath( path ) );
+	const URI output = temp.uri().withAppendedSegment( "out" );
+	ASSERT_TRUE( waitFor( vfs.makeDirs( output ) ).hasValue() );
+	// Files where the archive has folders: merging cannot take them, so each one is asked.
+	ASSERT_TRUE( writeString( vfs, output.withAppendedSegment( "a" ), "file a" ) );
+	ASSERT_TRUE( writeString( vfs, output.withAppendedSegment( "b" ), "file b" ) );
+	std::vector<std::string> asked;
+	CopyOptions options;
+	options.overwrite = OverwritePolicy::MergeDirectories;
+	auto copied = waitFor(
+		vfs.copy( root, output, options,
+				  [&]( TransferConflict conflict, CancellationToken ) {
+					  asked.push_back( conflict.destination.getLastPathSegment() );
+					  return readyValue<ConflictResolution>( ConflictResolution{
+						  {},
+						  asked.back() == "a" ? ConflictAction::Rename : ConflictAction::Skip } );
+				  } )
+			.completion() );
+	ASSERT_TRUE( copied.hasValue() );
+	EXPECT_TRUE( asked == std::vector<std::string>( { "a", "b" } ) );
+	EXPECT_EQ( 1u, copied.value().filesSkipped );
+	const URI renamed = output.withAppendedSegment( "a (1)" );
+	EXPECT_STDSTREQ( "a1", readString( vfs, renamed.withAppendedSegment( "1" ) ) );
+	EXPECT_STDSTREQ( "a2", readString( vfs, renamed.withAppendedSegment( "2" ) ) );
+	EXPECT_STDSTREQ( "file a", readString( vfs, output.withAppendedSegment( "a" ) ) );
+	EXPECT_STDSTREQ( "file b", readString( vfs, output.withAppendedSegment( "b" ) ) );
+	EXPECT_STDSTREQ(
+		"c1", readString( vfs, output.withAppendedSegment( "c" ).withAppendedSegment( "1" ) ) );
+	// Links are read through their targets, by path.
+	EXPECT_STDSTREQ( "a2", readString( vfs, output.withAppendedSegment( "link" ) ) );
+	EXPECT_STDSTREQ( "a1", readString( vfs, output.withAppendedSegment( "hard" ) ) );
+}
+
+UTEST( ArchiveProvider, extractionKeepsExistingFilesOnCancellationAndPublicationRaces ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	if ( !available( utest_result, vfs ) )
+		return;
+	TarFixture tar;
+	tar.entry( "a/1", "a1" );
+	tar.entry( "b/1", "b1" );
+	tar.entry( "a/2", "a2" );
+	tar.entry( "a/3", "a3" );
+	const std::string path = temp.path + "conflicts.tar.gz";
+	ASSERT_TRUE( tar.write( path, true ) );
+	const URI root = ArchiveProvider::makeURI( URI::fromFSPath( path ) );
+	CopyOptions options;
+	options.overwrite = OverwritePolicy::MergeDirectories;
+
+	const URI cancelled = temp.uri().withAppendedSegment( "cancelled" );
+	ASSERT_TRUE( waitFor( vfs.makeDirs( cancelled.withAppendedSegment( "a" ) ) ).hasValue() );
+	ASSERT_TRUE( writeString( vfs, cancelled.withAppendedSegment( "a" ).withAppendedSegment( "2" ),
+							  "old" ) );
+	auto stopped = waitFor( vfs.copy( root, cancelled, options,
+									  []( TransferConflict, CancellationToken ) {
+										  return readyValue<ConflictResolution>(
+											  ConflictResolution{ {}, ConflictAction::Cancel } );
+									  } )
+								.completion() );
+	EXPECT_EQ( VFSErrorCode::Cancelled, codeOf( stopped ) );
+	const URI a = cancelled.withAppendedSegment( "a" );
+	EXPECT_STDSTREQ( "old", readString( vfs, a.withAppendedSegment( "2" ) ) );
+	EXPECT_STDSTREQ( "a1", readString( vfs, a.withAppendedSegment( "1" ) ) );
+	EXPECT_EQ( VFSErrorCode::NotFound,
+			   codeOf( waitFor( vfs.stat( a.withAppendedSegment( "3" ) ) ) ) );
+
+	// Another writer publishes a/2 after its payload was read: the retry reads it again by path.
+	class Racing : public MemoryProvider {
+	  public:
+		VFSTask<void> rename( const URI& from, const URI& to, const RenameOptions& options,
+							  CancellationToken token ) override {
+			if ( !raced && to.getPath() == "/out/a/2" ) {
+				raced = true;
+				putFile( to, "racer" );
+			}
+			return MemoryProvider::rename( from, to, options, std::move( token ) );
+		}
+
+		bool raced{ false };
+	};
+	auto racing = std::make_shared<Racing>();
+	vfs.registerProvider( racing );
+	const URI output( "mem://test/out" );
+	std::vector<std::string> asked;
+	auto copied =
+		waitFor( vfs.copy( root, output, options,
+						   [&]( TransferConflict conflict, CancellationToken ) {
+							   asked.push_back( conflict.destination.getLastPathSegment() );
+							   return readyValue<ConflictResolution>(
+								   ConflictResolution{ {}, ConflictAction::Rename } );
+						   } )
+					 .completion() );
+	ASSERT_TRUE( copied.hasValue() );
+	EXPECT_TRUE( racing->raced );
+	EXPECT_TRUE( asked == std::vector<std::string>( { "2" } ) );
+	EXPECT_EQ( 4u, copied.value().filesTransferred );
+	const URI racedFolder = output.withAppendedSegment( "a" );
+	EXPECT_STDSTREQ( "racer", readString( vfs, racedFolder.withAppendedSegment( "2" ) ) );
+	EXPECT_STDSTREQ( "a2", readString( vfs, racedFolder.withAppendedSegment( "2 (1)" ) ) );
+	EXPECT_STDSTREQ( "a3", readString( vfs, racedFolder.withAppendedSegment( "3" ) ) );
+}
+
+UTEST( ArchiveProvider, copyReportsIndexingAndOpeningBeforeWriting ) {
+	TempDir temp;
+	VirtualFileSystem::Config config;
+	config.ioThreads = 1;
+	VirtualFileSystem vfs( config );
+	if ( !available( utest_result, vfs ) )
+		return;
+	const URI backing = temp.uri().withAppendedSegment( "source.tar" );
+	const URI destination = temp.uri().withAppendedSegment( "destination" );
+	TarFixture tar;
+	tar.entry( "entry", "payload" );
+	ASSERT_TRUE( tar.write( backing.getFSPath() ) );
+
+	// Keep indexing queued until the observer is attached.
+	TaskResolver<void> release;
+	auto gate = Task<void>::create( release );
+	auto blocked = vfs.localIO().submit<void>(
+		backing.getFSPath(), [gate = std::move( gate )]() mutable -> VFSResult<void> {
+			std::move( gate ).get();
+			return Ok();
+		} );
+	const auto source = ArchiveProvider::makeURI( backing, "/entry" );
+	auto transfer = vfs.copy( source, destination );
+	Uint64 indexed = 0;
+	bool opening = false;
+	auto subscription = transfer.onProgress( [&]( const TransferProgress& progress ) {
+		const auto activity = transfer.activity();
+		if ( activity.phase == TransferPhase::IndexingArchive )
+			indexed = std::max( indexed, activity.entriesIndexed );
+		if ( activity.phase == TransferPhase::OpeningSource && progress.currentSource == source &&
+			 progress.bytesDone == 0 )
+			opening = true;
+	} );
+	release();
+	EXPECT_TRUE( waitFor( std::move( blocked ) ) );
+	EXPECT_TRUE( waitFor( transfer.completion() ) );
+	subscription.reset();
+	EXPECT_EQ( 1u, indexed );
+	EXPECT_TRUE( opening );
+	EXPECT_STDSTREQ( "payload", readString( vfs, destination ) );
 }
 
 UTEST( ArchiveProvider, concurrentReadersAndSequentialDirectoryCopy ) {

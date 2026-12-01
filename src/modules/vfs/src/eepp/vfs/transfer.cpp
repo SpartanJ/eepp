@@ -45,6 +45,10 @@ TransferProgressSubscription Transfer::onProgress( TransferProgressCallback call
 	return TransferProgressSubscription( mState, id );
 }
 
+TransferActivity Transfer::activity() const {
+	return mState ? mState->activity() : TransferActivity{};
+}
+
 void Transfer::cancel() {
 	if ( mState )
 		mState->cancel();

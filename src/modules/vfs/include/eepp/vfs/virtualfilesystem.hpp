@@ -10,6 +10,7 @@
 #include <eepp/vfs/permissionchanges.hpp>
 #include <eepp/vfs/provider.hpp>
 #include <eepp/vfs/providers/localioscheduler.hpp>
+#include <eepp/vfs/removeprogress.hpp>
 #include <eepp/vfs/transfer.hpp>
 #include <eepp/vfs/watch.hpp>
 #include <memory>
@@ -204,6 +205,20 @@ class EE_VFS_API VirtualFileSystem {
 	 * Check capabilities(uri) for RecursiveRemove when directory-bound traversal is required. */
 	VFSTask<void> remove( const URI& uri, const RemoveOptions& options = {},
 						  CancellationToken token = {} );
+
+	/** Same removal with an optional live count. The built-in recursive walks count each entry
+	 * as it is removed, including the root on success. A provider with its own recursive
+	 * implementation may leave the counter unchanged. No pre-scan is performed. */
+	VFSTask<void> remove( const URI& uri, const RemoveOptions& options, CancellationToken token,
+						  std::shared_ptr<RemoveProgress> progress );
+
+	/** Optionally prepare an estimate for a batch of disjoint local roots before recursive
+	 * removal. Counts directories and symlinks without following the links. Remote roots,
+	 * network mounts, and incomplete scans leave itemsTotal() unset. Cancellation returns
+	 * Cancelled. A successful scan is an estimate because entries may change before removal. */
+	VFSTask<void> countRemovalItems( std::vector<URI> roots,
+									 std::shared_ptr<RemoveProgress> progress,
+									 CancellationToken token = {} );
 
 	/** Copies a file or directory tree, across providers when necessary. */
 	Transfer copy( const URI& source, const URI& destination, const CopyOptions& options = {} );

@@ -203,6 +203,23 @@ Applications requiring directory-bound recursive removal should check
 The generic Windows/SFTP fallback remains available for stable trees; it does not promise
 protection against concurrent directory or link replacement.
 
+To observe deletion, pass a shared `RemoveProgress` to `remove()` and read its atomic counter
+while the task runs. The built-in walks advance the count after each successful removal, including
+directories and symlinks. The same counter can be shared by several removals. It gives a running
+count without scanning ahead.
+
+```cpp
+auto progress = std::make_shared<RemoveProgress>();
+auto task = vfs.remove( uri, RemoveOptions{ true }, token, progress );
+auto deleted = progress->itemsRemoved.load();
+```
+
+To estimate a total, await `countRemovalItems( roots, progress, token )` before removing the
+disjoint local roots. The scan counts files, directories, and links using the same units as
+`itemsRemoved`. Read `progress->itemsTotal()` after the task completes. Remote roots, network
+mounts, and incomplete scans leave the total unavailable. A tree that changes before deletion
+may differ from the estimate.
+
 ### Copy and move
 
 Recursive and cross-provider transfers are orchestrated by the VFS, not by providers:
@@ -317,20 +334,26 @@ Use a directory whose writers are trusted (or an application-private directory) 
 
 ### Operation feedback in eefm
 
-Each pane's status bar summarizes its running copy, move, extraction and compression jobs.
-Click the operation name/count or progress bar to open a popup for that pane. Each row shows
-its current file, progress and a **Cancel** button that stops only that operation. A multi-file
-paste keeps one row as it advances through the selection. Jobs waiting to start or scan show
-**Preparing...**; cancellation stays visible as **Cancelling...** until the worker acknowledges it.
+Each pane's status bar summarizes its running copy, move, extraction, compression, deletion
+and trash jobs. Click the operation name/count or progress indicator to open a popup for that
+pane. Jobs with an unknown total show a spinner. A permanent delete updates its item count as
+entries are removed and shows the current selected file or directory in the popup. Each cancellable
+job has a **Cancel** button. Cancellation stops remaining work, and entries already deleted
+stay deleted. Jobs waiting to start or scan show **Preparing...**, and cancellation stays visible
+as **Cancelling...** until the worker acknowledges it.
 
 Escape, the popup's close button, or clicking outside dismisses the popup while jobs keep running.
 Completed jobs disappear, and the popup closes when that pane has no remaining jobs. The status
-bar's separate **Cancel All Operations** button stops every operation assigned to that pane.
+bar's **Cancel All Operations** button requests cancellation for every cancellable job in that pane.
 
-Quitting while file operations are running asks for confirmation: **Keep Running** leaves the
-operations active, while **Exit Anyway** exits through normal shutdown. The warning includes
-background deletion and trash operations. Closing a window configured to stay in the background
-keeps its operations running without an exit prompt.
+**Settings → Files → Behavior → Count Items Before Deleting on Local Disks** is off by default.
+Enable it to count local entries before deleting and show a progress bar with a total.
+SFTP and network mounts show the running count as entries are deleted.
+
+Quitting or closing the window with **Exit on Close** enabled asks for confirmation while file
+operations are running. **Keep Running** leaves the operations active, and **Exit Anyway** exits
+through normal shutdown. Closing a window configured to stay in the background keeps its
+operations running without an exit prompt.
 
 ## Recursive size measurements
 
@@ -705,6 +728,8 @@ action extracts into a folder named after the archive (for example `package.tar.
 `package/`); **Extract Here** uses its containing folder. **Extract To...** accepts a destination
 folder path or URI, including writable SFTP locations. Extraction uses VFS transfers with progress,
 cancellation and confirmation before overwriting existing files. Hidden entries are included.
+The pane status shows bytes extracted. When libarchive builds its index, it shows the number
+of entries found. The operations popup names the entry being opened during decoder setup.
 It follows VFS copy semantics: links to files are copied as contents, while directory symlinks and
 unsupported special entries are skipped and reported as a partial transfer. Links are not recreated.
 
@@ -713,9 +738,18 @@ Indexing scans headers and skips entry data without extracting it into memory. C
 may require decompression during indexing. Each opened file has an independent streaming reader;
 opening a late entry or seeking backwards can replay the archive prefix, so repeated random reads
 can be expensive. For plain and gzip TAR, an explicit file close returns one idle reader to its
-index: opening later entries can continue forward, avoiding repeated prefix decompression during
-sequential directory copies. Other codecs and formats are released on close, so large decoder
-windows or solid blocks are not retained by the index. `Seek` is supported, `RandomAccess` is not.
+index: opening later entries can continue forward, avoiding repeated prefix decompression when
+entries are opened in archive order. Other codecs and formats are released on close, so large
+decoder windows or solid blocks are not retained by the index. `Seek` is supported, `RandomAccess`
+is not.
+
+Copying a directory out of an archive, including its root, reads the members in archive order
+with one decoder owned by the transfer, so compressed and solid archives such as 7z are decoded
+once rather than once per file. The transfer releases that decoder when it ends. Each destination
+folder is created, or resolved through the conflict resolver, before its first member is
+written: a renamed folder receives all of its members, and a skipped one skips its whole subtree.
+Empty folders are created after the files. Links to files, and a file written again after another
+writer created it during the copy, are read through separate readers.
 Idle readers close their native files; reuse reopens at the saved input position and checks the
 backing revision again. Cached decoder state therefore does not block deleting or replacing the
 archive on Windows. Data is not cached as extracted files.

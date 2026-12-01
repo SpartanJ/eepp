@@ -41,6 +41,7 @@ struct FilesConfig {
 	bool singleClick{ false };
 	/** Show how many items local folders have in the Size column. */
 	bool countFolderItems{ true };
+	bool countBeforeDelete{ false };
 	/** Icons from the desktop icon theme (Linux, BSD) or the shell (Windows, macOS). */
 	bool systemIcons{ true };
 	bool smoothScroll{ false };

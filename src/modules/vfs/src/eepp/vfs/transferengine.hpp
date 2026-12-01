@@ -6,16 +6,19 @@
 #include <eepp/vfs/options.hpp>
 #include <eepp/vfs/transfer.hpp>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace EE { namespace VFS {
 
 class VirtualFileSystem;
 class VFSProvider;
+class ArchiveProvider;
 
 namespace detail {
 class TransferState;
-}
+struct ArchiveExtraction;
+} // namespace detail
 
 /** Recursive copy or move of one entry, across providers when necessary. A move within one
  * provider filesystem namespace is a rename when the provider can do it. */
@@ -57,8 +60,24 @@ class TransferEngine {
 	/** @return True if the entry (and everything below it) was fully copied. */
 	VFSResult<bool> copyNode( const Node& node, const URI& source, URI destination, int depth );
 
+	/** Copies an entry that is not a directory: a regular file's content. Links that cannot be
+	 * reproduced, and special files, are skipped.
+	 * @param extraction When set, the first attempt reads the payload from its forward decoder.
+	 * @return True if the entry was copied. */
+	VFSResult<bool> copyEntry( const VFSFileInfo& info, const URI& source, URI destination,
+							   int depth, const detail::ArchiveExtraction* extraction = nullptr );
+
 	VFSResult<bool> copyDirectory( const Node& node, const URI& source, URI destination,
 								   int depth );
+
+	/** Resolves a conflict at destination and creates the directory when it is missing.
+	 * @return Where the directory's content goes (renamed, perhaps), or nullopt when skipped. */
+	VFSResult<std::optional<URI>> prepareDirectory( const VFSFileInfo& info, const URI& source,
+													URI destination, int depth );
+
+	/** Copies an archive directory in archive order: one forward decoder reads every regular
+	 * payload, and each destination directory is resolved once, before its first member. */
+	VFSResult<void> extractArchive( const VFSFileInfo& rootInfo );
 
 	void advanceFiles( const VFSFileInfo& info, bool addBytes = true );
 
@@ -74,7 +93,7 @@ class TransferEngine {
 									   bool directory );
 
 	VFSResult<void> copyFile( const VFSFileInfo& info, const URI& source, const URI& destination,
-							  bool overwrite );
+							  bool overwrite, const detail::ArchiveExtraction* extraction );
 
 	VirtualFileSystem& mVfs;
 	std::shared_ptr<detail::TransferState> mState;
@@ -85,6 +104,7 @@ class TransferEngine {
 	CancellationToken mToken;
 	VFSProvider* mSrcProvider{ nullptr };
 	VFSProvider* mDstProvider{ nullptr };
+	ArchiveProvider* mArchiveSource{ nullptr };
 	TransferResult mResult;
 	bool mMove;
 	/** Source and destination canonical paths belong to the same provider namespace. */

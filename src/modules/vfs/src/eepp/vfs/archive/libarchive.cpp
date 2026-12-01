@@ -1,5 +1,6 @@
 #include "libarchive.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <eepp/system/sys.hpp>
 #include <limits>
@@ -11,6 +12,7 @@ constexpr std::array<const char*, 11> Formats = { "tar",	 "cpio", "ar",	"7zip", 
 												  "iso9660", "cab",	 "lha", "xar",	"zip" };
 constexpr std::array<const char*, 11> Filters = { "none", "gzip", "bzip2",	  "xz",	 "lzma", "lzip",
 												  "zstd", "lz4",  "compress", "rpm", "uu" };
+std::atomic<Uint64> DecodersOpened{ 0 };
 } // namespace
 
 VFSResult<std::shared_ptr<LibArchive>> LibArchive::load( const std::string& path, const URI& uri ) {
@@ -159,6 +161,7 @@ VFSResult<void> LibArchiveReader::open( CancellationToken token ) {
 	if ( !mFile.isOpen() )
 		return Err( VFSError( VFSErrorCode::IO, mUri, "Could not open archive backing file" ) );
 	mReader = mLibrary->readNew();
+	DecodersOpened.fetch_add( 1, std::memory_order_relaxed );
 	auto configured = mLibrary->configure( mReader, mUri );
 	if ( !configured )
 		return configured;
@@ -166,6 +169,10 @@ VFSResult<void> LibArchiveReader::open( CancellationToken token ) {
 		 mLibrary->readOpen( mReader, this, nullptr, &readCallback, &skipCallback, nullptr ) != 0 )
 		return Err( error() );
 	return Ok();
+}
+
+Uint64 LibArchiveReader::decodersOpened() {
+	return DecodersOpened.load( std::memory_order_relaxed );
 }
 
 VFSResult<bool> LibArchiveReader::next( CancellationToken token ) {
