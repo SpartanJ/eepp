@@ -930,6 +930,7 @@ file in the directory tree.</string>
 	<string name="extension">扩展名</string>
 	<string name="registered">已注册</string>
 	<string name="install_desktop_entry">安装应用程序启动器</string>
+	<string name="install_shell_context_menu">将“Open with ecode”添加到资源管理器的右键菜单</string>
 	<string name="system_file_associations">系统文件关联</string>
 	<string name="system_file_associations_desc">让 ecode 可用于所选文件扩展名。操作系统可能仍会要求确认默认应用程序。</string>
 	<string name="file_associations_updated">文件关联已更新。</string>

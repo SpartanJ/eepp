@@ -370,7 +370,9 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 							( error.empty() ? String{} : "\n" + String::fromUtf8( error ) ) );
 					}
 				} );
-			} );
+			},
+			mApp->i18n( "install_shell_context_menu",
+						"Add \"Open with ecode\" to Explorer context menu" ) );
 	}
 
 	addCategory( panel, "editor.appearance", mApp->i18n( "editor", "Editor" ),

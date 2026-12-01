@@ -159,20 +159,20 @@ struct FileAssociationsViewState {
 	MainThreadLifetime<FileAssociationsViewState> lifetime;
 	FileAssociationsSettings::Completion completion;
 	UIWidget* layout{ nullptr };
-	UICheckBox* desktopEntry{ nullptr };
+	UICheckBox* platformIntegration{ nullptr };
 	UIFileAssociationsTableView* table{ nullptr };
 	UIPushButton* selectAll{ nullptr };
 	UIPushButton* clear{ nullptr };
 	UIPushButton* apply{ nullptr };
 	bool applying{ false };
-	bool desktopEntryInstalled{ false };
+	bool platformIntegrationInstalled{ false };
 
 	explicit FileAssociationsViewState( UISettingsPanel* panel ) :
 		lifetime( this, panel->getUISceneNode() ) {}
 
 	void setControlsEnabled( bool enabled ) {
-		if ( desktopEntry )
-			desktopEntry->setEnabled( enabled );
+		if ( platformIntegration )
+			platformIntegration->setEnabled( enabled );
 		if ( table )
 			table->setEnabled( enabled );
 		if ( selectAll )
@@ -185,7 +185,7 @@ struct FileAssociationsViewState {
 
 	void clearControls() {
 		layout = nullptr;
-		desktopEntry = nullptr;
+		platformIntegration = nullptr;
 		table = nullptr;
 		selectAll = nullptr;
 		clear = nullptr;
@@ -269,6 +269,15 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 									  std::vector<std::string> extensions,
 									  std::shared_ptr<ThreadPool> threadPool, Translate translate,
 									  Completion completion ) {
+	addTo( panel, std::move( descriptor ), std::move( application ), std::move( extensions ),
+		   std::move( threadPool ), std::move( translate ), std::move( completion ), {} );
+}
+
+void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor descriptor,
+									  FileAssociationApplication application,
+									  std::vector<std::string> extensions,
+									  std::shared_ptr<ThreadPool> threadPool, Translate translate,
+									  Completion completion, String shellContextMenuText ) {
 	if ( !translate )
 		translate = []( const std::string&, const String& fallback ) { return fallback; };
 	std::sort( extensions.begin(), extensions.end() );
@@ -283,13 +292,19 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 			translate( "extension", "Extension" ) );
 	}
 	panel->on( Event::OnClose, [viewState]( const Event* ) { viewState->lifetime.invalidate(); } );
-	viewState->desktopEntryInstalled = association.isDesktopEntryInstalled();
+	const bool shellContextMenu =
+		!shellContextMenuText.empty() && FileAssociation::supportsShellContextMenu();
+	viewState->platformIntegrationInstalled = shellContextMenu
+												  ? association.isShellContextMenuInstalled()
+												  : association.isDesktopEntryInstalled();
 	panel->addCustomWidget(
-		std::move( descriptor ), [application = std::move( application ), viewState, threadPool,
-								  translate = std::move( translate )]( UIWidget* parent ) {
+		std::move( descriptor ),
+		[application = std::move( application ), viewState, threadPool,
+		 translate = std::move( translate ), shellContextMenu,
+		 shellContextMenuText = std::move( shellContextMenuText )]( UIWidget* parent ) {
 			static constexpr const char* layoutSource = R"xml(
 <vbox id="file_associations_container" lw="mp" lh="wc">
-	<CheckBox id="install_desktop_entry" lw="wc" lh="wc" margin-bottom="6dp" />
+	<CheckBox id="platform_integration" lw="wc" lh="wc" margin-bottom="6dp" />
 	<vbox id="file_associations_table_container" lw="mp" lh="320dp" />
 	<hbox lw="mp" lh="wc" margin-top="8dp" gravity="right">
 		<PushButton id="select_all_associations" lw="wc" lh="wc" margin-right="4dp" />
@@ -299,17 +314,22 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 </vbox>
 )xml";
 			auto* layout = parent->getUISceneNode()->loadLayoutFromString( layoutSource, parent );
-			auto* desktopEntry = layout->find<UICheckBox>( "install_desktop_entry" );
+			auto* platformIntegration = layout->find<UICheckBox>( "platform_integration" );
 			viewState->layout = layout;
-			viewState->desktopEntry = desktopEntry;
+			viewState->platformIntegration = platformIntegration;
 			layout->on( Event::OnClose, [viewState, layout]( const Event* ) {
 				if ( viewState->layout == layout )
 					viewState->clearControls();
 			} );
-			desktopEntry->setText(
-				translate( "install_desktop_entry", "Install application launcher" ) );
-			desktopEntry->setChecked( viewState->desktopEntryInstalled );
-			desktopEntry->setVisible( FileAssociation::supportsDesktopEntries() );
+			if ( shellContextMenu ) {
+				platformIntegration->setText( shellContextMenuText );
+			} else if ( FileAssociation::supportsDesktopEntries() ) {
+				platformIntegration->setText(
+					translate( "install_desktop_entry", "Install application launcher" ) );
+			}
+			platformIntegration->setChecked( viewState->platformIntegrationInstalled );
+			platformIntegration->setVisible( shellContextMenu ||
+											 FileAssociation::supportsDesktopEntries() );
 
 			if ( viewState->model ) {
 				auto* table = UIFileAssociationsTableView::New();
@@ -343,7 +363,8 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 			auto* apply = layout->find<UIPushButton>( "apply_associations" );
 			viewState->apply = apply;
 			apply->setText( translate( "apply", "Apply" ) );
-			apply->onClick( [application, viewState, threadPool]( const MouseEvent* ) {
+			apply->onClick( [application, viewState, threadPool,
+							 shellContextMenu]( const MouseEvent* ) {
 				if ( viewState->applying )
 					return;
 				viewState->applying = true;
@@ -353,28 +374,36 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 												: std::vector<std::string>{};
 				auto supported =
 					hasAssociations ? viewState->model->extensions() : std::vector<std::string>{};
-				const bool installDesktopEntry =
-					( viewState->desktopEntry && viewState->desktopEntry->isChecked() ) ||
-					( FileAssociation::supportsDesktopEntries() && !selected.empty() );
+				const bool integrationChecked = viewState->platformIntegration->isChecked();
+				const bool installDesktopEntry = FileAssociation::supportsDesktopEntries() &&
+												 ( integrationChecked || !selected.empty() );
 				auto lifetime = viewState->lifetime.weakHandle();
 				threadPool->run( [application, selected = std::move( selected ),
 								  supported = std::move( supported ), installDesktopEntry,
-								  hasAssociations, lifetime]() mutable {
+								  hasAssociations, shellContextMenu, integrationChecked,
+								  lifetime]() mutable {
 					FileAssociation fileAssociation( std::move( application ) );
-					const bool success =
-						hasAssociations
-							? fileAssociation.setRegisteredExtensions( selected, supported,
-																	   installDesktopEntry )
-							: fileAssociation.setDesktopEntryInstalled( installDesktopEntry );
+					bool success = true;
+					if ( hasAssociations ) {
+						success = fileAssociation.setRegisteredExtensions( selected, supported,
+																		   installDesktopEntry );
+					} else if ( !shellContextMenu ) {
+						success = fileAssociation.setDesktopEntryInstalled( installDesktopEntry );
+					}
+					if ( success && shellContextMenu )
+						success =
+							fileAssociation.setShellContextMenuInstalled( integrationChecked );
 					auto error = fileAssociation.getLastError();
-					lifetime.run( [success, installDesktopEntry,
+					const bool integrationInstalled =
+						shellContextMenu ? integrationChecked : installDesktopEntry;
+					lifetime.run( [success, integrationInstalled,
 								   error = std::move( error )]( FileAssociationsViewState* state ) {
 						state->applying = false;
 						state->setControlsEnabled( true );
 						if ( success ) {
-							state->desktopEntryInstalled = installDesktopEntry;
-							if ( state->desktopEntry )
-								state->desktopEntry->setChecked( installDesktopEntry );
+							state->platformIntegrationInstalled = integrationInstalled;
+							if ( state->platformIntegration )
+								state->platformIntegration->setChecked( integrationInstalled );
 						}
 						if ( state->completion )
 							state->completion( success, error );

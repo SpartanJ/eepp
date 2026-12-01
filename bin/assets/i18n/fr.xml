@@ -1144,6 +1144,7 @@ Redémarrer ecode pour voir les changements.</string>
 	<string name="extension">Extension</string>
 	<string name="registered">Associé</string>
 	<string name="install_desktop_entry">Installer le lanceur d’application</string>
+	<string name="install_shell_context_menu">Ajouter « Open with ecode » au menu contextuel de l’Explorateur</string>
 	<string name="system_file_associations">Associations de fichiers système</string>
 	<string name="system_file_associations_desc">Rendre ecode disponible pour les extensions sélectionnées. Le système d’exploitation peut encore demander de confirmer l’application par défaut.</string>
 	<string name="file_associations_updated">Associations de fichiers mises à jour.</string>

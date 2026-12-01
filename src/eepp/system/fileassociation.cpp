@@ -531,8 +531,7 @@ static bool setRegistryString( HKEY root, const std::wstring& key, const wchar_t
 	auto status = RegCreateKeyExW( root, key.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr,
 								   &handle, nullptr );
 	if ( status != ERROR_SUCCESS ) {
-		error = "Could not create a file-association registry key (error " +
-				std::to_string( status ) + ").";
+		error = "Could not create a registry key (error " + std::to_string( status ) + ").";
 		return false;
 	}
 	status = RegSetValueExW( handle, valueName, 0, REG_SZ,
@@ -540,8 +539,7 @@ static bool setRegistryString( HKEY root, const std::wstring& key, const wchar_t
 							 static_cast<DWORD>( ( value.size() + 1 ) * sizeof( wchar_t ) ) );
 	RegCloseKey( handle );
 	if ( status != ERROR_SUCCESS ) {
-		error = "Could not write a file-association registry value (error " +
-				std::to_string( status ) + ").";
+		error = "Could not write a registry value (error " + std::to_string( status ) + ").";
 		return false;
 	}
 	return true;
@@ -558,6 +556,16 @@ static bool registryValueExists( const std::wstring& key, const std::wstring& va
 	return status == ERROR_SUCCESS;
 }
 
+static bool registryCommandEquals( const std::wstring& key, const std::wstring& expected ) {
+	// Include space for a missing terminator, which RegGetValueW adds on read.
+	std::wstring value( expected.size() + 1, L'\0' );
+	DWORD size = static_cast<DWORD>( value.size() * sizeof( wchar_t ) );
+	return RegGetValueW( HKEY_CURRENT_USER, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr,
+						 value.data(), &size ) == ERROR_SUCCESS &&
+		   size == value.size() * sizeof( wchar_t ) && value.back() == L'\0' &&
+		   value.compare( 0, expected.size(), expected ) == 0;
+}
+
 static bool deleteRegistryValue( const std::wstring& key, const std::wstring& valueName,
 								 std::string& error ) {
 	HKEY handle = nullptr;
@@ -567,12 +575,41 @@ static bool deleteRegistryValue( const std::wstring& key, const std::wstring& va
 	const auto status = RegDeleteValueW( handle, valueName.c_str() );
 	RegCloseKey( handle );
 	if ( status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND ) {
-		error = "Could not remove a file-association registry value (error " +
-				std::to_string( status ) + ").";
+		error = "Could not remove a registry value (error " + std::to_string( status ) + ").";
 		return false;
 	}
 	return true;
 }
+
+static bool deleteRegistryTree( const std::wstring& key, std::string& error ) {
+	const auto status = RegDeleteTreeW( HKEY_CURRENT_USER, key.c_str() );
+	if ( status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND ||
+		 status == ERROR_PATH_NOT_FOUND )
+		return true;
+	error = "Could not remove a registry key (error " + std::to_string( status ) + ").";
+	return false;
+}
+
+struct ShellContextMenuVerb {
+	const wchar_t* keyPrefix;
+	const wchar_t* argument;
+	bool multiSelect;
+
+	static bool validId( const std::string& id ) {
+		return !id.empty() && id.find_first_of( "\\/" ) == std::string::npos &&
+			   id.find( '\0' ) == std::string::npos;
+	}
+
+	std::wstring command( const std::wstring& executable ) const {
+		return L"\"" + executable + L"\" " + argument;
+	}
+};
+
+static constexpr ShellContextMenuVerb shellContextMenuVerbs[] = {
+	{ L"Software\\Classes\\*\\shell\\", L"\"%1\"", true },
+	{ L"Software\\Classes\\Directory\\shell\\", L"\"%V\"", true },
+	{ L"Software\\Classes\\Directory\\Background\\shell\\", L"\"%V\"", false },
+};
 
 #elif EE_PLATFORM == EE_PLATFORM_MACOS
 
@@ -633,6 +670,10 @@ bool FileAssociation::supportsDesktopEntries() {
 #else
 	return false;
 #endif
+}
+
+bool FileAssociation::supportsShellContextMenu() {
+	return EE_PLATFORM == EE_PLATFORM_WIN;
 }
 
 bool FileAssociation::supportsMimeTypes() {
@@ -989,6 +1030,69 @@ bool FileAssociation::setDesktopEntryInstalled( bool installed ) {
 #else
 	(void)installed;
 	mLastError = "Desktop entry installation is not supported on this platform.";
+	return false;
+#endif
+}
+
+bool FileAssociation::isShellContextMenuInstalled() const {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	if ( !ShellContextMenuVerb::validId( mApplication.id ) || mApplication.executablePath.empty() )
+		return false;
+	const auto id = toWide( mApplication.id );
+	const auto executable = toWide( mApplication.executablePath );
+	for ( const auto& verb : shellContextMenuVerbs ) {
+		if ( !registryCommandEquals( verb.keyPrefix + id + L"\\command",
+									 verb.command( executable ) ) )
+			return false;
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool FileAssociation::setShellContextMenuInstalled( bool installed ) {
+	mLastError.clear();
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	if ( !ShellContextMenuVerb::validId( mApplication.id ) ) {
+		mLastError = "A valid application id is required to update the shell context menu.";
+		return false;
+	}
+	if ( installed && mApplication.executablePath.empty() ) {
+		mLastError = "An executable path is required to install a shell command.";
+		return false;
+	}
+	const auto id = toWide( mApplication.id );
+	bool success = true;
+	if ( installed ) {
+		const auto executable = toWide( mApplication.executablePath );
+		const auto label = toWide( "Open with " + mApplication.name );
+		const auto icon = toWide( mApplication.iconPath );
+		for ( const auto& verb : shellContextMenuVerbs ) {
+			const auto key = verb.keyPrefix + id;
+			if ( !setRegistryString( HKEY_CURRENT_USER, key, nullptr, label, mLastError ) ||
+				 ( !icon.empty() &&
+				   !setRegistryString( HKEY_CURRENT_USER, key, L"Icon", icon, mLastError ) ) ||
+				 ( verb.multiSelect &&
+				   !setRegistryString( HKEY_CURRENT_USER, key, L"MultiSelectModel", L"Player",
+									   mLastError ) ) ||
+				 !setRegistryString( HKEY_CURRENT_USER, key + L"\\command", nullptr,
+									 verb.command( executable ), mLastError ) ) {
+				success = false;
+				break;
+			}
+		}
+	} else {
+		for ( const auto& verb : shellContextMenuVerbs ) {
+			if ( !deleteRegistryTree( verb.keyPrefix + id, mLastError ) )
+				success = false;
+		}
+	}
+	SHChangeNotify( SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr );
+	return success;
+#else
+	(void)installed;
+	mLastError = "Shell context-menu integration is not supported on this platform.";
 	return false;
 #endif
 }

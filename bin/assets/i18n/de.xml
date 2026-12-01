@@ -1161,6 +1161,7 @@ Für sichtbare Änderung ecode neu starten.</string>
 	<string name="extension">Erweiterung</string>
 	<string name="registered">Registriert</string>
 	<string name="install_desktop_entry">Anwendungsstarter installieren</string>
+	<string name="install_shell_context_menu">„Open with ecode“ zum Explorer-Kontextmenü hinzufügen</string>
 	<string name="system_file_associations">System-Dateizuordnungen</string>
 	<string name="system_file_associations_desc">Ecode für die ausgewählten Dateierweiterungen verfügbar machen. Das Betriebssystem kann weiterhin eine Bestätigung der Standardanwendung verlangen.</string>
 	<string name="file_associations_updated">Dateizuordnungen aktualisiert.</string>

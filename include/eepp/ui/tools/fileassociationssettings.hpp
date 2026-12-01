@@ -29,6 +29,14 @@ class EE_API FileAssociationsSettings {
 					   std::shared_ptr<System::ThreadPool> threadPool, Translate translate = {},
 					   Completion completion = {} );
 
+	/** On Windows, a nonempty @p shellContextMenuText enables the shell context-menu checkbox
+	 * and supplies its label. */
+	static void addTo( UISettingsPanel* panel, SettingDescriptor descriptor,
+					   System::FileAssociationApplication application,
+					   std::vector<std::string> extensions,
+					   std::shared_ptr<System::ThreadPool> threadPool, Translate translate,
+					   Completion completion, String shellContextMenuText );
+
 	/** Adds one checkbox that enables/disables the supplied exact MIME types together.
 	 * Checking it registers the types in the background; unchecking removes the associations.
 	 * Launcher visibility is preserved in both cases. Completion runs on the UI

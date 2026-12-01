@@ -1146,6 +1146,7 @@ Restart ecode to see the changes.</string>
 	<string name="extension">Extension</string>
 	<string name="registered">Registered</string>
 	<string name="install_desktop_entry">Install application launcher</string>
+	<string name="install_shell_context_menu">Add "Open with ecode" to Explorer context menu</string>
 	<string name="system_file_associations">System File Associations</string>
 	<string name="system_file_associations_desc">Make ecode available for the selected file extensions. The operating system may still ask you to confirm the default application.</string>
 	<string name="file_associations_updated">File associations updated.</string>

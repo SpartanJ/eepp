@@ -41,6 +41,9 @@ class EE_API FileAssociation {
 	/** XDG platforms can additionally expose the generated desktop entry in application menus. */
 	static bool supportsDesktopEntries();
 
+	/** Windows supports classic Explorer context-menu commands. */
+	static bool supportsShellContextMenu();
+
 	/** Direct MIME registrations, including inode/directory, are supported on XDG platforms. */
 	static bool supportsMimeTypes();
 
@@ -93,6 +96,14 @@ class EE_API FileAssociation {
 	bool isDesktopEntryInstalled() const;
 
 	bool setDesktopEntryInstalled( bool installed );
+
+	/** Returns whether the per-user shell commands for files, directories and directory backgrounds
+	 * all point to the configured executable. */
+	bool isShellContextMenuInstalled() const;
+
+	/** Sets up or removes the per-user shell commands independently of file type registration.
+	 * The application id must be a unique registry key name. Call off the UI thread. */
+	bool setShellContextMenuInstalled( bool installed );
 
 	const std::string& getLastError() const { return mLastError; }
 
