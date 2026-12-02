@@ -853,9 +853,6 @@ UITab* UITabWidget::add( const String& text, UINode* nodeOwned, DrawablePtr icon
 
 UITabWidget* UITabWidget::add( UITab* tab ) {
 	tab->setParent( mTabBar );
-	if ( tab->getOwnedWidget() && tab->getOwnedWidget()->isWidget() )
-		tab->getOwnedWidget()->asType<UIWidget>()->setLayoutSizePolicy( SizePolicy::Fixed,
-																		SizePolicy::Fixed );
 	refreshOwnedWidget( tab );
 
 	mTabs.push_back( tab );
@@ -1262,6 +1259,11 @@ void UITabWidget::refreshOwnedWidget( UITab* tab ) {
 		tab->getOwnedWidget()->setParent( mNodeContainer );
 		tab->getOwnedWidget()->setVisible( tab == mTabSelected );
 		tab->getOwnedWidget()->setEnabled( tab == mTabSelected );
+		// Pages fill the container. A tab can get its page after it was added (the owns
+		// property), so the policy is fixed here rather than only when adding the tab.
+		if ( tab->getOwnedWidget()->isWidget() )
+			tab->getOwnedWidget()->asType<UIWidget>()->setLayoutSizePolicy( SizePolicy::Fixed,
+																			SizePolicy::Fixed );
 		tab->getOwnedWidget()->setSize( mNodeContainer->getSize() );
 
 		if ( tab->getOwnedWidget()->isWidget() ) {

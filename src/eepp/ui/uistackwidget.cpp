@@ -35,6 +35,8 @@ void UIStackWidget::setActiveWidget( UIWidget* widget ) {
 		mActiveWidget = widget;
 
 		if ( mActiveWidget ) {
+			// Pages fill the stack; a wrap_content page would otherwise shrink back.
+			mActiveWidget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 			mActiveWidget->setPixelsSize( mSize );
 
 			if ( activeWidgetHadFocus )
@@ -65,6 +67,7 @@ void UIStackWidget::onChildCountChange( Node* child, const bool& removed ) {
 		UIWidget* widget = child->asType<UIWidget>();
 
 		if ( !removed ) {
+			widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 			if ( nullptr == mActiveWidget ) {
 				setActiveWidget( widget );
 			} else {
