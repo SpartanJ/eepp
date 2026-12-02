@@ -149,7 +149,7 @@ std::vector<GalleryPage> viewPages() {
 			  auto& cosine = chart->addLineSeries( "Cosine x2" );
 			  cosine.setColor( Color( 255, 177, 77 ) );
 			  cosine.setWidth( 2.f );
-			  cosine.setPoints( wave( M_PI / 2, 2 ) );
+			  cosine.setPoints( wave( EE_PI / 2, 2 ) );
 		  } },
 	};
 }

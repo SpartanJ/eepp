@@ -956,7 +956,7 @@ void StyleSheetSpecification::registerDefaultProperties() {
 }
 
 void StyleSheetSpecification::validateBuiltinRegistrations() {
-#if EE_DEBUG
+#ifdef EE_DEBUG
 	// Ensure every built-in slot is populated and every dense ID round-trips
 	// through its canonical name. A newly added enum member or registration that
 	// leaves a gap or duplicates a slot would otherwise silently shift custom
