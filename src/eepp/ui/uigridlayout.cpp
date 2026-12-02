@@ -4,6 +4,14 @@
 
 namespace EE { namespace UI {
 
+// A weight of 1/n fits n cells, so the n - 1 margins between them come out of the space first.
+static Float weightedCellLength( Float available, Float weight, Float margin ) {
+	if ( weight <= 0 )
+		return 0;
+	const Float cells = eemax( 1.f, eefloor( 1.f / weight + 0.0001f ) );
+	return eemax( 0.f, available - ( cells - 1 ) * margin ) * weight;
+}
+
 UIGridLayout* UIGridLayout::New() {
 	return eeNew( UIGridLayout, () );
 }
@@ -176,8 +184,9 @@ void UIGridLayout::updateLayout() {
 			usedLastRow = true;
 
 			if ( widget->getLayoutWeight() != 0.f )
-				targetSize.x = widget->getLayoutWeight() *
-							   ( getSize().getWidth() - mPadding.Left - mPadding.Right );
+				targetSize.x =
+					weightedCellLength( getSize().getWidth() - mPadding.Left - mPadding.Right,
+										widget->getLayoutWeight(), mBoxMargin.x );
 
 			widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 			if ( targetSize >= Sizef::Zero )
@@ -240,18 +249,18 @@ void UIGridLayout::onParentSizeChange( const Vector2f& size ) {
 }
 
 Sizef UIGridLayout::getTargetElementSize() const {
+	const Float width =
+		( getLayoutWidthPolicy() == SizePolicy::WrapContent ? getParent()->getSize().getWidth()
+															: getSize().getWidth() ) -
+		mPadding.Left - mPadding.Right;
+	const Float height =
+		( getLayoutHeightPolicy() == SizePolicy::WrapContent ? getParent()->getSize().getHeight()
+															 : getSize().getHeight() ) -
+		mPadding.Top - mPadding.Bottom;
 	return Sizef( mColumnMode == Size ? mColumnWidth
-									  : ( ( getLayoutHeightPolicy() == SizePolicy::WrapContent
-												? getParent()->getSize().getWidth()
-												: getSize().getWidth() ) -
-										  mPadding.Left - mPadding.Right ) *
-											mColumnWeight,
+									  : weightedCellLength( width, mColumnWeight, mBoxMargin.x ),
 				  mRowMode == Size ? mRowHeight
-								   : ( ( getLayoutHeightPolicy() == SizePolicy::WrapContent
-											 ? getParent()->getSize().getHeight()
-											 : getSize().getHeight() ) -
-									   mPadding.Top - mPadding.Bottom ) *
-										 mRowWeight );
+								   : weightedCellLength( height, mRowWeight, mBoxMargin.y ) );
 }
 
 std::string UIGridLayout::getPropertyString( const PropertyDefinition* propertyDef,
