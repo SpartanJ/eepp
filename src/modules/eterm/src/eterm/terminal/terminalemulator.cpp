@@ -5479,9 +5479,11 @@ void TerminalEmulator::draw() {
 		/* adjust cursor position */
 		LIMIT( mTerm.ocx, 0, mTerm.col - 1 );
 		LIMIT( mTerm.ocy, 0, mTerm.row - 1 );
-		if ( mTerm.line[mTerm.ocy][mTerm.ocx].mode & ATTR_WDUMMY )
+		// A wide glyph's dummy half is drawn from its leading cell, unless the leading half was
+		// deleted and the dummy is left in the first column.
+		if ( mTerm.ocx > 0 && ( mTerm.line[mTerm.ocy][mTerm.ocx].mode & ATTR_WDUMMY ) )
 			mTerm.ocx--;
-		if ( mTerm.line[mTerm.c.y][cx].mode & ATTR_WDUMMY )
+		if ( cx > 0 && ( mTerm.line[mTerm.c.y][cx].mode & ATTR_WDUMMY ) )
 			cx--;
 
 		drawregion( *dpy, 0, 0, mTerm.col, mTerm.row );
