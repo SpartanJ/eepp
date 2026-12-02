@@ -34,6 +34,15 @@ UIImage::UIImage() : UIImage( "image" ) {}
 
 void UIImage::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	UIWidget::onPixelDensityChange( oldDensity, newDensity );
+	if ( mNamedIcon ) {
+		// An owner-sized icon is recreated by its owner.
+		if ( !mNamedIcon->sizedByOwner ) {
+			mNamedIcon->sizeDp = 0;
+			updateIconDrawable();
+			calcDestSize();
+		}
+		return;
+	}
 	if ( auto drawable = UIIcon::recreateDrawableForDensity( mDrawable, newDensity ) ) {
 		if ( mSizeFromDrawable ) {
 			const auto size = drawable->getPixelsSize().asInt().asFloat();
@@ -60,6 +69,8 @@ bool UIImage::isType( const Uint32& type ) const {
 }
 
 UIImage* UIImage::setDrawable( DrawablePtr drawable ) {
+	if ( !mUpdatingIcon )
+		mNamedIcon.reset();
 	if ( drawable == mDrawable )
 		return this;
 	// The raster helper belongs to one source; the src handler sets it again.
@@ -342,9 +353,59 @@ void UIImage::loadRemoteDrawable( const Network::URI& uri ) {
 
 void UIImage::onSizeChange() {
 	mSizeFromDrawable = false;
+	updateIconDrawable();
 	onAutoSize();
 	calcDestSize();
 	UIWidget::onSizeChange();
+}
+
+void UIImage::onPaddingChange() {
+	updateIconDrawable();
+	UIWidget::onPaddingChange();
+}
+
+void UIImage::updateIconDrawable() {
+	// Until the layout gives the image a height, use a common icon size.
+	static constexpr Float FallbackIconSizeDp = 16;
+	if ( !mNamedIcon || mNamedIcon->sizedByOwner || mUpdatingIcon )
+		return;
+	UIIcon* icon = getUISceneNode()->findIcon( mNamedIcon->name );
+	if ( nullptr == icon )
+		return;
+	Float sizeDp = getSize().getHeight() - mPadding.Top - mPadding.Bottom;
+	if ( sizeDp <= 0 )
+		sizeDp = FallbackIconSizeDp;
+	if ( sizeDp == mNamedIcon->sizeDp )
+		return;
+	DrawablePtr drawable = icon->createDrawableDp( sizeDp, getUISceneNode()->getPixelDensity() );
+	if ( !drawable )
+		return;
+	mNamedIcon->sizeDp = sizeDp;
+	mUpdatingIcon = true;
+	setDrawable( std::move( drawable ) );
+	mUpdatingIcon = false;
+}
+
+bool UIImage::setIcon( const std::string& iconName ) {
+	if ( nullptr == getUISceneNode()->findIcon( iconName ) )
+		return false;
+	setDrawable( DrawablePtr{} );
+	mNamedIcon = std::make_unique<NamedIcon>( NamedIcon{ iconName, 0, false } );
+	updateIconDrawable();
+	return true;
+}
+
+void UIImage::setIconSource( const std::string& iconName, Float sizeDp ) {
+	mNamedIcon = std::make_unique<NamedIcon>( NamedIcon{ iconName, sizeDp, true } );
+}
+
+const std::string& UIImage::getIconName() const {
+	static const std::string empty;
+	return mNamedIcon ? mNamedIcon->name : empty;
+}
+
+Float UIImage::getIconSizeDp() const {
+	return mNamedIcon ? mNamedIcon->sizeDp : 0;
 }
 
 void UIImage::onSizePolicyChange() {
@@ -392,8 +453,7 @@ std::string UIImage::getPropertyString( const PropertyDefinition* propertyDef,
 			// TODO: Implement src.
 			return "";
 		case PropertyId::Icon:
-			// TODO: Implement icon.
-			return "";
+			return getIconName();
 		case PropertyId::ScaleType:
 			return getScaleType() == UIScaleType::FitInside
 					   ? "fit-inside"
@@ -413,7 +473,7 @@ void UIImage::scheduledUpdate( const Time& time ) {
 std::vector<PropertyId> UIImage::getPropertiesImplemented() const {
 	auto props = UIWidget::getPropertiesImplemented();
 	auto local = { PropertyId::ScaleType, PropertyId::Tint, PropertyId::TextAlign,
-				   PropertyId::Gravity };
+				   PropertyId::Gravity, PropertyId::Icon };
 	props.insert( props.end(), local.begin(), local.end() );
 	return props;
 }
@@ -465,14 +525,11 @@ bool UIImage::applyProperty( const StyleSheetProperty& attribute ) {
 		}
 		case PropertyId::Icon: {
 			const std::string& val = attribute.getValue();
-			UIIcon* iconF = getUISceneNode()->findIcon( val );
-			if ( iconF ) {
-				setDrawable(
-					iconF->createDrawable( mSize.getHeight() - mPaddingPx.Top - mPadding.Bottom ) );
-			} else if ( DrawablePtr icon = StyleSheetSpecification::instance()
-											   ->getDrawableImageParser()
-											   .createDrawable( val, getPixelsSize(), this ) ) {
-				setDrawable( std::move( icon ) );
+			if ( !setIcon( val ) ) {
+				if ( DrawablePtr icon = StyleSheetSpecification::instance()
+											->getDrawableImageParser()
+											.createDrawable( val, getPixelsSize(), this ) )
+					setDrawable( std::move( icon ) );
 			}
 			break;
 		}

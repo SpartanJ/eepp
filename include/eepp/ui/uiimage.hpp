@@ -54,6 +54,22 @@ class EE_API UIImage : public UIWidget {
 
 	UIImage* setScaleType( const UIScaleType& scaleType );
 
+	/** Shows the named icon, rasterized at the content height and recreated when it changes.
+	 *  @return false if no icon has that name; the image is left unchanged. */
+	bool setIcon( const std::string& iconName );
+
+	/** Records that the drawable was set by the image's owner from the named icon at sizeDp.
+	 *  The image keeps that size; the owner recreates the drawable when the size or the pixel
+	 *  density changes. A sizeDp of 0 means the owner has not rasterized it yet. */
+	void setIconSource( const std::string& iconName, Float sizeDp );
+
+	/** @return The name of the icon shown, or an empty string if the drawable is not a named
+	 *  icon. */
+	const std::string& getIconName() const;
+
+	/** @return The size, in dp, the named icon was rasterized at; 0 if none. */
+	Float getIconSizeDp() const;
+
   protected:
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
@@ -68,12 +84,25 @@ class EE_API UIImage : public UIWidget {
 	Uint32 mSpriteChangeCb{ 0 };
 	bool mDeferLoad{ false };
 	bool mSizeFromDrawable{ false };
+	bool mUpdatingIcon{ false };
+	struct NamedIcon {
+		std::string name;
+		// Size the current drawable was rasterized at; 0 before the first rasterization.
+		Float sizeDp{ 0 };
+		// Sized by the image's owner (see setIconSource()) instead of the content height.
+		bool sizedByOwner{ false };
+	};
+	// Set only while the drawable is a named icon, which is recreated whenever its size or the
+	// pixel density changes. Allocated on demand to keep plain images small.
+	std::unique_ptr<NamedIcon> mNamedIcon;
 
 	UIImage();
 
 	explicit UIImage( const std::string& tag );
 
 	virtual void onSizeChange();
+
+	virtual void onPaddingChange();
 
 	virtual void onSizePolicyChange();
 
@@ -90,6 +119,8 @@ class EE_API UIImage : public UIWidget {
 	void onDrawableResourceChange();
 
 	void loadRemoteDrawable( const Network::URI& uri );
+
+	void updateIconDrawable();
 };
 
 }} // namespace EE::UI

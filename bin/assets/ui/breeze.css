@@ -669,6 +669,8 @@ TabWidget::TabBar {
 
 Tab {
 	background-color: var(--tab-back);
+	/* Icons set by name match the text, as ecode sizes its tab icons. */
+	icon-size: 1em;
 	padding-left: 0dp;
 	padding-right: 0dp;
 	border-width: 0dp;

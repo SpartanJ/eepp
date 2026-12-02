@@ -9,7 +9,7 @@
 
 namespace EE { namespace UI {
 
-enum class InnerWidgetOrientation {
+enum class InnerWidgetOrientation : Uint8 {
 	WidgetIconTextBox,
 	WidgetTextBoxIcon,
 	IconTextBoxWidget,
@@ -95,6 +95,9 @@ class EE_API UIPushButton : public UIWidget {
 	UIImage* mIcon;
 	UITextView* mTextBox;
 	Sizei mIconMinSize;
+	// From the icon-size property; 0 sizes a named icon to the content height. The icon's name
+	// and current size are kept by mIcon (UIImage::setIconSource()).
+	Float mFixedIconSizeDp{ 0 };
 	InnerWidgetOrientation mInnerWidgetOrientation{ InnerWidgetOrientation::IconTextBoxWidget };
 	bool mTextAsFallback{ false };
 	bool mDontAutoHideEmptyTextBox{ false };
@@ -147,6 +150,8 @@ class EE_API UIPushButton : public UIWidget {
 	virtual void onDirectionChanged();
 
 	bool mustBeVisible() const;
+
+	void updateIconFromName( bool force = false );
 };
 
 }} // namespace EE::UI

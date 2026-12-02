@@ -394,6 +394,8 @@ void UIPushButton::onDirectionChanged() {
 }
 
 void UIPushButton::onSizeChange() {
+	updateIconFromName();
+
 	onAutoSize();
 
 	updateLayout();
@@ -403,7 +405,9 @@ void UIPushButton::onSizeChange() {
 
 void UIPushButton::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	UIWidget::onPixelDensityChange( oldDensity, newDensity );
-	if ( mIcon ) {
+	if ( mIcon && !mIcon->getIconName().empty() ) {
+		updateIconFromName( true );
+	} else if ( mIcon ) {
 		if ( auto icon = UIIcon::recreateDrawableForDensity( mIcon->getDrawable(), newDensity ) )
 			setIcon( std::move( icon ) );
 	}
@@ -434,6 +438,29 @@ void UIPushButton::updateTextBox() {
 		onAutoSize();
 		updateLayout();
 	}
+}
+
+void UIPushButton::updateIconFromName( bool force ) {
+	// Until the layout gives the button a height, use the smallest common icon size.
+	static constexpr Float MinIconSizeDp = 16;
+	if ( nullptr == mIcon || mIcon->getIconName().empty() )
+		return;
+	const Float sizeDp =
+		mFixedIconSizeDp > 0
+			? mFixedIconSizeDp
+			: eemax( getSize().getHeight() - mPadding.Top - mPadding.Bottom, MinIconSizeDp );
+	if ( !force && sizeDp == mIcon->getIconSizeDp() )
+		return;
+	// Copied: replacing the drawable clears the image's icon source.
+	const std::string name( mIcon->getIconName() );
+	UIIcon* icon = getUISceneNode()->findIcon( name );
+	if ( nullptr == icon )
+		return;
+	DrawablePtr drawable = icon->createDrawableDp( sizeDp, getUISceneNode()->getPixelDensity() );
+	if ( !drawable )
+		return;
+	setIcon( std::move( drawable ) );
+	mIcon->setIconSource( name, sizeDp );
 }
 
 UIPushButton* UIPushButton::setIcon( DrawablePtr icon ) {
@@ -648,8 +675,9 @@ std::string UIPushButton::getPropertyString( const PropertyDefinition* propertyD
 		case PropertyId::Text:
 			return getText().toUtf8();
 		case PropertyId::Icon:
-			// TODO: Implement icon
-			return "";
+			return mIcon ? mIcon->getIconName() : "";
+		case PropertyId::IconSize:
+			return String::fromFloat( mFixedIconSizeDp, "dp" );
 		case PropertyId::MinIconSize:
 			return String::format( "%ddp", mIconMinSize.getWidth() ) + " " +
 				   String::format( "%ddp", mIconMinSize.getHeight() );
@@ -688,6 +716,7 @@ std::vector<PropertyId> UIPushButton::getPropertiesImplemented() const {
 	auto props = UIWidget::getPropertiesImplemented();
 	auto local = { PropertyId::Text,
 				   PropertyId::Icon,
+				   PropertyId::IconSize,
 				   PropertyId::MinIconSize,
 				   PropertyId::TextAlign,
 				   PropertyId::TextAsFallback,
@@ -730,11 +759,10 @@ bool UIPushButton::applyProperty( const StyleSheetProperty& attribute ) {
 			break;
 		case PropertyId::Icon: {
 			const std::string& val = attribute.value();
-			UIIcon* iconF = getUISceneNode()->findIcon( val );
-			if ( iconF ) {
-				setIcon( iconF->createDrawable(
-					eemax<size_t>( mSize.getHeight() - mPaddingPx.Top - mPadding.Bottom,
-								   PixelDensity::dpToPxI( 16 ) ) ) );
+			if ( getUISceneNode()->findIcon( val ) ) {
+				setIcon( DrawablePtr{} );
+				getIcon()->setIconSource( val, 0 );
+				updateIconFromName();
 			} else if ( DrawablePtr icon = StyleSheetSpecification::instance()
 											   ->getDrawableImageParser()
 											   .createDrawable( val, getPixelsSize(), this ) ) {
@@ -744,6 +772,10 @@ bool UIPushButton::applyProperty( const StyleSheetProperty& attribute ) {
 		}
 		case PropertyId::MinIconSize:
 			setIconMinimumSize( attribute.asDpDimensionSizei() );
+			break;
+		case PropertyId::IconSize:
+			mFixedIconSizeDp = attribute.asDpDimension( this );
+			updateIconFromName();
 			break;
 		case PropertyId::TextAlign:
 			applyTextAlignProperty( attribute );
