@@ -38,11 +38,13 @@
 #include <eepp/ui/uinode.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiradiobutton.hpp>
 #include <eepp/ui/uirichtext.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
 #include <eepp/ui/uiscrollview.hpp>
+#include <eepp/ui/uispinbox.hpp>
 #include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uitextnode.hpp>
 #include <eepp/ui/uitextspan.hpp>
@@ -8739,3 +8741,31 @@ UTEST( UIHTMLInput, nativeControlsKeepTheirContentWidth ) {
 	Engine::destroySingleton();
 }
 
+// Inputs that show text sit on the line by that text's baseline, as text inputs already did.
+// Number and button inputs used to put their bottom edge there, lifting their text off the line.
+UTEST( UIHTMLInput, textControlsAlignTheirTextBaselines ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	sceneNode->loadLayoutFromString( R"html(
+		<html><body>
+			<p><input id="text" type="text" value="x"/> <input id="number" type="number" value="42"/> <input id="button" type="button" value="Button"/></p>
+		</body></html>
+	)html" );
+	sceneNode->update( Time::Zero );
+
+	auto drawnBaseline = [&]( const char* id ) -> Float {
+		UIWidget* control =
+			sceneNode->getRoot()->find( id )->asType<UIHTMLInput>()->getChildWidget();
+		const UITextView* textView =
+			control->isType( UI_TYPE_SPINBOX )		? control->asType<UISpinBox>()->getTextInput()
+			: control->isType( UI_TYPE_PUSHBUTTON ) ? control->asType<UIPushButton>()->getTextView()
+													: control->asType<UITextView>();
+		return textView->getScreenRect().Top + textView->getPixelsPadding().Top +
+			   textView->getRealAlignOffset().y +
+			   textView->getFont()->getAscent( textView->getFontSize() );
+	};
+	EXPECT_NEAR( drawnBaseline( "number" ), drawnBaseline( "text" ), 1.f );
+	EXPECT_NEAR( drawnBaseline( "button" ), drawnBaseline( "text" ), 1.f );
+
+	Engine::destroySingleton();
+}

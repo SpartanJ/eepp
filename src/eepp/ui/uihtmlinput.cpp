@@ -552,18 +552,30 @@ void UIHTMLInput::updateHostGeometry() {
 	updateChildGeometry();
 }
 
+// The baseline of a text view's first line, from the top of the host's border box.
+static Float textViewBaseline( const UINode* host, const UITextView* textView ) {
+	Float y = textView->getPixelsPadding().Top + textView->getRealAlignOffset().y +
+			  textView->getFont()->getAscent( textView->getFontSize() );
+	for ( const Node* node = textView; node && node != host; node = node->getParent() )
+		y += static_cast<const UINode*>( node )->getPixelsPosition().y;
+	return y;
+}
+
 Float UIHTMLInput::getReplacedElementBaseline() const {
 	if ( mChildWidget && mChildWidget->isType( UI_TYPE_HTML_TEXTINPUT ) ) {
 		return getPixelsContentOffset().Top +
 			   mChildWidget->asType<UIHTMLTextInput>()->getTextBaseline();
 	}
-	if ( isTemporalInput() && mChildWidget ) {
-		const auto* edit = static_cast<UIDateTimeEdit*>( mChildWidget );
-		if ( edit->getFont() ) {
-			return getPixelsContentOffset().Top + edit->getPixelsPadding().Top +
-				   edit->getRealAlignOffset().y + edit->getFont()->getAscent( edit->getFontSize() );
-		}
-	}
+	// As in browsers, controls that show text align that text with the line's baseline.
+	const UITextView* textView = nullptr;
+	if ( isTemporalInput() )
+		textView = static_cast<UIDateTimeEdit*>( mChildWidget );
+	else if ( mInputType == "number" )
+		textView = static_cast<UISpinBox*>( mChildWidget )->getTextInput();
+	else if ( mChildWidget && mChildWidget->isType( UI_TYPE_PUSHBUTTON ) )
+		textView = mChildWidget->asType<UIPushButton>()->getTextView();
+	if ( textView && textView->getFont() && textView->isVisible() )
+		return textViewBaseline( this, textView );
 	return getPixelsSize().getHeight();
 }
 
