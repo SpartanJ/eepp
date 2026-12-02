@@ -1,52 +1,109 @@
 
 :root {
+	/* Palette shared by every widget. Themes in themes/ override these variables, and the
+	   prefers-color-scheme: light block at the end of this file overrides them for light mode.
+	   The ecode UI customization guide (docs/uicustomizations.md) documents them too. */
+
+	/* Accent: focus and hover borders, selections, links, checked boxes, progress and sliders. */
 	--primary: #3daee9;
+	/* Window background: windows, menu bars, view headers and other surfaces that are not lists. */
 	--back: #31363b;
+	/* Default text and icon color. */
 	--font: #eff0f1;
+	/* Hovered links in markdown views. */
 	--font-highlight: #8bdcfd;
+	/* Placeholder (hint) text of inputs, and secondary text such as calendar weekdays. */
 	--font-hint: #898b8d;
+	/* Text on primary-colored backgrounds: selected rows, selected text and pressed buttons. */
 	--font-selected-pressed: #eff0f1;
+	/* Button background; also tooltips, menu separators and inline code. */
 	--button-back: #30353a;
+	/* Border of buttons, inputs, combo boxes, spin boxes and list boxes. */
 	--button-border: #6b6f73;
+	/* Outline of empty check boxes and radio buttons; palettes with faint borders override it. */
+	--check-border: var(--button-border);
+	/* Corner radius of buttons, inputs and check boxes. */
 	--button-radius: 2dp;
+	/* Inner horizontal spacing of buttons, inputs and drop-down lists. */
 	--base-horizontal-padding: 5dp;
+	/* Inner vertical spacing of buttons, inputs and drop-down lists. */
 	--base-vertical-padding: 5dp;
+	/* Border width of buttons, inputs and other framed controls. */
 	--border-width: 1dp;
+	/* Background of content areas: lists, tables, trees, inputs, text editors and markdown views. */
 	--list-back: #232629;
+	/* Alternate content background, for tabs in a tab bar viewport and zebra-striped rows. */
 	--list-back-alt: #1b1e20;
+	/* Separator lines: list and row dividers, splitter handles, rules and window decorations. */
 	--separator: #31363b;
+	/* Background of hovered list items, rows and header columns. */
 	--item-hover: #284150;
+	/* Track of sliders. */
 	--slider-back: #676a6e;
+	/* Handle of sliders. */
 	--slider-button: #31363b;
+	/* Border of slider handles. */
 	--slider-border: #787b80;
+	/* Border of scroll bar tracks. */
 	--scrollbar-border: #373a3d;
+	/* Scroll bar thumb. */
 	--scrollbar-button: #4085a9;
+	/* Scroll bar track while the pointer is over it. */
 	--scrollbar-hback-hover: #606365;
+	/* Background of unselected tabs. */
 	--tab-back: #2b3034;
+	/* Lines around tabs and the tab bar, and under markdown headings. */
 	--tab-line: #616569;
+	/* Background of the selected tab. */
 	--tab-active: #31363b;
+	/* Background of hovered tabs, and of hovered cells in cell-selection tables and trees. */
 	--tab-hover: #334e5e;
+	/* Close button of tabs. */
 	--tab-close: #909396;
+	/* Close button of tabs while hovered. */
 	--tab-close-hover: #863d47;
+	/* Text and icon of the selected tab and of hovered tabs. */
 	--tab-font-active: white;
+	/* Text of unselected tabs. */
 	--tab-font-inactive: #c0c5cc;
+	/* Glyph icons of controls: drop-down arrows, spin box and scroll bar buttons, menu arrows. */
 	--icon: #b6bbc2;
+	/* Glyph icons of controls while hovered. */
 	--icon-active: white;
+	/* Background of hovered window decoration buttons (minimize, maximize, close). */
 	--icon-back-hover: #eff0f1;
+	/* Background of the hovered close button in window decorations. */
 	--icon-back-alert: #e49aa2;
+	/* Glyph of window decoration buttons. */
 	--icon-line: #dbdbdd;
+	/* Glyph of window decoration buttons while hovered. */
 	--icon-line-hover: #3d4246;
+	/* Background of menus and pop-ups. */
 	--menu-back: #2d3136;
+	/* Text of menu items. */
 	--menu-font: #eff0f1;
+	/* Border of menus. */
 	--menu-border: #616569;
+	/* Text of the highlighted menu item and of the open menu bar button. */
 	--menu-font-active: white;
+	/* Text of disabled menu items and disabled button icons. */
 	--menu-font-disabled: #6e7275;
+	/* Icons floating over content, such as the overlay buttons in ecode, eterm and eproc. */
 	--floating-icon: #96999c;
+	/* Background of consoles and terminals. */
 	--term-back-color: #1e2127;
+	/* Text of consoles and terminals. */
 	--term-font-color: #abb2bf;
+	/* Check boxes inside selected rows, where the primary color would not stand out. */
 	--highlight-primary: #FFFFFF7A;
+	/* Text, icons and fills of disabled widgets. */
 	--disabled-color: #727679;
+	/* Borders and selected rows of disabled widgets. */
 	--disabled-border: #43474c;
+	/* Outline of disabled check boxes and radio buttons; follows --disabled-border unless a palette
+	   needs a more visible outline. */
+	--check-disabled-border: var(--disabled-border);
+	/* Status colors: errors, warnings (also marked text) and successes, as in diffs and find bars. */
 	--theme-error: #ff4040;
 	--theme-warning: #ffff40;
 	--theme-success: #40ff40;
@@ -275,8 +332,40 @@ DropDownModelList:disabled > DropDownModelList::icon {
 	tint: var(--disabled-color);
 }
 
-checkbox:disabled {
+checkbox:disabled,
+RadioButton:disabled,
+SpinBox:disabled > SpinBox::input,
+ComboBox:disabled > ComboBox::DropDownList,
+ListBox:disabled ListBox::item {
 	color: var(--disabled-color);
+}
+
+/* A disabled composite widget does not disable its sub-widgets, so these select into them. */
+SpinBox:disabled,
+ComboBox:disabled,
+ListBox:disabled {
+	border-color: var(--disabled-border);
+}
+
+SpinBox:disabled > SpinBox::btnup,
+SpinBox:disabled > SpinBox::btndown,
+ComboBox:disabled > ComboBox::Button {
+	foreground-tint: var(--disabled-color);
+}
+
+ListBox:disabled ListBox::item:selected {
+	background-color: var(--disabled-border);
+}
+
+ListBox:disabled ScrollBar::vbutton,
+ListBox:disabled ScrollBar::hbutton,
+ListView:disabled ScrollBar::vbutton,
+ListView:disabled ScrollBar::hbutton,
+TableView:disabled ScrollBar::vbutton,
+TableView:disabled ScrollBar::hbutton,
+TreeView:disabled ScrollBar::vbutton,
+TreeView:disabled ScrollBar::hbutton {
+	background-color: var(--disabled-color);
 }
 
 PushButton::icon,
@@ -308,7 +397,7 @@ CheckBox::inactive {
 }
 
 CheckBox::inactive {
-	border-color: var(--button-border);
+	border-color: var(--check-border);
 }
 
 CheckBox:hover CheckBox::inactive {
@@ -338,7 +427,7 @@ RadioButton::inactive {
 }
 
 RadioButton::inactive {
-	border-color: var(--button-border);
+	border-color: var(--check-border);
 }
 
 RadioButton:hover RadioButton::inactive {
@@ -350,6 +439,21 @@ RadioButton::active {
 	background-image: circle(solid, var(--primary));
 	background-size: 8dp 8dp;
 	background-position: 6dp 6dp;
+}
+
+CheckBox:disabled CheckBox::active,
+CheckBox:disabled CheckBox::inactive,
+RadioButton:disabled RadioButton::active,
+RadioButton:disabled RadioButton::inactive {
+	border-color: var(--check-disabled-border);
+}
+
+CheckBox:disabled CheckBox::active {
+	background-image: rectangle(solid, var(--disabled-color));
+}
+
+RadioButton:disabled RadioButton::active {
+	background-image: circle(solid, var(--disabled-color));
 }
 
 ListBox,
@@ -1246,7 +1350,7 @@ treeview.selection_type_cell treeview::cell:hover {
 }
 
 tableview.selection_type_cell tableview::cell:selected,
-treeview.selection_type_cell tableview::cell:selected {
+treeview.selection_type_cell treeview::cell:selected {
 	background-color: var(--primary);
 }
 
@@ -1295,6 +1399,35 @@ listview::header::column::arrow-down {
 	width: 16dp;
 	height: 12dp;
 	foreground-image: poly(line, var(--icon), "1dp 7dp, 5dp 4dp", 1dp), poly(line, var(--icon), "5dp 4dp, 9dp 7dp", 1dp);
+}
+
+/* Disabled views. These follow the row and selection rules above so they win on equal specificity. */
+ListView:disabled {
+	border-color: var(--disabled-border);
+}
+
+listview:disabled listview::cell,
+listview:disabled listview::cell::expander,
+listview:disabled listview::header::column,
+listview:disabled listview::rowheader::row,
+tableview:disabled tableview::cell,
+tableview:disabled tableview::header::column,
+tableview:disabled tableview::rowheader::row,
+treeview:disabled treeview::cell,
+treeview:disabled treeview::cell::expander,
+treeview:disabled treeview::header::column,
+treeview:disabled treeview::rowheader::row {
+	color: var(--disabled-color);
+	tint: var(--disabled-color);
+}
+
+/* In cell selection mode the row stays transparent and only the selected cell is filled. */
+listview:disabled:not(.selection_type_cell) listview::row:selected,
+tableview:disabled:not(.selection_type_cell) tableview::row:selected,
+treeview:disabled:not(.selection_type_cell) treeview::row:selected,
+tableview.selection_type_cell:disabled tableview::cell:selected,
+treeview.selection_type_cell:disabled treeview::cell:selected {
+	background-color: var(--disabled-border);
 }
 
 ScrollBarMini {
@@ -1392,6 +1525,8 @@ DiffView > SelectButton:focus {
 
 @media (prefers-color-scheme: light) {
 
+/* Light palette. Each variable keeps the role described in the dark :root at the top of this
+   file; the ones not listed here (such as --check-border) derive from those that are. */
 :root {
 	--primary: #3daee9;
 	--back: #eff0f1;

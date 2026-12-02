@@ -18,6 +18,10 @@
 	--font-hint: #7d829c;
 	--font-selected-pressed: #ffffff;
 	--button-back: #14141b;
+	/* Upstream input borders hide empty check boxes; terminal black from the palette. */
+	--check-border: #414868;
+	/* Disabled check outline: fg_gutter, dimmer than --check-border but still visible. */
+	--check-disabled-border: #3b4261;
 	--button-border: #0f0f14;
 	--list-back: #16161e;
 	--list-back-alt: #1c1d29;
