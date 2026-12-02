@@ -11,11 +11,13 @@
 #include <eepp/ui/css/stylesheetproperty.hpp>
 #include <eepp/ui/css/stylesheetpropertyanimation.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
+#include <eepp/ui/models/itemlistmodel.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
 #include <eepp/ui/uiconsole.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
+#include <eepp/ui/uilistview.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uirichtext.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -2184,4 +2186,80 @@ UTEST( CSSUnits, StrokeRoundTripAndTransitionAtHighDensity ) {
 		}
 	}
 	PixelDensity::setPixelDensity( previousDensity );
+}
+
+UTEST( CSSSelectors, PseudoClassChainedWithNot ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - CSS Pseudo Class With Not Test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* sceneNode = app.getUI();
+	UIWidget* root = sceneNode->loadLayoutFromString( R"html(
+<vbox lw="mp" lh="mp">
+	<style>
+		.box:disabled:not(.skip) > TextView { color: #FF0000; }
+		.self:disabled:not(.skip) { color: #00FF00; }
+		.deep:disabled:not(.skip) TextView:selected { color: #0000FF; }
+	</style>
+	<vbox id="deep" class="deep"><vbox><TextView id="deep_text" text="e" /></vbox></vbox>
+	<vbox id="plain" class="box"><TextView id="plain_text" text="a" /></vbox>
+	<vbox id="skipped" class="box skip"><TextView id="skipped_text" text="b" /></vbox>
+	<TextView id="self" class="self" text="c" />
+	<TextView id="self_skipped" class="self skip" text="d" />
+</vbox>
+	)html" );
+	ASSERT_TRUE( root != nullptr );
+	const Color red( "#FF0000" );
+	const Color green( "#00FF00" );
+	auto color = [&]( const char* id ) { return root->find<UITextView>( id )->getFontColor(); };
+	sceneNode->update( Time::Zero );
+	EXPECT_TRUE( color( "plain_text" ) != red );
+	EXPECT_TRUE( color( "self" ) != green );
+
+	root->find( "deep_text" )->asType<UIWidget>()->pushState( UIState::StateSelected );
+	for ( const char* id : { "plain", "skipped", "self", "self_skipped", "deep" } )
+		root->find( id )->setEnabled( false );
+	sceneNode->update( Time::Zero );
+
+	EXPECT_TRUE( color( "plain_text" ) == red );
+	EXPECT_TRUE( color( "skipped_text" ) != red );
+	EXPECT_TRUE( color( "self" ) == green );
+	EXPECT_TRUE( color( "self_skipped" ) != green );
+	EXPECT_TRUE( color( "deep_text" ) == Color( "#0000FF" ) );
+}
+
+UTEST( CSSSelectors, DisabledViewNotSelectionTypeColorsSelectedRow ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - CSS Disabled View Test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* sceneNode = app.getUI();
+	sceneNode->combineStyleSheet( R"css(
+		listview::row:selected { background-color: #0000FF; }
+		listview:disabled:not(.selection_type_cell) listview::row:selected {
+			background-color: #FF0000;
+		}
+	)css" );
+	auto* list = UIListView::New();
+	list->setParent( sceneNode->getRoot() );
+	list->setPixelsSize( 200, 200 );
+	auto model = ItemListOwnerModel<std::string>::create( { "a", "b", "c" } );
+	list->setModel( model );
+	list->setSelection( model->index( 1, 0 ) );
+	sceneNode->update( Time::Zero );
+	sceneNode->draw();
+
+	auto selectedRow = [&]() -> UIWidget* {
+		for ( auto* row : list->querySelectorAll( "listview::row" ) )
+			if ( row->hasPseudoClass( "selected" ) )
+				return row;
+		return nullptr;
+	};
+	ASSERT_TRUE( selectedRow() != nullptr );
+	EXPECT_TRUE( selectedRow()->getBackgroundColor() == Color( "#0000FF" ) );
+
+	list->setEnabled( false );
+	sceneNode->update( Time::Zero );
+	sceneNode->draw();
+	EXPECT_TRUE( selectedRow()->getBackgroundColor() == Color( "#FF0000" ) );
 }

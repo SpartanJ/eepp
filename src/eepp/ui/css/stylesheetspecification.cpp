@@ -1182,6 +1182,11 @@ StructuralSelector StyleSheetSpecification::getStructuralSelector( const std::st
 	if ( it == mNodeSelectors.end() )
 		return StructuralSelector( nullptr );
 
+	// Only the nth-* selectors take an "an+b" argument. The others (:not, :is, :where) take a
+	// selector list, which must not be read as a formula: ".selected" contains an 'n'.
+	if ( !String::startsWith( name, "nth-" ) )
+		return StructuralSelector( it->second, 0, 0, FunctionString::parse( name ) );
+
 	// Parse the 'a' and 'b' values.
 	int a = 1;
 	int b = 0;
