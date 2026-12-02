@@ -52,6 +52,12 @@ class EE_API UISpinBox : public UIWidget {
 
 	UITextInput* getTextInput() const;
 
+	/** The value text and its padding plus the step buttons, as wrap_content sizes the spin
+	 *  box. */
+	virtual Float getMinIntrinsicWidth() const;
+
+	virtual Float getMaxIntrinsicWidth() const;
+
 	UISpinBox* allowFloatingPoint( bool allow );
 
 	bool dotsInNumbersAllowed();

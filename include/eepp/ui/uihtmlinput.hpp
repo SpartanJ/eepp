@@ -92,6 +92,8 @@ class EE_API UIHTMLInput : public UIHTMLWidget {
 
 	void updateHostGeometry();
 
+	Float getChildIntrinsicWidth() const;
+
 	void updateChildGeometry();
 
 	void syncCheckedState();

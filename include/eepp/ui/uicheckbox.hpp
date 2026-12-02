@@ -47,6 +47,12 @@ class EE_API UICheckBox : public UITextView {
 
 	void setCheckMode( CheckMode mode );
 
+	/** The button, plus the text separation and the text when there is text, as wrap_content
+	 *  sizes the check box. */
+	virtual Float getMinIntrinsicWidth() const;
+
+	virtual Float getMaxIntrinsicWidth() const;
+
   protected:
 	UIWidget* mActiveButton;
 	UIWidget* mInactiveButton;

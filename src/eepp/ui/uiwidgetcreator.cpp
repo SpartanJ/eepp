@@ -183,6 +183,14 @@ input[type="radio"] {
 	text-decoration: none;
 }
 
+input[type="checkbox"] {
+	margin: 3dp 3dp 3dp 4dp;
+}
+
+input[type="radio"] {
+	margin: 3dp 3dp 0dp 5dp;
+}
+
 CheckBox::active,
 CheckBox::inactive {
 	width: 12dp;

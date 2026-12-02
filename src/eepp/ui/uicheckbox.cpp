@@ -83,13 +83,22 @@ void UICheckBox::onThemeLoaded() {
 	UIWidget::onThemeLoaded();
 }
 
+Float UICheckBox::getMinIntrinsicWidth() const {
+	// The content width, whatever the size policy: hosts such as HTML inputs measure it after
+	// fixing the widget to its used size. Text metrics lazily refresh their existing cache.
+	return (int)const_cast<UICheckBox*>( this )->getTextWidth() + mPaddingPx.Left +
+		   mPaddingPx.Right + mActiveButton->getPixelsSize().getWidth() +
+		   ( mString.empty() ? 0.f : PixelDensity::dpToPx( mTextSeparation ) );
+}
+
+Float UICheckBox::getMaxIntrinsicWidth() const {
+	return getMinIntrinsicWidth();
+}
+
 void UICheckBox::onAutoSize() {
 	if ( mFlags & UI_AUTO_SIZE ) {
-		if ( getSize().getWidth() == 0 ) {
-			setInternalPixelsWidth(
-				(int)mTextCache.getTextWidth() + mActiveButton->getPixelsSize().getWidth() +
-				PixelDensity::dpToPx( mTextSeparation ) + mPaddingPx.Left + mPaddingPx.Right );
-		}
+		if ( getSize().getWidth() == 0 )
+			setInternalPixelsWidth( getMinIntrinsicWidth() );
 
 		if ( getSize().getHeight() == 0 ) {
 			setInternalHeight( mActiveButton->getSize().getHeight() + mPadding.Top +
@@ -97,11 +106,8 @@ void UICheckBox::onAutoSize() {
 		}
 	}
 
-	if ( mWidthPolicy == SizePolicy::WrapContent ) {
-		setInternalPixelsWidth( (int)mTextCache.getTextWidth() + mPaddingPx.Left +
-								mPaddingPx.Right + mActiveButton->getPixelsSize().getWidth() +
-								PixelDensity::dpToPx( mTextSeparation ) );
-	}
+	if ( mWidthPolicy == SizePolicy::WrapContent )
+		setInternalPixelsWidth( getMinIntrinsicWidth() );
 
 	if ( mHeightPolicy == SizePolicy::WrapContent ) {
 		setInternalPixelsHeight( (int)mTextCache.getTextHeight() + mPaddingPx.Top +

@@ -312,11 +312,30 @@ std::vector<PropertyId> UIHTMLInput::getPropertiesImplemented() const {
 }
 
 Float UIHTMLInput::getMinIntrinsicWidth() const {
+	if ( mInputType == "number" )
+		return getChildIntrinsicWidth();
 	return mChildWidget ? mChildWidget->getMinIntrinsicWidth() : 0;
 }
 
 Float UIHTMLInput::getMaxIntrinsicWidth() const {
-	return mChildWidget ? mChildWidget->getMaxIntrinsicWidth() : 0;
+	return getChildIntrinsicWidth();
+}
+
+Float UIHTMLInput::getChildIntrinsicWidth() const {
+	if ( !mChildWidget )
+		return 0;
+	if ( mInputType == "number" ) {
+		// As in browsers, a number input is as wide as a text input without a size attribute.
+		const UITextInput* input = static_cast<UISpinBox*>( mChildWidget )->getTextInput();
+		if ( input && input->getFont() ) {
+			const Float advance =
+				input->getFont()->getGlyph( 'M', input->getFontSize(), false, false ).advance;
+			return eemax( mChildWidget->getMaxIntrinsicWidth(),
+						  UIHTMLTextInput::DefaultHtmlSize * advance +
+							  input->getPixelsPadding().getWidth() );
+		}
+	}
+	return mChildWidget->getMaxIntrinsicWidth();
 }
 
 void UIHTMLInput::updateLayout() {
@@ -512,9 +531,12 @@ void UIHTMLInput::updateHostGeometry() {
 	const Rectf contentOffset = getPixelsContentOffset();
 	Sizef size = getPixelsSize();
 	if ( getLayoutWidthPolicy() == SizePolicy::WrapContent ) {
-		// Temporal editors may already have a fixed used size when their font or value changes.
-		const Float width = isTemporalInput() ? mChildWidget->getMaxIntrinsicWidth()
-											  : mChildWidget->getPixelsSize().getWidth();
+		// The child is fixed to its used size after the first measure, so measure its content:
+		// a check box's indicator, or a font or value, can change after that. Children that
+		// report no intrinsic width keep the size they measured.
+		const Float intrinsicWidth = getChildIntrinsicWidth();
+		const Float width =
+			intrinsicWidth > 0 ? intrinsicWidth : mChildWidget->getPixelsSize().getWidth();
 		size.setWidth( width + contentOffset.Left + contentOffset.Right );
 	}
 	if ( getLayoutHeightPolicy() == SizePolicy::WrapContent || !mHasSpecifiedHeight ) {

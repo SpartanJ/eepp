@@ -36,10 +36,13 @@ class EE_API UIHTMLTextInput : public UITextInput {
 
 	void setHtmlSize( Uint32 size );
 
+	/** Width, in characters, of a text input without a size attribute. */
+	static constexpr Uint32 DefaultHtmlSize = 20;
+
   protected:
 	UIHTMLTextInput( const std::string& tag );
 
-	Uint32 mHtmlSize{ 20 };
+	Uint32 mHtmlSize{ DefaultHtmlSize };
 	bool mPacking{ false };
 };
 

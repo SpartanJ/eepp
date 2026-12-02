@@ -109,10 +109,28 @@ void UISpinBox::setTheme( UITheme* Theme ) {
 	onThemeLoaded();
 }
 
+Float UISpinBox::getMinIntrinsicWidth() const {
+	// The content width, whatever the size policy: hosts such as HTML inputs measure it after
+	// fixing the widget to its used size.
+	if ( !mInput || !mPushUp || !mPushDown )
+		return 0;
+	const auto& padding = mInput->getPixelsPadding();
+	// Text metrics lazily refresh their existing cache.
+	return eeceil( mInput->getTextWidth() ) + padding.Left + padding.Right +
+		   eemax( mPushUp->getPixelsSize().getWidth(), mPushDown->getPixelsSize().getWidth() );
+}
+
+Float UISpinBox::getMaxIntrinsicWidth() const {
+	return getMinIntrinsicWidth();
+}
+
 void UISpinBox::adjustChildren() {
 	// Child construction and initial style application can notify before both buttons exist.
 	if ( !mInput || !mPushUp || !mPushDown )
 		return;
+
+	if ( mWidthPolicy == SizePolicy::WrapContent )
+		setInternalPixelsWidth( getMinIntrinsicWidth() );
 
 	if ( mHeightPolicy == SizePolicy::WrapContent ) {
 		// Measure the line, not the assigned input height, so live font/padding changes can

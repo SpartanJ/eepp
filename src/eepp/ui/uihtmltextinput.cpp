@@ -13,7 +13,7 @@ UIHTMLTextInput* UIHTMLTextInput::New() {
 UIHTMLTextInput::UIHTMLTextInput() : UIHTMLTextInput( "textinput" ) {}
 
 UIHTMLTextInput::UIHTMLTextInput( const std::string& tag ) : UITextInput( tag ) {
-	mHtmlSize = 20;
+	mHtmlSize = DefaultHtmlSize;
 	mWidthPolicy = SizePolicy::WrapContent;
 	mHeightPolicy = SizePolicy::WrapContent;
 	invalidateIntrinsicSize();

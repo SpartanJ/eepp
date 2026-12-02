@@ -151,3 +151,30 @@ UTEST( SpinBoxSizing, WrappedHeightAddsPaddingAfterSkinMinimum ) {
 		EXPECT_EQ( spin->getPixelsSize().getHeight(), reference->getPixelsSize().getHeight() );
 	}
 }
+
+// A wrap_content width covers the value and the step buttons, and follows the value.
+UTEST( SpinBoxSizing, WrappedWidthFollowsTheValue ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Wrapped spinbox width" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* layout = UILinearLayout::NewVertical();
+	layout->setParent( app.getUI() );
+	layout->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	layout->setSize( 400, 240 );
+	auto* spin = UISpinBox::New();
+	spin->setParent( layout );
+	spin->setLayoutSizePolicy( SizePolicy::WrapContent, SizePolicy::WrapContent );
+	spin->setValue( 4 );
+	updateSpinBoxLayout( app );
+
+	const Float buttonWidth = spin->getButtonPushUp()->getPixelsSize().getWidth();
+	const Float shortWidth = spin->getPixelsSize().getWidth();
+	EXPECT_GT( shortWidth, buttonWidth );
+	EXPECT_NEAR( spin->getTextInput()->getPixelsSize().getWidth(), shortWidth - buttonWidth, 0.5f );
+
+	spin->setValue( 123456789 );
+	updateSpinBoxLayout( app );
+	EXPECT_GT( spin->getPixelsSize().getWidth(), shortWidth );
+	EXPECT_NEAR( spin->getPixelsSize().getWidth(), spin->getMinIntrinsicWidth(), 0.5f );
+}

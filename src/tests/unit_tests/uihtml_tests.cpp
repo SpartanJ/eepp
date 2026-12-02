@@ -8692,3 +8692,50 @@ UTEST( UIHTML, PasswordSelectionUsesVisibleGlyphWidth ) {
 	EXPECT_NEAR( maskedWidth, input->selectedWidth(), 1.f );
 	Engine::destroySingleton();
 }
+
+// Native controls are fixed to their used size once measured, so the input host must measure
+// their content: a check box or radio button laid out before its indicator was sized collapsed to
+// zero width under its label, and a number input to its padding.
+UTEST( UIHTMLInput, nativeControlsKeepTheirContentWidth ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	sceneNode->loadLayoutFromString( R"html(
+		<html><body><form>
+			<p><input id="text" type="text"/></p>
+			<p><input id="number" type="number" value="42"/></p>
+			<p><input type="checkbox" id="agree" checked="checked"/><label id="agree_label" for="agree">Checkbox</label></p>
+			<p><input type="radio" name="size" id="small"/><label id="small_label" for="small">Small</label> <input type="radio" name="size" id="large" checked="checked"/><label for="large">Large</label></p>
+		</form></body></html>
+	)html" );
+	sceneNode->update( Time::Zero );
+
+	auto rect = [&]( const char* id ) {
+		Node* node = sceneNode->getRoot()->find( id );
+		return node ? node->getScreenRect() : Rectf();
+	};
+
+	for ( const char* id : { "agree", "small", "large" } ) {
+		auto* input = sceneNode->getRoot()->find( id )->asType<UIHTMLInput>();
+		UIWidget* control = input->getChildWidget();
+		UIWidget* indicator = control->isType( UI_TYPE_CHECKBOX )
+								  ? control->asType<UICheckBox>()->getCurrentButton()
+								  : control->asType<UIRadioButton>()->getActiveButton();
+		// Without a label of its own the control is just its indicator, with no text gap.
+		EXPECT_GT( indicator->getPixelsSize().getWidth(), 0.f );
+		EXPECT_NEAR( rect( id ).getWidth(), indicator->getPixelsSize().getWidth(), 0.5f );
+	}
+	// Labels follow the box after its UA margin, as in browsers.
+	auto marginRight = [&]( const char* id ) {
+		return sceneNode->getRoot()->find( id )->asType<UIWidget>()->getLayoutPixelsMargin().Right;
+	};
+	EXPECT_GT( marginRight( "agree" ), 0.f );
+	EXPECT_NEAR( rect( "agree_label" ).Left, rect( "agree" ).Right + marginRight( "agree" ), 0.5f );
+	EXPECT_NEAR( rect( "small_label" ).Left, rect( "small" ).Right + marginRight( "small" ), 0.5f );
+	EXPECT_GT( rect( "large" ).Left, rect( "small_label" ).Right );
+
+	// As in browsers, a number input is as wide as a text input without a size attribute.
+	EXPECT_NEAR( rect( "number" ).getWidth(), rect( "text" ).getWidth(), 0.5f );
+
+	Engine::destroySingleton();
+}
+
