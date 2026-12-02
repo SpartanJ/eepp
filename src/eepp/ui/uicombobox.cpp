@@ -8,6 +8,9 @@ UIComboBox* UIComboBox::New() {
 }
 
 UIComboBox::UIComboBox() : UIWidget( "combobox" ), mDropDownList( NULL ), mButton( NULL ) {
+	// The <item> children belong to the inner drop-down list, see loadFromXmlNode().
+	mFlags |= UI_LOADS_ITS_CHILDREN;
+
 	mDropDownList = UIDropDownList::NewWithTag( "combobox::dropdownlist" );
 	mDropDownList->setParent( this );
 	mDropDownList->setFriendNode( this );

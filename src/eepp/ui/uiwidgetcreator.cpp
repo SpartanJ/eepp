@@ -1,5 +1,6 @@
 #include <eepp/ui/charts/uichart.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
+#include <eepp/ui/tools/uiaudioplayer.hpp>
 #include <eepp/ui/tools/uidiffview.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
 #include <eepp/ui/tools/uimergeview.hpp>
@@ -384,6 +385,7 @@ void UIWidgetCreator::createBaseWidgetList() {
 		registeredWidget["markdownview"] = UIMarkdownView::New;
 		registeredWidget["scrollablemarkdownview"] = UIScrollableMarkdownView::New;
 		registeredWidget["mergeview"] = Tools::UIMergeView::New;
+		registeredWidget["audioplayer"] = Tools::UIAudioPlayer::New;
 
 		registeredWidget["rellayce"] = UIRelativeLayoutCommandExecuter::New;
 		registeredWidget["hboxce"] = UIHLinearLayoutCommandExecuter::New;
@@ -397,8 +399,8 @@ void UIWidgetCreator::createBaseWidgetList() {
 		registeredWidget["hbox"] = UILinearLayout::NewHorizontal;
 		registeredWidget["vbox"] = UILinearLayout::NewVertical;
 		registeredWidget["viewpagerhorizontal"] = UIViewPager::NewHorizontal;
-		registeredWidget["viewpagervertical"] = UIViewPager::NewHorizontal;
-		registeredWidget["vslider"] = UISlider::NewHorizontal;
+		registeredWidget["viewpagervertical"] = UIViewPager::NewVertical;
+		registeredWidget["vslider"] = UISlider::NewVertical;
 		registeredWidget["hslider"] = UISlider::NewHorizontal;
 		registeredWidget["vscrollbar"] = UIScrollBar::NewVertical;
 		registeredWidget["hscrollbar"] = UIScrollBar::NewHorizontal;
@@ -457,7 +459,6 @@ void UIWidgetCreator::createBaseWidgetList() {
 			svg->setFlags( UI_HTML_ELEMENT );
 			return svg;
 		};
-		registeredWidget["input"] = [] { return UIHTMLInput::New(); };
 		registeredWidget["header"] = [] { return UIRichText::NewWithTag( "header" ); };
 		registeredWidget["article"] = [] { return UIRichText::NewWithTag( "article" ); };
 		registeredWidget["figure"] = [] { return UIRichText::NewWithTag( "figure" ); };
