@@ -333,6 +333,13 @@ void Renderer::init() {
 	writeExtension( EEGL_ARB_ES3_compatibility,
 					isExtension( "GL_ARB_ES3_compatibility" ) || ( is_es && major >= 3 ) );
 
+	// Core in OpenGL 3.0 and OpenGL ES 3.0.
+	writeExtension( EEGL_EXT_packed_depth_stencil,
+					( is_es ? major >= 3 : glVersion >= 300 ) ||
+						isExtension( "GL_EXT_packed_depth_stencil" ) ||
+						isExtension( "GL_OES_packed_depth_stencil" ) ||
+						( !is_es && isExtension( "GL_ARB_framebuffer_object" ) ) );
+
 #ifdef EE_GLES
 
 	writeExtension( EEGL_ARB_point_parameters, 1 );

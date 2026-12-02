@@ -136,6 +136,9 @@ typedef char GLchar;
 #ifndef GL_STENCIL_INDEX8
 #define GL_STENCIL_INDEX8 0x8D48
 #endif
+#ifndef GL_DEPTH24_STENCIL8
+#define GL_DEPTH24_STENCIL8 0x88F0
+#endif
 #ifndef GL_RGBA8
 #define GL_RGBA8 0x8058
 #endif

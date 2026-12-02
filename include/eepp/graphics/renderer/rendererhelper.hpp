@@ -35,6 +35,7 @@ enum GraphicsLibraryExtension {
 	EEGL_ARB_ES3_compatibility,
 	EEGL_ARB_blend_func_extended,
 	EEGL_EXT_blend_func_extended,
+	EEGL_EXT_packed_depth_stencil,
 };
 
 /// Graphics Library Renderer version available.

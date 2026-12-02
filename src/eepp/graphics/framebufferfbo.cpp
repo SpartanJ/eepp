@@ -105,7 +105,12 @@ bool FrameBufferFBO::create( const Uint32& Width, const Uint32& Height, bool Ste
 
 	bindFrameBuffer();
 
-	if ( mHasDepthBuffer ) {
+	// A stencil-only renderbuffer is the least supported stencil layout: some drivers (NVIDIA over
+	// EGL, at least) stop sampling textures once such a buffer is cleared. Packed depth and stencil
+	// is supported wherever it is available.
+	mPackedDepthStencil = mHasStencilBuffer && GLi->isExtension( EEGL_EXT_packed_depth_stencil );
+
+	if ( mHasDepthBuffer && !mPackedDepthStencil ) {
 		unsigned int depth = 0;
 
 		GLi->genRenderbuffers( 1, &depth );
@@ -138,14 +143,7 @@ bool FrameBufferFBO::create( const Uint32& Width, const Uint32& Height, bool Ste
 			return false;
 		}
 
-		bindStencilBuffer();
-
-		GLi->renderbufferStorage( GL_RENDERBUFFER, GL_STENCIL_INDEX8, Width, Height );
-
-		GLi->framebufferRenderbuffer( GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER,
-									  mStencilBuffer );
-
-		GLi->bindRenderbuffer( GL_RENDERBUFFER, mLastSB );
+		attachStencilBuffer( Width, Height );
 	}
 
 	if ( mHasColorBuffer ) {
@@ -230,7 +228,7 @@ void FrameBufferFBO::resize( const Uint32& Width, const Uint32& Height ) {
 	const Int32 lastFB = mLastFB;
 	bindFrameBuffer();
 
-	if ( mHasDepthBuffer ) {
+	if ( mHasDepthBuffer && !mPackedDepthStencil ) {
 		bindDepthBuffer();
 
 		GLi->renderbufferStorage( GL_RENDERBUFFER, GL_DEPTH_COMPONENT, Width, Height );
@@ -241,16 +239,8 @@ void FrameBufferFBO::resize( const Uint32& Width, const Uint32& Height ) {
 		GLi->bindRenderbuffer( GL_RENDERBUFFER, mLastDB );
 	}
 
-	if ( mHasStencilBuffer ) {
-		bindStencilBuffer();
-
-		GLi->renderbufferStorage( GL_RENDERBUFFER, GL_STENCIL_INDEX8, Width, Height );
-
-		GLi->framebufferRenderbuffer( GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER,
-									  mStencilBuffer );
-
-		GLi->bindRenderbuffer( GL_RENDERBUFFER, mLastSB );
-	}
+	if ( mHasStencilBuffer )
+		attachStencilBuffer( Width, Height );
 
 	if ( NULL != mTexture ) {
 		Image newImage( Width, Height, mChannels );
@@ -319,7 +309,12 @@ void FrameBufferFBO::bindFrameBuffer() {
 
 	GLi->bindFramebuffer( GL_FRAMEBUFFER, mFrameBuffer );
 
-	if ( !mDepthBuffer && !mStencilBuffer ) {
+	if ( mPackedDepthStencil ) {
+		if ( !mHasDepthBuffer ) {
+			const GLenum discards[] = { GL_DEPTH_ATTACHMENT };
+			GLi->discardFramebuffer( GL_FRAMEBUFFER, 1, discards );
+		}
+	} else if ( !mDepthBuffer && !mStencilBuffer ) {
 		const GLenum discards[] = { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };
 		GLi->discardFramebuffer( GL_FRAMEBUFFER, 2, discards );
 	} else if ( !mDepthBuffer ) {
@@ -340,6 +335,25 @@ void FrameBufferFBO::bindDepthBuffer() {
 
 		GLi->bindRenderbuffer( GL_RENDERBUFFER, mDepthBuffer );
 	}
+}
+
+void FrameBufferFBO::attachStencilBuffer( const Uint32& width, const Uint32& height ) {
+	bindStencilBuffer();
+
+	GLi->renderbufferStorage( GL_RENDERBUFFER,
+							  mPackedDepthStencil ? GL_DEPTH24_STENCIL8 : GL_STENCIL_INDEX8, width,
+							  height );
+
+	// Attached to each attachment point rather than GL_DEPTH_STENCIL_ATTACHMENT, which OpenGL 2
+	// and OpenGL ES 2 lack.
+	if ( mPackedDepthStencil )
+		GLi->framebufferRenderbuffer( GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+									  mStencilBuffer );
+
+	GLi->framebufferRenderbuffer( GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER,
+								  mStencilBuffer );
+
+	GLi->bindRenderbuffer( GL_RENDERBUFFER, mLastSB );
 }
 
 void FrameBufferFBO::bindStencilBuffer() {

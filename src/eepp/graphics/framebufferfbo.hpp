@@ -40,6 +40,9 @@ class EE_API FrameBufferFBO : public FrameBuffer {
 	Uint32 mColorBuffer;
 	Uint32 mDepthBuffer;
 	Uint32 mStencilBuffer;
+	// The stencil renderbuffer holds packed depth and stencil, and also backs the depth
+	// attachment (mDepthBuffer stays 0).
+	bool mPackedDepthStencil{ false };
 	Int32 mLastFB;
 	Int32 mLastCB;
 	Int32 mLastDB;
@@ -56,6 +59,8 @@ class EE_API FrameBufferFBO : public FrameBuffer {
 	void bindDepthBuffer();
 
 	void bindStencilBuffer();
+
+	void attachStencilBuffer( const Uint32& width, const Uint32& height );
 
 	void bindColorBuffer();
 };
