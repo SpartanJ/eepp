@@ -607,6 +607,30 @@ ScrollBar::vbutton {
 	transition: all 0.15s;
 }
 
+/* Step buttons, shown with scrollbar-style: two-buttons. */
+ScrollBar::btnup,
+ScrollBar::btndown,
+ScrollBar::btnleft,
+ScrollBar::btnright {
+	min-width: 12dp;
+	min-height: 12dp;
+	foreground-position: center;
+	foreground-size: 12dp 12dp;
+	foreground-tint: var(--icon);
+}
+
+ScrollBar::btnup:hover,
+ScrollBar::btndown:hover,
+ScrollBar::btnleft:hover,
+ScrollBar::btnright:hover {
+	foreground-tint: var(--primary);
+}
+
+ScrollBar::btnup { foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 8.36853L20.9679 13.1162L20.0321 14.8838L12 10.6315L3.96788 14.8838L3.0321 13.1162L12 8.36853Z'></path></svg>"); }
+ScrollBar::btndown { foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 15.6315L20.9679 10.8838L20.0321 9.11619L12 13.3685L3.96788 9.11619L3.0321 10.8838L12 15.6315Z'></path></svg>"); }
+ScrollBar::btnleft { foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M8.36853 12L13.1162 20.9679L14.8838 20.0321L10.6315 12L14.8838 3.96788L13.1162 3.0321L8.36853 12Z'></path></svg>"); }
+ScrollBar::btnright { foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M15.6315 12L10.8838 20.9679L9.11619 20.0321L13.3685 12L9.11619 3.96788L10.8838 3.0321L15.6315 12Z'></path></svg>"); }
+
 ScrollBar::hslider:hover ScrollBar::hback,
 ScrollBar::vslider:hover ScrollBar::vback {
 	background-color: var(--scrollbar-hback-hover);

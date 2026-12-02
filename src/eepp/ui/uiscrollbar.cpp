@@ -44,8 +44,9 @@ UIScrollBar::UIScrollBar( const std::string& tag, const UIOrientation& orientati
 		mBtnDown = UIWidget::NewWithTag( mTag + "::btndown" );
 		mBtnUp = UIWidget::NewWithTag( mTag + "::btnup" );
 	} else {
-		mBtnDown = UIWidget::NewWithTag( mTag + "::btnleft" );
-		mBtnUp = UIWidget::NewWithTag( mTag + "::btnright" );
+		// mBtnUp steps back, so in a horizontal bar it is the left button.
+		mBtnDown = UIWidget::NewWithTag( mTag + "::btnright" );
+		mBtnUp = UIWidget::NewWithTag( mTag + "::btnleft" );
 	}
 	mBtnUp->setParent( this );
 	mBtnUp->setSize( 8, 8 );
@@ -471,8 +472,8 @@ UINode* UIScrollBar::setOrientation( const UIOrientation& orientation ) {
 			mBtnUp->setElementTag( mTag + "::btnup" );
 		} else {
 			mSlider->setElementTag( mTag + "::hslider" );
-			mBtnDown->setElementTag( mTag + "::btnleft" );
-			mBtnUp->setElementTag( mTag + "::btnright" );
+			mBtnDown->setElementTag( mTag + "::btnright" );
+			mBtnUp->setElementTag( mTag + "::btnleft" );
 		}
 
 		mSlider->setOrientation( orientation, mTag );
