@@ -43,6 +43,11 @@ FrameBuffer::FrameBuffer( EE::Window::Window* window ) :
 }
 
 FrameBuffer::~FrameBuffer() {
+	// A framebuffer can be destroyed while still bound but not current, for example a runtime
+	// window's framebuffer once another window has bound its own. Every bind pushed its view, so
+	// remove them all or recoverView() reads a dangling view later.
+	std::erase( sFBOActiveViews, &mView );
+
 	if ( FrameBufferRegistry::existsSingleton() )
 		FrameBufferRegistry::instance()->remove( this );
 }
