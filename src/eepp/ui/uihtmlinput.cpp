@@ -543,6 +543,10 @@ void UIHTMLInput::updateHostGeometry() {
 		Float contentHeight = mChildWidget->getPixelsSize().getHeight();
 		if ( mChildWidget->isType( UI_TYPE_HTML_TEXTINPUT ) )
 			contentHeight = mChildWidget->asType<UIHTMLTextInput>()->getIntrinsicContentHeight();
+		else if ( mInputType == "checkbox" )
+			contentHeight = static_cast<UICheckBox*>( mChildWidget )->getIntrinsicHeight();
+		else if ( mInputType == "radio" )
+			contentHeight = static_cast<UIRadioButton*>( mChildWidget )->getIntrinsicHeight();
 		size.setHeight( contentHeight + contentOffset.Top + contentOffset.Bottom );
 	}
 

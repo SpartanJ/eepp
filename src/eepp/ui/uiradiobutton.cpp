@@ -92,6 +92,15 @@ Float UIRadioButton::getMaxIntrinsicWidth() const {
 	return getMinIntrinsicWidth();
 }
 
+Float UIRadioButton::getIntrinsicHeight() const {
+	// Without text the radio button is just its indicator: an empty line's height would leave the
+	// indicator centered above the bottom edge, where inline layout puts the baseline.
+	Float height = mActiveButton->getPixelsSize().getHeight();
+	if ( !mString.empty() )
+		height = eemax( height, (Float)(int)const_cast<UIRadioButton*>( this )->getTextHeight() );
+	return height + mPaddingPx.Top + mPaddingPx.Bottom;
+}
+
 void UIRadioButton::onAutoSize() {
 	if ( mFlags & UI_AUTO_SIZE ) {
 		if ( getSize().getWidth() == 0 )
@@ -106,10 +115,8 @@ void UIRadioButton::onAutoSize() {
 	if ( mWidthPolicy == SizePolicy::WrapContent )
 		setInternalPixelsWidth( getMinIntrinsicWidth() );
 
-	if ( mHeightPolicy == SizePolicy::WrapContent ) {
-		setInternalPixelsHeight( (int)mTextCache.getTextHeight() + mPaddingPx.Top +
-								 mPaddingPx.Bottom );
-	}
+	if ( mHeightPolicy == SizePolicy::WrapContent )
+		setInternalPixelsHeight( getIntrinsicHeight() );
 
 	alignFix();
 }

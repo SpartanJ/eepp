@@ -53,6 +53,9 @@ class EE_API UICheckBox : public UITextView {
 
 	virtual Float getMaxIntrinsicWidth() const;
 
+	/** The taller of the indicator and the text, as wrap_content sizes the check box. */
+	Float getIntrinsicHeight() const;
+
   protected:
 	UIWidget* mActiveButton;
 	UIWidget* mInactiveButton;

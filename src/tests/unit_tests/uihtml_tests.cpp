@@ -8769,3 +8769,36 @@ UTEST( UIHTMLInput, textControlsAlignTheirTextBaselines ) {
 
 	Engine::destroySingleton();
 }
+
+// As in browsers, a check box or radio button sits with its box's bottom edge on the baseline.
+// They used to be a text line tall with the box centered in it, which lifted the box off the
+// baseline of the label next to it.
+UTEST( UIHTMLInput, checkBoxAndRadioSitOnTheBaseline ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	sceneNode->loadLayoutFromString( R"html(
+		<html><body>
+			<p><input id="check" type="checkbox"/><input id="radio" type="radio"/><input id="text" type="text" value="x"/></p>
+		</body></html>
+	)html" );
+	sceneNode->update( Time::Zero );
+
+	auto* text = sceneNode->getRoot()
+					 ->find( "text" )
+					 ->asType<UIHTMLInput>()
+					 ->getChildWidget()
+					 ->asType<UITextView>();
+	const Float baseline = text->getScreenRect().Top + text->getPixelsPadding().Top +
+						   text->getRealAlignOffset().y +
+						   text->getFont()->getAscent( text->getFontSize() );
+	for ( const char* id : { "check", "radio" } ) {
+		UIWidget* control =
+			sceneNode->getRoot()->find( id )->asType<UIHTMLInput>()->getChildWidget();
+		UIWidget* indicator = control->isType( UI_TYPE_CHECKBOX )
+								  ? control->asType<UICheckBox>()->getCurrentButton()
+								  : control->asType<UIRadioButton>()->getActiveButton();
+		EXPECT_NEAR( indicator->getScreenRect().Bottom, baseline, 1.f );
+	}
+
+	Engine::destroySingleton();
+}

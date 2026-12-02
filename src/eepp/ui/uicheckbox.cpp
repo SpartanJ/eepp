@@ -95,6 +95,15 @@ Float UICheckBox::getMaxIntrinsicWidth() const {
 	return getMinIntrinsicWidth();
 }
 
+Float UICheckBox::getIntrinsicHeight() const {
+	// Without text the check box is just its indicator: an empty line's height would leave the
+	// indicator centered above the bottom edge, where inline layout puts the baseline.
+	Float height = mActiveButton->getPixelsSize().getHeight();
+	if ( !mString.empty() )
+		height = eemax( height, (Float)(int)const_cast<UICheckBox*>( this )->getTextHeight() );
+	return height + mPaddingPx.Top + mPaddingPx.Bottom;
+}
+
 void UICheckBox::onAutoSize() {
 	if ( mFlags & UI_AUTO_SIZE ) {
 		if ( getSize().getWidth() == 0 )
@@ -109,10 +118,8 @@ void UICheckBox::onAutoSize() {
 	if ( mWidthPolicy == SizePolicy::WrapContent )
 		setInternalPixelsWidth( getMinIntrinsicWidth() );
 
-	if ( mHeightPolicy == SizePolicy::WrapContent ) {
-		setInternalPixelsHeight( (int)mTextCache.getTextHeight() + mPaddingPx.Top +
-								 mPaddingPx.Bottom );
-	}
+	if ( mHeightPolicy == SizePolicy::WrapContent )
+		setInternalPixelsHeight( getIntrinsicHeight() );
 
 	alignFix();
 }
