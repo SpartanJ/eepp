@@ -29,12 +29,15 @@ class EE_API UIMenuBar : public UIWidget {
 
 	UISelectButton* getButton( const String& buttonText ) const;
 
+	/** @return The button at `index`, or nullptr if out of range. */
 	UISelectButton* getButton( const Uint32& index ) const;
 
 	UIPopUpMenu* getPopUpMenu( const String& buttonText ) const;
 
+	/** @return The menu of the button at `index`, or nullptr if out of range. */
 	UIPopUpMenu* getPopUpMenu( const Uint32& index ) const;
 
+	/** Replaces the menu of the button at `index`. An out of range index is ignored. */
 	UIMenuBar* setPopUpMenu( const Uint32& index, UIPopUpMenu* menu );
 
 	size_t getButtonsCount() const;

@@ -201,8 +201,7 @@ UISelectButton* UIMenuBar::getButton( const String& buttonText ) const {
 }
 
 UISelectButton* UIMenuBar::getButton( const Uint32& index ) const {
-	eeASSERT( index < mButtons.size() );
-	return mButtons[index].first;
+	return index < mButtons.size() ? mButtons[index].first : nullptr;
 }
 
 UIPopUpMenu* UIMenuBar::getPopUpMenu( const String& buttonText ) const {
@@ -213,12 +212,12 @@ UIPopUpMenu* UIMenuBar::getPopUpMenu( const String& buttonText ) const {
 }
 
 UIPopUpMenu* UIMenuBar::getPopUpMenu( const Uint32& index ) const {
-	eeASSERT( index < mButtons.size() );
-	return mButtons[index].second;
+	return index < mButtons.size() ? mButtons[index].second : nullptr;
 }
 
 UIMenuBar* UIMenuBar::setPopUpMenu( const Uint32& index, UIPopUpMenu* menu ) {
-	eeASSERT( index < mButtons.size() );
+	if ( index >= mButtons.size() )
+		return this;
 	mButtons[index].second = menu;
 	syncGlobalMenuBar();
 	return this;

@@ -379,3 +379,25 @@ UTEST( UIMenuBar, ShortcutsFollowTheKeyBindingsOfEachItemCommand ) {
 	bar->updateShortcuts( KeyBindings( app.getWindow()->getInput() ) );
 	EXPECT_TRUE( save->getShortcutView()->getText().empty() );
 }
+
+UTEST( UIMenu, MenuBarIndexAccessorsAreBoundsSafe ) {
+	UIApplication app(
+		WindowSettings( 400, 300, "eepp - Menu Bar Bounds Test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* bar = UIMenuBar::New();
+	bar->setParent( app.getUI() );
+	auto* popup = UIPopUpMenu::New();
+	popup->add( "Item" );
+	bar->addMenuButton( "File", popup );
+
+	EXPECT_TRUE( bar->getPopUpMenu( 0 ) == popup );
+	EXPECT_TRUE( bar->getButton( 0 ) != nullptr );
+	EXPECT_TRUE( bar->getPopUpMenu( 1 ) == nullptr );
+	EXPECT_TRUE( bar->getButton( 1 ) == nullptr );
+	auto* other = UIPopUpMenu::New();
+	other->setParent( app.getUI() );
+	bar->setPopUpMenu( 1, other );
+	EXPECT_TRUE( bar->getPopUpMenu( 0 ) == popup );
+	EXPECT_EQ( bar->getButtonsCount(), (size_t)1 );
+}
