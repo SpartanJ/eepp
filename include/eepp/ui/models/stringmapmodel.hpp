@@ -2,12 +2,13 @@
 #define EE_UI_MODELS_STRINGMAPMODEL_HPP
 
 #include <algorithm>
+#include <deque>
 #include <eepp/core/string.hpp>
 #include <eepp/ui/models/model.hpp>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
-#include <deque>
 
 namespace EE { namespace UI { namespace Models {
 
@@ -24,16 +25,27 @@ template <typename StringType = std::string> class StringMapModel : public Model
 		size_t childCount() const { return visibleChildren.size(); }
 	};
 
+	using Categories = std::vector<std::pair<StringType, std::vector<StringType>>>;
+
+	/** Creates the model with the categories sorted by name. */
 	static std::shared_ptr<StringMapModel<StringType>>
 	create( const std::map<StringType, std::vector<StringType>>& map ) {
 		return std::make_shared<StringMapModel<StringType>>( map );
 	}
 
-	explicit StringMapModel( const std::map<StringType, std::vector<StringType>>& map ) : mMap( map ) {
+	/** Creates the model keeping the categories and their items in the given order. */
+	static std::shared_ptr<StringMapModel<StringType>> createOrdered( Categories&& categories ) {
+		return std::make_shared<StringMapModel<StringType>>( std::move( categories ) );
+	}
+
+	explicit StringMapModel( const std::map<StringType, std::vector<StringType>>& map ) :
+		StringMapModel( Categories( map.begin(), map.end() ) ) {}
+
+	explicit StringMapModel( Categories&& categories ) : mCategories( std::move( categories ) ) {
 		mNodes.emplace_back( &mEmptyString, nullptr );
 		mRoot = &mNodes.back();
 
-		for ( const auto& [category, items] : mMap ) {
+		for ( const auto& [category, items] : mCategories ) {
 			mNodes.emplace_back( &category, mRoot );
 			Node* catNode = &mNodes.back();
 			mRoot->children.push_back( catNode );
@@ -133,7 +145,8 @@ template <typename StringType = std::string> class StringMapModel : public Model
 	}
 
   private:
-	std::map<StringType, std::vector<StringType>> mMap;
+	// Nodes point into these strings, so the container must not change after construction.
+	const Categories mCategories;
 	StringType mEmptyString;
 	std::deque<Node> mNodes;
 	Node* mRoot{ nullptr };

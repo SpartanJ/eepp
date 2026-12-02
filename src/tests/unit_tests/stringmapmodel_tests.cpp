@@ -52,3 +52,19 @@ UTEST( StringMapModel, Filter ) {
 	model->filter( "" );
 	ASSERT_EQ( (int)model->rowCount(), 2 );
 }
+
+UTEST( StringMapModel, OrderedCategories ) {
+	auto model = StringMapModel<std::string>::createOrdered(
+		{ { "Zeta", { "z2", "z1" } }, { "Alpha", { "a1" } } } );
+
+	ASSERT_EQ( (int)model->rowCount(), 2 );
+	ModelIndex zeta = model->index( 0, 0 );
+	ASSERT_STDSTREQ( model->data( zeta ).asStdString(), "Zeta" );
+	ASSERT_STDSTREQ( model->data( model->index( 1, 0 ) ).asStdString(), "Alpha" );
+	ASSERT_STDSTREQ( model->data( model->index( 0, 0, zeta ) ).asStdString(), "z2" );
+	ASSERT_STDSTREQ( model->data( model->index( 1, 0, zeta ) ).asStdString(), "z1" );
+
+	model->filter( "a1" );
+	ASSERT_EQ( (int)model->rowCount(), 1 );
+	ASSERT_STDSTREQ( model->data( model->index( 0, 0 ) ).asStdString(), "Alpha" );
+}
