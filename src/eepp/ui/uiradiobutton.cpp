@@ -106,9 +106,10 @@ void UIRadioButton::onAutoSize() {
 		if ( getSize().getWidth() == 0 )
 			setInternalPixelsWidth( getMinIntrinsicWidth() );
 
+		// In pixels: the dp setter would round the pixel width set above through dp.
 		if ( getSize().getHeight() == 0 ) {
-			setInternalHeight( mActiveButton->getSize().getHeight() + mPadding.Top +
-							   mPadding.Bottom );
+			setInternalPixelsHeight( mActiveButton->getPixelsSize().getHeight() + mPaddingPx.Top +
+									 mPaddingPx.Bottom );
 		}
 	}
 

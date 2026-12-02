@@ -307,11 +307,14 @@ UTEST( UIUnits, AutoSizeAtHighDensity ) {
 	checkbox->setParent( app.getUI() );
 	checkbox->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 	checkbox->setFlags( UI_AUTO_SIZE );
+	// The text separation only applies when there is text to separate from the indicator.
+	checkbox->setText( "Check" );
 	checkbox->setTextSeparation( 8 );
 	checkbox->setPadding( Rectf( 3, 4, 5, 6 ) );
 	checkbox->getCheckedButton()->setSize( 10, 12 );
 	checkbox->setSize( 0, 0 );
 	checkbox->onAutoSize();
+	EXPECT_GT( checkbox->getTextWidth(), 0.f );
 	EXPECT_EQ( checkbox->getPixelsSize().x, (int)checkbox->getTextWidth() + 20 + 16 +
 												checkbox->getPixelsPadding().Left +
 												checkbox->getPixelsPadding().Right );
