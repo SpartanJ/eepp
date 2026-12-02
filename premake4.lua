@@ -2367,6 +2367,12 @@ solution "eepp"
 		files { "src/examples/7guis/cells/*.cpp" }
 		build_link_configuration( "eepp-7guis-cells", true )
 
+	project "eepp-ui-widget-gallery"
+		set_kind()
+		language "C++"
+		files { "src/examples/ui_widget_gallery/*.cpp" }
+		build_link_configuration( "eepp-ui-widget-gallery", true )
+
 	project "eepp-treeviewmodel"
 		set_kind()
 		language "C++"
