@@ -1,6 +1,7 @@
 #include "utest.hpp"
 
 #include <array>
+#include <eepp/network/tcplistener.hpp>
 #include <eepp/network/tcpsocket.hpp>
 #include <eepp/scene/keyevent.hpp>
 #include <eepp/scene/scenemanager.hpp>
@@ -999,4 +1000,20 @@ UTEST( UIInspector, WidgetsExposeTheirOwnKeyBindingsWithoutTypeChecks ) {
 	auto* plain = UIWidget::New();
 	plain->setParent( app.getUI()->getRoot() );
 	EXPECT_TRUE( plain->getOwnKeyBindings() == nullptr );
+}
+
+UTEST( UIInspector, ServerStartFailsCleanlyWhenThePortIsTaken ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "Inspector Port", WindowStyle::Default, WindowBackend::Default,
+						32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	Network::TcpListener holder;
+	ASSERT_TRUE( holder.listen( 0, Network::IpAddress( "127.0.0.1" ) ) == Network::Socket::Done );
+	const Uint16 port = holder.getLocalPort();
+	EXPECT_FALSE( UIInspectorServer::start( app.getUI(), { "127.0.0.1", port, false, "taken" } ) );
+	EXPECT_TRUE( UIInspectorServer::instance() == nullptr );
+	holder.close();
+	ASSERT_TRUE( UIInspectorServer::start( app.getUI(), { "127.0.0.1", port, false, "free" } ) );
+	EXPECT_EQ( UIInspectorServer::instance()->getPort(), port );
+	UIInspectorServer::stop();
 }

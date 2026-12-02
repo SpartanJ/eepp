@@ -1507,14 +1507,21 @@ bool UIInspectorServer::start( UISceneNode* defaultScene, UIInspectorServerSetti
 	bool generated = settings.token.empty();
 	if ( generated )
 		settings.token = tokenFromOS();
-	if ( settings.token.empty() )
+	if ( settings.token.empty() ) {
+		std::fprintf( stderr, "EEPP_INSPECTOR_ERROR=unable to generate a token\n" );
 		return false;
+	}
 	server->mImpl->settings = std::move( settings );
 	server->mImpl->inspector.setDefaultScene( defaultScene );
 	if ( server->mImpl->listener.listen( server->mImpl->settings.port,
 										 IpAddress( server->mImpl->settings.address ) ) !=
-		 Socket::Done )
+		 Socket::Done ) {
+		// Usually another process already listens on the port.
+		std::fprintf( stderr, "EEPP_INSPECTOR_ERROR=unable to listen on %s:%u\n",
+					  server->mImpl->settings.address.c_str(),
+					  static_cast<unsigned>( server->mImpl->settings.port ) );
 		return false;
+	}
 	server->mImpl->port = server->mImpl->listener.getLocalPort();
 	server->mImpl->listener.setBlocking( false );
 	server->mImpl->running = true;
