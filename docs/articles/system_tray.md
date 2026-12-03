@@ -175,7 +175,8 @@ The module never hides or shows windows, changes close or quit behavior, or chan
 | Linux, FreeBSD | XEmbed | Legacy X11 trays (`stalonetray`, `trayer`, i3bar, tint2, ...). No native menu: see below. |
 | Windows | `Shell_NotifyIconW` | Version 4 icons; re-added automatically when Explorer restarts. |
 | macOS | `NSStatusItem` | Requires the main thread's NSApplication event loop. |
-| Haiku, mobile, web | none | `show()` reports `Unavailable` with `Unsupported`. |
+| Haiku | Deskbar replicant | Native popup menus and tooltips. Supports windowless applications and re-registers when Deskbar restarts. |
+| Mobile, web | none | `show()` reports `Unavailable` with `Unsupported`. |
 
 On Linux and FreeBSD, `TrayOptions::backend` selects the protocol. `Auto` starts with
 StatusNotifierItem. While its host is missing, an XEmbed session also waits for a legacy tray. A
@@ -237,6 +238,12 @@ backend needs the `dbus-1` development package and the XEmbed backend the `xcb` 
 reports a backend it disables for lack of them. `--without-systray-sni` and
 `--without-systray-xembed` disable them explicitly. Link `eepp-systray` (shared) or
 `eepp-systray-static` with `EE_SYSTRAY_STATIC` defined.
+
+On Haiku, ship `libeepp-systray-deskbar.so` alongside the shared tray module or a statically
+linked executable. The debug build uses `libeepp-systray-deskbar-debug.so`. The Haiku SDK
+includes the release add-on. Static consumers also link `libbe`. Deskbar loads the add-on in
+its own process and exchanges native messages with the application. Each visible icon has
+its own Deskbar item, and the add-on removes the item when the application exits.
 
 ## Tests
 

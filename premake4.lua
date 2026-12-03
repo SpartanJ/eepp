@@ -1410,6 +1410,9 @@ local function eepp_module_systray_dependencies()
 	if os.is_real("macosx") then
 		links { "AppKit.framework" }
 	end
+	if os.is_real("haiku") then
+		links { "be" }
+	end
 	if os.is_real("bsd") then
 		links { "pthread" }
 	end
@@ -1423,6 +1426,33 @@ function eepp_module_systray_add( shared )
 		links { "eepp-systray-static" }
 		defines { "EE_SYSTRAY_STATIC" }
 		eepp_module_systray_dependencies()
+	end
+end
+
+function build_systray_deskbar_addon()
+	local name = "eepp-systray-deskbar"
+	project(name)
+		kind "SharedLib"
+		language "C++"
+		set_targetdir("libs/" .. os.get_real() .. "/")
+		includedirs { "src/modules/systray/src/eepp/systray/platform/haiku" }
+		files { "src/modules/systray/deskbar/*.cpp" }
+		links { "be" }
+		build_base_cpp_configuration( name, false )
+		configuration {}
+		postsymlinklib("../libs/" .. os.get_real() .. "/", "../../bin/", name)
+		buildoptions { "-fvisibility=hidden" }
+end
+
+if os.is_real("haiku") and _ACTION == "gmake" then
+	-- Premake 4 derives build dependencies from links. Deskbar loads this add-on itself.
+	local get_dependencies = premake.getdependencies
+	function premake.getdependencies( project )
+		local dependencies = get_dependencies( project )
+		if project.name == "eepp-systray" or project.name == "eepp-systray-static" then
+			table.insert( dependencies, premake.findproject( "eepp-systray-deskbar" ) )
+		end
+		return dependencies
 	end
 end
 
@@ -2160,6 +2190,9 @@ solution "eepp"
 	build_globalshortcuts_module( false )
 	if not os.is_real("emscripten") then
 		build_globalshortcuts_module( true )
+	end
+	if os.is_real("haiku") then
+		build_systray_deskbar_addon()
 	end
 	build_systray_module( false )
 	if not os.is_real("emscripten") then

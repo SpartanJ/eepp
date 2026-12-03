@@ -273,6 +273,9 @@ fi
 if [ "$PLATFORM" = linux ] || [ "$PLATFORM" = freebsd ]; then
 	STATIC_LIBS+=(libeepp-dbus-static.a)
 fi
+if [ "$PLATFORM" = haiku ]; then
+	SHARED_LIBS+=(libeepp-systray-deskbar.so)
+fi
 
 copy_lib() {
 	local src="$1"

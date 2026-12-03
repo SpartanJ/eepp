@@ -1316,6 +1316,8 @@ local function eepp_module_systray_dependencies()
 		links { "shell32", "user32", "gdi32" }
 	filter "system:macosx"
 		links { "AppKit.framework" }
+	filter "system:haiku"
+		links { "be" }
 	filter "system:bsd"
 		links { "pthread" }
 	filter {}
@@ -1330,6 +1332,20 @@ function eepp_module_systray_add( shared )
 		defines { "EE_SYSTRAY_STATIC" }
 		eepp_module_systray_dependencies()
 	end
+end
+
+function build_systray_deskbar_addon()
+	local name = "eepp-systray-deskbar"
+	project(name)
+		kind "SharedLib"
+		language "C++"
+		incdirs { "src/modules/systray/src/eepp/systray/platform/haiku" }
+		files { "src/modules/systray/deskbar/*.cpp" }
+		links { "be" }
+		build_base_cpp_configuration( name, false )
+		target_dir_lib("")
+		postsymlinklib_arch( name )
+		buildoptions { "-fvisibility=hidden" }
 end
 
 function build_systray_module( shared )
@@ -1354,6 +1370,9 @@ function build_systray_module( shared )
 		filter {}
 		build_base_cpp_configuration( name, shared )
 		target_dir_lib("")
+		filter "system:haiku"
+			dependson { "eepp-systray-deskbar" }
+		filter {}
 		if shared then
 			links { "eepp-shared" }
 			eepp_module_systray_dependencies()
@@ -2168,6 +2187,9 @@ workspace "eepp"
 	build_systray_module( false )
 	if not os.istarget("emscripten") then
 		build_systray_module( true )
+	end
+	if os.istarget("haiku") then
+		build_systray_deskbar_addon()
 	end
 	if os.istarget("windows") then
 		project "eepp-globalshortcuts-windows-tests"

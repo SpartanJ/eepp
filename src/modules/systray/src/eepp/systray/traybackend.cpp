@@ -9,6 +9,8 @@
 #include "platform/windows/win32session.hpp"
 #elif EE_PLATFORM == EE_PLATFORM_MACOS
 #include "platform/macos/cocoasession.hpp"
+#elif EE_PLATFORM == EE_PLATFORM_HAIKU
+#include "platform/haiku/haikusession.hpp"
 #endif
 #include <eepp/window/runtime.hpp>
 
@@ -26,6 +28,8 @@ TrayBackends::candidates( [[maybe_unused]] TrayBackendPreference preference ) {
 	result.push_back( TrayBackend::Win32 );
 #elif EE_PLATFORM == EE_PLATFORM_MACOS
 	result.push_back( TrayBackend::Cocoa );
+#elif EE_PLATFORM == EE_PLATFORM_HAIKU
+	result.push_back( TrayBackend::Haiku );
 #else
 #ifdef EE_SYSTRAY_SNI
 	if ( preference != TrayBackendPreference::XEmbed )
@@ -61,6 +65,10 @@ TrayBackends::create( TrayBackend backend, std::shared_ptr<IconLink> link, Uint6
 #elif EE_PLATFORM == EE_PLATFORM_MACOS
 		case TrayBackend::Cocoa:
 			return std::make_unique<CocoaSession>( std::move( link ), epoch,
+												   std::move( snapshot ) );
+#elif EE_PLATFORM == EE_PLATFORM_HAIKU
+		case TrayBackend::Haiku:
+			return std::make_unique<HaikuSession>( std::move( link ), epoch,
 												   std::move( snapshot ) );
 #endif
 		default:
