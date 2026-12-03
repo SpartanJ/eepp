@@ -49,7 +49,7 @@ class PackagingFixture(unittest.TestCase):
             path = self.source / "assets" / asset
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(asset)
-        for module in ("eterm", "maps", "physics", "vfs", "globalshortcuts"):
+        for module in ("eterm", "maps", "physics", "vfs", "globalshortcuts", "systray"):
             headers = Path("src/modules") / module / "include"
             shutil.copytree(ROOT / headers, self.root / headers)
         self.output = self.root / "output"
@@ -439,7 +439,7 @@ touch "{finished}"
         libraries = self.root / "libs/linux"
         libraries.mkdir(parents=True)
         shutil.copy2(self.source / "libeepp.so", libraries)
-        shared_modules = ("eterm", "maps", "physics", "vfs", "globalshortcuts")
+        shared_modules = ("eterm", "maps", "physics", "vfs", "globalshortcuts", "systray")
         for module in shared_modules:
             (libraries / f"libeepp-{module}.so").write_text(module)
         (libraries / "libeepp-globalshortcuts-static.a").write_text("static shortcuts")

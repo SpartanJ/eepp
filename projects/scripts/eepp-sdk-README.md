@@ -58,6 +58,12 @@ Add `include/` to your include path and link against the libraries in
   in a static consumer and link the native backend libraries used by that archive.
   For the Wayland portal backend, also link `eepp-dbus-static` on Linux and FreeBSD
   and `dl` on Linux. The shared module uses the eepp shared library.
+- System Tray provides `eepp-systray` for shared linking and `eepp-systray-static` for static
+  linking. Use `<eepp/systray.hpp>` for either variant. The API is in
+  `EE::System::SystemTray`; see `docs/articles/system_tray.md`. Define `EE_SYSTRAY_STATIC` in a
+  static consumer and link the backend libraries used by that archive: `eepp-dbus-static` and
+  `dl` (Linux) for StatusNotifierItem and `xcb` for XEmbed on Linux and FreeBSD, `shell32`,
+  `user32` and `gdi32` on Windows, `AppKit` on macOS.
 
 For MSVC applications, include `<SDL3/SDL_main.h>` in exactly one source file and link
 `SDL3.lib` alongside eepp, using the matching SDL3 development headers and import library.

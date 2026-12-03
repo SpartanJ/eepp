@@ -94,7 +94,8 @@ try {
 		"eepp-maps.dll",
 		"eepp-physics.dll",
 		"eepp-vfs.dll",
-		"eepp-globalshortcuts.dll"
+		"eepp-globalshortcuts.dll",
+		"eepp-systray.dll"
 	)
 
 	# Premake 5 emits *.lib archives for both Windows toolchains. The archive
@@ -109,6 +110,8 @@ try {
 		"eepp-maps-static.lib",
 		"eepp-physics-static.lib",
 		"eepp-globalshortcuts-static.lib",
+		"eepp-systray.lib",
+		"eepp-systray-static.lib",
 		"eterm.lib",
 		"languages-syntax-highlighting.lib"
 	)
@@ -142,7 +145,7 @@ try {
 	# -----------------------------------------------------------------------
 
 	Copy-Item -Recurse -Path "include" -Destination "$Staging\include"
-	foreach ($Module in @("eterm", "maps", "physics", "vfs", "globalshortcuts")) {
+	foreach ($Module in @("eterm", "maps", "physics", "vfs", "globalshortcuts", "systray")) {
 		Copy-Item -Recurse -Force -Path "src\modules\$Module\include\*" -Destination "$Staging\include"
 	}
 	Copy-Item -Recurse -Path "docs\articles" -Destination "$Staging\docs\articles"

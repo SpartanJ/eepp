@@ -54,6 +54,8 @@ newoption {
 newoption { trigger = "with-static-cpp", description = "Builds statically libstdc++" }
 newoption { trigger = "without-globalshortcuts-x11", description = "Builds the Global Shortcuts module without the X11 backend." }
 newoption { trigger = "without-globalshortcuts-wayland", description = "Builds Global Shortcuts without the Wayland portal backend." }
+newoption { trigger = "without-systray-sni", description = "Builds the System Tray module without the StatusNotifierItem backend." }
+newoption { trigger = "without-systray-xembed", description = "Builds the System Tray module without the XEmbed backend." }
 newoption { trigger = "without-vfs-sftp", description = "Disables sftp:// support in the eepp-vfs module (otherwise the vendored libssh2 is built)." }
 newoption { trigger = "with-lto", description = "Enables Link-Time Optimization for release builds." }
 
@@ -1289,6 +1291,84 @@ function build_globalshortcuts_module( shared )
 		end
 end
 
+local systray_sni = dbus_transport and not _OPTIONS["without-systray-sni"]
+if linux_or_bsd and not _OPTIONS["without-systray-sni"] and not dbus_transport then
+	print("System Tray StatusNotifierItem backend disabled: missing development packages for dbus-1")
+end
+
+local systray_xembed = linux_or_bsd and not _OPTIONS["without-systray-xembed"] and
+	popen("pkg-config --exists xcb && echo yes"):match("yes") ~= nil
+if linux_or_bsd and not _OPTIONS["without-systray-xembed"] and not systray_xembed then
+	print("System Tray XEmbed backend disabled: missing development packages for xcb")
+end
+
+local function eepp_module_systray_dependencies()
+	if systray_sni then
+		eepp_module_dbus_link()
+	end
+	if systray_xembed then
+		for library in popen("pkg-config --libs-only-l xcb"):gmatch("-l([^%s]+)") do
+			links { library }
+		end
+		linkoptions { ( popen("pkg-config --libs-only-L --libs-only-other xcb"):gsub("%s+$", "") ) }
+	end
+	filter "system:windows"
+		links { "shell32", "user32", "gdi32" }
+	filter "system:macosx"
+		links { "AppKit.framework" }
+	filter "system:bsd"
+		links { "pthread" }
+	filter {}
+end
+
+function eepp_module_systray_add( shared )
+	incdirs { "src/modules/systray/include" }
+	if shared then
+		links { "eepp-systray" }
+	else
+		links { "eepp-systray-static" }
+		defines { "EE_SYSTRAY_STATIC" }
+		eepp_module_systray_dependencies()
+	end
+end
+
+function build_systray_module( shared )
+	local name = shared and "eepp-systray" or "eepp-systray-static"
+	project(name)
+		kind(shared and "SharedLib" or "StaticLib")
+		language "C++"
+		defines { shared and "EE_SYSTRAY_EXPORTS" or "EE_SYSTRAY_STATIC" }
+		incdirs { "include", "src/modules/systray/include", "src/modules/systray/src",
+				"src/thirdparty" }
+		files { "src/modules/systray/src/**.cpp" }
+		if systray_sni then
+			defines { "EE_SYSTRAY_SNI" }
+			eepp_module_dbus_headers( true )
+		end
+		if systray_xembed then
+			defines { "EE_SYSTRAY_XEMBED" }
+			buildoptions { ( popen("pkg-config --cflags xcb"):gsub("%s+$", "") ) }
+		end
+		filter "system:macosx"
+			files { "src/modules/systray/src/**.mm" }
+		filter {}
+		build_base_cpp_configuration( name, shared )
+		target_dir_lib("")
+		if shared then
+			links { "eepp-shared" }
+			eepp_module_systray_dependencies()
+			set_mingw_static_runtime()
+			postsymlinklib_arch( name )
+			filter "system:not windows"
+				buildoptions { "-fvisibility=hidden" }
+			filter "system:linux or system:bsd or system:haiku"
+				linkoptions { "-Wl,-rpath,'$$ORIGIN'" }
+			filter "system:macosx"
+				linkoptions { "-Wl,-install_name,@rpath/%{cfg.buildtarget.name}", "-Wl,-rpath,@loader_path" }
+			filter {}
+		end
+end
+
 function eepp_module_backward_add( ecode_mode )
 	files { "src/modules/backward/src/backward.cpp" }
 	incdirs { "src/thirdparty" }
@@ -2069,9 +2149,25 @@ workspace "eepp"
 			filter {}
 			build_link_configuration( "eepp-dbus-tests", false, false )
 	end
+	-- The module is shared-only outside emscripten, and the driver needs threads.
+	if not os.istarget("emscripten") then
+		project "eepp-systray-tests"
+			kind "ConsoleApp"
+			language "C++"
+			files { "src/tests/systray/systray.cpp" }
+			eepp_module_systray_add( not _OPTIONS["with-static-eepp"] )
+			filter "system:bsd"
+				links { "pthread" }
+			filter {}
+			build_link_configuration( "eepp-systray-tests", false, false )
+	end
 	build_globalshortcuts_module( false )
 	if not os.istarget("emscripten") then
 		build_globalshortcuts_module( true )
+	end
+	build_systray_module( false )
+	if not os.istarget("emscripten") then
+		build_systray_module( true )
 	end
 	if os.istarget("windows") then
 		project "eepp-globalshortcuts-windows-tests"
@@ -2289,6 +2385,22 @@ workspace "eepp"
 		language "C++"
 		files { "src/examples/ui_application_multi_window/*.cpp" }
 		build_link_configuration( "eepp-ui-application-multi-window", true )
+
+	if not os.istarget("emscripten") then
+		project "eepp-systray-example"
+			set_kind()
+			language "C++"
+			files { "src/examples/systray/*.cpp" }
+			eepp_module_systray_add( not _OPTIONS["with-static-eepp"] )
+			build_link_configuration( "eepp-systray-example", true )
+
+		project "eepp-systray-agent"
+			set_kind()
+			language "C++"
+			files { "src/examples/systray_agent/*.cpp" }
+			eepp_module_systray_add( not _OPTIONS["with-static-eepp"] )
+			build_link_configuration( "eepp-systray-agent", true )
+	end
 
 	project "eepp-ui-accessibility"
 		set_kind()
@@ -2661,6 +2773,9 @@ workspace "eepp"
 		eepp_module_globalshortcuts_add()
 		incdirs { "src/modules/globalshortcuts/src" }
 		files { "src/tests/unit_tests/globalshortcuts/*.cpp" }
+		eepp_module_systray_add()
+		incdirs { "src/modules/systray/src" }
+		files { "src/tests/unit_tests/systray/*.cpp" }
 		if os.istarget("windows") then
 			-- Native drag-and-drop regression tests call OLE directly and reference COM GUIDs.
 			links { "ole32", "uuid" }

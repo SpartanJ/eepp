@@ -194,7 +194,7 @@ copy_binary() {
 for entry in bin/eepp-*; do
 	[ -e "$entry" ] || continue
 	case "${entry##*/}" in
-		*-debug | *-debug.exe | eepp-native-dnd-tests* | eepp-globalshortcuts-*-tests* | *.dll | *.so | *.dylib | *.a | *.data | *.html | *.js | *.wasm)
+		*-debug | *-debug.exe | eepp-native-dnd-tests* | eepp-globalshortcuts-*-tests* | eepp-systray-tests* | eepp-dbus-tests* | *.dll | *.so | *.dylib | *.a | *.data | *.html | *.js | *.wasm)
 			continue
 			;;
 	esac
@@ -224,16 +224,17 @@ if [ ! -d "$LIBS_SRC" ]; then
 fi
 
 if [ "$PLATFORM" == "macos" ]; then
-	SHARED_LIBS=(libeepp.dylib libeepp-eterm.dylib libeepp-vfs.dylib libeepp-maps.dylib libeepp-physics.dylib libeepp-globalshortcuts.dylib)
+	SHARED_LIBS=(libeepp.dylib libeepp-eterm.dylib libeepp-vfs.dylib libeepp-maps.dylib libeepp-physics.dylib libeepp-globalshortcuts.dylib libeepp-systray.dylib)
 	STATIC_LIBS=(
 		libeepp-maps-static.a
 		libeepp-physics-static.a
 		libeepp-globalshortcuts-static.a
+		libeepp-systray-static.a
 		libeterm.a
 		liblanguages-syntax-highlighting.a
 	)
 elif [ "$PLATFORM" == "windows" ]; then
-	SHARED_LIBS=(eepp.dll eepp-eterm.dll eepp-vfs.dll eepp-maps.dll eepp-physics.dll eepp-globalshortcuts.dll)
+	SHARED_LIBS=(eepp.dll eepp-eterm.dll eepp-vfs.dll eepp-maps.dll eepp-physics.dll eepp-globalshortcuts.dll eepp-systray.dll)
 	# Premake 5 names MinGW import/static archives *.lib on Windows, like MSVC, plus
 	# the statically linked modules and tools.
 	STATIC_LIBS=(
@@ -246,6 +247,8 @@ elif [ "$PLATFORM" == "windows" ]; then
 		eepp-physics-static.lib
 		eepp-globalshortcuts.lib
 		eepp-globalshortcuts-static.lib
+		eepp-systray.lib
+		eepp-systray-static.lib
 		eterm.lib
 		languages-syntax-highlighting.lib
 	)
@@ -256,11 +259,12 @@ elif [ "$PLATFORM" == "windows" ]; then
 		done
 	fi
 else
-	SHARED_LIBS=(libeepp.so libeepp-eterm.so libeepp-vfs.so libeepp-maps.so libeepp-physics.so libeepp-globalshortcuts.so)
+	SHARED_LIBS=(libeepp.so libeepp-eterm.so libeepp-vfs.so libeepp-maps.so libeepp-physics.so libeepp-globalshortcuts.so libeepp-systray.so)
 	STATIC_LIBS=(
 		libeepp-maps-static.a
 		libeepp-physics-static.a
 		libeepp-globalshortcuts-static.a
+		libeepp-systray-static.a
 		libeterm.a
 		liblanguages-syntax-highlighting.a
 	)
@@ -332,7 +336,7 @@ done
 # ---------------------------------------------------------------------------
 
 cp -r include "$STAGING/include"
-for module in eterm maps physics vfs globalshortcuts; do
+for module in eterm maps physics vfs globalshortcuts systray; do
 	cp -r "src/modules/$module/include/." "$STAGING/include/"
 done
 cp -r docs/articles "$STAGING/docs/articles"
@@ -403,7 +407,7 @@ fix_macos_ids() {
 			fi
 			while read -r dep; do
 				case "$(basename "$dep")" in
-					libeepp.dylib | libeepp-eterm.dylib | libeepp-vfs.dylib | libeepp-maps.dylib | libeepp-physics.dylib | libeepp-globalshortcuts.dylib)
+					libeepp.dylib | libeepp-eterm.dylib | libeepp-vfs.dylib | libeepp-maps.dylib | libeepp-physics.dylib | libeepp-globalshortcuts.dylib | libeepp-systray.dylib)
 						install_name_tool -change "$dep" "@loader_path/$(basename "$dep")" "$binary"
 						;;
 					libSDL3*.dylib)
