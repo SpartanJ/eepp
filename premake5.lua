@@ -2057,6 +2057,18 @@ workspace "eepp"
 	if linux_or_bsd then
 		build_dbus_module()
 	end
+	if dbus_transport then
+		project "eepp-dbus-tests"
+			kind "ConsoleApp"
+			language "C++"
+			files { "src/tests/dbus/*.cpp" }
+			eepp_module_dbus_headers( true )
+			eepp_module_dbus_link()
+			filter "system:bsd"
+				links { "pthread" }
+			filter {}
+			build_link_configuration( "eepp-dbus-tests", false, false )
+	end
 	build_globalshortcuts_module( false )
 	if not os.istarget("emscripten") then
 		build_globalshortcuts_module( true )

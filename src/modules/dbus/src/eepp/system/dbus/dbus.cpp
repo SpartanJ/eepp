@@ -5,6 +5,8 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <deque>
+#include <eepp/core/small_vector.hpp>
 #include <eepp/system/dbus/dbus.hpp>
 #include <eepp/system/dbus/dbuslibrary.hpp>
 #include <fcntl.h>
@@ -30,7 +32,6 @@ class DbusTransportLibrary {
 
 #define DBUS_SYMBOLS( X )                       \
 	X( bus_get_private )                        \
-	X( bus_get_unique_name )                    \
 	X( connection_set_exit_on_disconnect )      \
 	X( connection_set_watch_functions )         \
 	X( connection_set_timeout_functions )       \
@@ -40,9 +41,14 @@ class DbusTransportLibrary {
 	X( connection_close )                       \
 	X( connection_unref )                       \
 	X( connection_get_is_connected )            \
+	X( connection_send )                        \
 	X( connection_send_with_reply )             \
 	X( connection_get_dispatch_status )         \
 	X( connection_dispatch )                    \
+	X( connection_register_object_path )        \
+	X( connection_register_fallback )           \
+	X( connection_unregister_object_path )      \
+	X( bus_get_unique_name )                    \
 	X( watch_get_enabled )                      \
 	X( watch_get_unix_fd )                      \
 	X( watch_get_flags )                        \
@@ -50,19 +56,31 @@ class DbusTransportLibrary {
 	X( timeout_get_enabled )                    \
 	X( timeout_get_interval )                   \
 	X( timeout_handle )                         \
+	X( pending_call_set_notify )                \
 	X( pending_call_get_completed )             \
 	X( pending_call_steal_reply )               \
 	X( pending_call_cancel )                    \
 	X( pending_call_unref )                     \
 	X( message_new_method_call )                \
+	X( message_new_method_return )              \
+	X( message_new_error )                      \
+	X( message_new_signal )                     \
 	X( message_ref )                            \
 	X( message_unref )                          \
 	X( message_get_type )                       \
+	X( message_get_serial )                     \
+	X( message_get_reply_serial )               \
 	X( message_get_sender )                     \
+	X( message_get_destination )                \
 	X( message_get_path )                       \
+	X( message_get_interface )                  \
+	X( message_get_member )                     \
 	X( message_get_error_name )                 \
+	X( message_get_signature )                  \
+	X( message_get_no_reply )                   \
 	X( message_has_signature )                  \
 	X( message_is_signal )                      \
+	X( message_is_method_call )                 \
 	X( message_iter_init )                      \
 	X( message_iter_init_append )               \
 	X( message_iter_get_arg_type )              \
@@ -70,7 +88,9 @@ class DbusTransportLibrary {
 	X( message_iter_recurse )                   \
 	X( message_iter_next )                      \
 	X( message_iter_get_basic )                 \
+	X( message_iter_get_fixed_array )           \
 	X( message_iter_append_basic )              \
+	X( message_iter_append_fixed_array )        \
 	X( message_iter_open_container )            \
 	X( message_iter_close_container )           \
 	X( message_iter_abandon_container_if_open ) \
@@ -99,6 +119,14 @@ class DbusTransportLibrary {
 };
 
 #undef DBUS_SYMBOLS
+
+namespace {
+
+std::string_view view( const char* value ) {
+	return value ? value : "";
+}
+
+} // namespace
 
 DbusReader DbusReader::child( int expected ) const {
 	DbusReader child( *mLibrary );
@@ -129,24 +157,123 @@ const char* DbusReader::string( int expected ) const {
 	return value;
 }
 
-bool DbusReader::read( Uint32& value ) const {
-	if ( type() != DBUS_TYPE_UINT32 )
+bool DbusReader::basic( int expected, void* value ) const {
+	if ( type() != expected )
 		return false;
-	mLibrary->message_iter_get_basic( &mIter, &value );
+	mLibrary->message_iter_get_basic( &mIter, value );
+	return true;
+}
+
+bool DbusReader::read( bool& value ) const {
+	dbus_bool_t native = false;
+	if ( !basic( DBUS_TYPE_BOOLEAN, &native ) )
+		return false;
+	value = native != 0;
+	return true;
+}
+
+bool DbusReader::read( Uint8& value ) const {
+	return basic( DBUS_TYPE_BYTE, &value );
+}
+
+bool DbusReader::read( Int16& value ) const {
+	return basic( DBUS_TYPE_INT16, &value );
+}
+
+bool DbusReader::read( Uint16& value ) const {
+	return basic( DBUS_TYPE_UINT16, &value );
+}
+
+bool DbusReader::read( Int32& value ) const {
+	return basic( DBUS_TYPE_INT32, &value );
+}
+
+bool DbusReader::read( Uint32& value ) const {
+	return basic( DBUS_TYPE_UINT32, &value );
+}
+
+bool DbusReader::read( Int64& value ) const {
+	return basic( DBUS_TYPE_INT64, &value );
+}
+
+bool DbusReader::read( Uint64& value ) const {
+	return basic( DBUS_TYPE_UINT64, &value );
+}
+
+bool DbusReader::read( double& value ) const {
+	return basic( DBUS_TYPE_DOUBLE, &value );
+}
+
+bool DbusReader::bytes( const Uint8*& data, int& size ) const {
+	if ( elementType() != DBUS_TYPE_BYTE )
+		return false;
+	auto items = child( DBUS_TYPE_ARRAY );
+	data = nullptr;
+	size = 0;
+	// An empty array's iterator points at no element; libdbus reads a fixed array only from a
+	// positioned one.
+	if ( items.type() == DBUS_TYPE_BYTE )
+		mLibrary->message_iter_get_fixed_array( &items.mIter, &data, &size );
 	return true;
 }
 
 bool DbusWriter::string( const char* value, int type ) {
-	if ( type != DBUS_TYPE_STRING && type != DBUS_TYPE_OBJECT_PATH )
+	if ( type != DBUS_TYPE_STRING && type != DBUS_TYPE_OBJECT_PATH && type != DBUS_TYPE_SIGNATURE )
 		return false;
 	if ( !value || ( type == DBUS_TYPE_OBJECT_PATH ? !mLibrary->validate_path( value, nullptr )
 												   : !mLibrary->validate_utf8( value, nullptr ) ) )
 		return false;
-	return mLibrary->message_iter_append_basic( &mIter, type, &value );
+	return basic( type, &value );
+}
+
+bool DbusWriter::basic( int type, const void* value ) {
+	return mLibrary->message_iter_append_basic( &mIter, type, value );
+}
+
+bool DbusWriter::write( bool value ) {
+	const dbus_bool_t native = value;
+	return basic( DBUS_TYPE_BOOLEAN, &native );
+}
+
+bool DbusWriter::write( Uint8 value ) {
+	return basic( DBUS_TYPE_BYTE, &value );
+}
+
+bool DbusWriter::write( Int16 value ) {
+	return basic( DBUS_TYPE_INT16, &value );
+}
+
+bool DbusWriter::write( Uint16 value ) {
+	return basic( DBUS_TYPE_UINT16, &value );
+}
+
+bool DbusWriter::write( Int32 value ) {
+	return basic( DBUS_TYPE_INT32, &value );
 }
 
 bool DbusWriter::write( Uint32 value ) {
-	return mLibrary->message_iter_append_basic( &mIter, DBUS_TYPE_UINT32, &value );
+	return basic( DBUS_TYPE_UINT32, &value );
+}
+
+bool DbusWriter::write( Int64 value ) {
+	return basic( DBUS_TYPE_INT64, &value );
+}
+
+bool DbusWriter::write( Uint64 value ) {
+	return basic( DBUS_TYPE_UINT64, &value );
+}
+
+bool DbusWriter::write( double value ) {
+	return basic( DBUS_TYPE_DOUBLE, &value );
+}
+
+bool DbusWriter::bytes( const Uint8* data, int size ) {
+	if ( size < 0 || ( size > 0 && !data ) )
+		return false;
+	return container( DBUS_TYPE_ARRAY, DBUS_TYPE_BYTE_AS_STRING, [&]( DbusWriter& array ) {
+		return array.mLibrary->message_iter_append_fixed_array( &array.mIter, DBUS_TYPE_BYTE, &data,
+																size );
+	} );
 }
 
 bool DbusWriter::open( DbusWriter& child, int type, const char* signature ) {
@@ -191,27 +318,75 @@ DbusWriter DbusMessage::write() {
 	return writer;
 }
 
+DbusMessage::Type DbusMessage::type() const {
+	if ( !mMessage )
+		return Type::Invalid;
+	switch ( mLibrary->message_get_type( mMessage ) ) {
+		case DBUS_MESSAGE_TYPE_METHOD_CALL:
+			return Type::MethodCall;
+		case DBUS_MESSAGE_TYPE_METHOD_RETURN:
+			return Type::MethodReturn;
+		case DBUS_MESSAGE_TYPE_ERROR:
+			return Type::Error;
+		case DBUS_MESSAGE_TYPE_SIGNAL:
+			return Type::Signal;
+		default:
+			return Type::Invalid;
+	}
+}
+
+Uint32 DbusMessage::serial() const {
+	return mLibrary->message_get_serial( mMessage );
+}
+
+Uint32 DbusMessage::replySerial() const {
+	return mLibrary->message_get_reply_serial( mMessage );
+}
+
 std::string_view DbusMessage::sender() const {
-	const auto* value = mLibrary->message_get_sender( mMessage );
-	return value ? value : "";
+	return view( mLibrary->message_get_sender( mMessage ) );
+}
+
+std::string_view DbusMessage::destination() const {
+	return view( mLibrary->message_get_destination( mMessage ) );
 }
 
 std::string_view DbusMessage::path() const {
-	const auto* value = mLibrary->message_get_path( mMessage );
-	return value ? value : "";
+	return view( mLibrary->message_get_path( mMessage ) );
+}
+
+std::string_view DbusMessage::interface() const {
+	return view( mLibrary->message_get_interface( mMessage ) );
+}
+
+std::string_view DbusMessage::member() const {
+	return view( mLibrary->message_get_member( mMessage ) );
 }
 
 std::string_view DbusMessage::error() const {
-	const auto* value = mLibrary->message_get_error_name( mMessage );
-	return value ? value : "";
+	return view( mLibrary->message_get_error_name( mMessage ) );
 }
 
-bool DbusMessage::signature( const char* value ) const {
+std::string_view DbusMessage::signature() const {
+	return view( mLibrary->message_get_signature( mMessage ) );
+}
+
+bool DbusMessage::hasSignature( const char* value ) const {
 	return mLibrary->message_has_signature( mMessage, value );
 }
 
-bool DbusMessage::signal( const char* interface, const char* member ) const {
+bool DbusMessage::isSignal( const char* interface, const char* member ) const {
 	return mLibrary->message_is_signal( mMessage, interface, member );
+}
+
+bool DbusMessage::isMethodCall( const char* interface, const char* member ) const {
+	if ( interface )
+		return mLibrary->message_is_method_call( mMessage, interface, member );
+	return type() == Type::MethodCall && this->member() == member;
+}
+
+bool DbusMessage::noReply() const {
+	return mLibrary->message_get_no_reply( mMessage );
 }
 
 struct DbusConnection::Impl {
@@ -225,6 +400,11 @@ struct DbusConnection::Impl {
 	struct Timeout {
 		DBusTimeout* value{ nullptr };
 		Clock::time_point due{};
+	};
+
+	struct Pending {
+		DBusPendingCall* call{ nullptr };
+		Uint32 serial{ 0 };
 	};
 
 	static dbus_bool_t addWatch( DBusWatch* watch, void* data ) {
@@ -255,16 +435,19 @@ struct DbusConnection::Impl {
 		}
 	}
 
+	// Every pending call owns a libdbus timeout, so the table grows with concurrent calls.
+	// Removal only clears a slot: libdbus adds and removes timeouts from inside timeout_handle()
+	// while handleTimeouts() iterates the table.
 	static dbus_bool_t addTimeout( DBusTimeout* timeout, void* data ) {
 		auto& self = *static_cast<Impl*>( data );
-		for ( auto& entry : self.timeouts ) {
-			if ( !entry.value ) {
-				entry.value = timeout;
-				toggleTimeout( timeout, data );
-				return true;
-			}
-		}
-		return false;
+		auto free = std::find_if( self.timeouts.begin(), self.timeouts.end(),
+								  []( const Timeout& entry ) { return !entry.value; } );
+		if ( free != self.timeouts.end() )
+			free->value = timeout;
+		else
+			self.timeouts.push_back( { timeout, {} } );
+		toggleTimeout( timeout, data );
+		return true;
 	}
 
 	static void removeTimeout( DBusTimeout* timeout, void* data ) {
@@ -291,8 +474,35 @@ struct DbusConnection::Impl {
 		auto& self = *static_cast<Impl*>( data );
 		if ( self.library->message_get_type( message ) != DBUS_MESSAGE_TYPE_SIGNAL )
 			return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-		self.signal = DbusMessage( self.library, self.library->message_ref( message ) );
+		self.queue( message );
 		return DBUS_HANDLER_RESULT_HANDLED;
+	}
+
+	static DBusHandlerResult route( DBusConnection*, DBusMessage* message, void* data ) {
+		auto& self = *static_cast<Impl*>( data );
+		if ( self.library->message_get_type( message ) != DBUS_MESSAGE_TYPE_METHOD_CALL )
+			return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+		self.queue( message );
+		return DBUS_HANDLER_RESULT_HANDLED;
+	}
+
+	static void completed( DBusPendingCall* call, void* data ) {
+		static_cast<Impl*>( data )->complete( call );
+	}
+
+	void queue( DBusMessage* message ) {
+		incoming.emplace_back( DbusMessage( library, library->message_ref( message ) ) );
+	}
+
+	void complete( DBusPendingCall* call ) {
+		auto it = std::find_if( pending.begin(), pending.end(),
+								[call]( const Pending& entry ) { return entry.call == call; } );
+		if ( it == pending.end() )
+			return;
+		pending.erase( it );
+		if ( auto* reply = library->pending_call_steal_reply( call ) )
+			incoming.emplace_back( DbusMessage( library, reply ) );
+		library->pending_call_unref( call );
 	}
 
 	bool openPipe();
@@ -303,10 +513,10 @@ struct DbusConnection::Impl {
 
 	const DbusTransportLibrary* library{ nullptr };
 	DBusConnection* connection{ nullptr };
-	DBusPendingCall* pending{ nullptr };
-	DbusMessage signal;
+	std::deque<DbusMessage> incoming;
+	SmallVector<Pending, 8> pending;
+	SmallVector<Timeout, 8> timeouts;
 	std::array<Watch, 8> watches{};
-	std::array<Timeout, 8> timeouts{};
 	Uint64 generation{ 0 };
 	std::atomic<int> writeFd{ -1 };
 	std::atomic<bool> woken{ false };
@@ -348,9 +558,10 @@ void DbusConnection::Impl::drainPipe() {
 
 bool DbusConnection::Impl::handleTimeouts() {
 	const auto now = Clock::now();
-	for ( auto& timeout : timeouts ) {
-		if ( timeout.value && timeout.due <= now ) {
-			auto* value = timeout.value;
+	// Index the table: a handler can add a timeout and grow it.
+	for ( size_t i = 0; i < timeouts.size(); ++i ) {
+		auto* value = timeouts[i].value;
+		if ( value && timeouts[i].due <= now ) {
 			toggleTimeout( value, this );
 			if ( !library->timeout_handle( value ) )
 				return false;
@@ -398,14 +609,18 @@ bool DbusConnection::open() {
 
 void DbusConnection::close() {
 	auto& self = *mImpl;
-	cancel();
-	self.signal = {};
+	for ( const auto& entry : self.pending ) {
+		self.library->pending_call_cancel( entry.call );
+		self.library->pending_call_unref( entry.call );
+	}
+	self.pending.clear();
+	self.incoming.clear();
 	if ( auto* connection = std::exchange( self.connection, nullptr ) ) {
 		auto& dbus = *self.library;
 		dbus.connection_close( connection );
 		dbus.connection_unref( connection );
 		self.watches = {};
-		self.timeouts = {};
+		self.timeouts.clear();
 	}
 }
 
@@ -414,43 +629,111 @@ bool DbusConnection::connected() const {
 }
 
 std::string_view DbusConnection::uniqueName() const {
-	const auto* name = mImpl->library->bus_get_unique_name( mImpl->connection );
-	return name ? name : "";
+	if ( !mImpl->connection )
+		return {};
+	return view( mImpl->library->bus_get_unique_name( mImpl->connection ) );
 }
 
 DbusMessage DbusConnection::method( const char* destination, const char* path,
 									const char* interface, const char* member ) const {
-	return DbusMessage( mImpl->library, mImpl->library->message_new_method_call(
-											destination, path, interface, member ) );
-}
-
-bool DbusConnection::call( DbusMessage message, int milliseconds ) {
-	return message && !mImpl->pending && connected() &&
-		   mImpl->library->connection_send_with_reply( mImpl->connection, message.mMessage,
-													   &mImpl->pending, milliseconds ) &&
-		   mImpl->pending;
-}
-
-void DbusConnection::cancel() {
-	auto& self = *mImpl;
-	if ( auto* pending = std::exchange( self.pending, nullptr ) ) {
-		self.library->pending_call_cancel( pending );
-		self.library->pending_call_unref( pending );
-	}
-}
-
-DbusMessage DbusConnection::reply() {
-	auto& self = *mImpl;
-	if ( !self.pending || !self.library->pending_call_get_completed( self.pending ) )
+	const auto* dbus = mImpl->library;
+	if ( !dbus || !path || !member || !dbus->validate_path( path, nullptr ) )
 		return {};
-	auto* pending = std::exchange( self.pending, nullptr );
-	DbusMessage result( self.library, self.library->pending_call_steal_reply( pending ) );
-	self.library->pending_call_unref( pending );
-	return result;
+	return DbusMessage( dbus,
+						dbus->message_new_method_call( destination, path, interface, member ) );
 }
 
-DbusMessage DbusConnection::signal() {
-	return std::move( mImpl->signal );
+DbusMessage DbusConnection::busMethod( const char* member ) const {
+	return method( DBUS_SERVICE_DBUS, DBUS_PATH_DBUS, DBUS_INTERFACE_DBUS, member );
+}
+
+DbusMessage DbusConnection::signal( const char* path, const char* interface,
+									const char* member ) const {
+	const auto* dbus = mImpl->library;
+	if ( !dbus || !path || !interface || !member || !dbus->validate_path( path, nullptr ) )
+		return {};
+	return DbusMessage( dbus, dbus->message_new_signal( path, interface, member ) );
+}
+
+DbusMessage DbusConnection::reply( const DbusMessage& call ) const {
+	if ( !call || call.type() != DbusMessage::Type::MethodCall )
+		return {};
+	return DbusMessage( call.mLibrary, call.mLibrary->message_new_method_return( call.mMessage ) );
+}
+
+DbusMessage DbusConnection::error( const DbusMessage& call, const char* name,
+								   const char* message ) const {
+	if ( !call || !name || call.type() != DbusMessage::Type::MethodCall )
+		return {};
+	return DbusMessage( call.mLibrary,
+						call.mLibrary->message_new_error( call.mMessage, name, message ) );
+}
+
+Uint32 DbusConnection::call( DbusMessage message, int milliseconds ) {
+	auto& self = *mImpl;
+	if ( !message || !connected() )
+		return 0;
+	auto& dbus = *self.library;
+	DBusPendingCall* call = nullptr;
+	if ( !dbus.connection_send_with_reply( self.connection, message.mMessage, &call,
+										   milliseconds ) ||
+		 !call )
+		return 0;
+	const Uint32 serial = dbus.message_get_serial( message.mMessage );
+	self.pending.push_back( { call, serial } );
+	if ( !dbus.pending_call_set_notify( call, Impl::completed, &self, nullptr ) ) {
+		cancel( serial );
+		return 0;
+	}
+	// A call to a closing connection can complete before its notification is installed.
+	if ( dbus.pending_call_get_completed( call ) )
+		self.complete( call );
+	return serial;
+}
+
+void DbusConnection::cancel( Uint32 serial ) {
+	auto& self = *mImpl;
+	auto it =
+		std::find_if( self.pending.begin(), self.pending.end(),
+					  [serial]( const Impl::Pending& entry ) { return entry.serial == serial; } );
+	if ( it == self.pending.end() )
+		return;
+	auto* call = it->call;
+	self.pending.erase( it );
+	self.library->pending_call_cancel( call );
+	self.library->pending_call_unref( call );
+}
+
+bool DbusConnection::send( DbusMessage message ) {
+	return message && connected() &&
+		   mImpl->library->connection_send( mImpl->connection, message.mMessage, nullptr );
+}
+
+bool DbusConnection::exportObject( const char* path, bool subtree ) {
+	static const DBusObjectPathVTable vtable{ nullptr, Impl::route, nullptr,
+											  nullptr, nullptr,		nullptr };
+	auto& self = *mImpl;
+	if ( !self.connection || !path || !self.library->validate_path( path, nullptr ) )
+		return false;
+	return subtree
+			   ? self.library->connection_register_fallback( self.connection, path, &vtable, &self )
+			   : self.library->connection_register_object_path( self.connection, path, &vtable,
+																&self );
+}
+
+void DbusConnection::unexportObject( const char* path ) {
+	auto& self = *mImpl;
+	if ( self.connection && path && self.library->validate_path( path, nullptr ) )
+		self.library->connection_unregister_object_path( self.connection, path );
+}
+
+DbusMessage DbusConnection::next() {
+	auto& incoming = mImpl->incoming;
+	if ( incoming.empty() )
+		return {};
+	auto message = std::move( incoming.front() );
+	incoming.pop_front();
+	return message;
 }
 
 void DbusConnection::wake() noexcept {
@@ -466,6 +749,10 @@ void DbusConnection::wake() noexcept {
 
 DbusConnection::Step DbusConnection::wait() {
 	auto& self = *mImpl;
+	// Messages queued outside a wait, such as a call that completed while it was sent, must
+	// not wait for unrelated traffic.
+	if ( !self.incoming.empty() )
+		return Step::Ready;
 	if ( self.woken.exchange( false ) ) {
 		self.drainPipe();
 		return Step::Idle;

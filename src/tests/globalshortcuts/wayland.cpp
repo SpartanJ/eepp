@@ -1,5 +1,4 @@
 #include "shortcuttest.hpp"
-#include <eepp/system/dbus/dbus.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -25,36 +24,6 @@ ServiceSnapshot waitForState( Service& service, DeferredExecutor& executor, auto
 				"Timed out waiting for portal state" );
 		executor.drain();
 	}
-}
-
-void testTransport() {
-	using namespace EE::System::Dbus;
-	DbusConnection a;
-	DbusConnection b;
-	expect( a.open() && b.open() && a.uniqueName() != b.uniqueName(),
-			"Private bus names must differ" );
-	auto pending = a.method( "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-							 "org.freedesktop.impl.eepp.Test", "Hang" );
-	expect( a.call( std::move( pending ), 120 ), "Could not start timeout test call" );
-	DbusMessage reply;
-	while ( !( reply = a.reply() ) )
-		expect( a.wait() != DbusConnection::Step::Failed, "D-Bus wait failed" );
-	expect( reply.error() == DBUS_ERROR_NO_REPLY, "Expected a method timeout" );
-
-	pending = a.method( "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-						"org.freedesktop.impl.eepp.Test", "Hang" );
-	expect( a.call( std::move( pending ) ), "Could not start cancellation call" );
-	a.cancel();
-	a.close();
-	const auto name = std::string( b.uniqueName() );
-	auto echo = b.method( DBUS_SERVICE_DBUS, DBUS_PATH_DBUS, DBUS_INTERFACE_DBUS, "NameHasOwner" );
-	auto writer = echo.write();
-	expect( writer.string( name.c_str() ) && b.call( std::move( echo ) ),
-			"Could not query second connection" );
-	while ( !( reply = b.reply() ) )
-		expect( b.wait() != DbusConnection::Step::Failed, "Second D-Bus connection failed" );
-	b.close();
-	expect( reply.signature( "b" ), "Reply did not survive connection teardown" );
 }
 
 void waitForMarker( const std::filesystem::path& path ) {
@@ -202,7 +171,6 @@ int main( int argc, char** argv ) {
 			probe( argv[1], argc == 3 ? argv[2] : "" );
 		} else {
 			expect( argc == 2, "Supply the mock portal's consent marker filename" );
-			testTransport();
 			testPortal( argv[1] );
 		}
 		std::cout << "Wayland shortcut checks passed\n";

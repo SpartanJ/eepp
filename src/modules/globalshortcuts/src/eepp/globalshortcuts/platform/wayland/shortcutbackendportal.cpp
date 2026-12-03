@@ -84,11 +84,7 @@ bool dictionary( DbusWriter& writer, auto append ) {
 }
 
 bool option( DbusWriter& writer, const char* key, const char* value ) {
-	return writer.container( DBUS_TYPE_DICT_ENTRY, nullptr, [&]( DbusWriter& entry ) {
-		return entry.string( key ) &&
-			   entry.container( DBUS_TYPE_VARIANT, "s",
-								[&]( DbusWriter& variant ) { return variant.string( value ); } );
-	} );
+	return writer.entry( key, "s", [&]( DbusWriter& variant ) { return variant.string( value ); } );
 }
 
 DbusReader property( DbusReader entries, const char* name ) {
@@ -206,6 +202,8 @@ class PortalShortcutBackend final : public ShortcutBackend {
 
 	bool closeSession();
 
+	void cancelCall();
+
 	void restart( Client& client, Error error );
 
 	void reset();
@@ -239,6 +237,8 @@ class PortalShortcutBackend final : public ShortcutBackend {
 	Uint64 mRequest{ 0 };
 	Uint64 mNextIncarnation{ 0 };
 	Uint32 mVersion{ 0 };
+	/** Serial of the single in-flight portal or bus call that drives mStage. */
+	Uint32 mCall{ 0 };
 	Stage mStage{ Stage::Idle };
 	bool mMethodReplied{ false };
 	bool mStartingPortal{ false };
@@ -250,14 +250,15 @@ DbusMessage PortalShortcutBackend::desktop( const char* interface, const char* m
 }
 
 bool PortalShortcutBackend::send( DbusMessage message, Stage stage ) {
-	if ( !mBus.call( std::move( message ) ) )
+	mCall = mBus.call( std::move( message ) );
+	if ( !mCall )
 		return false;
 	mStage = stage;
 	return true;
 }
 
 bool PortalShortcutBackend::busMethod( const char* method, Stage stage, auto append ) {
-	auto message = mBus.method( DBUS_SERVICE_DBUS, DBUS_PATH_DBUS, DBUS_INTERFACE_DBUS, method );
+	auto message = mBus.busMethod( method );
 	if ( !message )
 		return false;
 	auto writer = message.write();
@@ -365,7 +366,7 @@ void PortalShortcutBackend::reconcile( Client& client, Uint64 id, std::vector<Sh
 		mConfigure.reset();
 		previous( Err( failure( "Shortcut declaration changed", ErrorCode::Superseded ) ) );
 	}
-	mBus.cancel();
+	cancelCall();
 	mRefreshBindings = false;
 	if ( !mSession.empty() ) {
 		mBindings.clear();
@@ -447,10 +448,14 @@ void PortalShortcutBackend::wait( Client& client ) {
 				 failure( "Wayland shortcut portal connection lost", ErrorCode::Disconnected ) );
 		return;
 	}
-	if ( auto signal = mBus.signal() )
-		handleSignal( client, std::move( signal ) );
-	if ( auto reply = mBus.reply() )
-		handleReply( client, std::move( reply ) );
+	while ( auto message = mBus.next() ) {
+		if ( message.type() == DbusMessage::Type::Signal ) {
+			handleSignal( client, std::move( message ) );
+		} else if ( mCall && message.replySerial() == mCall ) {
+			mCall = 0;
+			handleReply( client, std::move( message ) );
+		}
+	}
 	if ( mRefreshBindings && mStage == Stage::Idle && !mSession.empty() ) {
 		mRefreshBindings = false;
 		if ( !request( Stage::List ) )
@@ -464,20 +469,29 @@ Result<void, Error> PortalShortcutBackend::close() {
 		mConfigure.reset();
 	}
 	if ( !mSession.empty() && mBus.connected() ) {
-		mBus.cancel();
+		cancelCall();
 		// Prefer an acknowledged Close for a known session. Disconnect also closes the
 		// session if its owner disappears or fails to acknowledge it.
-		if ( mBus.call( mBus.method( mOwner.c_str(), mSession.c_str(), Session, "Close" ), 500 ) ) {
-			while ( !mBus.reply() && mBus.wait() != DbusConnection::Step::Failed )
-				mBus.signal();
+		const auto call =
+			mBus.call( mBus.method( mOwner.c_str(), mSession.c_str(), Session, "Close" ), 500 );
+		for ( bool replied = !call; !replied; ) {
+			while ( auto message = mBus.next() )
+				replied |= message.replySerial() == call;
+			if ( !replied && mBus.wait() == DbusConnection::Step::Failed )
+				break;
 		}
 	}
 	reset();
 	return Ok();
 }
 
+void PortalShortcutBackend::cancelCall() {
+	mBus.cancel( std::exchange( mCall, 0 ) );
+}
+
 void PortalShortcutBackend::reset() {
 	mBus.close();
+	mCall = 0;
 	mOwner.clear();
 	mPeer.clear();
 	mSession.clear();
@@ -538,7 +552,7 @@ void PortalShortcutBackend::handleReply( Client& client, DbusMessage message ) {
 		mConfigure.reset();
 		if ( !name.empty() )
 			resolver( Err( dbusError( name ) ) );
-		else if ( !message.signature( "" ) )
+		else if ( !message.hasSignature( "" ) )
 			resolver( Err( failure( "Invalid ConfigureShortcuts reply" ) ) );
 		else
 			resolver( Ok() );
@@ -546,8 +560,9 @@ void PortalShortcutBackend::handleReply( Client& client, DbusMessage message ) {
 	}
 	if ( stage == Stage::FindOwner && name == DBUS_ERROR_NAME_HAS_NO_OWNER && !mStartingPortal ) {
 		mStartingPortal = true;
-		if ( busMethod( "StartServiceByName", Stage::StartPortal,
-						[]( DbusWriter& w ) { return w.string( Portal ) && w.write( 0 ); } ) )
+		if ( busMethod( "StartServiceByName", Stage::StartPortal, []( DbusWriter& w ) {
+				 return w.string( Portal ) && w.write( Uint32{ 0 } );
+			 } ) )
 			return;
 	}
 	if ( !name.empty() &&
@@ -564,13 +579,13 @@ void PortalShortcutBackend::handleReply( Client& client, DbusMessage message ) {
 	switch ( stage ) {
 		case Stage::WatchOwner:
 		case Stage::StartPortal:
-			if ( !message.signature( stage == Stage::WatchOwner ? "" : "u" ) )
+			if ( !message.hasSignature( stage == Stage::WatchOwner ? "" : "u" ) )
 				break;
 			sent = busMethod( "GetNameOwner", Stage::FindOwner,
 							  []( DbusWriter& writer ) { return writer.string( Portal ); } );
 			break;
 		case Stage::FindOwner: {
-			const auto* owner = message.signature( "s" ) ? message.read().string() : nullptr;
+			const auto* owner = message.hasSignature( "s" ) ? message.read().string() : nullptr;
 			if ( !owner || *owner != ':' )
 				break;
 			mOwner = owner;
@@ -587,7 +602,7 @@ void PortalShortcutBackend::handleReply( Client& client, DbusMessage message ) {
 			[[fallthrough]];
 		}
 		case Stage::RegisterApp: {
-			if ( stage == Stage::RegisterApp && name.empty() && !message.signature( "" ) )
+			if ( stage == Stage::RegisterApp && name.empty() && !message.hasSignature( "" ) )
 				break;
 			auto call = desktop( DBUS_INTERFACE_PROPERTIES, "Get" );
 			if ( call ) {
@@ -598,7 +613,7 @@ void PortalShortcutBackend::handleReply( Client& client, DbusMessage message ) {
 			break;
 		}
 		case Stage::Version: {
-			if ( !message.signature( "v" ) ||
+			if ( !message.hasSignature( "v" ) ||
 				 !message.read().child( DBUS_TYPE_VARIANT ).read( mVersion ) || !mVersion ) {
 				restart( client, failure( "The desktop exposes no Global Shortcuts portal",
 										  ErrorCode::Unsupported ) );
@@ -611,12 +626,12 @@ void PortalShortcutBackend::handleReply( Client& client, DbusMessage message ) {
 			break;
 		}
 		case Stage::WatchPortal:
-			if ( !message.signature( "" ) )
+			if ( !message.hasSignature( "" ) )
 				break;
 			sent = request( Stage::Create );
 			break;
 		case Stage::CloseSession:
-			if ( !message.signature( "" ) )
+			if ( !message.hasSignature( "" ) )
 				break;
 			mSession.clear();
 			mStage = Stage::Idle;
@@ -630,8 +645,9 @@ void PortalShortcutBackend::handleReply( Client& client, DbusMessage message ) {
 		case Stage::Create:
 		case Stage::Bind:
 		case Stage::List: {
-			const auto* path =
-				message.signature( "o" ) ? message.read().string( DBUS_TYPE_OBJECT_PATH ) : nullptr;
+			const auto* path = message.hasSignature( "o" )
+								   ? message.read().string( DBUS_TYPE_OBJECT_PATH )
+								   : nullptr;
 			if ( !path || !std::string_view( path ).starts_with(
 							  "/org/freedesktop/portal/desktop/request/" ) )
 				break;
@@ -652,7 +668,8 @@ void PortalShortcutBackend::handleReply( Client& client, DbusMessage message ) {
 
 void PortalShortcutBackend::handleSignal( Client& client, DbusMessage message ) {
 	if ( message.sender() == DBUS_SERVICE_DBUS && message.path() == DBUS_PATH_DBUS &&
-		 message.signal( DBUS_INTERFACE_DBUS, "NameOwnerChanged" ) && message.signature( "sss" ) ) {
+		 message.isSignal( DBUS_INTERFACE_DBUS, "NameOwnerChanged" ) &&
+		 message.hasSignature( "sss" ) ) {
 		auto reader = message.read();
 		const auto* name = reader.string();
 		if ( name && std::string_view( name ) == Portal && reader.next() ) {
@@ -665,7 +682,7 @@ void PortalShortcutBackend::handleSignal( Client& client, DbusMessage message ) 
 	}
 	if ( mOwner.empty() || message.sender() != mOwner )
 		return;
-	if ( message.signal( Request, "Response" ) && message.signature( "ua{sv}" ) &&
+	if ( message.isSignal( Request, "Response" ) && message.hasSignature( "ua{sv}" ) &&
 		 ( mStage == Stage::Create || mStage == Stage::Bind || mStage == Stage::List ) ) {
 		if ( mMethodReplied && message.path() == mRequestPath ) {
 			handleResponse( client, std::move( message ) );
@@ -676,8 +693,8 @@ void PortalShortcutBackend::handleSignal( Client& client, DbusMessage message ) 
 		}
 		return;
 	}
-	if ( !mSession.empty() && message.path() == mSession && message.signal( Session, "Closed" ) &&
-		 message.signature( "a{sv}" ) ) {
+	if ( !mSession.empty() && message.path() == mSession && message.isSignal( Session, "Closed" ) &&
+		 message.hasSignature( "a{sv}" ) ) {
 		if ( mStage != Stage::CloseSession )
 			restart( client,
 					 failure( "The Wayland shortcut session closed", ErrorCode::Disconnected ) );
@@ -689,9 +706,10 @@ void PortalShortcutBackend::handleSignal( Client& client, DbusMessage message ) 
 	const auto* session = reader.string( DBUS_TYPE_OBJECT_PATH );
 	if ( !session || session != mSession || !reader.next() )
 		return;
-	if ( message.signal( Shortcuts, "ShortcutsChanged" ) && message.signature( "oa(sa{sv})" ) ) {
+	if ( message.isSignal( Shortcuts, "ShortcutsChanged" ) &&
+		 message.hasSignature( "oa(sa{sv})" ) ) {
 		mRefreshBindings = true;
-	} else if ( message.signal( Shortcuts, "Activated" ) && message.signature( "osta{sv}" ) ) {
+	} else if ( message.isSignal( Shortcuts, "Activated" ) && message.hasSignature( "osta{sv}" ) ) {
 		const auto* id = reader.string();
 		if ( !id )
 			return;

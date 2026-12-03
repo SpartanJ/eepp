@@ -61,7 +61,6 @@ class Portal:
         <interface name='{REGISTRY}'>
           <method name='Register'><arg type='s' direction='in'/><arg type='a{{sv}}' direction='in'/></method>
         </interface>
-        <interface name='org.freedesktop.impl.eepp.Test'><method name='Hang'/></interface>
         """)
 
     def replace_owner(self):
@@ -106,8 +105,6 @@ class Portal:
             invocation.return_dbus_error("org.freedesktop.DBus.Error.Failed", str(error))
 
     def method(self, sender, path, interface, method, args, invocation):
-        if method == "Hang":
-            return
         if method == "Register":
             assert args[0] == "org.eepp.PortalTest" and sender not in self.registered
             self.registered.add(sender)
