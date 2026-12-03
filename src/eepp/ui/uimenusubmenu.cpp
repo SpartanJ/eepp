@@ -134,7 +134,8 @@ Uint32 UIMenuSubMenu::onMouseOver( const Vector2i& pos, const Uint32& flags ) {
 	if ( nullptr == mCurWait ) {
 		mCurWait = Actions::Runnable::New(
 			[this] {
-				if ( isMouseOver() && mSubMenu )
+				// Without a submenu, showSubMenu() only announces Event::OnMenuShow.
+				if ( isMouseOver() )
 					showSubMenu();
 				mCurWait = nullptr;
 			},
@@ -155,7 +156,7 @@ Uint32 UIMenuSubMenu::onMouseLeave( const Vector2i& pos, const Uint32& flags ) {
 }
 
 Uint32 UIMenuSubMenu::onMouseClick( const Vector2i&, const Uint32& flags ) {
-	if ( ( flags & EE_BUTTON_LMASK ) && !mSubMenu->isVisible() )
+	if ( ( flags & EE_BUTTON_LMASK ) && ( !mSubMenu || !mSubMenu->isVisible() ) )
 		showSubMenu();
 	return 1;
 }

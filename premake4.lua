@@ -1532,7 +1532,9 @@ solution "eepp"
 	if os.is_real("bsd") then
 		-- The ports gcc searched /usr/local by default, clang (the default
 		-- toolchain on FreeBSD) must be pointed to the ports tree explicitly.
-		includedirs { "/usr/local/include" }
+		-- As a system directory, like premake5's externalincludedirs: searched after every
+		-- project directory, so bundled libraries win over older ports of them (brotli).
+		buildoptions { "-isystem /usr/local/include" }
 		libdirs { "/usr/local/lib" }
 	end
 

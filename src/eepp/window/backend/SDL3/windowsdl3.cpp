@@ -235,6 +235,14 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 		mWindow.Flags |= SDL_WINDOW_BORDERLESS;
 	}
 
+	if ( mWindow.WindowConfig.Style & WindowStyle::Utility ) {
+		// SDL3 utility windows already skip the taskbar.
+		mWindow.Flags |= SDL_WINDOW_UTILITY | SDL_WINDOW_ALWAYS_ON_TOP;
+	}
+
+	if ( mWindow.WindowConfig.Style & WindowStyle::NoFocus )
+		mWindow.Flags |= SDL_WINDOW_NOT_FOCUSABLE;
+
 	// SDL's attributes survive window creation; every window must select its own configuration.
 	SDL_GL_ResetAttributes();
 	setGLConfig();

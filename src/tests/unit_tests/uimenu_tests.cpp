@@ -122,6 +122,57 @@ UTEST( UIMenu, ClosingPopupAlsoReleasesSeparatelyParentedSubmenus ) {
 	EXPECT_EQ( 3, closed );
 }
 
+UTEST( UIMenu, SubmenuItemWithoutSubmenuOnlyAnnouncesIt ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Detached Submenu Test", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* popup = UIPopUpMenu::New();
+	popup->setParent( app.getUI()->getRoot() );
+	// An owner can present the submenu elsewhere, such as in a window of its own.
+	auto* detached = popup->addSubMenu( "Detached", {}, nullptr );
+	int requests = 0;
+	detached->on( Event::OnMenuShow, [&requests]( const Event* ) { ++requests; } );
+	popup->show();
+	auto press = [popup]( Keycode key, Scancode scancode ) {
+		popup->forceKeyDown( KeyEvent( popup, Event::KeyDown, key, scancode, 0, KEYMOD_NONE ) );
+	};
+	press( KEY_DOWN, SCANCODE_DOWN );
+	press( KEY_RIGHT, SCANCODE_RIGHT );
+	EXPECT_EQ( 1, requests );
+	detached->showSubMenu();
+	EXPECT_EQ( 2, requests );
+	EXPECT_TRUE( detached->getSubMenu() == nullptr && popup->isVisible() );
+}
+
+UTEST( UIMenu, KeyboardNavigationSkipsUnselectableItems ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Menu Keyboard Test", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* popup = UIPopUpMenu::New();
+	popup->setParent( app.getUI()->getRoot() );
+	auto* disabled = popup->add( "Disabled" );
+	disabled->setEnabled( false );
+	auto* first = popup->add( "First" );
+	popup->addSeparator();
+	auto* hidden = popup->add( "Hidden" );
+	hidden->setVisible( false );
+	auto* last = popup->add( "Last" );
+	popup->show();
+	auto press = [popup]( Keycode key, Scancode scancode ) {
+		popup->forceKeyDown( KeyEvent( popup, Event::KeyDown, key, scancode, 0, KEYMOD_NONE ) );
+	};
+	press( KEY_DOWN, SCANCODE_DOWN );
+	EXPECT_TRUE( popup->getItemSelected() == first );
+	press( KEY_DOWN, SCANCODE_DOWN );
+	EXPECT_TRUE( popup->getItemSelected() == last );
+	press( KEY_DOWN, SCANCODE_DOWN );
+	EXPECT_TRUE( popup->getItemSelected() == first );
+	press( KEY_UP, SCANCODE_UP );
+	EXPECT_TRUE( popup->getItemSelected() == last );
+}
+
 UTEST( UIMenu, NestedMenuBarAndSubmenuAtHighDensity ) {
 	UIApplication app(
 		WindowSettings( 800, 600, "eepp - Menu DPI Test", WindowStyle::Default,

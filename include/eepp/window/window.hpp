@@ -49,6 +49,12 @@ enum WindowStyle {
 	Fullscreen = ( 1 << 3 ),
 	UseDesktopResolution = ( 1 << 4 ),
 	Hidden = ( 1 << 5 ),
+	/** An auxiliary window, such as a detached popup or a tool palette: kept above other
+	 * windows and left out of the taskbar and window switchers. Usually combined with
+	 * Borderless. */
+	Utility = ( 1 << 6 ),
+	/** Never takes keyboard focus, not even when shown, such as a tooltip. */
+	NoFocus = ( 1 << 7 ),
 #if EE_PLATFORM == EE_PLATFORM_IOS || EE_PLATFORM == EE_PLATFORM_ANDROID
 	Default = Borderless
 #elif defined( EE_UNIT_TESTS )
@@ -277,6 +283,13 @@ class EE_API Window {
 	 * Maximized windows keep their size. Activation is requested even if the window has mouse
 	 * focus, since mouse focus does not imply keyboard focus. */
 	void activate();
+
+	/** Activates the window for a user action that happened outside of it, such as a click on
+	 * a tray icon or a global shortcut. Wayland compositors only give the focus to a window
+	 * presenting the activation token of that action: pass the one the action reported, such as
+	 * SystemTray::TrayEvent::activationToken. Without a token, or outside Wayland, this is
+	 * activate(). */
+	void activate( std::string_view activationToken );
 
 	/** This will attempt to move the window over the desktop to the position */
 	virtual void setPosition( int Left, int Top );
@@ -785,8 +798,9 @@ class EE_API Window {
 
 	virtual void onWindowResize( Uint32 Width, Uint32 Height ) = 0;
 
-	/** Borrow the backend's native handles for a source gesture. Unsupported backends return an
-	 * empty context. The returned context borrows this window as its owner. */
+	/** Borrow the backend's native handles, for native integrations such as drag sources and
+	 * window activation. Unsupported backends return an empty context. The returned context
+	 * borrows this window as its owner. */
 	virtual NativeWindowContext getNativeDragContext();
 
 	/** Whether this backend delivers native file-drop events to this window. */

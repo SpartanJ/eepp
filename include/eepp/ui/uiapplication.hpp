@@ -163,6 +163,12 @@ class EE_API UIApplication {
 	//! @return EXIT_SUCCESS if application run successfully
 	int run();
 
+	/** Runs one frame of the application loop, for a loop that hosts the application instead
+	 * of run(): input, updates, drawing, then a wait for events of at most a frame, which
+	 * Input::tryWakeUpEventLoop() interrupts from any thread.
+	 * @return False once the application stopped: after requestQuit() or by its quit policy. */
+	bool runFrame();
+
 	//! Set if the application must show the memory manager result after closing the main window.
 	void setShowMemoryManagerResult( bool show );
 
@@ -197,6 +203,9 @@ class EE_API UIApplication {
 	/** Processes one application frame across all open windows. */
 	void tick();
 
+	/** Prepares the loop the first time run() or runFrame() runs. */
+	void start();
+
 	/** Marks windows closed externally for destruction and applies the active quit policy. */
 	void processClosedWindows();
 
@@ -209,6 +218,8 @@ class EE_API UIApplication {
 	bool mDidRun{ false };
 	bool mShowMemoryManagerResult{ false };
 	bool mRunning{ false };
+	/** The loop started, through run() or runFrame(). */
+	bool mStarted{ false };
 	QuitPolicy mQuitPolicy{ QuitPolicy::OnPrimaryWindowClosed };
 	std::vector<WindowEntry> mWindows;
 	Settings mSettings;

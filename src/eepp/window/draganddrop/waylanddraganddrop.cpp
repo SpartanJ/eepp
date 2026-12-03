@@ -1,6 +1,7 @@
 #include "waylanddraganddrop.hpp"
 
 #ifdef EE_HAS_WAYLAND_DRAG_SOURCE
+#include "../platform/waylandactivation.hpp"
 #include "dragaccess.hpp"
 #include "dragmanager.hpp"
 #include "waylanddragpreview.hpp"
@@ -122,7 +123,10 @@ struct WaylandConnection {
 	wl_subcompositor* subcompositor{};
 	wl_shm* shm{};
 	wl_data_device_manager* manager{};
-	uint32_t compositorGlobal{}, subcompositorGlobal{}, shmGlobal{}, managerGlobal{};
+	/** xdg_activation_v1, for Window::activate( token ). */
+	void* activation{};
+	uint32_t compositorGlobal{}, subcompositorGlobal{}, shmGlobal{}, managerGlobal{},
+		activationGlobal{};
 	bool dragging{};
 
 	void reset() {
@@ -138,9 +142,11 @@ struct WaylandConnection {
 		library.releaseProxy( shm );
 		library.releaseProxy( compositor );
 		library.destroy( subcompositor, WL_SUBCOMPOSITOR_DESTROY );
+		WaylandActivation::destroy( library, activation );
+		activation = nullptr;
 		library.releaseProxy( registry );
 		display = nullptr;
-		compositorGlobal = subcompositorGlobal = shmGlobal = managerGlobal = 0;
+		compositorGlobal = subcompositorGlobal = shmGlobal = managerGlobal = activationGlobal = 0;
 	}
 
 	static void global( void* data, wl_registry* registry, uint32_t name, const char* interface,
@@ -164,6 +170,9 @@ struct WaylandConnection {
 			self.manager =
 				lib.bind<wl_data_device_manager>( registry, name, lib.data_device_manager, 3 );
 			self.managerGlobal = name;
+		} else if ( WaylandActivation::isGlobal( interface ) && !self.activation ) {
+			self.activation = WaylandActivation::bind( lib, registry, name );
+			self.activationGlobal = name;
 		} else if ( std::strcmp( interface, "wl_seat" ) == 0 ) {
 			// A seat's callback address must remain stable when another seat is hot-plugged.
 			auto seat = std::make_unique<WaylandSeat>( lib );
@@ -194,6 +203,11 @@ struct WaylandConnection {
 			self.library.destroy( self.subcompositor, WL_SUBCOMPOSITOR_DESTROY );
 		if ( name == self.shmGlobal )
 			self.library.releaseProxy( self.shm );
+		if ( name == self.activationGlobal ) {
+			WaylandActivation::destroy( self.library, self.activation );
+			self.activation = nullptr;
+			self.activationGlobal = 0;
+		}
 	}
 
 	bool initialize( wl_display* connection ) {
@@ -595,6 +609,17 @@ void WaylandDragAndDrop::shutdown() {
 		DragManager::shutdown();
 		sConnection.reset();
 	}
+}
+
+bool WaylandDragAndDrop::activate( const NativeWindowContext& context, std::string_view token ) {
+	auto& connection = sConnection;
+	if ( !connection.activation || context.kind != NativeWindowContext::Kind::Wayland ||
+		 connection.display != context.handles.wayland.display )
+		return false;
+	WaylandActivation::activate( connection.library, connection.activation,
+								 context.handles.wayland.surface, token );
+	connection.library.wl_display_flush( connection.display );
+	return true;
 }
 
 bool WaylandDragAndDrop::isSupported( const NativeWindowContext& context ) {

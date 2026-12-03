@@ -52,6 +52,12 @@ void EventDispatcher::inputCallback( InputEvent* event ) {
 		case InputEvent::Window: {
 			if ( event->window.type == InputEvent::WindowEventType::WindowKeyboardFocusLost )
 				mWindow->getIME().stop();
+			// A Wayland surface only appears once a frame is committed, and a window shown again
+			// gets no expose event: draw it, even if nothing in the scene changed.
+			if ( ( event->window.type == InputEvent::WindowEventType::WindowShown ||
+				   event->window.type == InputEvent::WindowEventType::WindowRestored ) &&
+				 NULL != mSceneNode )
+				mSceneNode->invalidate( NULL );
 			break;
 		}
 		case InputEvent::KeyUp:

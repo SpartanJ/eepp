@@ -25,6 +25,9 @@ class EE_API UIMenuSubMenu : public UIMenuItem {
 
 	UINode* getArrow() const;
 
+	/** Sends Event::OnMenuShow, then shows the submenu next to this item. An item without a
+	 * submenu only sends the event, for owners that present the submenu themselves, such as in
+	 * a separate window. Hover, click and the arrow key request it the same way. */
 	void showSubMenu();
 
 	void notifySubMenuWillShow();

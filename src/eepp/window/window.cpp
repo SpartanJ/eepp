@@ -28,6 +28,9 @@
 #elif defined( EE_X11_PLATFORM )
 #include "platform/x11scalesettings.hpp"
 #endif
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+#include "draganddrop/waylanddraganddrop.hpp"
+#endif
 
 #if EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
 #include <emscripten.h>
@@ -1100,6 +1103,25 @@ void Window::activate() {
 		restore();
 	show();
 	raise();
+}
+
+void Window::activate( std::string_view activationToken ) {
+	activate();
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+	// raise() asks for activation with the window's own last input, which a compositor refuses
+	// while another application has the focus. The token of the user's action is accepted.
+#ifdef EE_HAS_WAYLAND_DRAG_SOURCE
+	if ( activationToken.empty() )
+		return;
+	const auto context = getNativeDragContext();
+	if ( context.kind == NativeWindowContext::Kind::Wayland )
+		Private::WaylandDragAndDrop::activate( context, activationToken );
+#else
+	(void)activationToken;
+#endif
+#else
+	(void)activationToken;
+#endif
 }
 
 void Window::cancelPendingHide() {

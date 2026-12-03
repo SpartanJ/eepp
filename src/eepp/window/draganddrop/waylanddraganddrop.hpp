@@ -5,6 +5,7 @@
 #include "waylandlibrary.hpp"
 #include <eepp/window/nativewindowcontext.hpp>
 #include <memory>
+#include <string_view>
 
 #ifdef EE_HAS_WAYLAND_DRAG_SOURCE
 
@@ -26,6 +27,10 @@ class WaylandDragAndDrop {
 	static void shutdown();
 
 	static bool isSupported( const NativeWindowContext& context );
+
+	/** Asks the compositor to activate the window with an XDG activation token, through the
+	 * observer's xdg_activation_v1 binding: without waiting. False without the protocol. */
+	static bool activate( const NativeWindowContext& context, std::string_view token );
 
 	static std::unique_ptr<DragSource> createSource( NativeWindowContext context,
 													 const DragOffer& offer, std::string payload,

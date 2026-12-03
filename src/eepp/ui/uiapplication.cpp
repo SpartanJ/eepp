@@ -374,16 +374,33 @@ bool UIApplication::reopen() {
 	return revealed;
 }
 
-int UIApplication::run() {
-	if ( !mDidRun )
-		return EXIT_FAILURE;
+void UIApplication::start() {
+	if ( mStarted )
+		return;
+	mStarted = true;
 	// Offscreen SDL windows do not receive an initial expose event. Ensure the first logical
 	// framebuffer is rendered even when the scene was fully laid out before entering the loop.
 	if ( Runtime::isOffscreen() ) {
 		for ( auto& entry : mWindows )
 			entry.ui->invalidate( nullptr );
 	}
+	mRunning = true;
+}
 
+bool UIApplication::runFrame() {
+	if ( !mDidRun )
+		return false;
+	start();
+	if ( !mRunning )
+		return false;
+	tick();
+	return mRunning;
+}
+
+int UIApplication::run() {
+	if ( !mDidRun )
+		return EXIT_FAILURE;
+	start();
 	mRunning = true;
 #if EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
 	emscripten_set_main_loop_arg(

@@ -464,34 +464,16 @@ void UIMenu::setItemSelected( UIWidget* item ) {
 }
 
 void UIMenu::trySelect( UIWidget* node, bool up ) {
-	if ( mItems.size() ) {
-		if ( !node->isType( UI_TYPE_MENU_SEPARATOR ) ) {
-			setItemSelected( node );
-		} else {
-			Uint32 index = getItemIndex( node );
-			if ( index != eeINDEX_NOT_FOUND ) {
-				if ( up ) {
-					if ( index > 0 ) {
-						for ( Int32 i = (Int32)index - 1; i >= 0; i-- ) {
-							if ( !mItems[i]->isType( UI_TYPE_MENU_SEPARATOR ) &&
-								 mItems[i]->isVisible() ) {
-								setItemSelected( mItems[i] );
-								return;
-							}
-						}
-					}
-					setItemSelected( mItems[mItems.size()] );
-				} else {
-					for ( Uint32 i = index + 1; i < mItems.size(); i++ ) {
-						if ( !mItems[i]->isType( UI_TYPE_MENU_SEPARATOR ) &&
-							 mItems[i]->isVisible() ) {
-							setItemSelected( mItems[i] );
-							return;
-						}
-					}
-					setItemSelected( mItems[0] );
-				}
-			}
+	// Keyboard navigation skips separators, hidden and disabled items, wrapping around.
+	const Uint32 count = static_cast<Uint32>( mItems.size() );
+	const Uint32 index = count ? getItemIndex( node ) : eeINDEX_NOT_FOUND;
+	if ( index == eeINDEX_NOT_FOUND )
+		return;
+	for ( Uint32 step = 0; step < count; ++step ) {
+		UIWidget* item = mItems[( index + ( up ? count - step : step ) ) % count];
+		if ( !item->isType( UI_TYPE_MENU_SEPARATOR ) && item->isVisible() && item->isEnabled() ) {
+			setItemSelected( item );
+			return;
 		}
 	}
 }

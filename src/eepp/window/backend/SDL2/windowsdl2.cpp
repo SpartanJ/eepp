@@ -251,6 +251,16 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 		mWindow.Flags |= SDL_WINDOW_BORDERLESS;
 	}
 
+	if ( mWindow.WindowConfig.Style & WindowStyle::Utility ) {
+		mWindow.Flags |= SDL_WINDOW_UTILITY | SDL_WINDOW_SKIP_TASKBAR | SDL_WINDOW_ALWAYS_ON_TOP;
+	}
+
+	if ( mWindow.WindowConfig.Style & WindowStyle::NoFocus ) {
+		// SDL2 has no focus flag: tooltip windows are the kind window managers never focus.
+		mWindow.Flags = ( mWindow.Flags & ~SDL_WINDOW_UTILITY ) | SDL_WINDOW_TOOLTIP |
+						SDL_WINDOW_SKIP_TASKBAR | SDL_WINDOW_ALWAYS_ON_TOP;
+	}
+
 	// SDL's attributes survive window creation; every window must select its own configuration.
 	SDL_GL_ResetAttributes();
 	setGLConfig();
