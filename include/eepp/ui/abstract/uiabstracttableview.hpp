@@ -22,7 +22,7 @@ namespace EE { namespace UI { namespace Abstract {
 
 class EE_API UIAbstractTableView : public UIAbstractView {
   public:
-	enum class ColumnWidthMode : Uint8 { Pixels, Percentage };
+	enum class ColumnWidthMode : Uint8 { Pixels, Percentage, StretchLast };
 
 	enum TableFlags : Uint32 {
 		TableFlagNone = 0,
@@ -400,7 +400,16 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 
 	void updatePercentageColumnWidths();
 
-	int adjacentVisibleColumn( size_t column ) const;
+	void restoreStretchedColumn();
+
+	void updateStretchLastColumn();
+
+	int lastVisibleColumn() const;
+
+	void fitColumnWidths( Float remaining, size_t resized, int preferred,
+						  bool allowOverflow = false );
+
+	int adjacentVisibleColumn( size_t column, bool fallback = true ) const;
 
 	void buildRowHeader();
 

@@ -84,20 +84,44 @@ void UITableHeaderColumn::updateSortIconPosition() {
 	mImage->centerVertical();
 }
 
+bool UITableHeaderColumn::isResizing() const {
+	return isDragging() && mDragMode == DragMode::Resize;
+}
+
+bool UITableHeaderColumn::isShiftResize() const {
+	return isResizing() && mShiftResize;
+}
+
+bool UITableHeaderColumn::isResizeEdge( Float localX, bool shift ) const {
+	const auto mode = mView->getColumnWidthMode();
+	const bool freeWidths = mode == UIAbstractTableView::ColumnWidthMode::Pixels;
+	const Float distance = !freeWidths && mView->mHeader->isRTL() ? localX : mSize.x - localX;
+	if ( distance > mView->getDragBorderDistance() )
+		return false;
+	if ( !freeWidths && ( mode == UIAbstractTableView::ColumnWidthMode::StretchLast ) != shift ) {
+		const int last = mView->lastVisibleColumn();
+		return last >= 0 && last != static_cast<int>( mColIndex );
+	}
+	return freeWidths || mView->adjacentVisibleColumn( mColIndex, false ) >= 0;
+}
+
 Uint32 UITableHeaderColumn::onMouseDown( const Vector2i& position, const Uint32& flags ) {
 	Vector2f localPos( convertToNodeSpace( position.asFloat() ) );
 	if ( NULL != getEventDispatcher() && !getEventDispatcher()->isNodeDragging() &&
 		 !( getEventDispatcher()->getLastPressTrigger() & mDragButton ) &&
 		 ( flags & mDragButton ) && isDragEnabled() && !isDragging() ) {
-		if ( localPos.x >= mSize.getWidth() - mView->getDragBorderDistance() ) {
-			mView->syncColumnPercentages();
+		const bool shift = getInput() && ( getInput()->getModState() & KEYMOD_SHIFT );
+		if ( isResizeEdge( localPos.x, shift ) ) {
 			mDragMode = DragMode::Resize;
+			mShiftResize = shift;
+			mDragGrabX = mSize.x;
+			mDragPressPos = position.asFloat();
 			setFocus();
 			startDragging( position.asFloat() );
 		} else if ( mView->isColumnReorderingEnabled() ) {
 			mDragMode = DragMode::ReorderPending;
-			mReorderGrabX = localPos.x;
-			mReorderPressPos = position.asFloat();
+			mDragGrabX = localPos.x;
+			mDragPressPos = position.asFloat();
 		}
 	}
 	pushState( UIState::StatePressed );
@@ -108,7 +132,7 @@ Uint32 UITableHeaderColumn::onMouseClick( const Vector2i& position, const Uint32
 	Vector2f localPos( convertToNodeSpace( position.asFloat() ) );
 	if ( ( flags & EE_BUTTON_LMASK ) && !isDragging() &&
 		 !getEventDispatcher()->justFinishDragging() &&
-		 localPos.x < mSize.getWidth() - mView->getDragBorderDistance() ) {
+		 !isResizeEdge( localPos.x, getInput() && ( getInput()->getModState() & KEYMOD_SHIFT ) ) ) {
 		mView->onSortColumn( mColIndex );
 		return 1;
 	}
@@ -161,10 +185,19 @@ Uint32 UITableHeaderColumn::onMouseUp( const Vector2i& position, const Uint32& f
 							  mView->getColumnWidthMode() ==
 								  UIAbstractTableView::ColumnWidthMode::Percentage )
 			->setId( "percentage" );
+		menu->addRadioButton( i18n( "uitable_stretch_last_column", "Stretch Last Column" ),
+							  mView->getColumnWidthMode() ==
+								  UIAbstractTableView::ColumnWidthMode::StretchLast )
+			->setId( "stretch-last" );
 		menu->addRadioButton( i18n( "uitable_free_column_widths", "Free Column Widths" ),
 							  mView->getColumnWidthMode() ==
 								  UIAbstractTableView::ColumnWidthMode::Pixels )
 			->setId( "pixels" );
+		if ( mView->getColumnWidthMode() != UIAbstractTableView::ColumnWidthMode::Pixels ) {
+			menu->add( i18n( "uitable_shift_drag_column_resize",
+							 "Shift-drag to use the other resize mode" ) )
+				->setEnabled( false );
+		}
 		menu->on( Event::OnItemClicked, [view = mView, columnCount]( const Event* event ) {
 			if ( !event->getNode()->isType( UI_TYPE_MENUITEM ) )
 				return;
@@ -189,6 +222,8 @@ Uint32 UITableHeaderColumn::onMouseUp( const Vector2i& position, const Uint32& f
 					view->setColumnHidden( column, false );
 			} else if ( id == "percentage" ) {
 				view->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::Percentage );
+			} else if ( id == "stretch-last" ) {
+				view->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
 			} else if ( id == "pixels" ) {
 				view->setAutoColumnsWidth( false );
 				view->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::Pixels );
@@ -206,7 +241,7 @@ Uint32 UITableHeaderColumn::onDrag( const Vector2f& position, const Uint32&,
 									const Sizef& dragDiff ) {
 	if ( mDragMode == DragMode::Reorder ) {
 		Vector2f headerPos( mView->mHeader->convertToNodeSpace( position ) );
-		const Float left = headerPos.x - mReorderGrabX;
+		const Float left = headerPos.x - mDragGrabX;
 		mView->reorderColumnAt( mColIndex, left + mSize.getWidth() * 0.5f );
 		setPixelsPosition( left, getPixelsPosition().y );
 		return 1;
@@ -214,12 +249,22 @@ Uint32 UITableHeaderColumn::onDrag( const Vector2f& position, const Uint32&,
 	if ( mDragMode != DragMode::Resize )
 		return 0;
 	Vector2f localPos( convertToNodeSpace( position ) );
-	if ( isDragging() || localPos.x >= mSize.getWidth() - mView->getDragBorderDistance() ) {
-		const Float width = eemax( mSize.x - dragDiff.x, mView->columnData( mColIndex ).minWidth );
-		setPixelsSize( width, mSize.getHeight() );
-		if ( mSize.getWidth() != mView->columnData( mColIndex ).width ) {
-			mView->columnData( mColIndex ).setWidth( mSize.getWidth(), true );
-			mView->updateHeaderSize();
+	if ( isDragging() || isResizeEdge( localPos.x, mShiftResize ) ) {
+		const bool freeWidths =
+			mView->getColumnWidthMode() == UIAbstractTableView::ColumnWidthMode::Pixels;
+		const Float delta = position.x - mDragPressPos.x;
+		const Float requestedWidth =
+			freeWidths ? mSize.x - dragDiff.x
+					   : mDragGrabX + ( mView->mHeader->isRTL() ? -delta : delta );
+		const Float width = eemax( requestedWidth, mView->columnData( mColIndex ).minWidth );
+		if ( width != mView->columnData( mColIndex ).width ) {
+			if ( freeWidths ) {
+				setPixelsSize( width, mSize.getHeight() );
+				mView->columnData( mColIndex ).setWidth( mSize.getWidth(), true );
+				mView->updateHeaderSize();
+			} else {
+				mView->columnData( mColIndex ).setWidth( width, true );
+			}
 			mView->onColumnSizeChange( mColIndex, true );
 		}
 		return 1;
@@ -231,7 +276,7 @@ Uint32 UITableHeaderColumn::onMouseLeave( const Vector2i& position, const Uint32
 	if ( mDragMode == DragMode::ReorderPending && getInput() &&
 		 ( getInput()->getPressTrigger() & mDragButton ) ) {
 		mDragMode = DragMode::Reorder;
-		startDragging( mReorderPressPos );
+		startDragging( mDragPressPos );
 	}
 	if ( !isDragging() )
 		getUISceneNode()->setCursor( Cursor::Arrow );
@@ -240,12 +285,13 @@ Uint32 UITableHeaderColumn::onMouseLeave( const Vector2i& position, const Uint32
 
 Uint32 UITableHeaderColumn::onMouseMove( const Vector2i& position, const Uint32& flags ) {
 	if ( mDragMode == DragMode::ReorderPending && ( flags & mDragButton ) &&
-		 std::abs( position.x - mReorderPressPos.x ) >= mView->getDragBorderDistance() ) {
+		 std::abs( position.x - mDragPressPos.x ) >= mView->getDragBorderDistance() ) {
 		mDragMode = DragMode::Reorder;
-		startDragging( mReorderPressPos );
+		startDragging( mDragPressPos );
 	}
 	Vector2f localPos( convertToNodeSpace( position.asFloat() ) );
-	if ( isDragging() || localPos.x >= mSize.getWidth() - mView->getDragBorderDistance() ) {
+	if ( isResizing() ||
+		 isResizeEdge( localPos.x, getInput() && ( getInput()->getModState() & KEYMOD_SHIFT ) ) ) {
 		getUISceneNode()->setCursor( Cursor::SizeWE );
 	} else if ( !isDragging() ) {
 		getUISceneNode()->setCursor( Cursor::Arrow );
@@ -255,7 +301,7 @@ Uint32 UITableHeaderColumn::onMouseMove( const Vector2i& position, const Uint32&
 
 Uint32 UITableHeaderColumn::onMouseDoubleClick( const Vector2i& position, const Uint32& flags ) {
 	Vector2f localPos( convertToNodeSpace( position.asFloat() ) );
-	if ( localPos.x >= mSize.getWidth() - mView->getDragBorderDistance() )
+	if ( isResizeEdge( localPos.x, false ) )
 		mView->onColumnResizeToContent( mColIndex );
 	return UIPushButton::onMouseDoubleClick( position, flags );
 }
@@ -263,9 +309,11 @@ Uint32 UITableHeaderColumn::onMouseDoubleClick( const Vector2i& position, const 
 Uint32 UITableHeaderColumn::onDragStop( const Vector2i& pos, const Uint32& flags ) {
 	getUISceneNode()->setCursor( Cursor::Arrow );
 	if ( mDragMode == DragMode::Resize ) {
-		mView->columnData( mColIndex ).setWidth( mSize.getWidth(), true );
-		mView->updateHeaderSize();
-		mView->onColumnSizeChange( mColIndex, true );
+		if ( mView->getColumnWidthMode() == UIAbstractTableView::ColumnWidthMode::Pixels ) {
+			mView->columnData( mColIndex ).setWidth( mSize.getWidth(), true );
+			mView->updateHeaderSize();
+			mView->onColumnSizeChange( mColIndex, true );
+		}
 	} else if ( mDragMode == DragMode::Reorder ) {
 		mView->mHeader->updateLayout();
 	}

@@ -651,10 +651,10 @@ bool App::init() {
 						menu-width-mode="expand-if-needed" />
 				</hbox>
 				<eproc-table-view id="process_table" lw="mp" lh="0" lw8="1"
-					 column-width-mode-menu="true"
+					 column-width-mode="stretch-last" column-width-mode-menu="true"
 					 table-flags="headers|row-search|focus-on-selection|auto-columns" />
 				<eproc-tree-view id="process_tree" lw="mp" lh="0" lw8="1" visible="false"
-					 column-width-mode-menu="true"
+					 column-width-mode="stretch-last" column-width-mode-menu="true"
 					 table-flags="headers|row-search|focus-on-selection|auto-columns" />
 				<hbox id="status_bar" lw="mp" lh="wc" padding="2dp 4dp 2dp 4dp">
 					<TextView id="process_count" lw="0" lw8="0.25" lh="wc" />
@@ -884,17 +884,6 @@ static void restoreProcessColumns( UIAbstractTableView& view, const nlohmann::js
 	}
 	hideUnsupportedProcessColumns( view );
 
-	if ( state.contains( "widths" ) &&
-		 isValidWidths( state["widths"], columnCount,
-						[&view]( size_t column ) { return view.isColumnHidden( column ); } ) ) {
-		// Pixel restoration sets each width separately, so disable automatic sizing first.
-		const bool pixelWidths = state["widths"]["mode"] == "pixels";
-		if ( pixelWidths )
-			view.setAutoColumnsWidth( false );
-		if ( !view.unserializeColumnWidths( state["widths"] ) && pixelWidths )
-			view.setAutoColumnsWidth( true );
-	}
-
 	if ( state.contains( "column_order" ) && state["column_order"].is_array() &&
 		 state["column_order"].size() == columnCount ) {
 		std::vector<size_t> order;
@@ -906,6 +895,17 @@ static void restoreProcessColumns( UIAbstractTableView& view, const nlohmann::js
 		}
 		if ( order.size() == columnCount )
 			view.setColumnOrder( std::move( order ) );
+	}
+
+	if ( state.contains( "widths" ) &&
+		 isValidWidths( state["widths"], columnCount,
+						[&view]( size_t column ) { return view.isColumnHidden( column ); } ) ) {
+		// Pixel restoration sets each width separately, so disable automatic sizing first.
+		const bool pixelWidths = state["widths"]["mode"] == "pixels";
+		if ( pixelWidths )
+			view.setAutoColumnsWidth( false );
+		if ( !view.unserializeColumnWidths( state["widths"] ) && pixelWidths )
+			view.setAutoColumnsWidth( true );
 	}
 }
 
@@ -1781,11 +1781,12 @@ void App::setupProcessTable() {
 			} );
 		} );
 		view->setRowHeight( PixelDensity::dpToPx( 18 ) );
-		// The flexible column is Name; the icon column is fixed so every row lines up.
 		view->setMainColumn( ProcessModel::ColName );
 		view->setSortIconSize( 12 );
 		view->setIconSize( PixelDensity::dpToPxI( 16 ) );
 		view->setColumnWidth( ProcessModel::ColIcon, PixelDensity::dpToPx( 26 ) );
+		view->setColumnWidth( ProcessModel::ColName, PixelDensity::dpToPx( 200 ) );
+		view->setColumnWidth( ProcessModel::ColCommand, PixelDensity::dpToPx( 160 ) );
 
 		view->setOnSelectionChange( [this]() { onSelectionChange(); } );
 		view->on( Event::KeyDown, [this, view]( const Event* event ) {

@@ -142,6 +142,30 @@ UTEST( EProcProcessTree, SortsSiblingsAndPreservesExpansionAndSelection ) {
 	EXPECT_EQ( tree->processForIndex( tree->index( 0, 0, tree->indexForPid( 10 ) ) )->pid, 13 );
 }
 
+UTEST( EProcProcessTree, StretchLastMeasuresPidsWhenBranchesOpen ) {
+	UIApplication app(
+		WindowSettings( 600, 300, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto source = ProcessModel::create( app.getUI() );
+	auto tree = ProcessTreeModel::create( source );
+	source->setFilter( ProcessModel::AllProcessesInTreeForm );
+	source->applySnapshot( { process( 1, 0, "root" ), process( 1234567, 1, "child" ) }, {} );
+	auto* view = UITreeView::New();
+	view->setParent( app.getUI() );
+	view->setPixelsSize( 500, 200 );
+	view->setModel( tree );
+	view->setColumnsVisible(
+		{ ProcessModel::ColName, ProcessModel::ColPid, ProcessModel::ColCommand } );
+	view->moveColumn( ProcessModel::ColCommand, ProcessModel::ColCount - 1 );
+	view->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
+	view->setAutoColumnsWidth( true );
+
+	const Float collapsedWidth = view->getColumnWidth( ProcessModel::ColPid );
+	view->setExpanded( tree->indexForPid( 1 ), true );
+	EXPECT_GT( view->getColumnWidth( ProcessModel::ColPid ), collapsedWidth );
+	EXPECT_TRUE( view->getAutoColumnsWidth() );
+}
+
 UTEST( EProcProcessTree, FamilyMemoryIncludesHiddenDescendants ) {
 	UIApplication app(
 		WindowSettings( 600, 300, "eepp - unit tests" ),

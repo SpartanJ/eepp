@@ -25,6 +25,9 @@ class TableHeaderLayout : public UILinearLayout {
 	// Keep the view's automatic geometry cache in its existing owned layout, without changing
 	// UIAbstractTableView's public object layout or allocating a separate state object.
 	Float autoRowHeight{ 0 };
+	Float overflowWidth{ 0 };
+	Float stretchBaseWidth{ 0 };
+	int stretchedColumn{ -1 };
 	bool updatingRowHeight{ false };
 
 	void updateLayout() override {
@@ -32,7 +35,7 @@ class TableHeaderLayout : public UILinearLayout {
 		Vector2f dragPosition;
 		for ( Node* child = getFirstChild(); child; child = child->getNextNode() ) {
 			auto* header = static_cast<UITableHeaderColumn*>( child );
-			if ( header->isDragging() ) {
+			if ( header->isDragging() && !header->isResizing() ) {
 				dragged = header;
 				dragPosition = header->getPixelsPosition();
 				break;
@@ -47,7 +50,8 @@ class TableHeaderLayout : public UILinearLayout {
 	void drawChildren() override {
 		Node* dragged = nullptr;
 		for ( Node* child = getFirstChild(); child; child = child->getNextNode() ) {
-			if ( static_cast<UITableHeaderColumn*>( child )->isDragging() ) {
+			auto* header = static_cast<UITableHeaderColumn*>( child );
+			if ( header->isDragging() && !header->isResizing() ) {
 				dragged = child;
 				continue;
 			}
@@ -92,8 +96,14 @@ UIAbstractTableView::UIAbstractTableView( const std::string& tag ) :
 	mHeader->setParent( this )->setVisible( true )->setEnabled( true );
 	mHeader->setUpdateLayoutEvenIfNotVisible( true );
 	mVScroll->on( Event::OnAlphaChange, [this]( const Event* ) {
-		if ( mVScroll->getAlpha() == 0.f || mVScroll->getAlpha() == 1.f )
+		if ( mVScroll->getAlpha() != 0.f && mVScroll->getAlpha() != 1.f )
+			return;
+		if ( mColumnWidthMode != ColumnWidthMode::Pixels ) {
+			if ( mScrollViewType != ScrollViewType::Outside )
+				createOrUpdateColumns( false );
+		} else {
 			updateColumnsWidth();
+		}
 	} );
 }
 
@@ -229,7 +239,13 @@ void UIAbstractTableView::setRowHeight( const Float& rowHeight ) {
 }
 
 void UIAbstractTableView::setColumnWidth( const size_t& colIndex, const Float& width ) {
-	if ( columnData( colIndex ).width != width ) {
+	auto* layout = static_cast<TableHeaderLayout*>( mHeader );
+	const bool stretched =
+		layout->stretchedColumn >= 0 && colIndex == static_cast<size_t>( layout->stretchedColumn );
+	if ( !columnData( colIndex ).manuallySet ||
+		 ( stretched ? layout->stretchBaseWidth : columnData( colIndex ).width ) != width ) {
+		if ( stretched )
+			restoreStretchedColumn();
 		columnData( colIndex ).setWidth( width, true );
 		updateHeaderSize();
 		onColumnSizeChange( colIndex );
@@ -242,8 +258,7 @@ void UIAbstractTableView::setColumnMaxWidth( const size_t& colIndex, const Float
 		columnData( colIndex ).maxWidth = width;
 		// Fitted shares must be reapplied when a cap grows too: resize callbacks can relax
 		// the previous, narrower view's cap after onSizeChange has already fitted the columns.
-		if ( mColumnWidthMode == ColumnWidthMode::Percentage ||
-			 columnData( colIndex ).width > width ) {
+		if ( mColumnWidthMode != ColumnWidthMode::Pixels || columnData( colIndex ).width > width ) {
 			updateHeaderSize();
 			onColumnSizeChange( colIndex );
 			createOrUpdateColumns( false );
@@ -254,6 +269,7 @@ void UIAbstractTableView::setColumnMaxWidth( const size_t& colIndex, const Float
 void UIAbstractTableView::setColumnsWidth( const Float& width ) {
 	if ( !getModel() )
 		return;
+	restoreStretchedColumn();
 	for ( size_t i = 0; i < getModel()->columnCount(); i++ ) {
 		columnData( i ).setWidth( width, true );
 		onColumnSizeChange( i );
@@ -267,8 +283,8 @@ void UIAbstractTableView::setColumnsMaxWidth( const Float& width ) {
 		return;
 	bool needsRefresh = false;
 	for ( size_t i = 0; i < getModel()->columnCount(); i++ ) {
-		if ( columnData( i ).width > width || ( mColumnWidthMode == ColumnWidthMode::Percentage &&
-												columnData( i ).maxWidth != width ) )
+		if ( columnData( i ).width > width ||
+			 ( mColumnWidthMode != ColumnWidthMode::Pixels && columnData( i ).maxWidth != width ) )
 			needsRefresh = true;
 		columnData( i ).maxWidth = width;
 		onColumnSizeChange( i );
@@ -303,19 +319,17 @@ UIAbstractTableView::ColumnWidthMode UIAbstractTableView::getColumnWidthMode() c
 void UIAbstractTableView::setColumnWidthMode( ColumnWidthMode mode, bool convertCurrentWidths ) {
 	if ( mode == mColumnWidthMode )
 		return;
-	if ( mode == ColumnWidthMode::Percentage && getModel() ) {
+	static_cast<TableHeaderLayout*>( mHeader )->overflowWidth = 0;
+	if ( mode == ColumnWidthMode::Percentage )
 		setAutoColumnsWidth( false );
-		if ( convertCurrentWidths ) {
-			Float totalWidth = 0;
-			for ( size_t i = 0; i < getModel()->columnCount(); ++i )
-				if ( !isColumnHidden( i ) )
-					totalWidth += columnData( i ).width;
-			if ( totalWidth > 0 )
-				for ( size_t i = 0; i < getModel()->columnCount(); ++i )
-					if ( !isColumnHidden( i ) )
-						columnData( i ).percentage = columnData( i ).width / totalWidth * 100.f;
-		}
-	}
+	else if ( mode == ColumnWidthMode::StretchLast && mColumnWidthMode == ColumnWidthMode::Pixels &&
+			  mAutoColumnsWidth && getModel() && !columnData( mMainColumn ).manuallySet )
+		columnData( mMainColumn ).setWidth( 0 );
+	if ( mode == ColumnWidthMode::Pixels )
+		restoreStretchedColumn();
+	else if ( mode == ColumnWidthMode::Percentage && convertCurrentWidths )
+		syncColumnPercentages();
+	static_cast<TableHeaderLayout*>( mHeader )->stretchedColumn = -1;
 	mColumnWidthMode = mode;
 	createOrUpdateColumns( false );
 }
@@ -372,6 +386,9 @@ void UIAbstractTableView::setColumnsWidthPercentage( const std::vector<Float>& p
 			if ( !getModel() || !isColumnHidden( i ) )
 				columnData( i ).percentage = columnData( i ).percentage / total * 100.f;
 	setAutoColumnsWidth( false );
+	auto* layout = static_cast<TableHeaderLayout*>( mHeader );
+	layout->overflowWidth = 0;
+	layout->stretchedColumn = -1;
 	mColumnWidthMode = ColumnWidthMode::Percentage;
 	if ( getModel() )
 		createOrUpdateColumns( false );
@@ -382,17 +399,34 @@ nlohmann::json UIAbstractTableView::serializeColumnWidths() const {
 		return nlohmann::json::parse( mPendingSerializedColumnWidths, nullptr, false, true );
 	nlohmann::json saved;
 	const bool percentage = mColumnWidthMode == ColumnWidthMode::Percentage;
-	saved["mode"] = percentage ? "percentage" : "pixels";
+	saved["mode"] = percentage										   ? "percentage"
+					: mColumnWidthMode == ColumnWidthMode::StretchLast ? "stretch-last"
+																	   : "pixels";
 	if ( percentage ) {
 		saved["widths"] = getColumnsWidthPercentage();
+		const Float overflowWidth = static_cast<const TableHeaderLayout*>( mHeader )->overflowWidth;
+		if ( overflowWidth > 0 )
+			saved["overflow-width"] = PixelDensity::pxToDp( overflowWidth );
 		return saved;
 	}
 	std::vector<Float> widths;
 	if ( !getModel() )
 		return saved;
 	widths.reserve( getModel()->columnCount() );
-	for ( size_t i = 0; i < getModel()->columnCount(); ++i )
-		widths.emplace_back( PixelDensity::pxToDp( getColumnWidth( i ) ) );
+	const auto* layout = static_cast<const TableHeaderLayout*>( mHeader );
+	for ( size_t i = 0; i < getModel()->columnCount(); ++i ) {
+		const Float width = static_cast<int>( i ) == layout->stretchedColumn
+								? layout->stretchBaseWidth
+								: getColumnWidth( i );
+		widths.emplace_back( PixelDensity::pxToDp( width ) );
+	}
+	if ( mColumnWidthMode == ColumnWidthMode::StretchLast && mAutoColumnsWidth ) {
+		auto& automatic = saved["auto-columns"] = nlohmann::json::array();
+		for ( size_t i = 0; i < getModel()->columnCount(); ++i ) {
+			if ( !columnData( i ).manuallySet )
+				automatic.push_back( i );
+		}
+	}
 	saved["widths"] = std::move( widths );
 	return saved;
 }
@@ -404,8 +438,11 @@ bool UIAbstractTableView::unserializeColumnWidths( const nlohmann::json& saved )
 		if ( !saved.contains( "widths" ) || !saved["widths"].is_array() )
 			return false;
 		widths = &saved["widths"];
-		if ( saved.value( "mode", "percentage" ) == "pixels" )
+		const auto name = saved.value( "mode", "percentage" );
+		if ( name == "pixels" )
 			mode = ColumnWidthMode::Pixels;
+		else if ( name == "stretch-last" )
+			mode = ColumnWidthMode::StretchLast;
 	} else if ( !saved.is_array() ) {
 		return false;
 	}
@@ -423,6 +460,32 @@ bool UIAbstractTableView::unserializeColumnWidths( const nlohmann::json& saved )
 	mPendingSerializedColumnWidths.clear();
 	if ( mode == ColumnWidthMode::Percentage ) {
 		setColumnsWidthPercentage( values );
+		if ( saved.is_object() && saved.contains( "overflow-width" ) &&
+			 saved["overflow-width"].is_number() ) {
+			const Float width = PixelDensity::dpToPx( saved["overflow-width"].get<Float>() );
+			if ( std::isfinite( width ) && eefloor( width + 0.5f ) > getContentSpaceWidth() ) {
+				static_cast<TableHeaderLayout*>( mHeader )->overflowWidth = eefloor( width + 0.5f );
+				createOrUpdateColumns( false );
+			}
+		}
+	} else if ( mode == ColumnWidthMode::StretchLast ) {
+		if ( values.size() != getModel()->columnCount() )
+			return false;
+		restoreStretchedColumn();
+		for ( size_t i = 0; i < values.size(); ++i )
+			columnData( i ).setWidth( PixelDensity::dpToPx( values[i] ), true );
+		const auto automatic = saved.find( "auto-columns" );
+		mAutoColumnsWidth = automatic != saved.end() && automatic->is_array();
+		if ( mAutoColumnsWidth ) {
+			for ( const auto& index : *automatic ) {
+				if ( index.is_number_integer() && index >= 0 && index < values.size() )
+					columnData( index.get<size_t>() ).manuallySet = false;
+			}
+		}
+		if ( mColumnWidthMode != mode )
+			setColumnWidthMode( mode, false );
+		else
+			createOrUpdateColumns( false );
 	} else {
 		if ( values.size() != getModel()->columnCount() )
 			return false;
@@ -530,6 +593,7 @@ void UIAbstractTableView::createOrUpdateColumns( bool resetColumnData ) {
 	if ( !model )
 		return;
 
+	restoreStretchedColumn();
 	size_t count = model->columnCount();
 	bool orderChanged = mColumnOrder.size() != count;
 	if ( orderChanged ) {
@@ -579,54 +643,52 @@ void UIAbstractTableView::createOrUpdateColumns( bool resetColumnData ) {
 		col.widget->setPixelsSize( col.width, getHeaderHeight() );
 	}
 
-	if ( mColumnWidthMode == ColumnWidthMode::Percentage )
+	if ( mColumnWidthMode == ColumnWidthMode::Percentage ) {
 		updatePercentageColumnWidths();
-
-	if ( mAutoColumnsWidth && visibleColCount > 1 ) {
-		Float contentWidth = getContentSpaceWidth();
-		bool shouldVScrollBeVisible = shouldVerticalScrollBeVisible();
-		if ( !mVScroll->isVisible() && shouldVScrollBeVisible )
-			contentWidth -= getVerticalScrollBar()->getPixelsSize().getWidth();
-		else if ( mVScroll->isVisible() && !shouldVScrollBeVisible )
-			contentWidth += getVerticalScrollBar()->getPixelsSize().getWidth();
-		Float usedWidth = 0;
-		for ( size_t colIdx = 0; colIdx < count; colIdx++ ) {
-			if ( colIdx != mMainColumn && !isColumnHidden( colIdx ) ) {
-				Float colWidth = getMaxColumnContentWidth( colIdx, true );
-				auto& col = columnData( colIdx );
-				if ( col.manuallySet ) {
-					usedWidth += col.width;
+	} else {
+		const bool stretch = mColumnWidthMode == ColumnWidthMode::StretchLast;
+		const int last = stretch ? lastVisibleColumn() : -1;
+		if ( mAutoColumnsWidth && ( stretch || visibleColCount > 1 ) ) {
+			Float usedWidth = 0;
+			for ( size_t i = 0; i < count; ++i ) {
+				if ( isColumnHidden( i ) ||
+					 ( stretch ? static_cast<int>( i ) == last : i == mMainColumn ) )
 					continue;
+				auto& col = columnData( i );
+				if ( !col.manuallySet ) {
+					Float width = eemax( col.width, getMaxColumnContentWidth( i, true ) );
+					if ( col.maxWidth > 0 )
+						width = eemin( width, eemax( col.maxWidth, col.minWidth ) );
+					col.setWidth( stretch ? eeceil( width ) : width );
 				}
-				if ( col.widget )
-					colWidth = eemax( colWidth, col.widget->getPixelsSize().getWidth() );
-				// Capped columns leave the rest of their content width to the main column.
-				if ( col.maxWidth != 0 )
-					colWidth = eemin( colWidth, eemax( col.maxWidth, col.minWidth ) );
-				usedWidth += colWidth;
-				col.setWidth( colWidth );
+				usedWidth += col.width;
+			}
+			if ( !stretch ) {
+				Float contentWidth = getContentSpaceWidth();
+				const bool needsVerticalScroll = shouldVerticalScrollBeVisible();
+				if ( !mVScroll->isVisible() && needsVerticalScroll )
+					contentWidth -= getVerticalScrollBar()->getPixelsSize().getWidth();
+				else if ( mVScroll->isVisible() && !needsVerticalScroll )
+					contentWidth += getVerticalScrollBar()->getPixelsSize().getWidth();
+				auto& main = columnData( mMainColumn );
+				main.setWidth( eemax( contentWidth - usedWidth,
+									  getMaxColumnContentWidth( mMainColumn, true ) ) );
+				usedWidth += main.width;
+				if ( mFitAllColumnsToWidget && usedWidth > contentWidth ) {
+					size_t widest = 0;
+					for ( size_t i = 1; i < count; ++i ) {
+						if ( columnData( i ).width > columnData( widest ).width )
+							widest = i;
+					}
+					const Float width = columnData( widest ).width - ( usedWidth - contentWidth );
+					if ( width > 0 )
+						columnData( widest ).setWidth( width );
+				}
 			}
 		}
-		Float mainColMaxWidth = getMaxColumnContentWidth( mMainColumn, true );
-		auto& mainCol = columnData( mMainColumn );
-		mainCol.setWidth( contentWidth - usedWidth >= mainColMaxWidth ? contentWidth - usedWidth
-																	  : mainColMaxWidth );
-		usedWidth += mainCol.width;
-		if ( mFitAllColumnsToWidget && usedWidth > contentWidth ) {
-			size_t longestCol = 0;
-			Float longestColWidth = columnData( 0 ).width;
-			for ( size_t col = 1; col < count; col++ ) {
-				if ( columnData( col ).width > longestColWidth ) {
-					longestCol = col;
-					longestColWidth = columnData( col ).width;
-				}
-			}
-			longestColWidth = contentWidth - ( usedWidth - longestColWidth );
-			if ( longestColWidth > 0 )
-				columnData( longestCol ).setWidth( longestColWidth );
-		}
+		if ( stretch )
+			updateStretchLastColumn();
 	}
-
 	mHeaderHeight = 0;
 	for ( size_t i = 0; i < count; i++ ) {
 		ColumnData& col = columnData( i );
@@ -639,9 +701,12 @@ void UIAbstractTableView::createOrUpdateColumns( bool resetColumnData ) {
 		ColumnData& col = columnData( i );
 		if ( !col.visible )
 			continue;
-		col.setWidth( eeceil( col.maxWidth != 0 ? eeclamp( col.width, col.minWidth, col.maxWidth )
-												: eemax( col.width, col.minWidth ) ),
-					  col.manuallySet );
+		if ( mColumnWidthMode == ColumnWidthMode::Pixels ) {
+			col.setWidth( eeceil( col.maxWidth != 0
+									  ? eeclamp( col.width, col.minWidth, col.maxWidth )
+									  : eemax( col.width, col.minWidth ) ),
+						  col.manuallySet );
+		}
 		if ( col.widget ) {
 			col.widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 			col.widget->setPixelsSize( col.width, getHeaderHeight() );
@@ -718,7 +783,7 @@ void UIAbstractTableView::onSizeChange() {
 }
 
 void UIAbstractTableView::syncColumnPercentages() {
-	if ( mColumnWidthMode != ColumnWidthMode::Percentage || !getModel() )
+	if ( !getModel() )
 		return;
 	const size_t count = getModel()->columnCount();
 	Float totalWidth = 0;
@@ -728,8 +793,7 @@ void UIAbstractTableView::syncColumnPercentages() {
 	}
 	if ( totalWidth <= 0 )
 		return;
-	// Requested percentages can differ from rendered widths after minimum/maximum clamping.
-	// Using those stale shares makes the dragged divider jump, sometimes in the wrong direction.
+	// Preserve the fitted pixel widths as proportions for future layout and serialization.
 	for ( size_t i = 0; i < count; ++i ) {
 		if ( !isColumnHidden( i ) )
 			columnData( i ).percentage = columnData( i ).width / totalWidth * 100.f;
@@ -737,24 +801,59 @@ void UIAbstractTableView::syncColumnPercentages() {
 }
 
 void UIAbstractTableView::onColumnSizeChange( const size_t& colIndex, bool fromUserInteraction ) {
-	if ( fromUserInteraction && mAutoColumnsWidth )
+	if ( fromUserInteraction && mColumnWidthMode == ColumnWidthMode::Pixels )
 		mAutoColumnsWidth = false;
-	if ( fromUserInteraction && mColumnWidthMode == ColumnWidthMode::Percentage && getModel() ) {
-		int adjacent = adjacentVisibleColumn( colIndex );
-		Float contentWidth = getContentSpaceWidth();
-		if ( adjacent >= 0 && contentWidth > 0 ) {
-			auto& column = columnData( colIndex );
-			auto& sibling = columnData( adjacent );
-			Float combined = column.percentage + sibling.percentage;
-			Float minPercentage = column.minWidth / contentWidth * 100.f;
-			Float siblingMinPercentage = sibling.minWidth / contentWidth * 100.f;
-			column.percentage = eeclamp( column.width / contentWidth * 100.f, minPercentage,
-										 combined - siblingMinPercentage );
-			sibling.percentage = combined - column.percentage;
-			updatePercentageColumnWidths();
-			updateHeaderSize();
+	if ( !fromUserInteraction || mColumnWidthMode == ColumnWidthMode::Pixels || !getModel() )
+		return;
+
+	auto& column = columnData( colIndex );
+	const auto* header = static_cast<const UITableHeaderColumn*>( column.widget );
+	const bool dragging = header && header->isResizing();
+	const bool stretch = ( mColumnWidthMode == ColumnWidthMode::StretchLast ) !=
+						 ( dragging && header->isShiftResize() );
+	const int preferred =
+		stretch ? lastVisibleColumn() : adjacentVisibleColumn( colIndex, !dragging );
+	if ( dragging && ( preferred < 0 || static_cast<size_t>( preferred ) == colIndex ) ) {
+		column.setWidth( header->getPixelsSize().getWidth(), true );
+		return;
+	}
+	const Float oldWidth = header ? header->getPixelsSize().getWidth() : column.width;
+	const Float minWidth = eeceil( column.minWidth );
+	const Float width = eemax( minWidth, eefloor( column.width + 0.5f ) );
+	column.setWidth( column.maxWidth == 0
+						 ? width
+						 : eemin( width, eemax( minWidth, eefloor( column.maxWidth ) ) ),
+					 true );
+	const Float contentWidth = getContentSpaceWidth();
+	auto* layout = static_cast<TableHeaderLayout*>( mHeader );
+	if ( stretch && mColumnWidthMode == ColumnWidthMode::StretchLast ) {
+		updateStretchLastColumn();
+		if ( header && colIndex != static_cast<size_t>( preferred ) )
+			column.widget->setPixelsSize( column.width, getHeaderHeight() );
+	} else {
+		// Adjacent resizing preserves the current total even after a stretch drag overflowed.
+		Float remaining = oldWidth - column.width;
+		if ( stretch || preferred < 0 ) {
+			remaining = contentWidth;
+			for ( size_t i : mColumnOrder ) {
+				if ( !isColumnHidden( i ) )
+					remaining -= columnData( i ).width;
+			}
+		}
+		fitColumnWidths( remaining, colIndex, preferred, stretch && preferred >= 0 );
+		if ( preferred >= 0 && layout->stretchedColumn == preferred ) {
+			// An adjacent drag can explicitly reduce the last column below its saved width.
+			layout->stretchBaseWidth =
+				eemin( layout->stretchBaseWidth, columnData( preferred ).width );
 		}
 	}
+	if ( mColumnWidthMode == ColumnWidthMode::Percentage ) {
+		const Float totalWidth = UIAbstractTableView::getContentSize().getWidth() - mRowHeaderWidth;
+		layout->overflowWidth = totalWidth > contentWidth ? totalWidth : 0;
+		syncColumnPercentages();
+	}
+	updateHeaderSize();
+	mHeader->updateLayout();
 }
 
 void UIAbstractTableView::updatePercentageColumnWidths() {
@@ -775,7 +874,10 @@ void UIAbstractTableView::updatePercentageColumnWidths() {
 				columnData( i ).percentage = 100.f / visibleColumns;
 		totalPercentage = 100.f;
 	}
-	contentWidth = eefloor( contentWidth );
+	auto* layout = static_cast<TableHeaderLayout*>( mHeader );
+	if ( layout->overflowWidth <= contentWidth )
+		layout->overflowWidth = 0;
+	contentWidth = eefloor( eemax( contentWidth, layout->overflowWidth ) );
 	Float cumulativePercentage = 0;
 	Float previousBoundary = 0;
 	Float assignedWidth = 0;
@@ -794,25 +896,80 @@ void UIAbstractTableView::updatePercentageColumnWidths() {
 		assignedWidth += width;
 		previousBoundary = boundary;
 	}
-	Float overflow = assignedWidth - contentWidth;
-	for ( size_t i = getModel()->columnCount(); overflow > 0 && i > 0; --i ) {
-		if ( isColumnHidden( i - 1 ) )
-			continue;
-		auto& column = columnData( i - 1 );
-		Float shrink = eemin( overflow, column.width - eeceil( column.minWidth ) );
-		if ( shrink > 0 ) {
-			column.setWidth( column.width - shrink, true );
-			overflow -= shrink;
+	fitColumnWidths( contentWidth - assignedWidth, getModel()->columnCount(), -1 );
+}
+
+int UIAbstractTableView::lastVisibleColumn() const {
+	for ( auto it = mColumnOrder.rbegin(); it != mColumnOrder.rend(); ++it )
+		if ( !isColumnHidden( *it ) )
+			return static_cast<int>( *it );
+	return -1;
+}
+
+void UIAbstractTableView::restoreStretchedColumn() {
+	auto* layout = static_cast<TableHeaderLayout*>( mHeader );
+	if ( layout->stretchedColumn >= 0 ) {
+		columnData( layout->stretchedColumn ).width = layout->stretchBaseWidth;
+		layout->stretchedColumn = -1;
+	}
+}
+
+void UIAbstractTableView::updateStretchLastColumn() {
+	restoreStretchedColumn();
+	const int last = lastVisibleColumn();
+	if ( last < 0 )
+		return;
+	Float available = getContentSpaceWidth();
+	for ( size_t i : mColumnOrder ) {
+		if ( i != static_cast<size_t>( last ) && !isColumnHidden( i ) )
+			available -= columnData( i ).width;
+	}
+	auto* layout = static_cast<TableHeaderLayout*>( mHeader );
+	auto& column = columnData( last );
+	layout->stretchedColumn = last;
+	layout->stretchBaseWidth = column.width;
+	// The last column can fill spare space without losing its width when it moves or stops fitting.
+	column.width = eemax( column.width, available );
+	if ( column.maxWidth > 0 )
+		column.width =
+			eemin( column.width, eemax( eeceil( column.minWidth ), eefloor( column.maxWidth ) ) );
+	if ( column.widget )
+		column.widget->setPixelsSize( column.width, getHeaderHeight() );
+}
+
+void UIAbstractTableView::fitColumnWidths( Float remaining, size_t resized, int preferred,
+										   bool allowOverflow ) {
+	const auto adjust = [&]( size_t index ) {
+		auto& column = columnData( index );
+		const Float minWidth = eeceil( column.minWidth );
+		const Float maxWidth = column.maxWidth == 0 ? eemax( minWidth, column.width + remaining )
+													: eemax( minWidth, eefloor( column.maxWidth ) );
+		const Float width = eeclamp( column.width + remaining, minWidth, maxWidth );
+		remaining -= width - column.width;
+		if ( width != column.width )
+			column.setWidth( width, true );
+	};
+
+	if ( preferred >= 0 )
+		adjust( preferred );
+	else {
+		for ( auto it = mColumnOrder.rbegin(); remaining != 0 && it != mColumnOrder.rend(); ++it ) {
+			if ( *it != resized && !isColumnHidden( *it ) )
+				adjust( *it );
 		}
 	}
-	for ( size_t i = 0; i < getModel()->columnCount(); ++i ) {
+	// Limit the requested resize if the other columns have reached their bounds.
+	if ( !allowOverflow && remaining != 0 && resized < getModel()->columnCount() )
+		adjust( resized );
+
+	for ( size_t i : mColumnOrder ) {
 		auto& column = columnData( i );
 		if ( column.widget && !isColumnHidden( i ) )
 			column.widget->setPixelsSize( column.width, getHeaderHeight() );
 	}
 }
 
-int UIAbstractTableView::adjacentVisibleColumn( size_t column ) const {
+int UIAbstractTableView::adjacentVisibleColumn( size_t column, bool fallback ) const {
 	if ( !getModel() )
 		return -1;
 	auto current = std::find( mColumnOrder.begin(), mColumnOrder.end(), column );
@@ -821,6 +978,8 @@ int UIAbstractTableView::adjacentVisibleColumn( size_t column ) const {
 	for ( auto it = current + 1; it != mColumnOrder.end(); ++it )
 		if ( !isColumnHidden( *it ) )
 			return static_cast<int>( *it );
+	if ( !fallback )
+		return -1;
 	for ( auto it = current; it != mColumnOrder.begin(); ) {
 		if ( !isColumnHidden( *--it ) )
 			return static_cast<int>( *it );
@@ -833,8 +992,15 @@ Float UIAbstractTableView::getMaxColumnContentWidth( const size_t&, bool ) {
 }
 
 void UIAbstractTableView::onColumnResizeToContent( const size_t& colIndex ) {
-	columnData( colIndex ).setWidth( getMaxColumnContentWidth( colIndex, true ) );
-	if ( mColumnWidthMode == ColumnWidthMode::Percentage ) {
+	const bool keepAutomatic =
+		mColumnWidthMode == ColumnWidthMode::StretchLast && mAutoColumnsWidth;
+	// Explicit fit-to-content bypasses limits that subclasses apply only during automatic sizing.
+	mAutoColumnsWidth = false;
+	const Float width = getMaxColumnContentWidth( colIndex, true );
+	mAutoColumnsWidth = keepAutomatic;
+	restoreStretchedColumn();
+	columnData( colIndex ).setWidth( width, true );
+	if ( mColumnWidthMode != ColumnWidthMode::Pixels ) {
 		onColumnSizeChange( colIndex, true );
 		return;
 	}
@@ -887,6 +1053,8 @@ Float UIAbstractTableView::getContentSpaceWidth() const {
 }
 
 void UIAbstractTableView::updateColumnsWidth() {
+	if ( mColumnWidthMode != ColumnWidthMode::Pixels )
+		return;
 	if ( mAutoExpandOnSingleColumn || mAutoColumnsWidth ) {
 		int col = 0;
 		if ( visibleColumnCount() == 1 && ( col = visibleColumn() ) != -1 ) {
@@ -1019,6 +1187,8 @@ bool UIAbstractTableView::setColumnOrder( std::vector<size_t> order ) {
 		return true;
 	mColumnOrder = std::move( order );
 	applyColumnOrder();
+	if ( mColumnWidthMode == ColumnWidthMode::StretchLast )
+		createOrUpdateColumns( false );
 	return true;
 }
 
@@ -1036,6 +1206,8 @@ bool UIAbstractTableView::moveColumn( size_t column, size_t position ) {
 	else
 		std::rotate( to, from, from + 1 );
 	applyColumnOrder();
+	if ( mColumnWidthMode == ColumnWidthMode::StretchLast )
+		createOrUpdateColumns( false );
 	return true;
 }
 
@@ -1231,7 +1403,7 @@ void UIAbstractTableView::onContentSizeChange() {
 	bool verticalScrollWasVisible = mVScroll->isVisible();
 	UIScrollableWidget::onContentSizeChange();
 	const bool autoExpandedSingleColumn = mAutoExpandOnSingleColumn && visibleColumnCount() == 1;
-	const bool columnsDependOnContentWidth = mColumnWidthMode == ColumnWidthMode::Percentage ||
+	const bool columnsDependOnContentWidth = mColumnWidthMode != ColumnWidthMode::Pixels ||
 											 mAutoColumnsWidth || autoExpandedSingleColumn;
 	const bool verticalScrollConsumesWidth =
 		mVScroll->isVisible() &&
@@ -1740,9 +1912,12 @@ bool UIAbstractTableView::applyProperty( const StyleSheetProperty& attribute ) {
 			setMainColumn( attribute.asInt() );
 			break;
 		case PropertyId::ColumnWidthMode:
-			setColumnWidthMode( String::iequals( attribute.getValue(), "percentage" )
-									? ColumnWidthMode::Percentage
-									: ColumnWidthMode::Pixels );
+			if ( String::iequals( attribute.getValue(), "stretch-last" ) )
+				setColumnWidthMode( ColumnWidthMode::StretchLast );
+			else if ( String::iequals( attribute.getValue(), "percentage" ) )
+				setColumnWidthMode( ColumnWidthMode::Percentage );
+			else
+				setColumnWidthMode( ColumnWidthMode::Pixels );
 			break;
 		case PropertyId::ColumnWidthModeMenu:
 			setColumnWidthModeMenuEnabled( attribute.asBool() );
@@ -1801,7 +1976,9 @@ std::string UIAbstractTableView::getPropertyString( const PropertyDefinition* pr
 		case PropertyId::MainColumn:
 			return String::toString( (Int64)getMainColumn() );
 		case PropertyId::ColumnWidthMode:
-			return getColumnWidthMode() == ColumnWidthMode::Percentage ? "percentage" : "pixels";
+			if ( mColumnWidthMode == ColumnWidthMode::StretchLast )
+				return "stretch-last";
+			return mColumnWidthMode == ColumnWidthMode::Percentage ? "percentage" : "pixels";
 		case PropertyId::ColumnWidthModeMenu:
 			return isColumnWidthModeMenuEnabled() ? "true" : "false";
 		case PropertyId::RowHeaderWidth:
@@ -1864,8 +2041,12 @@ bool UIAbstractTableView::getAutoColumnsWidth() const {
 void UIAbstractTableView::setAutoColumnsWidth( bool autoColumnsWidth ) {
 	if ( mAutoColumnsWidth != autoColumnsWidth ) {
 		mAutoColumnsWidth = autoColumnsWidth;
-		if ( mAutoColumnsWidth )
-			updateColumnsWidth();
+		if ( mAutoColumnsWidth ) {
+			if ( mColumnWidthMode == ColumnWidthMode::StretchLast )
+				createOrUpdateColumns( false );
+			else
+				updateColumnsWidth();
+		}
 	}
 }
 

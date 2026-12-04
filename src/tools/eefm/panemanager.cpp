@@ -546,22 +546,6 @@ FileTab* PaneManager::openTab( Pane& pane, const URI& uri, bool select ) {
 	mApp.thumbnails().attach( raw );
 	view->setColumnReorderingEnabled( true );
 	view->setColumnWidthModeMenuEnabled( true );
-	// Like Dolphin, the name keeps most of the width: the other columns are capped to a share
-	// of the view (they still use less when their content is narrower).
-	auto capColumns = [view] {
-		Float width = view->getPixelsSize().getWidth();
-		if ( width <= 0 )
-			return;
-		view->setColumnMaxWidth( VFSDirectoryModel::Size,
-								 eemax( eefloor( width * 0.14f ), PixelDensity::dpToPx( 64 ) ) );
-		for ( auto column : { VFSDirectoryModel::Modified, VFSDirectoryModel::Created,
-							  VFSDirectoryModel::Accessed } )
-			view->setColumnMaxWidth( column, eefloor( width * 0.27f ) );
-		view->setColumnMaxWidth( VFSDirectoryModel::Type, eefloor( width * 0.18f ) );
-		for ( auto column : { VFSDirectoryModel::Path, VFSDirectoryModel::LinkDestination } )
-			view->setColumnMaxWidth( column, eefloor( width * 0.35f ) );
-	};
-	view->on( Event::OnSizeChange, [capColumns]( const Event* ) { capColumns(); } );
 	view->onModelEvent( [this, raw]( const ModelEvent* event ) {
 		focusPane( raw->pane->index );
 		if ( event->getModelEventType() == ModelEventType::Open ) {

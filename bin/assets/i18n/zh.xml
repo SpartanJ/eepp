@@ -726,6 +726,8 @@ file in the directory tree.</string>
 	<string name="uifiledialog_select_folder">选择文件夹</string>
 	<string name="uifiledialog_table">Table</string>
 	<string name="uitable_fit_columns_to_view">列宽适应视图</string>
+	<string name="uitable_stretch_last_column">拉伸最后一列</string>
+	<string name="uitable_shift_drag_column_resize">按住 Shift 键拖动以使用另一种列宽调整模式</string>
 	<string name="uitable_free_column_widths">自由调整列宽</string>
 	<string name="uiterminal_copy">复制</string>
 	<string name="uiterminal_open_link">打开链接</string>

@@ -74,7 +74,7 @@ bool isValidWidths( const nlohmann::json& widths, size_t columnCount, IsHidden i
 		return false;
 
 	const auto& mode = widths["mode"].get_ref<const std::string&>();
-	if ( mode != "pixels" && mode != "percentage" )
+	if ( mode != "pixels" && mode != "percentage" && mode != "stretch-last" )
 		return false;
 
 	bool hasVisibleWidth = false;

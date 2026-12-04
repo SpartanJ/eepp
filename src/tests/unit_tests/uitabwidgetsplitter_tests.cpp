@@ -88,6 +88,8 @@ class PercentageTestTable : public UITableView {
 		createOrUpdateColumns( false );
 	}
 
+	void setMeasuredWidth( Float width ) { mContentWidth = width; }
+
 	void resizeColumnToContent( size_t column, Float width ) {
 		mContentWidth = width;
 		onColumnResizeToContent( column );
@@ -1285,6 +1287,41 @@ UTEST( UIAbstractTableView, PercentageColumnWidthsScaleAndPreserveAdjacentTotal 
 				 table->getColumnWidth( 2 ) >= 0 );
 }
 
+UTEST( UIAbstractTableView, FittedColumnsTradeWidthWithTheNextVisibleColumn ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* table = PercentageTestTable::New();
+	table->setParent( app.getUI()->getRoot() );
+	table->setPixelsSize( 600, 200 );
+	table->setModel( std::make_shared<ThreeColumnModel>() );
+	table->setColumnsWidthPercentage( { 50.f, 25.f, 25.f } );
+	ASSERT_TRUE( table->setColumnOrder( { 0, 2, 1 } ) );
+	table->setColumnMaxWidth( 2, 180 );
+
+	table->userResizeColumn( 0, 280 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 280.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 150.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 170.f );
+
+	table->userResizeColumn( 0, 250 );
+	table->refreshColumns();
+	EXPECT_EQ( table->getColumnWidth( 0 ), 270.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 150.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 180.f );
+
+	table->setColumnMinimumWidth( 2, 100 );
+	table->userResizeColumn( 0, 400 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 350.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 150.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 100.f );
+
+	table->setColumnHidden( 1, true );
+	table->setColumnHidden( 2, true );
+	table->userResizeColumn( 0, 250 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), table->getContentSpaceWidth() );
+}
+
 UTEST( UIAbstractTableView, PercentageColumnsRefitWhenResizeRelaxesMaximumWidths ) {
 	UIApplication app(
 		WindowSettings( 1200, 600, "eepp - unit tests" ),
@@ -1426,7 +1463,7 @@ UTEST( UIAbstractTableView, PercentageColumnResizeToContentPreservesAdjacentTota
 	EXPECT_TRUE( std::abs( table->getColumnWidthPercentage( 2 ) - 25.f ) < 0.01f );
 
 	table->setColumnsWidthPercentage( { 25.f, 50.f, 25.f } );
-	table->setColumnMinimumWidth( 1, contentWidth * 0.3f );
+	table->setColumnMinimumWidth( 1, eefloor( contentWidth * 0.3f + 0.5f ) );
 	table->resizeColumnToContent( 0, contentWidth * 0.6f );
 	EXPECT_TRUE( std::abs( table->getColumnWidthPercentage( 0 ) - 45.f ) < 0.01f );
 	EXPECT_TRUE( std::abs( table->getColumnWidthPercentage( 1 ) - 30.f ) < 0.01f );
@@ -1472,17 +1509,260 @@ UTEST( UIAbstractTableView, FittedResizeStartsFromDisplayedWidthsAfterMinimumCla
 	EXPECT_NEAR( table->getColumnWidth( 2 ), initial + 50, 1.f );
 	EXPECT_NEAR( table->getColumnWidth( 1 ), neighbor - 50, 1.f );
 	EXPECT_NEAR( table->getColumnWidth( 0 ), preceding, 1.f );
+	EXPECT_EQ( table->getColumnPosition( 1 ).x,
+			   table->getColumnPosition( 2 ).x + table->getColumnWidth( 2 ) );
 	model->invalidate();
 	scene->update( Milliseconds( 16 ) );
 	move( 0 );
 	EXPECT_NEAR( table->getColumnWidth( 2 ), initial, 1.f );
 	EXPECT_NEAR( table->getColumnWidth( 1 ), neighbor, 1.f );
+	EXPECT_EQ( table->getColumnPosition( 1 ).x,
+			   table->getColumnPosition( 2 ).x + table->getColumnWidth( 2 ) );
 	input->cleanStates();
 	input->injectButtonRelease( EE_BUTTON_LEFT );
 	scene->update( Milliseconds( 16 ) );
 	input->cleanStates();
 	EXPECT_NEAR( table->getColumnWidth( 2 ), initial, 1.f );
 	EXPECT_NEAR( table->getColumnWidth( 1 ), neighbor, 1.f );
+}
+
+UTEST( UIAbstractTableView, ShiftDragBalancesWithLastVisibleColumnUntilRelease ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* scene = app.getUI();
+	auto* table = PercentageTestTable::New();
+	table->setParent( scene->getRoot() );
+	table->setPixelsSize( 600, 200 );
+	table->setModel( std::make_shared<ThreeColumnModel>() );
+	table->setColumnsWidthPercentage( { 50.f, 25.f, 25.f } );
+	ASSERT_TRUE( table->setColumnOrder( { 0, 2, 1 } ) );
+	scene->flushDirtyStyleAndLayout();
+
+	auto* header = table->header( 0 );
+	const auto start = header
+						   ->convertToWorldSpace(
+							   { header->getPixelsSize().x - 4, header->getPixelsSize().y * 0.5f } )
+						   .asInt();
+	auto* input = app.getWindow()->getInput();
+	auto shift = [&]( bool down ) {
+		InputEvent event( down ? InputEvent::KeyDown : InputEvent::KeyUp );
+		event.WinID = app.getWindow()->getWindowID();
+		event.key = {};
+		event.key.keysym.sym = KEY_LSHIFT;
+		event.key.keysym.scancode = input->getScancodeFromKey( KEY_LSHIFT );
+		event.key.keysym.mod = down ? KEYMOD_LSHIFT : 0;
+		input->processEventForWindow( &event );
+	};
+	auto move = [&]( int delta ) {
+		input->cleanStates();
+		input->setMousePos( start + Vector2i( delta, 0 ) );
+		scene->update( Milliseconds( 16 ) );
+	};
+	move( 0 );
+	shift( true );
+	input->injectButtonPress( EE_BUTTON_LEFT );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( header->isDragging() );
+	move( 30 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 330.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 120.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 150.f );
+
+	shift( false );
+	move( 160 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 460.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 150.f );
+	EXPECT_TRUE( table->getHorizontalScrollBar()->isVisible() );
+	table->refreshColumns();
+	EXPECT_EQ( table->getColumnWidth( 0 ), 460.f );
+	EXPECT_TRUE( table->getHorizontalScrollBar()->isVisible() );
+
+	move( -20 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 280.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 170.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 150.f );
+	EXPECT_FALSE( table->getHorizontalScrollBar()->isVisible() );
+	input->cleanStates();
+	input->injectButtonRelease( EE_BUTTON_LEFT );
+	scene->update( Milliseconds( 16 ) );
+	input->cleanStates();
+
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
+	const auto nextStart = header
+							   ->convertToWorldSpace( { header->getPixelsSize().x - 4,
+														header->getPixelsSize().y * 0.5f } )
+							   .asInt();
+	input->setMousePos( nextStart );
+	scene->update( Milliseconds( 16 ) );
+	shift( true );
+	input->injectButtonPress( EE_BUTTON_LEFT );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( header->isDragging() );
+	shift( false );
+	input->cleanStates();
+	input->setMousePos( nextStart + Vector2i( 30, 0 ) );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 310.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 170.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 120.f );
+	input->cleanStates();
+	input->injectButtonRelease( EE_BUTTON_LEFT );
+	scene->update( Milliseconds( 16 ) );
+}
+
+UTEST( UIAbstractTableView, StretchLastKeepsMeasuringUntouchedColumns ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* table = PercentageTestTable::New();
+	table->setParent( app.getUI()->getRoot() );
+	table->setPixelsSize( 600, 200 );
+	table->setModel( std::make_shared<ThreeColumnModel>() );
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
+	table->setAutoColumnsWidth( true );
+
+	table->setMeasuredWidth( 100 );
+	table->refreshColumns();
+	EXPECT_EQ( table->getColumnWidth( 0 ), 100.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 100.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 400.f );
+
+	table->userResizeColumn( 0, 120 );
+	table->setMeasuredWidth( 180 );
+	table->refreshColumns();
+	EXPECT_TRUE( table->getAutoColumnsWidth() );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 120.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 180.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 300.f );
+
+	const auto saved = table->serializeColumnWidths();
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::Percentage );
+	ASSERT_TRUE( table->unserializeColumnWidths( saved ) );
+	table->setMeasuredWidth( 220 );
+	table->refreshColumns();
+	EXPECT_TRUE( table->getAutoColumnsWidth() );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 120.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 220.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 260.f );
+
+	table->resizeColumnToContent( 1, 140 );
+	table->setMeasuredWidth( 250 );
+	table->refreshColumns();
+	EXPECT_EQ( table->getColumnWidth( 1 ), 140.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 340.f );
+}
+
+UTEST( UIAbstractTableView, FreeWidthFitToContentStopsAutomaticSizing ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* table = PercentageTestTable::New();
+	table->setParent( app.getUI()->getRoot() );
+	table->setPixelsSize( 600, 200 );
+	table->setModel( std::make_shared<ThreeColumnModel>() );
+	table->setAutoColumnsWidth( true );
+	table->setMeasuredWidth( 180 );
+	table->refreshColumns();
+
+	table->resizeColumnToContent( 1, 100 );
+	EXPECT_FALSE( table->getAutoColumnsWidth() );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 100.f );
+
+	table->setMeasuredWidth( 220 );
+	table->refreshColumns();
+	EXPECT_EQ( table->getColumnWidth( 1 ), 100.f );
+}
+
+UTEST( UIAbstractTableView, StretchLastColumnAllowsOverflowAndRestoresWidths ) {
+	UIApplication app(
+		WindowSettings( 1000, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* table = PercentageTestTable::New();
+	table->setParent( app.getUI()->getRoot() );
+	table->setPixelsSize( 600, 200 );
+	table->setModel( std::make_shared<ThreeColumnModel>() );
+	table->setColumnsWidthPercentage( { 50.f, 25.f, 25.f } );
+	ASSERT_TRUE( table->setColumnOrder( { 0, 2, 1 } ) );
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
+	table->setColumnMinimumWidth( 1, 100 );
+
+	table->userResizeColumn( 0, 500 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 500.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 150.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 150.f );
+	EXPECT_TRUE( table->getHorizontalScrollBar()->isVisible() );
+
+	const auto saved = table->serializeColumnWidths();
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::Pixels );
+	ASSERT_TRUE( table->unserializeColumnWidths( saved ) );
+	EXPECT_TRUE( table->getColumnWidthMode() == UIAbstractTableView::ColumnWidthMode::StretchLast );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 500.f );
+	EXPECT_TRUE( table->getHorizontalScrollBar()->isVisible() );
+
+	table->userResizeColumn( 0, 250 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 250.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 200.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 150.f );
+	EXPECT_FALSE( table->getHorizontalScrollBar()->isVisible() );
+
+	table->setPixelsSize( 700, 200 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 250.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 300.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 150.f );
+	EXPECT_EQ( table->serializeColumnWidths()["widths"][1].get<Float>(),
+			   PixelDensity::pxToDp( 150.f ) );
+
+	ASSERT_TRUE( table->setColumnOrder( { 0, 1, 2 } ) );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 150.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 300.f );
+	table->setColumnHidden( 1, true );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 450.f );
+	table->setColumnHidden( 1, false );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 300.f );
+}
+
+UTEST( UIAbstractTableView, RTLStretchDragUsesTheLeadingColumnWidthAndPointerDelta ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* scene = app.getUI();
+	auto* table = PercentageTestTable::New();
+	table->setParent( scene->getRoot() );
+	table->setDirection( UIDirection::RightToLeft );
+	table->setPixelsSize( 600, 200 );
+	table->setModel( std::make_shared<ThreeColumnModel>() );
+	table->setColumnsWidthPercentage( { 50.f, 25.f, 25.f } );
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
+	table->setColumnWidth( 2, 100 );
+	scene->flushDirtyStyleAndLayout();
+	auto* input = app.getWindow()->getInput();
+	auto* header = table->header( 0 );
+	const auto start =
+		header->convertToWorldSpace( { 4, header->getPixelsSize().y * 0.5f } ).asInt();
+	auto move = [&]( int delta ) {
+		input->cleanStates();
+		input->setMousePos( start + Vector2i( delta, 0 ) );
+		scene->update( Milliseconds( 16 ) );
+	};
+	ASSERT_LT( table->getColumnPosition( 2 ).x, table->getColumnPosition( 0 ).x );
+	move( 0 );
+	input->injectButtonPress( EE_BUTTON_LEFT );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( header->isDragging() );
+	move( -20 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 320.f );
+	EXPECT_EQ( table->getColumnWidth( 1 ), 150.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 130.f );
+	move( -30 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 330.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 120.f );
+	move( 0 );
+	EXPECT_EQ( table->getColumnWidth( 0 ), 300.f );
+	EXPECT_EQ( table->getColumnWidth( 2 ), 150.f );
+	input->cleanStates();
+	input->injectButtonRelease( EE_BUTTON_LEFT );
+	scene->update( Milliseconds( 16 ) );
 }
 
 UTEST( UIAbstractTableView, ColumnWidthModeAndMenuCanBeConfiguredFromXML ) {

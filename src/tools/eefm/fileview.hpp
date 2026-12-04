@@ -78,6 +78,8 @@ class FileTableView : public UITableView {
   protected:
 	FileTableView();
 
+	Float getMaxColumnContentWidth( const size_t& column, bool bestGuess ) override;
+
 	UIWidget* createCell( UIWidget* rowWidget, const ModelIndex& index ) override;
 
 	Uint32 onMessage( const NodeMessage* msg ) override;

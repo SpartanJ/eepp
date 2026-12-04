@@ -588,6 +588,31 @@ void FileTableView::beginRename( size_t row ) {
 	} );
 }
 
+Float FileTableView::getMaxColumnContentWidth( const size_t& column, bool bestGuess ) {
+	const Float contentWidth = UITableView::getMaxColumnContentWidth( column, bestGuess );
+	const Float viewWidth = getPixelsSize().getWidth();
+	if ( !getAutoColumnsWidth() || viewWidth <= 0 )
+		return contentWidth;
+
+	// Leave space for the name when sizing columns automatically.
+	switch ( column ) {
+		case VFSDirectoryModel::Size:
+			return eemin( contentWidth,
+						  eemax( eefloor( viewWidth * 0.14f ), PixelDensity::dpToPx( 64 ) ) );
+		case VFSDirectoryModel::Modified:
+		case VFSDirectoryModel::Created:
+		case VFSDirectoryModel::Accessed:
+			return eemin( contentWidth, eefloor( viewWidth * 0.27f ) );
+		case VFSDirectoryModel::Type:
+			return eemin( contentWidth, eefloor( viewWidth * 0.18f ) );
+		case VFSDirectoryModel::Path:
+		case VFSDirectoryModel::LinkDestination:
+			return eemin( contentWidth, eefloor( viewWidth * 0.35f ) );
+		default:
+			return contentWidth;
+	}
+}
+
 UIWidget* FileTableView::createCell( UIWidget* rowWidget, const ModelIndex& index ) {
 	// Same tag as the stock cells, so theme rules for tableview::cell apply.
 	return setupCell( FileCell::New( mTag + "::cell" ), rowWidget, index );

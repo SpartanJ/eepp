@@ -932,6 +932,8 @@ the directory tree and in file dialogs to open a folder or file.</string>
 	<string name="uifiledialog_select_folder">Select a folder</string>
 	<string name="uifiledialog_table">Table</string>
 	<string name="uitable_fit_columns_to_view">Fit Columns to View</string>
+	<string name="uitable_stretch_last_column">Stretch Last Column</string>
+	<string name="uitable_shift_drag_column_resize">Shift-drag to use the other resize mode</string>
 	<string name="uitable_free_column_widths">Free Column Widths</string>
 	<string name="uiterminal_copy">Copy</string>
 	<string name="uiterminal_open_link">Open Link</string>

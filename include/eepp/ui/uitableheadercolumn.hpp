@@ -17,20 +17,27 @@ class EE_API UITableHeaderColumn : public UIPushButton {
 
 	virtual UIWidget* getExtraInnerWidget() const;
 
+	bool isResizing() const;
+
+	bool isShiftResize() const;
+
   protected:
 	UIAbstractTableView* mView;
 	size_t mColIndex;
 	mutable UIImage* mImage{ nullptr };
 	enum class DragMode : Uint8 { None, Resize, ReorderPending, Reorder };
 	DragMode mDragMode{ DragMode::None };
-	Float mReorderGrabX{ 0 };
-	Vector2f mReorderPressPos;
+	bool mShiftResize{ false };
+	Float mDragGrabX{ 0 };
+	Vector2f mDragPressPos;
 
 	Uint32 onMessage( const NodeMessage* msg );
 
 	void onThemeLoaded();
 
 	void notifyRowHeightChange();
+
+	bool isResizeEdge( Float localX, bool shift ) const;
 
 	Uint32 onCalculateDrag( const Vector2f& position, const Uint32& flags );
 
