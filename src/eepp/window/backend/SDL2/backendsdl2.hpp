@@ -17,6 +17,12 @@ class EE_API WindowBackendSDL2 : public WindowBackendLibrary {
 
 	~WindowBackendSDL2();
 
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+	bool canUseOffscreenFallback() override;
+
+	bool initOffscreenVideo() override;
+#endif
+
 	static bool initVideo();
 };
 

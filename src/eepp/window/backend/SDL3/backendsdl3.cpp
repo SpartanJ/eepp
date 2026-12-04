@@ -2,6 +2,7 @@
 
 #ifdef EE_BACKEND_SDL3
 
+#include <cstring>
 #include <eepp/window/backend/SDL3/clipboardsdl3.hpp>
 #include <eepp/window/backend/backendhelper.hpp>
 #include <eepp/window/draganddrop/waylanddraganddrop.hpp>
@@ -21,9 +22,46 @@
 
 namespace EE { namespace Window { namespace Backend { namespace SDL3 {
 
-bool WindowBackendSDL3::initVideo() {
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+bool WindowBackendSDL3::canUseOffscreenFallback() {
+	if ( SDL_WasInit( SDL_INIT_VIDEO ) || SDL_GetHint( SDL_HINT_VIDEO_DRIVER ) ||
+		 BackendHelper::hasExplicitSDLDisplay() )
+		return false;
+
+	// Try the platform drivers first, including implicit desktop sockets.
+	if ( !initVideo() )
+		return true;
+	const char* driver = SDL_GetCurrentVideoDriver();
+	return driver && std::strcmp( driver, "offscreen" ) == 0;
+}
+
+bool WindowBackendSDL3::initOffscreenVideo() {
 	if ( SDL_WasInit( SDL_INIT_VIDEO ) )
 		return true;
+	if ( !SDL_SetHintWithPriority( SDL_HINT_VIDEO_DRIVER, "offscreen", SDL_HINT_OVERRIDE ) )
+		return false;
+	const bool initialized = initVideo();
+	SDL_SetHintWithPriority( SDL_HINT_VIDEO_DRIVER, nullptr, SDL_HINT_OVERRIDE );
+	return initialized;
+}
+#endif
+
+bool WindowBackendSDL3::initVideo() {
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	if ( Runtime::isOffscreen() ) {
+		// EGL dispatchers can retain thread state across unload/reload, leaving stale TLS
+		// pointers on the next Engine startup. Retain one library reference for the process,
+		// as SDL already does for GLX. Windows, contexts and surfaces still shut down normally.
+		[[maybe_unused]] static auto* const eglLibrary = [] {
+			const char* libraryPath = SDL_GetHint( SDL_HINT_EGL_LIBRARY );
+			return SDL_LoadObject( libraryPath ? libraryPath : "libEGL.so.1" );
+		}();
+	}
+#endif
+	if ( SDL_WasInit( SDL_INIT_VIDEO ) )
+		return true;
+	if ( const char* driver = BackendHelper::configureSDLVideoDriver() )
+		SDL_SetHintWithPriority( SDL_HINT_VIDEO_DRIVER, driver, SDL_HINT_OVERRIDE );
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	if ( Runtime::mode() == RuntimeMode::Native &&
 		 !SDL_GetAppMetadataProperty( SDL_PROP_APP_METADATA_IDENTIFIER_STRING ) ) {
@@ -39,17 +77,6 @@ WindowBackendSDL3::WindowBackendSDL3() : WindowBackendLibrary() {
 	// A window-close callback owns the decision to close, hide, or cancel. Keep native Quit
 	// independent rather than receiving a second quit event for the same close request.
 	SDL_SetHintWithPriority( SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0", SDL_HINT_OVERRIDE );
-#if EE_PLATFORM == EE_PLATFORM_LINUX
-	if ( Runtime::isOffscreen() ) {
-		// EGL dispatchers can retain thread state across unload/reload, leaving stale TLS
-		// pointers on the next Engine startup. Retain one library reference for the process,
-		// as SDL already does for GLX. Windows, contexts and surfaces still shut down normally.
-		[[maybe_unused]] static auto* const eglLibrary = [] {
-			const char* libraryPath = SDL_GetHint( SDL_HINT_EGL_LIBRARY );
-			return SDL_LoadObject( libraryPath ? libraryPath : "libEGL.so.1" );
-		}();
-	}
-#endif
 	if ( !SDL_GetHint( SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS ) )
 		SDL_SetHint( SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0" );
 	// The following hints are not available in SDL3 (or renamed)

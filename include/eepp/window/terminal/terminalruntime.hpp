@@ -22,7 +22,7 @@ class EE_API TerminalRuntime {
 
 	~TerminalRuntime();
 
-	/** Opens the controlling terminal, enables terminal protocols, and starts input processing.
+	/** Opens the controlling terminal and enables terminal protocols.
 	 * @return True if the terminal transport was initialized or was already initialized.
 	 */
 	bool initialize();
@@ -54,6 +54,7 @@ class EE_API TerminalRuntime {
 	bool isFocused() const { return mFocused.load( std::memory_order_relaxed ); }
 
   private:
+	friend class Engine;
 	TerminalRuntime() = default;
 
 	TerminalRuntime( const TerminalRuntime& ) = delete;
@@ -69,7 +70,10 @@ class EE_API TerminalRuntime {
 	Window* mWindow{ nullptr };
 #if defined( EE_PLATFORM_POSIX )
 	int mFd{ -1 };
+	bool prepare();
 #endif
+	static bool canProbeGraphicsSupport();
+	bool probeGraphicsSupport();
 
 	/** Reads terminal protocol input and enqueues translated neutral InputEvents. */
 	void readInput();

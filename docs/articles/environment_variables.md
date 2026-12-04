@@ -14,7 +14,7 @@ the variable is unset; an application can supply its own settings where indicate
 
 | Variable | Values and default | Effect and scope |
 | --- | --- | --- |
-| `EEPP_RUNTIME` | `native` (default), `headless`, `terminal`. Unrecognized or empty values select `native`. | Selects execution mode on first use. `headless` renders offscreen; `terminal` presents the offscreen GUI through the Kitty graphics protocol and currently supports one top-level window. Offscreen runtimes still create a GL context; they do not imply software rendering. |
+| `EEPP_RUNTIME` | `native`, `headless`, `terminal`. Unrecognized or empty values select `native`. | With the variable unset, Linux and BSD start natively and can fall back to terminal presentation when no desktop display is available. `headless` renders offscreen. `terminal` presents the offscreen GUI through the Kitty graphics protocol and currently supports one top-level window. Offscreen runtimes still create a GL context. |
 | `EEPP_WINDOW_HIDDEN` | Exactly `1` enables it; all other values leave visibility to the application. | Forces windows created through `Engine::createWindow()` hidden, including secondary windows. Suppresses native show, raise, restore, maximize, and fullscreen presentation. Keeps the selected renderer and runtime. A hidden native window still needs a usable native display. |
 | `EEPP_MSAA` | Decimal integer `0` through `2147483647`. Default: application's requested sample count. | Overrides MSAA for every window before context creation. `0` disables MSAA; positive values request that sample count, subject to driver support. Empty, malformed, signed, or out-of-range values preserve the application request. Does not edit configuration files. |
 | `EEPP_FORCE_SOFTWARE_RENDERING` | Nonempty values other than exactly `0` enable it. Default: no override. | Both SDL2 and SDL3 request a software GL visual with `SDL_GL_ACCELERATED_VISUAL=0` before window creation. Availability depends on the platform/driver. Does not select a particular software driver or GLX vendor; Mesa/llvmpipe may also require the external controls below. |
@@ -24,6 +24,11 @@ and applied during [window creation](../../src/eepp/window/engine.cpp). The soft
 request is applied by both [SDL2](../../src/eepp/window/backend/SDL2/windowsdl2.cpp) and
 [SDL3](../../src/eepp/window/backend/SDL3/windowsdl3.cpp) window creation.
 See the [runtime inspector guide](ui_inspector.md) for hidden-window automation.
+
+Automatic fallback requires an offscreen OpenGL backend, a foreground controlling terminal on
+standard input and output, and a successful Kitty graphics probe. An explicit runtime, SDL video
+driver, desktop display address, or hidden-window launch bypasses the probe. Set
+`EEPP_RUNTIME=native` to require the normal native startup path.
 
 Software visual availability is separate from the renderer's implementation. Some X11/GLX
 displays have no visual matching `SDL_GL_ACCELERATED_VISUAL=0`, so enabling
@@ -257,7 +262,7 @@ eepp's own overrides, but do not have an eepp-defined global default.
 
 | Variable | Owner and common use |
 | --- | --- |
-| `SDL_VIDEODRIVER` / `SDL_VIDEO_DRIVER` | SDL2 / SDL3 video driver, such as `x11`, `wayland`, or `offscreen` when supported. eepp sets both spellings to `offscreen` for its headless runtime and on platforms where its terminal runtime uses that driver. |
+| `SDL_VIDEODRIVER` / `SDL_VIDEO_DRIVER` | SDL2 / SDL3 video driver, such as `x11`, `wayland`, or `offscreen` when supported. eepp selects the appropriate video driver when the runtime is explicitly set to `headless` or `terminal`. |
 | `SDL_VIDEO_WAYLAND_WMCLASS` / `SDL_APP_ID` | SDL2 / SDL3 application ID for desktop integration. Linux packages default to the executable name with the `.bin` suffix removed, matching the packaged `.desktop` file. |
 | `SDL_VIDEO_EGL_DRIVER` / `SDL_EGL_LIBRARY` | SDL2 / SDL3 EGL library path. On Linux offscreen runs, eepp also retains a reference to the selected library; fallback `libEGL.so.1`. |
 | `SDL_AUDIODRIVER` / `SDL_AUDIO_DRIVER` | SDL2 / SDL3 audio backend. `dummy` is useful for silent tests with the SDL-based MojoAL backend. |

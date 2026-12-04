@@ -24,16 +24,24 @@ transmission remains the portable path and works through SSH.
 
 ## UI scale for terminal applications
 
-An eepp application started with `EEPP_RUNTIME=terminal` can query eterm for the scale of the
-scene displaying it. The startup probe is a standard Kitty direct RGB query with a reserved ID
-and a version marker. It leaves no image on screen or in the graphics cache. Eterm includes
-`eepp-scale` in the reply for this probe, expressed as an integer in millionths of the effective UI
-scale. The terminal font size is independent.
+An eepp application running in terminal mode can query eterm for the scale of the scene displaying
+it. On Linux and BSD, automatic terminal fallback uses the same probe to confirm graphics support
+and read the scale before entering the alternate screen. The probe is a standard Kitty direct RGB query
+with a reserved ID and a version marker. It leaves no image on screen or in the graphics cache.
+Eterm includes `eepp-scale` in the reply as an integer in millionths of the effective UI scale.
+The terminal font size is independent.
 
 This also works through SSH when the session forwards graphics queries and replies. An explicit
 application scale, including `EEPP_PIXEL_DENSITY`, takes precedence. When the terminal provides no
-scale, Auto uses 1×. A valid response arriving after the 150 ms startup deadline can still update
-the application. The application requests the scale once per launch.
+scale, Auto uses 1×. With explicit terminal mode, a valid reply after the 150 ms startup wait can
+still update the application. Automatic fallback requires a successful reply within the deadline.
+The application requests the scale once per launch.
+
+The application draws into an OpenGL framebuffer and sends its pixels over the terminal
+connection. The remote host creates the OpenGL context. With access to a macOS graphical
+session, explicit terminal mode uses a hidden Cocoa window for that context, including when
+the SSH client is on Linux or BSD. Automatic fallback needs a renderer that can start without
+a graphical session.
 
 ## Resource and threading behavior
 

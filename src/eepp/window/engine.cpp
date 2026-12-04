@@ -32,6 +32,7 @@
 #include <eepp/window/backend/SDL3/platformhelpersdl3.hpp>
 #endif
 #include <cmath>
+#include <cstdlib>
 #include <eepp/window/draganddrop/dragmanager.hpp>
 #include <eepp/window/engine.hpp>
 #include <eepp/window/input.hpp>
@@ -90,41 +91,6 @@ void Engine::WindowContext::keepCurrentTarget( const Float* density ) {
 	mDensityContext.restoreKeepingTarget( density );
 }
 
-namespace {
-
-void configureRuntimeVideoDriver() {
-	if ( Runtime::mode() == RuntimeMode::Headless ) {
-		Sys::setEnv( "SDL_VIDEODRIVER", "offscreen" );
-		Sys::setEnv( "SDL_VIDEO_DRIVER", "offscreen" );
-		return;
-	}
-
-#if EE_PLATFORM == EE_PLATFORM_MACOS || EE_PLATFORM == EE_PLATFORM_WIN || \
-	EE_PLATFORM == EE_PLATFORM_HAIKU
-	if ( Runtime::mode() == RuntimeMode::Terminal ) {
-		// Terminal mode still needs a real OpenGL context host. These native SDL drivers are the
-		// supported OpenGL paths on their platforms, while the offscreen driver is unavailable or
-		// unusable there.
-#if EE_PLATFORM == EE_PLATFORM_MACOS
-		constexpr char nativeVideoDriver[] = "cocoa";
-#elif EE_PLATFORM == EE_PLATFORM_WIN
-		constexpr char nativeVideoDriver[] = "windows";
-#else
-		constexpr char nativeVideoDriver[] = "haiku";
-#endif
-		Sys::setEnv( "SDL_VIDEODRIVER", nativeVideoDriver );
-		Sys::setEnv( "SDL_VIDEO_DRIVER", nativeVideoDriver );
-	}
-#else
-	if ( Runtime::mode() != RuntimeMode::Terminal )
-		return;
-	Sys::setEnv( "SDL_VIDEODRIVER", "offscreen" );
-	Sys::setEnv( "SDL_VIDEO_DRIVER", "offscreen" );
-#endif
-}
-
-} // namespace
-
 static UintPtr sMainThreadId{ 0 };
 
 SINGLETON_DECLARE_IMPLEMENTATION( Engine )
@@ -138,7 +104,6 @@ Engine::Engine() :
 	mDisplayManager( NULL ),
 	mGlobalResourceCatalog( ResourceCatalog::New() ),
 	mDefaultResourceScope( ResourceScope::New() ) {
-	configureRuntimeVideoDriver();
 	mDefaultResourceScope->importCatalog( mGlobalResourceCatalog );
 #if EE_PLATFORM == EE_PLATFORM_ANDROID
 	mZip = Zip::New();
@@ -316,8 +281,33 @@ EE::Window::Window* Engine::createDefaultWindow( const WindowSettings& Settings,
 #endif
 }
 
+void Engine::tryTerminalFallback() {
+	if ( std::getenv( "EEPP_RUNTIME" ) || Runtime::mode() != RuntimeMode::Native ||
+		 Runtime::forceHiddenWindows() || !TerminalRuntime::canProbeGraphicsSupport() )
+		return;
+
+#if DEFAULT_BACKEND == BACKEND_SDL2
+	mBackend = createSDL2Backend( {} );
+#elif DEFAULT_BACKEND == BACKEND_SDL3
+	mBackend = createSDL3Backend( {} );
+#endif
+	if ( !mBackend || !mBackend->canUseOffscreenFallback() )
+		return;
+
+	auto& terminal = TerminalRuntime::instance();
+	if ( !terminal.probeGraphicsSupport() )
+		return;
+
+	if ( mBackend->initOffscreenVideo() )
+		Runtime::useTerminalFallback();
+	else
+		terminal.shutdown();
+}
+
 EE::Window::Window* Engine::createWindow( WindowSettings Settings, ContextSettings Context,
 										  Float pixelDensityOverride ) {
+	if ( !mBackend && !mDisplayManager )
+		tryTerminalFallback();
 	if ( !std::isfinite( Settings.PixelDensity ) || Settings.PixelDensity <= 0.f )
 		Settings.PixelDensity = 0.f;
 	Context.Multisamples = Runtime::resolveMultisamples( Context.Multisamples );
@@ -332,7 +322,12 @@ EE::Window::Window* Engine::createWindow( WindowSettings Settings, ContextSettin
 	}
 	if ( Runtime::mode() == RuntimeMode::Terminal ) {
 		TerminalRuntime& terminal = TerminalRuntime::instance();
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+		// The presenter enters terminal mode after the GL context and framebuffer are ready.
+		if ( !terminal.prepare() )
+#else
 		if ( !terminal.initialize() )
+#endif
 			return nullptr;
 #if EE_PLATFORM == EE_PLATFORM_MACOS || EE_PLATFORM == EE_PLATFORM_WIN || \
 	EE_PLATFORM == EE_PLATFORM_HAIKU
@@ -371,6 +366,9 @@ EE::Window::Window* Engine::createWindow( WindowSettings Settings, ContextSettin
 			TerminalRuntime::instance().shutdown();
 		return nullptr;
 	}
+
+	if ( Runtime::mode() == RuntimeMode::Terminal && !window->isOpen() )
+		TerminalRuntime::instance().shutdown();
 
 	setCurrentWindow( window );
 
@@ -628,6 +626,8 @@ PlatformHelper* Engine::getPlatformHelper() {
 
 DisplayManager* Engine::getDisplayManager() {
 	if ( NULL == mDisplayManager ) {
+		if ( !mBackend )
+			tryTerminalFallback();
 #if DEFAULT_BACKEND == BACKEND_SDL2
 		mDisplayManager = eeNew( Backend::SDL2::DisplayManagerSDL2, () );
 #elif DEFAULT_BACKEND == BACKEND_SDL3

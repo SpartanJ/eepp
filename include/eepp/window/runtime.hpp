@@ -15,7 +15,8 @@ enum class RuntimeMode : Uint8 {
 /** Process-level runtime selection and window creation overrides. */
 class EE_API Runtime {
   public:
-	/** @return The process runtime mode resolved from EEPP_RUNTIME on first use. */
+	/** @return The process runtime mode, including a terminal fallback selected at Engine startup.
+	 */
 	static RuntimeMode mode();
 
 	/** @return True when the runtime requires an offscreen video driver and logical framebuffer. */
@@ -36,6 +37,10 @@ class EE_API Runtime {
 
 	/** @return A stable lowercase name for the resolved runtime mode. */
 	static const char* modeName();
+
+  private:
+	friend class Engine;
+	static void useTerminalFallback();
 };
 
 }} // namespace EE::Window

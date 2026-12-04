@@ -16,6 +16,12 @@ namespace EE { namespace Window { namespace Backend {
 
 class BackendHelper {
   public:
+	static const char* configureSDLVideoDriver();
+
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+	static bool hasExplicitSDLDisplay();
+#endif
+
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	static std::string packagedAppId();
 #endif

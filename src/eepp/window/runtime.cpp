@@ -1,5 +1,6 @@
 #include <eepp/window/runtime.hpp>
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <eepp/core/string.hpp>
@@ -20,11 +21,19 @@ RuntimeMode resolveRuntimeMode() {
 	return RuntimeMode::Native;
 }
 
+std::atomic<RuntimeMode>& selectedRuntime() {
+	static std::atomic<RuntimeMode> mode{ resolveRuntimeMode() };
+	return mode;
+}
+
 } // namespace
 
 RuntimeMode Runtime::mode() {
-	static const RuntimeMode runtimeMode = resolveRuntimeMode();
-	return runtimeMode;
+	return selectedRuntime().load( std::memory_order_relaxed );
+}
+
+void Runtime::useTerminalFallback() {
+	selectedRuntime().store( RuntimeMode::Terminal, std::memory_order_relaxed );
 }
 
 bool Runtime::isOffscreen() {

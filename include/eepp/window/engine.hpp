@@ -217,6 +217,8 @@ class EE_API Engine {
 
 	Engine();
 
+	void tryTerminalFallback();
+
 	void destroy();
 
 	Backend::WindowBackendLibrary* createSDL2Backend( const WindowSettings& Settings );

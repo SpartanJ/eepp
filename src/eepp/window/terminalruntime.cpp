@@ -4,11 +4,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <eepp/system/log.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/terminal/private/kittyuiscale.hpp>
 #include <eepp/window/terminal/terminalruntime.hpp>
 #include <eepp/window/window.hpp>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #if defined( EE_PLATFORM_POSIX )
 #include <fcntl.h>
@@ -29,7 +33,11 @@
 
 namespace EE { namespace Window {
 
+using namespace EE::System;
+
 using Private::KittyUIScale;
+
+static constexpr auto DensityProbeTimeout = std::chrono::milliseconds( 150 );
 
 struct TerminalRuntime::State {
 	std::mutex densityMutex;
@@ -38,6 +46,7 @@ struct TerminalRuntime::State {
 	std::atomic<Float> density{ 1.f };
 	bool densityProbeComplete{ false };
 	bool densityQueryAnswered{ false };
+	bool graphicsProbed{ false };
 #if defined( EE_PLATFORM_POSIX )
 	termios termiosState{};
 	bool hasTermios{ false };
@@ -74,11 +83,11 @@ static int openControllingTerminalDevice() {
 }
 #endif
 
-bool TerminalRuntime::initialize() {
+#if defined( EE_PLATFORM_POSIX )
+bool TerminalRuntime::prepare() {
 	if ( mState )
 		return true;
-#if defined( EE_PLATFORM_POSIX )
-	mFd = ::open( "/dev/tty", O_RDWR | O_CLOEXEC );
+	mFd = ::open( "/dev/tty", O_RDWR | O_CLOEXEC | O_NOCTTY );
 	if ( mFd < 0 ) {
 		Log::error( "Terminal runtime could not open /dev/tty" );
 		return false;
@@ -93,24 +102,127 @@ bool TerminalRuntime::initialize() {
 	}
 #endif
 	mState = new State;
-	mState->hasTermios = 0 == tcgetattr( mFd, &mState->termiosState );
-	if ( mState->hasTermios ) {
-		termios raw = mState->termiosState;
-		cfmakeraw( &raw );
-		tcsetattr( mFd, TCSAFLUSH, &raw );
+	return true;
+}
+#endif
+
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+static std::optional<Float> readGraphicsProbeReply( int fd ) {
+	constexpr std::string_view prefix = "\033_G";
+	const auto deadline = std::chrono::steady_clock::now() + DensityProbeTimeout;
+	char reply[128];
+	size_t size = 0;
+	while ( size < sizeof( reply ) ) {
+		const auto remaining = deadline - std::chrono::steady_clock::now();
+		if ( remaining <= std::chrono::steady_clock::duration::zero() )
+			break;
+		pollfd descriptor{ fd, POLLIN, 0 };
+		const auto timeout = std::chrono::ceil<std::chrono::milliseconds>( remaining ).count();
+		const int ready = ::poll( &descriptor, 1, static_cast<int>( timeout ) );
+		if ( ready < 0 && errno == EINTR )
+			continue;
+		if ( ready <= 0 || !( descriptor.revents & POLLIN ) )
+			break;
+		const ssize_t count = ::read( fd, reply + size, 1 );
+		if ( count < 0 && ( errno == EINTR || errno == EAGAIN ) )
+			continue;
+		if ( count != 1 )
+			break;
+		const std::string_view received( reply, ++size );
+		if ( size <= prefix.size() && !prefix.starts_with( received ) )
+			break;
+		if ( received.ends_with( "\033\\" ) ) {
+			const auto body = received.substr( 2, size - 4 );
+			return body.ends_with( ";OK" ) ? KittyUIScale::parseReply( body ) : std::nullopt;
+		}
 	}
+	return std::nullopt;
+}
+
+bool TerminalRuntime::canProbeGraphicsSupport() {
+	const pid_t session = getsid( 0 );
+	return session >= 0 && tcgetsid( STDIN_FILENO ) == session &&
+		   tcgetsid( STDOUT_FILENO ) == session && tcgetpgrp( STDIN_FILENO ) == getpgrp();
+}
+
+bool TerminalRuntime::probeGraphicsSupport() {
+	const int fd = ::open( "/dev/tty", O_RDWR | O_CLOEXEC | O_NOCTTY | O_NONBLOCK );
+	if ( fd < 0 )
+		return false;
+	ScopedOp closeTerminal( nullptr, [fd] { ::close( fd ); } );
+	termios original{};
+	if ( tcgetpgrp( fd ) != getpgrp() || tcgetattr( fd, &original ) != 0 )
+		return false;
+
+	std::optional<Float> density;
+	{
+		termios raw = original;
+		cfmakeraw( &raw );
+		if ( tcsetattr( fd, TCSANOW, &raw ) != 0 )
+			return false;
+		ScopedOp restoreTerminal( nullptr, [&] {
+			while ( tcsetattr( fd, TCSANOW, &original ) != 0 && errno == EINTR ) {
+			}
+		} );
+		// Leave any input already queued for the shell untouched. A single query also avoids
+		// leaving a Device Attributes reply pending if we accept the graphics reply immediately.
+		pollfd descriptor{ fd, POLLIN, 0 };
+		const auto query = KittyUIScale::Query;
+		if ( ::poll( &descriptor, 1, 0 ) == 0 &&
+			 ::write( fd, query.data(), query.size() ) == static_cast<ssize_t>( query.size() ) )
+			density = readGraphicsProbeReply( fd );
+	}
+
+	if ( !density || !prepare() )
+		return false;
+	mState->graphicsProbed = true;
+	if ( *density > 0.f )
+		mState->density.store( *density, std::memory_order_relaxed );
+	return true;
+}
+#else
+bool TerminalRuntime::canProbeGraphicsSupport() {
+	return false;
+}
+
+bool TerminalRuntime::probeGraphicsSupport() {
+	return false;
+}
+#endif
+
+bool TerminalRuntime::initialize() {
+#if defined( EE_PLATFORM_POSIX )
+	if ( !prepare() )
+		return false;
+	if ( mState->hasTermios )
+		return true;
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+	// Window and GL setup can take long enough for the shell to reclaim the terminal.
+	if ( mState->graphicsProbed && tcgetpgrp( mFd ) != getpgrp() ) {
+		shutdown();
+		return false;
+	}
+#endif
+	if ( tcgetattr( mFd, &mState->termiosState ) != 0 ) {
+		shutdown();
+		return false;
+	}
+	termios raw = mState->termiosState;
+	cfmakeraw( &raw );
+	if ( tcsetattr( mFd, TCSAFLUSH, &raw ) != 0 ) {
+		shutdown();
+		return false;
+	}
+	mState->hasTermios = true;
 	static constexpr char enter[] = "\033[?1049h\033[?25l\033[>31u\033[?1003h\033[?1006h"
 									"\033[?1016h\033[?1004h\033[H";
 	if ( write( enter, sizeof( enter ) - 1 ) )
 		return true;
-	if ( mState->hasTermios )
-		tcsetattr( mFd, TCSAFLUSH, &mState->termiosState );
-	::close( mFd );
-	mFd = -1;
-	delete mState;
-	mState = nullptr;
+	shutdown();
 	return false;
 #elif EE_PLATFORM == EE_PLATFORM_WIN
+	if ( mState )
+		return true;
 	mState = new State;
 	mState->input = GetStdHandle( STD_INPUT_HANDLE );
 	mState->output = GetStdHandle( STD_OUTPUT_HANDLE );
@@ -157,9 +269,10 @@ void TerminalRuntime::shutdown() {
 		return;
 	static constexpr char leave[] = "\033[?1004l\033[?1016l\033[?1006l\033[?1003l\033[<u"
 									"\033[?25h\033[?1049l";
-	write( leave, sizeof( leave ) - 1 );
-	if ( mState && mState->hasTermios )
+	if ( mState->hasTermios ) {
+		write( leave, sizeof( leave ) - 1 );
 		tcsetattr( mFd, TCSAFLUSH, &mState->termiosState );
+	}
 	::close( mFd );
 	mFd = -1;
 	delete mState;
@@ -232,12 +345,14 @@ void TerminalRuntime::attach( Window& window ) {
 	if ( !mState || mReading.exchange( true ) )
 		return;
 	mWindow = &window;
-	mState->density.store( 1.f, std::memory_order_relaxed );
-	mState->densityQueryAnswered = false;
-	mState->densityDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds( 150 );
+	mState->densityQueryAnswered = std::exchange( mState->graphicsProbed, false );
+	if ( !mState->densityQueryAnswered )
+		mState->density.store( 1.f, std::memory_order_relaxed );
+	mState->densityDeadline = std::chrono::steady_clock::now() + DensityProbeTimeout;
 	const auto query = KittyUIScale::Query;
 	constexpr std::string_view attributesQuery = "\033[c";
-	mState->densityProbeComplete = !write( query.data(), query.size() ) ||
+	mState->densityProbeComplete = mState->densityQueryAnswered ||
+								   !write( query.data(), query.size() ) ||
 								   !write( attributesQuery.data(), attributesQuery.size() );
 	mInputThread = std::thread( &TerminalRuntime::readInput, this );
 }

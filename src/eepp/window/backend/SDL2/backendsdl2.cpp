@@ -3,6 +3,8 @@
 #ifdef EE_BACKEND_SDL2
 
 #include <cstdlib>
+#include <cstring>
+#include <eepp/system/sys.hpp>
 #include <eepp/window/backend/SDL2/clipboardsdl2.hpp>
 #include <eepp/window/backend/backendhelper.hpp>
 #include <eepp/window/draganddrop/waylanddraganddrop.hpp>
@@ -53,9 +55,57 @@ static bool preferWayland() {
 }
 #endif
 
-bool WindowBackendSDL2::initVideo() {
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+bool WindowBackendSDL2::canUseOffscreenFallback() {
+	if ( SDL_WasInit( SDL_INIT_VIDEO ) || SDL_GetHint( "SDL_VIDEODRIVER" ) ||
+		 BackendHelper::hasExplicitSDLDisplay() )
+		return false;
+
+	// Try the platform drivers first, including implicit desktop sockets.
+	if ( !initVideo() )
+		return true;
+	const char* driver = SDL_GetCurrentVideoDriver();
+	return driver && std::strcmp( driver, "offscreen" ) == 0;
+}
+
+bool WindowBackendSDL2::initOffscreenVideo() {
 	if ( SDL_WasInit( SDL_INIT_VIDEO ) )
 		return true;
+#if !defined( SDL_HINT_VIDEODRIVER )
+	// Older SDL2 releases read the video driver from the environment only.
+	if ( !System::Sys::setEnv( "SDL_VIDEODRIVER", "offscreen" ) )
+		return false;
+	const bool initialized = initVideo();
+	unsetenv( "SDL_VIDEODRIVER" );
+#else
+	if ( !SDL_SetHintWithPriority( "SDL_VIDEODRIVER", "offscreen", SDL_HINT_OVERRIDE ) )
+		return false;
+	const bool initialized = initVideo();
+	SDL_SetHintWithPriority( "SDL_VIDEODRIVER", nullptr, SDL_HINT_OVERRIDE );
+#endif
+	return initialized;
+}
+#endif
+
+bool WindowBackendSDL2::initVideo() {
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	if ( Runtime::isOffscreen() ) {
+		// EGL dispatchers can retain thread state across unload/reload, leaving stale TLS
+		// pointers on the next Engine startup. Retain one library reference for the process,
+		// as SDL already does for GLX. Windows, contexts and surfaces still shut down normally.
+		[[maybe_unused]] static auto* const eglLibrary = [] {
+			const char* libraryPath = SDL_getenv( "SDL_VIDEO_EGL_DRIVER" );
+			return SDL_LoadObject( libraryPath ? libraryPath : "libEGL.so.1" );
+		}();
+	}
+#endif
+	if ( SDL_WasInit( SDL_INIT_VIDEO ) )
+		return true;
+	[[maybe_unused]] const char* driver = BackendHelper::configureSDLVideoDriver();
+#if defined( SDL_HINT_VIDEODRIVER )
+	if ( driver )
+		SDL_SetHintWithPriority( SDL_HINT_VIDEODRIVER, driver, SDL_HINT_OVERRIDE );
+#endif
 
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	if ( Runtime::mode() == RuntimeMode::Native ) {
@@ -101,17 +151,6 @@ WindowBackendSDL2::WindowBackendSDL2() : WindowBackendLibrary() {
 	// eepp handles window-close requests separately from explicit application Quit. In
 	// particular, a close callback may retain the window or cancel to protect unsaved work.
 	SDL_SetHintWithPriority( "SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0", SDL_HINT_OVERRIDE );
-#if EE_PLATFORM == EE_PLATFORM_LINUX
-	if ( Runtime::isOffscreen() ) {
-		// EGL dispatchers can retain thread state across unload/reload, leaving stale TLS
-		// pointers on the next Engine startup. Retain one library reference for the process,
-		// as SDL already does for GLX. Windows, contexts and surfaces still shut down normally.
-		[[maybe_unused]] static auto* const eglLibrary = [] {
-			const char* libraryPath = SDL_getenv( "SDL_VIDEO_EGL_DRIVER" );
-			return SDL_LoadObject( libraryPath ? libraryPath : "libEGL.so.1" );
-		}();
-	}
-#endif
 	if ( !SDL_GetHint( SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS ) )
 		SDL_SetHint( SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0" );
 	if ( !SDL_GetHint( SDL_HINT_RETURN_KEY_HIDES_IME ) )

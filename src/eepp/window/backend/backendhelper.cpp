@@ -1,9 +1,49 @@
+#include <eepp/window/backend/backendhelper.hpp>
+
+#include <cstdlib>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/system/sys.hpp>
-#include <eepp/window/backend/backendhelper.hpp>
+#include <eepp/window/runtime.hpp>
 
 using namespace EE::System;
+
+namespace EE { namespace Window { namespace Backend {
+
+const char* BackendHelper::configureSDLVideoDriver() {
+	const auto mode = Runtime::mode();
+	if ( mode == RuntimeMode::Native )
+		return nullptr;
+	const char* driver = "offscreen";
+	// These platforms use a hidden native OpenGL context for terminal presentation.
+	if ( mode == RuntimeMode::Terminal ) {
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+		driver = "cocoa";
+#elif EE_PLATFORM == EE_PLATFORM_WIN
+		driver = "windows";
+#elif EE_PLATFORM == EE_PLATFORM_HAIKU
+		driver = "haiku";
+#endif
+	}
+	Sys::setEnv( "SDL_VIDEODRIVER", driver );
+	Sys::setEnv( "SDL_VIDEO_DRIVER", driver );
+	return driver;
+}
+
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+bool BackendHelper::hasExplicitSDLDisplay() {
+	if ( std::getenv( "SDL_VIDEODRIVER" ) || std::getenv( "SDL_VIDEO_DRIVER" ) )
+		return true;
+	// Keep explicitly addressed desktop sessions on their normal path, including X11 forwarding.
+	for ( const char* name : { "DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET" } ) {
+		if ( const char* value = std::getenv( name ); value && *value )
+			return true;
+	}
+	return false;
+}
+#endif
+
+}}} // namespace EE::Window::Backend
 
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 namespace EE { namespace Window { namespace Backend {
