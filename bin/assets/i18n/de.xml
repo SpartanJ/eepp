@@ -1312,6 +1312,8 @@ Für sichtbare Änderung ecode neu starten.</string>
 	<string name="xmltools_highlight_match_desc">Highlight the matching XML or HTML tag at the cursor.</string>
 	<string name="default_diff_view">Default Diff View</string>
 	<string name="default_diff_view_desc">Choose the initial layout used when opening text diffs.</string>
+	<string name="diff_image_preview_max_height">Maximale Höhe der Bildvorschau im Diff (dp)</string>
+	<string name="diff_image_preview_max_height_desc">Begrenzt die Höhe der Bildvorschau in Diffs mit mehreren Dateien.</string>
 	<string name="diff_view_side_by_side">Side by Side</string>
 	<string name="diff_view_unified">Unified</string>
 	<string name="git_history">Verlauf</string>

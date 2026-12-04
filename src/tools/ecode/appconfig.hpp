@@ -142,6 +142,7 @@ struct CodeEditorConfig {
 	NewTabPosition::Position newTabPosition{ NewTabPosition::Last };
 	std::string customDateFormat{ "%d.%m.%Y %H:%M:%S" };
 	UIDiffView::ViewMode diffViewMode{ UIDiffView::ViewMode::Unified };
+	int diffImagePreviewMaxHeight{ UIDiffView::DefaultImagePreviewMaxHeight };
 
 	bool singleClickNavigation{ false };
 	bool syncProjectTreeWithEditor{ true };
@@ -158,6 +159,8 @@ struct CodeEditorConfig {
 	Time codeFoldingRefreshFreq{ Seconds( 2.f ) };
 	std::string tabIndentCharacter{ "" };
 	CharacterAlignment tabIndentAlignment{ CharacterAlignment::Center };
+
+	void applyDiffImagePreviewMaxHeight( UIDiffView& diffView ) const;
 };
 
 struct DocumentConfig {

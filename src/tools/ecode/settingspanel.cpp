@@ -421,6 +421,21 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 				  mApp->getUISceneNode()->findAllByType<UIDiffView>( UI_TYPE_DIFF_VIEW ) )
 				diffView->setViewMode( mode );
 		} );
+	addInteger(
+		panel,
+		{ "diffImagePreviewMaxHeight", "editor.appearance",
+		  mApp->i18n( "diff_image_preview_max_height", "Maximum Diff Image Preview Height (dp)" ),
+		  mApp->i18n( "diff_image_preview_max_height_desc",
+					  "Limit the height of image previews in multi-file diffs." ) },
+		1, std::numeric_limits<int>::max(),
+		[this] { return mApp->getConfig().editor.diffImagePreviewMaxHeight; },
+		[this]( int value ) {
+			auto& editor = mApp->getConfig().editor;
+			editor.diffImagePreviewMaxHeight = value;
+			for ( auto* diffView :
+				  mApp->getUISceneNode()->findAllByType<UIDiffView>( UI_TYPE_DIFF_VIEW ) )
+				editor.applyDiffImagePreviewMaxHeight( *diffView );
+		} );
 	auto addEditorBool = [this, &panel]( std::string id, const char* nameKey, const char* name,
 										 const char* descriptionKey, const char* description,
 										 bool CodeEditorConfig::* member, auto apply ) {

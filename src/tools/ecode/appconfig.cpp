@@ -27,6 +27,11 @@ using namespace std::literals;
 
 namespace ecode {
 
+void CodeEditorConfig::applyDiffImagePreviewMaxHeight( UIDiffView& diffView ) const {
+	if ( diffView.isImageDiff() && diffView.getLayoutHeightPolicy() == SizePolicy::WrapContent )
+		diffView.setMaxHeightEq( std::to_string( diffImagePreviewMaxHeight ) + "dp" );
+}
+
 std::string characterAlignmentToString( CharacterAlignment alignment ) {
 	switch ( alignment ) {
 		case CharacterAlignment::Left:
@@ -266,6 +271,10 @@ void AppConfig::load( const std::string& confPath, std::string& keybindingsPath,
 	editor.diffViewMode = ini.getValue( "editor", "diff_view_mode", "unified" ) == "side_by_side"
 							  ? UIDiffView::ViewMode::SideBySide
 							  : UIDiffView::ViewMode::Unified;
+	editor.diffImagePreviewMaxHeight = ini.getValueI( "editor", "diff_image_preview_max_height",
+													  UIDiffView::DefaultImagePreviewMaxHeight );
+	if ( editor.diffImagePreviewMaxHeight <= 0 )
+		editor.diffImagePreviewMaxHeight = UIDiffView::DefaultImagePreviewMaxHeight;
 
 	editor.singleClickNavigation = ini.getValueB( "editor", "single_click_tree_navigation", false );
 	editor.syncProjectTreeWithEditor =
@@ -483,6 +492,7 @@ void AppConfig::save( const std::vector<std::string>& recentFiles,
 	ini.setValue( "editor", "diff_view_mode",
 				  editor.diffViewMode == UIDiffView::ViewMode::SideBySide ? "side_by_side"
 																		  : "unified" );
+	ini.setValueI( "editor", "diff_image_preview_max_height", editor.diffImagePreviewMaxHeight );
 	ini.setValueB( "editor", "single_click_tree_navigation", editor.singleClickNavigation );
 	ini.setValueB( "editor", "sync_project_tree_with_editor", editor.syncProjectTreeWithEditor );
 	ini.setValueB( "editor", "auto_close_xml_tags", editor.autoCloseXMLTags );

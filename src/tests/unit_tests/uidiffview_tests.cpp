@@ -1,15 +1,19 @@
 #include "utest.h"
 #include <atomic>
+#include <cmath>
 #include <eepp/graphics/image.hpp>
 #include <eepp/scene/eventdispatcher.hpp>
+#include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/doc/textdocument.hpp>
 #include <eepp/ui/tools/uidiffview.hpp>
 #include <eepp/ui/tools/uidocfindreplace.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
+#include <eepp/ui/uiimage.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uiselectbutton.hpp>
@@ -467,4 +471,76 @@ Binary files a/assets/logo.png and b/assets/logo.png differ
 	eeDelete( diffView );
 	FileSystem::fileRemove( oldImagePath );
 	FileSystem::fileRemove( newImagePath );
+}
+
+UTEST( UIDiffView, MultiFileImageRowsResizeAfterAsyncLoad ) {
+	UIApplication app( WindowSettings{ 800, 600, "eepp - unit tests" } );
+	auto* scene = app.getUI();
+	scene->setThreadPool( ThreadPool::createShared( 2 ) );
+
+	auto repoPath = FileSystem::createTempDirectory( "eepp-diff-preview-" );
+	ASSERT_FALSE( repoPath.empty() );
+	FileSystem::dirAddSlashAtEnd( repoPath );
+	ASSERT_TRUE( Graphics::Image( 128, 1024, 4, Color::Red )
+					 .saveToFile( repoPath + "large.png", Graphics::Image::SaveType::PNG ) );
+	ASSERT_TRUE( Graphics::Image( 32, 32, 4, Color::Blue )
+					 .saveToFile( repoPath + "small.png", Graphics::Image::SaveType::PNG ) );
+
+	const auto* patchText = R"patch(diff --git a/large.png b/large.png
+new file mode 100644
+Binary files /dev/null and b/large.png differ
+diff --git a/small.png b/small.png
+new file mode 100644
+Binary files /dev/null and b/small.png differ
+diff --git a/text.txt b/text.txt
+--- a/text.txt
++++ b/text.txt
+@@ -1 +1 @@
+-before
++after
+)patch";
+	auto* viewer = UIMultiDiffView::New( patchText, repoPath, UIDiffView::ViewMode::Unified );
+	viewer->setParent( scene->getRoot() );
+	scene->flushDirtyStyleAndLayout();
+	const auto& diffs = viewer->getDiffViews();
+	ASSERT_EQ( size_t{ 3 }, diffs.size() );
+	auto* large = diffs[0]->getRightImageViewer();
+	auto* small = diffs[1]->getRightImageViewer();
+	ASSERT_TRUE( large && small );
+
+	const Float loadingHeight = Graphics::PixelDensity::dpToPx( 64 );
+	const Float maxHeight =
+		Graphics::PixelDensity::dpToPx( UIDiffView::DefaultImagePreviewMaxHeight );
+	const Float imageGap = std::ceil( Graphics::PixelDensity::dpToPx( 8 ) );
+	EXPECT_EQ( loadingHeight, diffs[0]->getPixelsSize().y );
+	const auto imagesLoaded = [&] {
+		return large->getImage()->getDrawable() && small->getImage()->getDrawable();
+	};
+	Clock clock;
+	while ( !imagesLoaded() && clock.getElapsedTime() < Seconds( 5 ) ) {
+		Scene::SceneManager::instance()->update( Seconds( 1.f / 60.f ) );
+		Sys::sleep( Milliseconds( 1 ) );
+	}
+	scene->flushDirtyStyleAndLayout();
+
+	EXPECT_TRUE( imagesLoaded() );
+	EXPECT_EQ( maxHeight, diffs[0]->getPixelsSize().y );
+	EXPECT_EQ( maxHeight, large->getImage()->getPixelsSize().y );
+	EXPECT_EQ( std::ceil( maxHeight ) + imageGap, diffs[1]->getPixelsPosition().y );
+	EXPECT_EQ( loadingHeight, diffs[1]->getPixelsSize().y );
+	EXPECT_EQ( 32.f, small->getImage()->getPixelsSize().y );
+	EXPECT_EQ( std::ceil( loadingHeight ) + imageGap,
+			   diffs[2]->getPixelsPosition().y - diffs[1]->getPixelsPosition().y );
+
+	for ( const auto height : { 240, 500 } ) {
+		diffs[0]->setMaxHeightEq( std::to_string( height ) + "dp" );
+		scene->flushDirtyStyleAndLayout();
+		const Float heightPx = Graphics::PixelDensity::dpToPx( height );
+		EXPECT_EQ( heightPx, diffs[0]->getPixelsSize().y );
+		EXPECT_EQ( heightPx, large->getImage()->getPixelsSize().y );
+		EXPECT_EQ( std::ceil( heightPx ) + imageGap, diffs[1]->getPixelsPosition().y );
+	}
+
+	eeDelete( viewer );
+	FileSystem::dirRemoveAll( repoPath );
 }

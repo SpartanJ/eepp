@@ -3477,7 +3477,7 @@ void GitPlugin::addTag( const Git::Commit& commit ) {
 	box->setTitle( i18n( "git_add_tag", "Add Tag" ) );
 	box->setCloseShortcut( { KEY_ESCAPE, KEYMOD_NONE } )->center();
 	box->showWhenReady();
-	name->setFocus();
+	name->runOnMainThread( [name] { name->setFocus(); } );
 }
 
 void GitPlugin::revertCommit( const Git::Commit& commit ) {
@@ -3897,6 +3897,8 @@ void GitPlugin::CommitDetailsState::loadCommitFiles( GitPlugin& plugin, bool det
 												   SizePolicy::MatchParent );
 				details.diff->setParent( details.diffContainer );
 				for ( auto* diff : details.diff->getDiffViews() ) {
+					plugin->getPluginContext()->getConfig().editor.applyDiffImagePreviewMaxHeight(
+						*diff );
 					if ( const auto* scheme = plugin->getPluginContext()->getCurrentColorScheme() )
 						diff->setSyntaxColorScheme( *scheme );
 				}

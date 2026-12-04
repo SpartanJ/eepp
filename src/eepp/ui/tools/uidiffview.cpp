@@ -317,6 +317,8 @@ void UIDiffView::MultiFileScrollView::load( PreparedMultiFileDiff& prepared,
 		diffView->setCompleteViewToggleVisible( false );
 		diffView->setInteractiveFileHeader( interactiveFileHeaders );
 		diffView->loadPreparedPatch( std::move( patch ), "", "", repoPath );
+		if ( diffView->isImageDiff() )
+			diffView->setLayoutMarginBottom( 8 );
 		for ( auto* editor :
 			  { diffView->getEditor(), diffView->getLeftEditor(), diffView->getRightEditor() } ) {
 			editor->setFindReplaceEnabled( false );
@@ -1115,6 +1117,8 @@ UIImageViewer* UIDiffView::createImageViewer() {
 	imageViewer->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 	imageViewer->setDisplayOptions( UIImageViewer::DisplayDimensions );
 	imageViewer->setUseNativeImageSize( true );
+	imageViewer->setAutoFitOnSizeChange( true );
+	imageViewer->on( Event::OnResourceLoaded, [this]( const Event* ) { onAutoSize(); } );
 	return imageViewer;
 }
 
@@ -1254,25 +1258,20 @@ void UIDiffView::onAutoSize() {
 	}
 
 	if ( mIsImageDiff ) {
-		bool displayDiffImage;
-		bool displayLeftImage;
-		imageDisplayState( displayDiffImage, displayLeftImage );
-		Float height = PixelDensity::dpToPx( 64 ); // force a min height
-		auto viewImageHeight = []( auto iv ) -> Float {
-			if ( iv && iv->getImage() && iv->getImage()->getDrawable() )
-				return iv->getImage()->getDrawable()->getSize().getHeight();
-			return 0;
-		};
-
-		if ( displayDiffImage ) {
-			height = std::ceil( std::max( height, viewImageHeight( mDiffImageViewer ) ) );
-		} else {
-			if ( displayLeftImage )
-				height = std::max( height, viewImageHeight( mLeftImageViewer ) );
-			height = std::max( height, viewImageHeight( mRightImageViewer ) );
+		Float height = PixelDensity::dpToPx( 64 );
+		for ( auto* viewer : { mLeftImageViewer, mRightImageViewer, mDiffImageViewer } ) {
+			if ( viewer && viewer->isVisible() && viewer->getImage()->getDrawable() ) {
+				height = std::max( height, viewer->getImage()->getDrawable()->getSize().y );
+			}
 		}
 
-		setPixelsSize( getPixelsSize().getWidth(), height );
+		height = std::ceil( height );
+		if ( getMaxHeightEq().empty() )
+			height = std::min( height, PixelDensity::dpToPx( DefaultImagePreviewMaxHeight ) );
+		const auto previousSize = getPixelsSize();
+		setPixelsSize( previousSize.x, height );
+		if ( getPixelsSize().y != previousSize.y )
+			notifyLayoutAttrChangeParent( LayoutInvalidation::ParentChildChange );
 	}
 }
 
@@ -1282,14 +1281,11 @@ void UIDiffView::updateImagesPosAndSize() {
 
 	const Sizef size( getPixelsSize() );
 
-	bool displayDiffImage;
-	bool displayLeftImage;
-	imageDisplayState( displayDiffImage, displayLeftImage );
+	const bool displayLeftImage = mLeftImageViewer && mLeftImageViewer->isVisible();
 
 	if ( mLeftImageViewer ) {
 		mLeftImageViewer->setPixelsPosition( 0, 0 );
 		mLeftImageViewer->setPixelsSize( { size.getWidth() * 0.5f, size.getHeight() } );
-		setImageViewerImageSize( mLeftImageViewer );
 	}
 
 	if ( mRightImageViewer ) {
@@ -1297,13 +1293,11 @@ void UIDiffView::updateImagesPosAndSize() {
 			displayLeftImage ? Sizef{ size.getWidth() * 0.5f, size.getHeight() } : size );
 		mRightImageViewer->setPixelsPosition(
 			displayLeftImage ? std::floor( size.getWidth() * 0.5f ) : 0.f, 0.f );
-		setImageViewerImageSize( mRightImageViewer );
 	}
 
 	if ( mDiffImageViewer ) {
 		mDiffImageViewer->setPixelsPosition( 0, 0 );
 		mDiffImageViewer->setPixelsSize( size );
-		setImageViewerImageSize( mDiffImageViewer );
 	}
 
 	onAutoSize();

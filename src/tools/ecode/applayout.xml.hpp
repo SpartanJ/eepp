@@ -560,6 +560,10 @@ ImageViewer > TextView {
 	x: 4dp;
 	y: 24dp;
 }
+MultiDiffView DiffView > ImageViewer > TextView {
+	y: 0dp;
+	layout-width: wrap_content;
+}
 TabWidget::container > ImageViewer {
 	background-color: var(--list-back);
 }

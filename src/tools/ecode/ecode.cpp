@@ -2969,8 +2969,10 @@ void App::loadDiffFromStrings( const std::string& str, const std::string& otherS
 }
 
 void App::configureDiffView( UIDiffView* diffView ) {
-	if ( diffView )
+	if ( diffView ) {
 		diffView->setViewMode( mConfig.editor.diffViewMode );
+		mConfig.editor.applyDiffImagePreviewMaxHeight( *diffView );
+	}
 }
 
 void App::openFileFromPath( const std::string& path ) {

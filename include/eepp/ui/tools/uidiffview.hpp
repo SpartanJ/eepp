@@ -33,6 +33,9 @@ class EE_API UIDiffView : public UIWidget, public WidgetCommandExecuter {
 	enum class ViewMode { Unified, SideBySide };
 	enum class SubLineDiffAlgorithm { LCS, SES };
 
+	/** Default height limit in dp for wrap-content image diffs. Set max-height to override it. */
+	static constexpr int DefaultImagePreviewMaxHeight = 400;
+
 	static UIDiffView* New();
 
 	static UIScrollView* NewMultiFileDiffViewer( const std::string& patchText,
