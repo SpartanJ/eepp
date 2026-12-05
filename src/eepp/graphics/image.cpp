@@ -721,14 +721,14 @@ bool Image::isImageExtension( const std::string& path ) {
 	const std::string ext( FileSystem::fileExtension( path ) );
 	return ( ext == "png" || ext == "tga" || ext == "bmp" || ext == "jpg" || ext == "gif" ||
 			 ext == "jpeg" || ext == "jfif" || ext == "dds" || ext == "psd" || ext == "hdr" ||
-			 ext == "pic" || ext == "pvr" || ext == "pkm" || ext == "svg" || ext == "qoi" ||
-			 ext == "webp" || ext == "jpe" || ext == "astc" );
+			 ext == "pic" || ext == "pvr" || ext == "pkm" || ext == "pgm" || ext == "ppm" ||
+			 ext == "svg" || ext == "qoi" || ext == "webp" || ext == "jpe" || ext == "astc" );
 }
 
 std::vector<std::string> Image::getImageExtensionsSupported() {
-	return std::vector<std::string>{ "png", "tga", "bmp",  "jpg", "gif",  "jpeg",
-									 "dds", "psd", "hdr",  "pic", "pvr",  "pkm",
-									 "svg", "qoi", "webp", "jpe", "astc", "jfif" };
+	return std::vector<std::string>{ "png",	 "tga", "bmp",	"jpg",	"gif", "jpeg", "dds",
+									 "psd",	 "hdr", "pic",	"pvr",	"pkm", "svg",  "qoi",
+									 "webp", "jpe", "astc", "jfif", "pgm", "ppm" };
 }
 
 std::string Image::getLastFailureReason() {

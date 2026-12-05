@@ -1,6 +1,7 @@
 #include <eepp/vfs/virtualfilesystem.hpp>
 
 #include "batchrenameengine.hpp"
+#include "filedecompression.hpp"
 #include "permissionsengine.hpp"
 #include "zipcreation.hpp"
 #include <algorithm>
@@ -653,6 +654,11 @@ VFSTask<WatchHandle> VirtualFileSystem::watch( const URI& root, const WatchOptio
 Transfer VirtualFileSystem::createZip( std::vector<URI> sources, URI destination ) {
 	return ZipCreation::start( *this, mTransferPool, std::move( sources ),
 							   std::move( destination ) );
+}
+
+Transfer VirtualFileSystem::decompress( URI source, URI destination, Compression::Mode mode ) {
+	return FileDecompression::start( *this, mTransferPool, std::move( source ),
+									 std::move( destination ), mode );
 }
 
 Transfer VirtualFileSystem::copy( const URI& source, const URI& destination,

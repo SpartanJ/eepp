@@ -100,7 +100,7 @@ class EE_VFS_API TransferProgressSubscription {
 	Uint64 mId{ 0 };
 };
 
-/** @brief A running copy, move, or ZIP creation orchestrated by the VFS.
+/** @brief A running file transfer orchestrated by the VFS.
  *
  * Progress is domain specific and therefore lives here instead of on Task. Progress updates are
  * coalesced: a slow subscriber receives the latest snapshot rather than every intermediate one.
@@ -125,7 +125,8 @@ class EE_VFS_API Transfer {
 	/** Latest activity, also reported through onProgress when the phase or index count changes. */
 	TransferActivity activity() const;
 
-	/** Requests cancellation. ZIP creation discards its temporary output. Copy/move complete
+	/** Requests cancellation. Compression and decompression discard their temporary output.
+	 * Copy/move complete
 	 * with VFSErrorCode::Cancelled; files fully
 	 * copied so far remain at the destination, the source of a move is never removed for
 	 * entries that were not completely copied. */

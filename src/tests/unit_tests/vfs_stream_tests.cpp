@@ -2,6 +2,8 @@
 #include "vfs_test_utils.hpp"
 
 #include <cstring>
+#include <eepp/system/iostreammemory.hpp>
+#include <eepp/system/iostreamstring.hpp>
 #include <eepp/ui/doc/textdocument.hpp>
 
 using namespace EE;
@@ -74,6 +76,59 @@ VFSResult<std::unique_ptr<IOStreamVFS>> adapt( std::shared_ptr<StreamFile> file,
 }
 
 } // namespace
+
+UTEST( VFSDecompression, PublishesCompleteGzipMembersAndBrotliStreams ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	const std::string plain( 70000, 'x' );
+	IOStreamMemory input( plain.data(), plain.size() );
+	IOStreamString gzip;
+	ASSERT_EQ( Compression::OK, Compression::compress( gzip, input, Compression::MODE_GZIP ) );
+	const std::string members = gzip.getStream() + gzip.getStream();
+	const unsigned char brotli[] = { 0x5b, 0x6f, 0x11, 0x81, 0x5f, 0x02, 0x2f,
+									 0x1e, 0x0b, 0x04, 0x52, 0x12, 0x02, 0x00 };
+	for ( auto mode : { Compression::MODE_GZIP, Compression::MODE_BROTLI } ) {
+		const bool isGzip = mode == Compression::MODE_GZIP;
+		const auto source = temp.uri().withAppendedSegment( isGzip ? "test.gz" : "test.br" );
+		const auto output = temp.uri().withAppendedSegment( isGzip ? "gzip out" : "brotli out" );
+		const auto compressed =
+			isGzip ? std::string_view( members )
+				   : std::string_view( reinterpret_cast<const char*>( brotli ), sizeof( brotli ) );
+		ASSERT_TRUE( waitFor( vfs.writeAll( source, compressed ) ) );
+		auto transfer = waitFor( vfs.decompress( source, output, mode ).completion() );
+		ASSERT_TRUE( transfer );
+		EXPECT_EQ( 1u, transfer.value().filesTransferred );
+		const auto expected = isGzip ? plain + plain : plain;
+		EXPECT_EQ( expected.size(), transfer.value().bytesTransferred );
+		EXPECT_TRUE( readString( vfs, output ) == expected );
+		EXPECT_EQ( VFSErrorCode::AlreadyExists,
+				   codeOf( waitFor( vfs.decompress( source, output, mode ).completion() ) ) );
+		EXPECT_TRUE( readString( vfs, output ) == expected );
+		EXPECT_TRUE( readString( vfs, source ) == compressed );
+	}
+}
+
+UTEST( VFSDecompression, RejectsTruncatedGzipAndRemovesItsTemporaryOutput ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	const auto source = temp.uri().withAppendedSegment( "data.gz" );
+	const auto output = temp.uri().withAppendedSegment( "data" );
+	const std::string plain( 70000, 'x' );
+	IOStreamMemory input( plain.data(), plain.size() );
+	IOStreamString gzip;
+	ASSERT_EQ( Compression::OK, Compression::compress( gzip, input, Compression::MODE_GZIP ) );
+	std::string truncated = gzip.getStream() + gzip.getStream();
+	truncated.pop_back();
+	ASSERT_TRUE( waitFor( vfs.writeAll( source, truncated ) ) );
+	EXPECT_EQ( VFSErrorCode::IO,
+			   codeOf( waitFor(
+				   vfs.decompress( source, output, Compression::MODE_GZIP ).completion() ) ) );
+	EXPECT_EQ( VFSErrorCode::NotFound, codeOf( waitFor( vfs.stat( output ) ) ) );
+	auto entries = waitFor( vfs.listAll( temp.uri() ) );
+	ASSERT_TRUE( entries );
+	EXPECT_EQ( 1u, entries.value().size() );
+	EXPECT_TRUE( readString( vfs, source ) == truncated );
+}
 
 UTEST( VFSStream, LazyCacheSeeksWritesAndPartialOperations ) {
 	auto file = std::make_shared<StreamFile>();

@@ -145,7 +145,15 @@ ios_size IOStreamInflate::read( char* buffer, ios_size length ) {
 ios_size IOStreamInflate::write( const char* buffer, ios_size length ) {
 	if ( length == 0 )
 		return 0;
-	if ( mLocalStream->state != Z_OK || !mStream.isOpen() || length < 0 )
+	if ( !mStream.isOpen() || length < 0 )
+		return -1;
+	const bool gzip = mMode == Compression::MODE_GZIP;
+	z_stream& stream = mLocalStream->strm;
+	// A gzip stream can have multiple members. At a write boundary, keep the previous
+	// member's completion visible until there are bytes for the next member.
+	if ( gzip && mLocalStream->state == Z_STREAM_END )
+		mLocalStream->state = inflateReset( &stream );
+	if ( mLocalStream->state != Z_OK )
 		return -1;
 	mHasInput = true;
 
@@ -173,7 +181,6 @@ ios_size IOStreamInflate::write( const char* buffer, ios_size length ) {
 		return length;
 	}
 
-	z_stream& stream = mLocalStream->strm;
 	stream.next_in = reinterpret_cast<Bytef*>( const_cast<char*>( buffer ) );
 	stream.avail_in = length;
 	do {
@@ -188,8 +195,13 @@ ios_size IOStreamInflate::write( const char* buffer, ios_size length ) {
 			return -1;
 		}
 		if ( result == Z_STREAM_END ) {
-			mLocalStream->state = stream.avail_in == 0 ? Z_STREAM_END : Z_DATA_ERROR;
-			return stream.avail_in == 0 ? length : -1;
+			if ( stream.avail_in == 0 ) {
+				mLocalStream->state = Z_STREAM_END;
+				return length;
+			}
+			mLocalStream->state = gzip ? inflateReset( &stream ) : Z_DATA_ERROR;
+			if ( mLocalStream->state != Z_OK )
+				return -1;
 		}
 		if ( result == Z_BUF_ERROR && have == 0 )
 			break;

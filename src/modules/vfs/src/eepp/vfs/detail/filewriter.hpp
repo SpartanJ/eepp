@@ -1,6 +1,7 @@
 #ifndef EE_VFS_DETAIL_FILEWRITER_HPP
 #define EE_VFS_DETAIL_FILEWRITER_HPP
 
+#include <eepp/system/iostream.hpp>
 #include <eepp/vfs/detail/await.hpp>
 #include <eepp/vfs/filehandle.hpp>
 #include <eepp/vfs/provider.hpp>
@@ -10,10 +11,33 @@
 
 namespace EE { namespace VFS { namespace detail {
 
+using System::IOStream;
+
 /** Blocking file-writing steps shared by the orchestrated VFS operations and the transfer engine.
  * Only for jobs that may block (see await()). */
 class FileWriter {
   public:
+	/** Borrows the transaction's handle. FileWriter owns flush, close and publication. */
+	class OutputStream final : public IOStream {
+	  public:
+		OutputStream( FileHandle& file, CancellationToken token );
+
+		ios_size read( char*, ios_size ) override { return 0; }
+		ios_size write( const char* data, ios_size size ) override;
+		ios_size seek( ios_size position ) override;
+		ios_size tell() override { return mPosition; }
+		ios_size getSize() override { return mSize; }
+		bool isOpen() override { return !error && mFile.isOpen(); }
+
+		std::optional<VFSError> error;
+
+	  private:
+		FileHandle& mFile;
+		CancellationToken mToken;
+		ios_size mPosition{ 0 };
+		ios_size mSize{ 0 };
+	};
+
 	/** Chunk used by writeAll() and the generic copy loop. */
 	static constexpr size_t IOChunkSize = 256 * 1024;
 

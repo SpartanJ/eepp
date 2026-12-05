@@ -29,17 +29,22 @@ URI Location::parse( const std::string& text ) {
 	return URI::fromFSPath( FileSystem::expandTilde( trimmed ) );
 }
 
-URI Location::archiveRoot( const URI& file ) {
+URI Location::archiveRoot( const URI& file, ArchiveOpen mode ) {
 	if ( file.getScheme() != "file" )
 		return {};
-	const std::string extension = String::toLower( FileSystem::fileExtension( file.getPath() ) );
-	if ( extension == "zip" || extension == "jar" || extension == "apk" || extension == "epub" )
+	const std::string extension = FileSystem::fileExtension( file.getPath() );
+	if ( extension == "zip" || extension == "jar" || extension == "apk" || extension == "epub" ||
+		 extension == "whl" || extension == "vsix" || extension == "xpi" || extension == "cbz" ||
+		 extension == "kmz" )
+		return ZipProvider::makeURI( file );
+	if ( mode == ArchiveOpen::Browse &&
+		 ( extension == "docx" || extension == "odt" || extension == "kra" ) )
 		return ZipProvider::makeURI( file );
 	if ( extension == "tar" || extension == "tgz" || extension == "tbz" || extension == "tbz2" ||
 		 extension == "txz" || extension == "tlz" || extension == "tzst" || extension == "7z" ||
 		 extension == "rar" || extension == "iso" || extension == "cab" || extension == "cpio" ||
 		 extension == "ar" || extension == "deb" || extension == "xar" || extension == "lha" ||
-		 extension == "lzh" )
+		 extension == "lzh" || extension == "rpm" || extension == "udeb" || extension == "zipx" )
 		return ArchiveProvider::makeURI( file );
 	const std::string name = String::toLower( file.getLastPathSegment() );
 	for ( const auto suffix : TarSuffixes ) {

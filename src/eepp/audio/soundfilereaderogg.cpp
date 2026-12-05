@@ -46,7 +46,7 @@ bool SoundFileReaderOgg::check( IOStream& stream ) {
 }
 
 bool SoundFileReaderOgg::usesFileExtension( std::string_view ext ) {
-	return "ogg" == ext;
+	return ext == "ogg" || ext == "oga";
 }
 
 SoundFileReaderOgg::SoundFileReaderOgg() : mVorbis(), mChannelCount( 0 ) {

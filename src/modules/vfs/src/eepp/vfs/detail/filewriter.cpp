@@ -4,12 +4,37 @@
 #include <atomic>
 #include <eepp/core/string.hpp>
 #include <eepp/system/sys.hpp>
+#include <limits>
 #include <vector>
 #if EE_PLATFORM != EE_PLATFORM_WIN
 #include <eepp/vfs/providers/localprovider.hpp>
 #endif
 
 namespace EE { namespace VFS { namespace detail {
+
+FileWriter::OutputStream::OutputStream( FileHandle& file, CancellationToken token ) :
+	mFile( file ), mToken( std::move( token ) ) {}
+
+ios_size FileWriter::OutputStream::write( const char* data, ios_size size ) {
+	if ( size < 0 || size > std::numeric_limits<ios_size>::max() - mPosition )
+		return -1;
+	auto result =
+		writeFully( mFile, { reinterpret_cast<const Uint8*>( data ), static_cast<size_t>( size ) },
+					mToken, mPosition );
+	if ( !result ) {
+		error = std::move( result ).error();
+		return -1;
+	}
+	mPosition += size;
+	mSize = std::max( mSize, mPosition );
+	return size;
+}
+
+ios_size FileWriter::OutputStream::seek( ios_size position ) {
+	if ( position < 0 || position > mSize )
+		return -1;
+	return mPosition = position;
+}
 
 VFSResult<void> FileWriter::publish( VFSProvider& provider, const URI& temporary, const URI& target,
 									 bool overwrite, const CancellationToken& token ) {

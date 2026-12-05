@@ -120,7 +120,8 @@ UTEST( ArchiveProvider, locationsAndEefmExtensions ) {
 	EXPECT_STDSTREQ( backing.getLastPathSegment(), eefm::Location::displayName( root ).toUtf8() );
 	EXPECT_TRUE( eefm::Location::parent( member ) == root.withAppendedSegment( "dir" ) );
 	for ( const char* name : { "archive.tar", "archive.TAR.GZ", "archive.tgz", "archive.tar.xz",
-							   "archive.tar.bz2", "archive.7z", "archive.rar", "package.deb" } ) {
+							   "archive.tar.bz2", "archive.7z", "archive.rar", "package.deb",
+							   "package.RPM", "package.udeb", "archive.zipx" } ) {
 		const URI file = temp.uri().withAppendedSegment( name );
 		EXPECT_TRUE( eefm::Location::archiveRoot( file ) == ArchiveProvider::makeURI( file ) );
 	}

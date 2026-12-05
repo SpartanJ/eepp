@@ -52,50 +52,6 @@ class ZipInput final : public IOStream {
 	std::optional<VFSError>& mError;
 };
 
-/** Borrows the transaction's handle; FileWriter owns flush, close and publication. */
-class ZipOutput final : public IOStream {
-  public:
-	ZipOutput( FileHandle& file, CancellationToken token ) :
-		mFile( file ), mToken( std::move( token ) ) {}
-
-	ios_size read( char*, ios_size ) { return 0; }
-
-	ios_size write( const char* data, ios_size size ) {
-		if ( size < 0 || size > std::numeric_limits<ios_size>::max() - mPosition )
-			return -1;
-		auto result = FileWriter::writeFully(
-			mFile, { reinterpret_cast<const Uint8*>( data ), static_cast<size_t>( size ) }, mToken,
-			mPosition );
-		if ( !result ) {
-			error = std::move( result ).error();
-			return -1;
-		}
-		mPosition += size;
-		mSize = std::max( mSize, mPosition );
-		return size;
-	}
-
-	ios_size seek( ios_size position ) {
-		if ( position < 0 || position > mSize )
-			return -1;
-		return mPosition = position;
-	}
-
-	ios_size tell() { return mPosition; }
-
-	ios_size getSize() { return mSize; }
-
-	bool isOpen() { return !error && mFile.isOpen(); }
-
-	std::optional<VFSError> error;
-
-  private:
-	FileHandle& mFile;
-	CancellationToken mToken;
-	ios_size mPosition{ 0 };
-	ios_size mSize{ 0 };
-};
-
 } // namespace
 
 Transfer ZipCreation::start( VirtualFileSystem& vfs, std::shared_ptr<ThreadPool> pool,
@@ -253,7 +209,7 @@ VFSResult<TransferResult> ZipCreation::run() {
 	auto result = FileWriter::replace(
 		*provider, mDestination, options, mToken,
 		[&]( FileHandle& handle ) -> VFSResult<void> {
-			ZipOutput output( handle, mToken );
+			FileWriter::OutputStream output( handle, mToken );
 			Zip archive( false );
 			auto error = [&]() -> VFSResult<void> {
 				archive.discard();

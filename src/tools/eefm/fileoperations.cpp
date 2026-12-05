@@ -182,7 +182,8 @@ void FileOperations::openRow( FileTab* tab, size_t row ) {
 		return;
 	}
 	const URI entry = tab->model->entryURI( row );
-	if ( URI archive = Location::archiveRoot( entry ); !archive.empty() ) {
+	if ( URI archive = Location::archiveRoot( entry, Location::ArchiveOpen::Default );
+		 !archive.empty() ) {
 		mApp.panes().navigate( tab, archive );
 		return;
 	}
@@ -699,7 +700,12 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 		menu->addSeparator();
 	};
 	std::optional<Application> defaultApp;
-	const bool archive = !anyFolder && !uris.empty() && !Location::archiveRoot( uris[0] ).empty();
+	std::optional<Compression::Mode> decompression;
+	const bool archive =
+		!anyFolder && !uris.empty() &&
+		!Location::archiveRoot( uris.front(), Location::ArchiveOpen::Default ).empty();
+	const bool archiveDocument = !archive && !anyFolder && uris.size() == 1 &&
+								 !Location::archiveRoot( uris.front() ).empty();
 	if ( !rows.empty() ) {
 		if ( !anyFolder ) {
 			const auto& apps = applications.registered;
@@ -721,6 +727,10 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 				if ( !apps.empty() )
 					mApp.setApplicationIcon( item, apps.front() );
 			}
+			if ( archiveDocument )
+				menu->add( mUI->i18n( "eefm_browse_contents", "Browse Contents" ),
+						   mApp.menuIcon( "mime-archive" ) )
+					->setId( "browse-contents" );
 			// Keep the application named by the action, independently of archive navigation.
 			if ( !apps.empty() )
 				defaultApp = apps.front();
@@ -744,7 +754,7 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 					   mApp.getKeybind( "show-target" ) )
 				->setId( "show-target" );
 		}
-		if ( !inTrash && uris.size() == 1 && archive ) {
+		if ( !inTrash && uris.size() == 1 && ( archive || archiveDocument ) ) {
 			const URI file = uris[0];
 			const std::string folderName = Location::archiveFolderName( file );
 			const URI folder = file.getParent().withAppendedSegment( folderName );
@@ -780,6 +790,17 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 				} );
 			menu->addSubMenu( mUI->i18n( "eefm_extract", "Extract" ),
 							  mApp.menuIcon( "mime-archive" ), extract );
+		} else if ( !inTrash && uris.size() == 1 && rows.size() == 1 &&
+					tab->model->entry( rows.front() ).isRegularFile() ) {
+			const auto extension = FileSystem::fileExtension( uris.front().getPath() );
+			if ( extension == "gz" )
+				decompression = Compression::MODE_GZIP;
+			else if ( extension == "br" )
+				decompression = Compression::MODE_BROTLI;
+			if ( decompression )
+				menu->add( mUI->i18n( "eefm_decompress", "Decompress" ),
+						   mApp.menuIcon( "mime-archive" ) )
+					->setId( "decompress" );
 		}
 		if ( !inTrash && !uris.empty() ) {
 			std::string name = uris.size() == 1
@@ -924,12 +945,16 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 			   mApp.getKeybind( "properties" ) )
 		->setId( "properties" );
 
-	menu->on( Event::OnItemClicked, [this, tab, uris, rows,
+	menu->on( Event::OnItemClicked, [this, tab, uris, rows, decompression,
 									 defaultApp = std::move( defaultApp )]( const Event* event ) {
 		std::string id( event->getNode()->getId() );
 		if ( id == "open" || id == "open-in-eefm" ) {
 			if ( !rows.empty() )
 				openRow( tab, rows[0] );
+		} else if ( id == "browse-contents" ) {
+			mApp.panes().navigate( tab, Location::archiveRoot( uris.front() ) );
+		} else if ( id == "decompress" && decompression ) {
+			decompressFile( uris.front(), *decompression, tab->pane->index );
 		} else if ( id == "open-app" ) {
 			if ( defaultApp )
 				openWith( uris, *defaultApp );
@@ -1185,6 +1210,23 @@ void FileOperations::extractArchive( const URI& file, const URI& destination, in
 	startNextTransfer( batch );
 }
 
+void FileOperations::decompressFile( const URI& file, Compression::Mode mode, int paneIndex ) {
+	std::string name = FileSystem::fileRemoveExtension( file.getLastPathSegment() );
+	if ( name.empty() || name == "." || name == ".." )
+		name = "decompressed";
+	const URI parent = file.getParent();
+	if ( !validateName( name, parent ) )
+		return;
+	URI destination = parent.withAppendedSegment( name );
+	auto batch = std::make_shared<TransferBatch>();
+	batch->pane = paneIndex;
+	batch->kind = TransferKind::Decompress;
+	String label = String::format( mUI->i18n( "eefm_decompressing", "Decompressing %s" ).toUtf8(),
+								   file.getLastPathSegment() );
+	auto transfer = mVFS->decompress( file, destination, mode );
+	trackTransfer( std::move( transfer ), std::move( destination ), batch, std::move( label ) );
+}
+
 void FileOperations::compressFiles( std::vector<URI> sources, URI destination, int paneIndex,
 									Uint64 suffix ) {
 	if ( destination.getScheme() != "file" ) {
@@ -1318,6 +1360,7 @@ void FileOperations::startTransfer( const URI& source, const URI& destination,
 void FileOperations::trackTransfer( Transfer transfer, URI destination,
 									const std::shared_ptr<TransferBatch>& batch, String label ) {
 	const auto kind = batch->kind;
+	const bool createsFile = kind == TransferKind::Compress || kind == TransferKind::Decompress;
 	// A multi-entry paste is one operation: retain its identity as the next entry starts.
 	if ( batch->id == 0 )
 		batch->id = ++mLastOperationId;
@@ -1332,19 +1375,19 @@ void FileOperations::trackTransfer( Transfer transfer, URI destination,
 		},
 		&mApp.executor() );
 	auto completion = transfer.completion();
-	// ZIP progress retains this destination once scanning finishes; reserve it while queued.
+	// Keep the output destination visible while the worker preflights the operation.
 	ActiveOperation operation{
 		std::move( label ),
 		{},
 		ActiveTransfer{ std::move( transfer ), std::move( subscription ), batch },
 		batch->pane };
-	if ( kind == TransferKind::Compress )
+	if ( createsFile )
 		operation.progress.currentDestination = destination;
 	mOperations.emplace( id, std::move( operation ) );
 	updateOperations();
 	std::move( completion )
 		.then( mApp.executor(), [this, id, destination = std::move( destination ), kind,
-								 batch]( VFSResult<TransferResult>&& result ) {
+								 createsFile, batch]( VFSResult<TransferResult>&& result ) {
 			auto it = mOperations.find( id );
 			if ( it == mOperations.end() )
 				return;
@@ -1368,7 +1411,7 @@ void FileOperations::trackTransfer( Transfer transfer, URI destination,
 				URI folder = destination.getParent();
 				for ( auto& pane : mApp.panes().all() ) {
 					for ( auto& tab : pane->tabList ) {
-						if ( kind == TransferKind::Compress && tab->model->uri() == folder ) {
+						if ( createsFile && tab->model->uri() == folder ) {
 							tab->selectLater( destination.getLastPathSegment() );
 							tab->model->refresh();
 						}

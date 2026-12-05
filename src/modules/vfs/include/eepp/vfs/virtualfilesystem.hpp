@@ -2,6 +2,7 @@
 #define EE_VFS_VIRTUALFILESYSTEM_HPP
 
 #include <eepp/core/containers.hpp>
+#include <eepp/system/compression.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/vfs/batchrename.hpp>
 #include <eepp/vfs/config.hpp>
@@ -21,6 +22,7 @@
 
 namespace EE { namespace VFS {
 
+using EE::System::Compression;
 using EE::System::ThreadPool;
 
 /** @brief URI-based virtual file system facade.
@@ -241,6 +243,11 @@ class EE_VFS_API VirtualFileSystem {
 	 * output. Source trees must remain stable; observed changes fail before publication.
 	 * Progress counts uncompressed input bytes. The output is not published until completion. */
 	Transfer createZip( std::vector<URI> sources, URI destination );
+
+	/** Streams a compressed file to a new destination. Progress counts compressed input bytes.
+	 * The result counts bytes written. Invalid or incomplete streams, cancellation and write
+	 * failures discard the temporary output. Existing destinations are never replaced. */
+	Transfer decompress( URI source, URI destination, Compression::Mode mode );
 
 	/** Convenience for watchManager().watch(). */
 	VFSTask<WatchHandle> watch( const URI& root, const WatchOptions& options = {} );

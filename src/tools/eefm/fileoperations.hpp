@@ -133,7 +133,7 @@ class FileOperations {
 	void addOpenWithMenu( UIPopUpMenu* menu, std::vector<URI> uris, bool folders,
 						  OpenWithApplications apps );
 
-	enum class TransferKind : Uint8 { Copy, Move, Extract, Compress };
+	enum class TransferKind : Uint8 { Copy, Move, Extract, Compress, Decompress };
 
 	/** One paste/drop/extraction: conflicts share decisions, and prompts are sequential. */
 	struct TransferBatch {
@@ -228,6 +228,8 @@ class FileOperations {
 						int paneIndex );
 
 	void extractArchive( const URI& file, const URI& destination, int paneIndex );
+
+	void decompressFile( const URI& file, Compression::Mode mode, int paneIndex );
 
 	/** Selects an unused ZIP name, numbering collisions before starting the transfer. */
 	void compressFiles( std::vector<URI> sources, URI destination, int paneIndex,

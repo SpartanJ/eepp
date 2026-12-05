@@ -471,12 +471,21 @@ UTEST( ZipLocation, extractionFolderNames ) {
 UTEST( ZipLocation, zipBasedFormatsUseTheSameProvider ) {
 	TempDir temp;
 	VirtualFileSystem vfs;
-	for ( const char* name : { "archive.zip", "library.jar", "application.APK", "book.epub" } ) {
+	for ( const char* name : { "archive.zip", "library.jar", "application.APK", "book.epub",
+							   "package.WHL", "extension.vsix", "extension.xpi", "comic.cbz",
+							   "map.kmz", "document.DOCX", "document.odt", "drawing.kra" } ) {
 		const std::string path = temp.path + name;
 		ASSERT_TRUE( makeZip( path, { { "entry.txt", "archive content" } } ) );
 		const URI file = URI::fromFSPath( path );
 		const URI root = eefm::Location::archiveRoot( file );
 		EXPECT_TRUE( root == ZipProvider::makeURI( file ) );
+		const auto extension = FileSystem::fileExtension( name );
+		const URI defaultRoot =
+			eefm::Location::archiveRoot( file, eefm::Location::ArchiveOpen::Default );
+		if ( extension == "docx" || extension == "odt" || extension == "kra" )
+			EXPECT_TRUE( defaultRoot.empty() );
+		else
+			EXPECT_TRUE( defaultRoot == root );
 		EXPECT_STDSTREQ( "archive content",
 						 readString( vfs, root.withAppendedSegment( "entry.txt" ) ) );
 	}

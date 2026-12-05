@@ -26,18 +26,28 @@ constexpr BuiltinType BuiltinTypes[] = {
 	{ "jpg", "image/jpeg", "JPEG image" },
 	{ "jpeg", "image/jpeg", "JPEG image" },
 	{ "gif", "image/gif", "GIF image" },
+	{ "pgm", "image/x-portable-graymap", "Portable graymap image" },
+	{ "ppm", "image/x-portable-pixmap", "Portable pixmap image" },
 	{ "webp", "image/webp", "WebP image" },
 	{ "svg", "image/svg+xml", "SVG image" },
 	{ "bmp", "image/bmp", "Windows BMP image" },
 	{ "mp3", "audio/mpeg", "MP3 audio" },
 	{ "ogg", "audio/ogg", "Ogg audio" },
+	{ "oga", "audio/ogg", "Ogg audio" },
 	{ "flac", "audio/flac", "FLAC audio" },
 	{ "wav", "audio/x-wav", "WAV audio" },
 	{ "mp4", "video/mp4", "MPEG-4 video" },
 	{ "mkv", "video/x-matroska", "Matroska video" },
 	{ "webm", "video/webm", "WebM video" },
 	{ "zip", "application/zip", "Zip archive" },
+	{ "zipx", "application/zip", "ZIPX archive" },
+	{ "whl", "application/zip", "Python wheel" },
+	{ "vsix", "application/zip", "VSIX extension package" },
+	{ "xpi", "application/x-xpinstall", "Firefox extension package" },
+	{ "cbz", "application/vnd.comicbook+zip", "Comic book archive" },
+	{ "kmz", "application/vnd.google-earth.kmz", "Compressed KML archive" },
 	{ "gz", "application/gzip", "Gzip archive" },
+	{ "br", "application/x-brotli", "Brotli-compressed file" },
 	{ "tar", "application/x-tar", "Tar archive" },
 	{ "tar.gz", "application/x-compressed-tar", "Gzip-compressed tar archive" },
 	{ "tar.bz2", "application/x-bzip-compressed-tar", "Bzip-compressed tar archive" },
@@ -45,6 +55,8 @@ constexpr BuiltinType BuiltinTypes[] = {
 	{ "tar.zst", "application/x-zstd-compressed-tar", "Zstd-compressed tar archive" },
 	{ "7z", "application/x-7z-compressed", "7-zip archive" },
 	{ "rar", "application/vnd.rar", "RAR archive" },
+	{ "rpm", "application/x-rpm", "RPM package" },
+	{ "udeb", "application/vnd.debian.binary-package", "Debian Installer package" },
 	{ "xz", "application/x-xz", "XZ archive" },
 	{ "doc", "application/msword", "Word document" },
 	{ "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -57,6 +69,7 @@ constexpr BuiltinType BuiltinTypes[] = {
 	  "PowerPoint presentation" },
 	{ "odt", "application/vnd.oasis.opendocument.text", "ODT document" },
 	{ "ods", "application/vnd.oasis.opendocument.spreadsheet", "ODS spreadsheet" },
+	{ "kra", "application/x-krita", "Krita document" },
 	{ "csv", "text/csv", "CSV document" },
 	{ "html", "text/html", "HTML document" },
 	{ "htm", "text/html", "HTML document" },
@@ -369,7 +382,10 @@ std::string MimeDatabase::iconName( const VFSFileInfo& info ) {
 		return "mime-video";
 	if ( contains( mime, "zip" ) || contains( mime, "tar" ) || contains( mime, "rar" ) ||
 		 contains( mime, "7z" ) || contains( mime, "compressed" ) || contains( mime, "xz" ) ||
-		 contains( mime, "zstd" ) || contains( mime, "bzip" ) || contains( mime, "lzma" ) )
+		 contains( mime, "zstd" ) || contains( mime, "bzip" ) || contains( mime, "lzma" ) ||
+		 mime == "application/x-brotli" || mime == "application/x-rpm" ||
+		 mime == "application/vnd.debian.binary-package" || mime == "application/x-xpinstall" ||
+		 mime == "application/vnd.google-earth.kmz" )
 		return "mime-archive";
 	if ( mime == "application/x-executable" || mime == "application/x-sharedlib" ||
 		 mime == "application/x-msdownload" ||

@@ -12,12 +12,15 @@ using namespace EE;
 /** How locations are typed, shown and copied. */
 class Location {
   public:
+	enum class ArchiveOpen { Browse, Default };
+
 	/** A typed location: a URI, or a local path ("~" expands to the home folder). */
 	static URI parse( const std::string& text );
 
 	/** Browsable archive root for a recognized local archive filename; empty otherwise.
+	 * Default mode lets ZIP-based documents open in their associated applications.
 	 * Runtime archive support is checked asynchronously by the provider when navigating. */
-	static URI archiveRoot( const URI& file );
+	static URI archiveRoot( const URI& file, ArchiveOpen mode = ArchiveOpen::Browse );
 
 	/** Suggested extraction folder, without the archive suffix (including compound TAR suffixes).
 	 */

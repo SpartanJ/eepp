@@ -621,8 +621,10 @@ existing handles can retain older indexes.
 Legacy InfoZIP archives without ZIP64 records, whose 16-bit entry count wraps past 65,535, are
 read using the central directory size; the recovered count must match the entries present.
 
-In eefm, Enter or double-click on a local `.zip`, `.jar`, `.apk` or `.epub` file enters it
-(extensions are case-insensitive). These ZIP-based formats share `ZipProvider` and `zip://` locations.
+In eefm, Enter or double-click on a local `.zip`, `.jar`, `.apk`, `.epub`, `.whl`, `.vsix`,
+`.xpi`, `.cbz` or `.kmz` file enters it. These ZIP-based formats share `ZipProvider` and
+`zip://` locations. For `.docx`, `.odt` and `.kra` documents, **Browse Contents** in the context
+menu opens the ZIP container. Enter or double-click opens the document in its associated application.
 The archive context menu offers **Open in eefm** for browsing and **Open with <application>**
 for launching the named external application. The **Open With** submenu also opens files externally.
 Files inside open through the usual
@@ -684,6 +686,17 @@ retains the output until `close()` or `discard()` and owns flushing and publicat
 `setCancellationToken()` and `setProgressCallback()` apply during finalization, including within
 one large entry. These operations run synchronously: call them from a worker, not the UI thread.
 
+### Decompressing a single file
+
+`VirtualFileSystem::decompress(source, destination, mode)` streams gzip, Brotli, or zlib-wrapped
+Deflate data into a new file. Progress measures bytes read from the compressed input. The transfer
+result reports the size of the decoded file. The VFS publishes the output after decoding succeeds
+and leaves an existing destination in place.
+
+In eefm, right-click a standalone `.gz` or `.br` file and choose **Decompress**. The output appears
+beside the source with the compression suffix removed. Compressed TAR files use the archive
+**Extract** menu.
+
 ## Runtime archives (`archive://`)
 
 `ArchiveProvider` is registered by default but loads libarchive only when used, on an I/O worker.
@@ -718,10 +731,10 @@ errors when read. Integrity checks follow the installed libarchive; there is no 
 In particular, libarchive 3.8.2's gzip reader does not verify the gzip trailer CRC.
 
 `eefm` recognizes `.tar`, `.tar.gz`, `.tgz`, other common compressed TAR suffixes, `.7z`, `.rar`,
-`.iso`, `.cab`, `.cpio`, `.ar`, `.deb`, `.xar` and `.lha`/`.lzh` as browsing candidates. Extensions
-are case-insensitive; the archive contents determine whether opening succeeds. A `.deb` opens its
-outer ar container; nested archives currently need to be copied out before browsing. ZIP-based
-formats continue to use the bundled `ZipProvider`.
+`.iso`, `.cab`, `.cpio`, `.ar`, `.deb`, `.udeb`, `.rpm`, `.xar`, `.lha`/`.lzh` and `.zipx` as
+browsing candidates. Extensions are case-insensitive. A `.deb` or `.udeb` opens its outer ar
+container. To browse a nested archive, copy it out first. ZIPX entries use the decoders supplied
+by the loaded libarchive.
 
 Right-click a single recognized local archive in `eefm` for the **Extract** submenu. The first
 action extracts into a folder named after the archive (for example `package.tar.gz` into
