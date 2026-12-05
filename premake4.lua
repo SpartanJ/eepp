@@ -1273,6 +1273,64 @@ function build_vfs_module( shared )
 		end
 end
 
+local function eepp_module_system_metrics_dependencies()
+	if os.is_real("linux") then
+		links { "pthread" }
+	end
+	if os.is("windows") then
+		links { "psapi", "advapi32", "pdh", "iphlpapi" }
+	end
+	if os.is("macosx") then
+		links { "CoreFoundation.framework", "IOKit.framework" }
+	end
+end
+
+function eepp_module_system_metrics_add( shared )
+	includedirs { "src/modules/system-metrics/include" }
+	if shared then
+		links { "eepp-system-metrics" }
+	else
+		links { "eepp-system-metrics-static" }
+		defines { "EE_SYSTEM_METRICS_STATIC" }
+		eepp_module_system_metrics_dependencies()
+	end
+end
+
+local function build_system_metrics_module( shared )
+	local name = shared and "eepp-system-metrics" or "eepp-system-metrics-static"
+	project(name)
+		kind(shared and "SharedLib" or "StaticLib")
+		language "C++"
+		defines { shared and "EE_SYSTEM_METRICS_EXPORTS" or "EE_SYSTEM_METRICS_STATIC" }
+		includedirs { "include", "src/modules/system-metrics/include" }
+		files { "src/modules/system-metrics/src/processcollector.cpp" }
+		if os.is_real("linux") then
+			files { "src/modules/system-metrics/src/platform/linux/*.cpp" }
+		end
+		if os.is("windows") then
+			files { "src/modules/system-metrics/src/platform/windows/*.cpp" }
+		end
+		if os.is("macosx") then
+			files { "src/modules/system-metrics/src/platform/macos/*.cpp" }
+		end
+		if os.is("bsd") then
+			files { "src/modules/system-metrics/src/platform/freebsd/*.cpp" }
+		end
+		build_base_cpp_configuration( name, shared )
+		configuration {}
+		set_targetdir("libs/" .. os.get_real() .. "/")
+		if shared then
+			links { "eepp-shared" }
+			eepp_module_system_metrics_dependencies()
+			add_mingw_static_runtime()
+			if not os.is("windows") then
+				buildoptions { "-fvisibility=hidden" }
+			end
+			shared_module_runtime_path( name )
+			postsymlinklib("../libs/" .. os.get_real() .. "/", "../../bin/", name)
+		end
+end
+
 local globalshortcuts_x11_packages = "xcb xcb-xkb xkbcommon-x11 xkbcommon"
 
 local function globalshortcuts_backend_available(backend, packages)
@@ -2160,6 +2218,10 @@ solution "eepp"
 	if not os.is_real("emscripten") then
 		build_vfs_module( true )
 	end
+	build_system_metrics_module( false )
+	if not os.is_real("emscripten") then
+		build_system_metrics_module( true )
+	end
 	if linux_or_bsd then
 		build_dbus_module()
 	end
@@ -2734,39 +2796,22 @@ solution "eepp"
 		files {
 			"src/tools/eproc/appconfig.cpp",
 			"src/tools/eproc/eproc.cpp",
-			"src/tools/eproc/gui_window_tracker.cpp",
-			"src/tools/eproc/process_collector.cpp",
-			"src/tools/eproc/process_info.cpp",
-			"src/tools/eproc/process_model.cpp",
-			"src/tools/eproc/process_table_state.cpp",
+			"src/tools/eproc/guiwindowtracker.cpp",
+			"src/tools/eproc/processactions.cpp",
+			"src/tools/eproc/processinfo.cpp",
+			"src/tools/eproc/processmodel.cpp",
+			"src/tools/eproc/processtablestate.cpp",
 			"src/tools/eproc/settingspanel.cpp",
-			"src/tools/eproc/window_icon.cpp",
+			"src/tools/eproc/windowicon.cpp",
 		}
-		if os.is_real("linux") then
-			files {
-				"src/tools/eproc/platform/linux/gpu_reader_nvidia.cpp",
-				"src/tools/eproc/platform/linux/gpu_reader_drm.cpp",
-				"src/tools/eproc/platform/linux/process_collector_linux.cpp",
-				"src/tools/eproc/platform/posix/process_icon_resolver.cpp",
-				"src/tools/eproc/platform/linux/process_network_monitor.cpp",
-			}
-		end
-		if os.is("windows") then
-			files { "src/tools/eproc/platform/windows/process_collector_windows.cpp",
-				"src/tools/eproc/platform/windows/performance_counters_windows.cpp",
-				"src/tools/eproc/platform/windows/process_network_monitor_windows.cpp" }
-			links { "psapi", "advapi32", "pdh", "iphlpapi" }
+		eepp_module_system_metrics_add()
+		if os.is_real("linux") or os.is("bsd") then
+			files { "src/tools/eproc/platform/posix/processiconresolver.cpp" }
 		end
 		if os.is("macosx") then
-			files { "src/tools/eproc/platform/macos/process_collector_macos.cpp",
-				"src/tools/eproc/platform/macos/process_network_monitor_macos.cpp",
-				"src/tools/eproc/platform/macos/process_icon_resolver_macos.cpp",
-				"src/tools/eproc/gui_window_tracker_macos.mm" }
-			links { "CoreFoundation.framework", "CoreGraphics.framework", "ImageIO.framework", "Cocoa.framework", "IOKit.framework" }
-		end
-		if os.is("bsd") then
-			files { "src/tools/eproc/platform/freebsd/process_collector_freebsd.cpp",
-				"src/tools/eproc/platform/posix/process_icon_resolver.cpp" }
+			files { "src/tools/eproc/platform/macos/processiconresolvermacos.cpp",
+				"src/tools/eproc/guiwindowtrackermacos.mm" }
+			links { "CoreGraphics.framework", "ImageIO.framework", "Cocoa.framework" }
 		end
 		build_link_configuration( "eproc", false )
 
@@ -2860,19 +2905,11 @@ solution "eepp"
 			links { "bsd", "network" }
 		end
 		if os.is("macosx") then
-			links { "CoreFoundation.framework", "CoreGraphics.framework", "ImageIO.framework", "IOKit.framework" }
-			files { "src/tools/eproc/process_collector.cpp",
-				"src/tools/eproc/platform/macos/process_collector_macos.cpp",
-				"src/tools/eproc/platform/macos/process_network_monitor_macos.cpp",
-				"src/tools/eproc/platform/macos/process_icon_resolver_macos.cpp" }
+			links { "CoreGraphics.framework", "ImageIO.framework" }
+			files { "src/tools/eproc/platform/macos/processiconresolvermacos.cpp" }
 		end
 		if os.is("windows") then
-			files { "src/tools/eproc/process_collector.cpp",
-				"src/tools/eproc/gui_window_tracker.cpp",
-				"src/tools/eproc/platform/windows/process_collector_windows.cpp",
-				"src/tools/eproc/platform/windows/performance_counters_windows.cpp",
-				"src/tools/eproc/platform/windows/process_network_monitor_windows.cpp" }
-			links { "psapi", "advapi32", "pdh", "iphlpapi" }
+			files { "src/tools/eproc/guiwindowtracker.cpp" }
 		end
 		if os.is_real("bsd") then
 			-- libutil provides openpty(3) on FreeBSD.
@@ -2880,10 +2917,10 @@ solution "eepp"
 		end
 		files { "src/tests/unit_tests/*.cpp",
 				"src/tools/eefm/location.cpp",
-				"src/tools/eproc/process_info.cpp",
-				"src/tools/eproc/process_model.cpp",
-				"src/tools/eproc/process_table_state.cpp",
-				"src/tools/eproc/window_icon.cpp",
+				"src/tools/eproc/processinfo.cpp",
+				"src/tools/eproc/processmodel.cpp",
+				"src/tools/eproc/processtablestate.cpp",
+				"src/tools/eproc/windowicon.cpp",
 				"src/tools/ecode/ignorematcher.cpp",
 				"src/tools/ecode/jsonhelper.cpp",
 				"src/tools/ecode/projectdirectorytree.cpp",
@@ -2900,15 +2937,8 @@ solution "eepp"
 		eepp_module_vfs_add()
 		links { "efsw-static" }
 		eepp_module_backward_add( false )
-
-		configuration { "linux" }
-			files { "src/tools/eproc/process_collector.cpp",
-				"src/tools/eproc/platform/linux/process_collector_linux.cpp",
-				"src/tools/eproc/platform/linux/gpu_reader_nvidia.cpp",
-				"src/tools/eproc/platform/linux/gpu_reader_drm.cpp",
-				"src/tools/eproc/platform/linux/process_network_monitor.cpp",
-				"src/tools/eproc/platform/posix/process_icon_resolver.cpp" }
-		configuration {}
+		eepp_module_system_metrics_add()
+		includedirs { "src/modules/system-metrics/src" }
 
 		build_link_configuration( "eepp-unit_tests", true )
 

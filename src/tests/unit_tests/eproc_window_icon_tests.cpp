@@ -1,4 +1,4 @@
-#include "../../tools/eproc/window_icon.hpp"
+#include "../../tools/eproc/windowicon.hpp"
 #include "utest.hpp"
 
 using namespace eproc;

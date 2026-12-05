@@ -1,4 +1,4 @@
-#include "../../tools/eproc/process_model.hpp"
+#include "../../tools/eproc/processmodel.hpp"
 #include "utest.hpp"
 
 #include <eepp/system/filesystem.hpp>

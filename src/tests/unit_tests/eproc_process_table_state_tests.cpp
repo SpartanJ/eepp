@@ -1,4 +1,4 @@
-#include "../../tools/eproc/process_table_state.hpp"
+#include "../../tools/eproc/processtablestate.hpp"
 #include "utest.hpp"
 
 using namespace eproc;

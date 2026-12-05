@@ -4,8 +4,8 @@
 
 #include <winsock2.h>
 
-#include "../../tools/eproc/platform/windows/performance_counters_windows.hpp"
-#include "../../tools/eproc/platform/windows/process_collector_windows.hpp"
+#include "platform/windows/performancecounterswindows.hpp"
+#include "platform/windows/processcollectorwindows.hpp"
 #include "utest.hpp"
 #include <eepp/system/sys.hpp>
 
@@ -14,9 +14,10 @@
 #include <cstddef>
 #include <cstring>
 
+using namespace EE;
 using namespace EE::System;
 
-namespace eproc {
+namespace EE::System::Metrics {
 
 struct PerformanceCountersWindowsTestAccess {
 	static bool process( std::wstring_view name, Int64& pid, std::wstring_view& engine ) {
@@ -83,9 +84,9 @@ struct ProcessNetworkMonitorWindowsTestAccess {
 	}
 };
 
-} // namespace eproc
+} // namespace EE::System::Metrics
 
-using namespace eproc;
+using namespace EE::System::Metrics;
 
 namespace {
 
@@ -283,7 +284,6 @@ UTEST( EProcWindowsCollector, CollectsCurrentProcessAndOptionalSystemCounters ) 
 	ASSERT_TRUE( system.cpuCount > 0 );
 	EXPECT_EQ( system.clockTicksPerSecond, 1'000'000 );
 	EXPECT_TRUE( system.totalMemory > 0 );
-	EXPECT_TRUE( collector.supportsProgramsOnly() );
 	const auto pid = static_cast<Int64>( GetCurrentProcessId() );
 	const auto current =
 		std::find_if( processes.begin(), processes.end(),
@@ -292,7 +292,7 @@ UTEST( EProcWindowsCollector, CollectsCurrentProcessAndOptionalSystemCounters ) 
 	EXPECT_TRUE( current->ownedByCurrentUser );
 	EXPECT_TRUE( current->vmRSS > 0 );
 	EXPECT_TRUE( current->startTime > 0 );
-	EXPECT_FALSE( current->iconPath.empty() );
+	EXPECT_FALSE( collector.executablePath( *current ).empty() );
 	const auto end = MonotonicClock::now() + Milliseconds( 250 );
 	while ( MonotonicClock::now() < end ) {
 	}
@@ -313,7 +313,7 @@ UTEST( EProcWindowsCollector, CollectsCurrentProcessAndOptionalSystemCounters ) 
 		std::find_if( processes.begin(), processes.end(),
 					  [pid]( const ProcessInfo& process ) { return process.pid == pid; } );
 	ASSERT_TRUE( second != processes.end() );
-	EXPECT_TRUE( second->getCpuForSort() > 0 );
+	EXPECT_TRUE( second->userUsage + second->sysUsage > 0 );
 }
 
 UTEST( EProcWindowsNetwork, CapturesLiveUdpTrafficAndStopsItsSession ) {

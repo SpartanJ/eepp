@@ -2,10 +2,10 @@
 
 #if EE_PLATFORM == EE_PLATFORM_MACOS
 
-#include "../../tools/eproc/platform/macos/process_icon_resolver_macos.hpp"
-#include "../../tools/eproc/platform/macos/process_network_monitor_macos.hpp"
-#include "../../tools/eproc/process_collector.hpp"
+#include "../../tools/eproc/platform/macos/processiconresolvermacos.hpp"
+#include "platform/macos/processnetworkmonitormacos.hpp"
 #include "utest.hpp"
+#include <eepp/system/metrics/processcollector.hpp>
 #include <eepp/system/monotonicclock.hpp>
 #include <eepp/system/time.hpp>
 
@@ -16,9 +16,11 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+using namespace EE;
 using namespace EE::System;
+using namespace EE::System::Metrics;
 
-using namespace eproc;
+using eproc::ProcessIconResolverMacOS;
 
 UTEST( EProcMacOSNetwork, ParsesNettopProcessRows ) {
 	Int64 pid = 0;
@@ -73,7 +75,7 @@ UTEST( EProcMacOSCollector, CollectsCurrentProcessAndUsesMicrosecondCpuTime ) {
 		std::find_if( processes.begin(), processes.end(),
 					  []( const ProcessInfo& proc ) { return proc.pid == getpid(); } );
 	ASSERT_TRUE( second != processes.end() );
-	EXPECT_TRUE( second->getCpuForSort() > 0 );
+	EXPECT_TRUE( second->userUsage + second->sysUsage > 0 );
 	EXPECT_TRUE( system.cpuUsage >= 0.f && system.cpuUsage <= 100.f );
 	ASSERT_EQ( system.coreCpuUsage.size(), static_cast<size_t>( system.cpuCount ) );
 	for ( float usage : system.coreCpuUsage )

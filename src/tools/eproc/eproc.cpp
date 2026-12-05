@@ -1,7 +1,8 @@
 #include "eproc.hpp"
-#include "performance_layout.hpp"
-#include "process_table_state.hpp"
-#include "process_view.hpp"
+#include "performancelayout.hpp"
+#include "processactions.hpp"
+#include "processtablestate.hpp"
+#include "processview.hpp"
 #include "settingspanel.hpp"
 
 #include <args/args.hxx>
@@ -1050,7 +1051,7 @@ void App::setupUI() {
 
 	mFilterDropdown->getListView()->setIconSize( PixelDensity::dpToPxI( 16 ) );
 	mFilterDropdown->setModel( std::make_shared<ProcessFilterModel>(
-		ui, mCollector && mCollector->supportsProgramsOnly() ) );
+		ui, mCollector && GuiWindowTracker::supportsProgramsOnly() ) );
 	mFilterDropdown->getListView()->setSelection( mFilterDropdown->getModel()->index( 0, 0 ) );
 
 	// Connect events
@@ -1807,7 +1808,7 @@ void App::setupProcessTable() {
 	// view (not the model directly) also renders the sort indicator in the header.
 	mTableView->sortByColumn( ProcessModel::ColMemory, SortOrder::Descending );
 	if ( mConfig->filterMode == ProcessModel::ProgramsOnly &&
-		 ( !mCollector || !mCollector->supportsProgramsOnly() ) )
+		 ( !mCollector || !GuiWindowTracker::supportsProgramsOnly() ) )
 		mConfig->filterMode = ProcessModel::AllProcesses;
 	if ( mConfig->filterMode > ProcessModel::AllProcesses &&
 		 mConfig->filterMode < ProcessModel::FilterModeCount ) {
@@ -1870,7 +1871,7 @@ void App::updateProcessCell( UITableCell* cell, bool initial ) {
 }
 
 void App::startCollection() {
-	mCollector = ProcessCollector::create();
+	mCollector = Metrics::ProcessCollector::create();
 	if ( !mCollector ) {
 		Log::error( "eproc: no process collector for this platform, the table will stay empty" );
 		return;
@@ -1950,13 +1951,14 @@ void App::collectAsync() {
 	mThreadPool->run( [this, collectProportionalMemory, initialCollection] {
 		// Policy travels with the job; the collector and its caches stay worker-owned.
 		mCollector->setCollectProportionalMemory( collectProportionalMemory );
-		std::vector<ProcessInfo> processes;
 		SystemInfo sysInfo;
 
 		std::vector<ProportionalMemorySample> memory;
 		bool publishedBase = false;
-		const auto publishBase = [this, &publishedBase]( std::vector<ProcessInfo>&& processes,
-														 SystemInfo&& sysInfo ) {
+		const auto publishBase = [this,
+								  &publishedBase]( std::vector<Metrics::ProcessInfo>&& samples,
+												   SystemInfo&& sysInfo ) {
+			auto processes = prepareProcessRows( samples );
 			Lock lock( mStagingMutex );
 			mStagedProcesses = std::move( processes );
 			mStagedSystemInfo = std::move( sysInfo );
@@ -1966,14 +1968,16 @@ void App::collectAsync() {
 		};
 		const bool collected =
 			initialCollection
-				? mCollector->collectInitial( processes, sysInfo, publishBase, &memory )
-				: mCollector->collect( processes, sysInfo );
+				? mCollector->collectInitial( mCollectedProcesses, sysInfo, publishBase, &memory )
+				: mCollector->collect( mCollectedProcesses, sysInfo );
 		if ( collected ) {
-			Lock lock( mStagingMutex );
 			if ( publishedBase ) {
+				Lock lock( mStagingMutex );
 				mStagedProportionalMemory = std::move( memory );
 				mStagedProportionalMemoryReady = true;
 			} else {
+				auto processes = prepareProcessRows( mCollectedProcesses );
+				Lock lock( mStagingMutex );
 				mStagedProcesses = std::move( processes );
 				mStagedSystemInfo = std::move( sysInfo );
 				mStagedFamilyMemoryReady = true;
@@ -1986,6 +1990,50 @@ void App::collectAsync() {
 
 		mCollectInFlight.store( false );
 	} );
+}
+
+std::vector<ProcessInfo> App::prepareProcessRows( std::vector<Metrics::ProcessInfo>& samples ) {
+	std::vector<ProcessInfo> processes;
+	processes.reserve( samples.size() );
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_MACOS || \
+	EE_PLATFORM == EE_PLATFORM_BSD
+	++mProcessIconPass;
+#endif
+	for ( auto& sample : samples ) {
+		auto& process = processes.emplace_back( std::move( sample ) );
+#if EE_PLATFORM == EE_PLATFORM_WIN
+		process.iconPath = mCollector->executablePath( process );
+#elif EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_MACOS || \
+	EE_PLATFORM == EE_PLATFORM_BSD
+		// Resolve once per process incarnation, on the worker and outside the staging lock.
+		auto& icon = mProcessIcons[process.pid];
+		if ( icon.startTime != process.startTime || process.startTime <= 0 ) {
+			const auto& executablePath = mCollector->executablePath( process );
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+			icon.path = mProcessIconResolver.resolve( executablePath );
+#else
+			icon.path = mProcessIconResolver.iconFor( executablePath, process.name );
+#endif
+			icon.startTime = process.startTime;
+		}
+		icon.pass = mProcessIconPass;
+		process.iconPath = icon.path;
+#endif
+	}
+	samples.clear();
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_MACOS || \
+	EE_PLATFORM == EE_PLATFORM_BSD
+	// Amortize pruning while retaining the icon paths for processes in the current snapshot.
+	if ( mProcessIconPass % 60 == 0 ) {
+		for ( auto it = mProcessIcons.begin(); it != mProcessIcons.end(); ) {
+			if ( it->second.pass != mProcessIconPass )
+				it = mProcessIcons.erase( it );
+			else
+				++it;
+		}
+	}
+#endif
+	return processes;
 }
 
 void App::publishStagedSnapshot() {
@@ -2016,7 +2064,7 @@ void App::publishStagedSnapshot() {
 
 	// Window ownership is needed by the Programs Only filter, so it is refreshed on the UI thread
 	// once per published snapshot rather than per tick.
-	if ( hasSnapshot && mProcessModel && mCollector && mCollector->supportsProgramsOnly() ) {
+	if ( hasSnapshot && mProcessModel && mCollector && GuiWindowTracker::supportsProgramsOnly() ) {
 		mGuiWindows.refresh();
 		mProcessModel->setGuiWindowPids( UnorderedSet<Int64>( mGuiWindows.windowPids().begin(),
 															  mGuiWindows.windowPids().end() ) );

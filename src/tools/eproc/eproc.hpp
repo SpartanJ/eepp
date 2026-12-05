@@ -2,13 +2,19 @@
 #define EPROC_HPP
 
 #include "appconfig.hpp"
-#include "gui_window_tracker.hpp"
-#include "process_model.hpp"
+#include "guiwindowtracker.hpp"
+#include "processmodel.hpp"
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+#include "platform/macos/processiconresolvermacos.hpp"
+#elif EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
+#include "platform/posix/processiconresolver.hpp"
+#endif
 #include <array>
 #include <atomic>
 #include <eepp/ee.hpp>
 #include <eepp/system/clock.hpp>
 #include <eepp/system/lock.hpp>
+#include <eepp/system/metrics/processcollector.hpp>
 #include <eepp/system/mutex.hpp>
 #include <eepp/system/threadpool.hpp>
 #if EE_PLATFORM == EE_PLATFORM_WIN
@@ -40,6 +46,9 @@ using namespace EE::UI::Models;
 using namespace EE::UI::Charts;
 
 namespace eproc {
+
+using EE::System::Metrics::GpuInfo;
+using EE::System::Metrics::ProcessNetworkStatus;
 
 struct SettingsPanel;
 
@@ -95,6 +104,8 @@ class App {
 	/** Collects the current snapshot and publishes it to the UI thread through the staging
 	 *  buffer. Runs on a worker thread; never touches the model or any Node. */
 	void collectAsync();
+
+	std::vector<ProcessInfo> prepareProcessRows( std::vector<Metrics::ProcessInfo>& samples );
 
 	/** UI-thread tick: publishes any staged snapshot, then schedules the next collection. */
 	void onRefreshTick();
@@ -252,7 +263,23 @@ class App {
 
 	// Collection runs on a worker thread so the render loop never blocks on /proc. The worker
 	// owns mCollector exclusively; the UI thread only ever reads staged snapshots.
-	std::unique_ptr<ProcessCollector> mCollector;
+	std::unique_ptr<Metrics::ProcessCollector> mCollector;
+	std::vector<Metrics::ProcessInfo> mCollectedProcesses;
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_MACOS || \
+	EE_PLATFORM == EE_PLATFORM_BSD
+	struct CachedProcessIcon {
+		std::string path;
+		Int64 startTime{ -1 };
+		Uint32 pass{ 0 };
+	};
+	UnorderedMap<Int64, CachedProcessIcon> mProcessIcons;
+	Uint32 mProcessIconPass{ 0 };
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+	ProcessIconResolverMacOS mProcessIconResolver;
+#else
+	ProcessIconResolver mProcessIconResolver;
+#endif
+#endif
 #if EE_PLATFORM == EE_PLATFORM_WIN
 	// Workers must stop before the UI executor and the scene used to dispatch icon uploads.
 	std::unique_ptr<MainThreadExecutor> mIconExecutor;

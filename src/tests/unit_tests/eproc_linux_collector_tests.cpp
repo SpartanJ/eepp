@@ -1,11 +1,12 @@
 #include <eepp/config.hpp>
 
 #if EE_PLATFORM == EE_PLATFORM_LINUX
-#include "../../tools/eproc/platform/linux/process_collector_linux.hpp"
+#include "platform/linux/processcollectorlinux.hpp"
 #include "utest.hpp"
+#include <eepp/system/sys.hpp>
 #include <unistd.h>
 
-namespace eproc {
+namespace EE::System::Metrics {
 
 struct ProcessCollectorLinuxTestAccess {
 	static void sample( ProcessCollectorLinux& collector, ProcessInfo& proc, Uint32 pass,
@@ -27,9 +28,9 @@ struct ProcessCollectorLinuxTestAccess {
 	static void prune( ProcessCollectorLinux& collector ) { collector.pruneCaches(); }
 };
 
-} // namespace eproc
+} // namespace EE::System::Metrics
 
-using namespace eproc;
+using namespace EE::System::Metrics;
 using Access = ProcessCollectorLinuxTestAccess;
 
 UTEST( EProcLinuxCollector, HiddenPassesPreserveOnlyLiveProcessIncarnations ) {
@@ -90,6 +91,12 @@ UTEST( EProcLinuxCollector, FirstEnabledSnapshotIncludesCurrentProcessPss ) {
 	ASSERT_TRUE( current != processes.end() );
 	EXPECT_TRUE( current->vmPSS > 0 );
 	EXPECT_TRUE( current->startTime > 0 );
+	EXPECT_FALSE( collector.executablePath( *current ).empty() );
+	EXPECT_TRUE( collector.executablePath( *current ) == EE::System::Sys::getProcessFilePath() );
+	ProcessInfo otherIncarnation;
+	otherIncarnation.pid = current->pid;
+	otherIncarnation.startTime = current->startTime + 1;
+	EXPECT_TRUE( collector.executablePath( otherIncarnation ).empty() );
 	ASSERT_TRUE( Access::cached( collector, current->pid ) );
 	ProcessInfo cached;
 	cached.pid = current->pid;
