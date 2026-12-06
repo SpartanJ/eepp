@@ -3,6 +3,7 @@
 
 #include "sftpproviderimpl.hpp"
 #include "sshconnection.hpp"
+#include <atomic>
 #include <condition_variable>
 #include <eepp/system/log.hpp>
 #include <eepp/system/monotonicclock.hpp>
@@ -70,6 +71,7 @@ class AgentClient : public SSHChannelPump, public std::enable_shared_from_this<A
 
 	/** Thread-safe: queue a frame for the agent. */
 	void send( std::vector<uint8_t> frame ) {
+		mBytesQueued.fetch_add( frame.size(), std::memory_order_relaxed );
 		auto self = shared_from_this();
 		mConnection->ioContext()->post( [self, frame = std::move( frame )]() mutable {
 			if ( self->mState.load() == State::Dead )
@@ -84,6 +86,41 @@ class AgentClient : public SSHChannelPump, public std::enable_shared_from_this<A
 		die( error.message );
 		// A failed session frees its remaining channels during teardown.
 		mChannel = nullptr;
+	}
+
+	/** Thread-safe: sends a WATCH request, and remembers it for diagnostics. */
+	void sendWatchRequest( std::vector<uint8_t> frame ) {
+		mWatchRequestEnd.store( mBytesQueued.load( std::memory_order_relaxed ) + frame.size(),
+								std::memory_order_relaxed );
+		mWatchRequestAtUs.store( nowUs(), std::memory_order_relaxed );
+		send( std::move( frame ) );
+	}
+
+	/** Thread-safe: what happened to the last WATCH request, for a watch that was not
+	 * confirmed in time. */
+	std::string watchRequestDiagnostics() const {
+		const Uint64 requestEnd = mWatchRequestEnd.load( std::memory_order_relaxed );
+		const Int64 requestAt = mWatchRequestAtUs.load( std::memory_order_relaxed );
+		const Uint64 written = mBytesWritten.load( std::memory_order_relaxed );
+		const Int64 outputAt = mLastOutputAtUs.load( std::memory_order_relaxed );
+		const Int64 now = nowUs();
+		std::string text;
+		if ( requestAt == 0 ) {
+			text = "no WATCH request was queued";
+		} else {
+			text = written >= requestEnd
+					   ? "the WATCH request was written to the channel"
+					   : "the WATCH request was not fully written (" +
+							 std::to_string( requestEnd - written ) + " bytes pending)";
+			text += outputAt > requestAt
+						? "; the agent sent output " + std::to_string( ( now - outputAt ) / 1000 ) +
+							  " ms ago"
+						: "; no agent output since the request";
+		}
+		std::lock_guard<std::mutex> lock( mStderrMutex );
+		if ( !mStderr.empty() )
+			text += "; agent stderr: " + mStderr;
+		return text;
 	}
 
 	/** Thread-safe: gives up on the agent (as if its channel closed). */
@@ -103,7 +140,21 @@ class AgentClient : public SSHChannelPump, public std::enable_shared_from_this<A
 	std::string mKey;
 	LIBSSH2_CHANNEL* mChannel{ nullptr };
 	agent::FrameParser mParser;
+	static Int64 nowUs() {
+		return ( MonotonicClock::now() - MonotonicClock::TimePoint{} ).asMicroseconds();
+	}
+
 	std::vector<uint8_t> mOut;
+	/** Diagnostics for an unconfirmed watch: bytes callers queued, bytes written to the
+	 * channel, where the last WATCH request ends in that stream, when it was queued and when the
+	 * agent last sent stdout data (steady microseconds; 0: never). */
+	std::atomic<Uint64> mBytesQueued{ 0 };
+	std::atomic<Uint64> mBytesWritten{ 0 };
+	std::atomic<Uint64> mWatchRequestEnd{ 0 };
+	std::atomic<Int64> mWatchRequestAtUs{ 0 };
+	std::atomic<Int64> mLastOutputAtUs{ 0 };
+	/** Written on the I/O thread; read by diagnostics from others. */
+	mutable std::mutex mStderrMutex;
 	std::string mStderr;
 	std::atomic<State> mState{ State::Starting };
 	std::atomic<bool> mChannelRefused{ false };
@@ -458,7 +509,7 @@ class RemoteWatchBackendImpl : public std::enable_shared_from_this<RemoteWatchBa
 		std::string path = watch.root.getPath().empty() ? std::string( "/" ) : watch.root.getPath();
 		w.u32( watch.id ).str( path ).u8( flags );
 		w.u32( static_cast<Uint32>( watch.options.pollingInterval.asMilliseconds() ) );
-		client->send( w.frame( agent::MessageWatch ) );
+		client->sendWatchRequest( w.frame( agent::MessageWatch ) );
 	}
 
 	void usePolling( const std::shared_ptr<RemoteWatch>& watch, std::string_view reason,
@@ -699,13 +750,15 @@ class RemoteWatchBackendImpl : public std::enable_shared_from_this<RemoteWatchBa
 						return;
 					client = watch->agent;
 				}
-				self->usePolling(
-					watch,
+				std::string reason =
 					!client ? "SSH channel refusals exhausted the establishment deadline"
 					: client->state() != AgentClient::State::Ready
 						? "efsw-agent did not answer before the establishment deadline"
-						: "efsw-agent did not confirm the watch before the establishment deadline",
-					deadline );
+						: "efsw-agent did not confirm the watch before the establishment deadline";
+				// Rare and timing-dependent: say where the request stopped (client, SSH, agent).
+				if ( client && client->state() == AgentClient::State::Ready )
+					reason += " (" + client->watchRequestDiagnostics() + ")";
+				self->usePolling( watch, reason, deadline );
 			} );
 	}
 
@@ -780,8 +833,11 @@ void AgentClient::die( const std::string& reason ) {
 	mConnection->ioContext()->wake();
 	if ( auto backend = mBackend.lock() ) {
 		std::string message = reason;
-		if ( !mStderr.empty() )
-			message += " (" + mStderr + ")";
+		{
+			std::lock_guard<std::mutex> lock( mStderrMutex );
+			if ( !mStderr.empty() )
+				message += " (" + mStderr + ")";
+		}
 		backend->agentDead( shared_from_this(), previous == State::Ready, message );
 	}
 }
@@ -807,6 +863,7 @@ bool AgentClient::pump( SSHConnection& c ) {
 			return true;
 		}
 		mOut.erase( mOut.begin(), mOut.begin() + rc );
+		mBytesWritten.fetch_add( static_cast<Uint64>( rc ), std::memory_order_relaxed );
 	}
 	char buffer[16384];
 	while ( true ) {
@@ -819,6 +876,7 @@ bool AgentClient::pump( SSHConnection& c ) {
 		}
 		if ( rc == 0 )
 			break;
+		mLastOutputAtUs.store( nowUs(), std::memory_order_relaxed );
 		mParser.feed( buffer, static_cast<size_t>( rc ) );
 		agent::Frame frame;
 		std::string error;
@@ -838,13 +896,17 @@ bool AgentClient::pump( SSHConnection& c ) {
 		ssize_t rc = libssh2_channel_read_stderr( mChannel, buffer, sizeof( buffer ) );
 		if ( rc <= 0 )
 			break;
+		std::lock_guard<std::mutex> lock( mStderrMutex );
 		mStderr.append( buffer, static_cast<size_t>( rc ) );
 		if ( mStderr.size() > 512 )
 			mStderr.erase( 0, mStderr.size() - 512 );
 	}
 	if ( libssh2_channel_eof( mChannel ) ) {
-		while ( !mStderr.empty() && ( mStderr.back() == '\n' || mStderr.back() == '\r' ) )
-			mStderr.pop_back();
+		{
+			std::lock_guard<std::mutex> lock( mStderrMutex );
+			while ( !mStderr.empty() && ( mStderr.back() == '\n' || mStderr.back() == '\r' ) )
+				mStderr.pop_back();
+		}
 		die( "efsw-agent exited" );
 		return true;
 	}

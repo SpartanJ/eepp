@@ -1789,6 +1789,78 @@ UTEST( SFTP, repeatedWatchStartsFreeTheirChannelsWithoutClosingSFTP ) {
 	REQUIRE_OK( waitFor( handle.close() ) );
 }
 
+namespace {
+
+class SFTPLogCapture : public LogReaderInterface {
+  public:
+	SFTPLogCapture() { Log::instance()->addLogReader( this ); }
+
+	~SFTPLogCapture() { Log::instance()->removeLogReader( this ); }
+
+	void writeLog( const std::string_view& text ) override {
+		std::lock_guard<std::mutex> lock( mMutex );
+		mText += text;
+	}
+
+	bool contains( const std::string& text ) {
+		std::lock_guard<std::mutex> lock( mMutex );
+		return mText.find( text ) != std::string::npos;
+	}
+
+  private:
+	std::mutex mMutex;
+	std::string mText;
+};
+
+} // namespace
+
+UTEST( SFTP, unconfirmedWatchReportsWhereTheRequestStopped ) {
+	// An agent that answers its handshake and then ignores WATCH: the fallback warning says the
+	// request reached the channel, that nothing came back, and what the agent wrote to stderr.
+	REQUIRE_SSHD();
+	if ( !FileSystem::fileExists( "/usr/bin/python3" ) )
+		UTEST_SKIP( "python3 not available" );
+	const std::string script = server.dir() + "silent-watch-agent.py";
+	FileSystem::fileWrite( script, std::string_view( R"py(import struct, sys
+inp, out = sys.stdin.buffer, sys.stdout.buffer
+def read(n):
+    data = b""
+    while len(data) < n:
+        chunk = inp.read(n - len(data))
+        if not chunk:
+            sys.exit(0)
+        data += chunk
+    return data
+def text(value):
+    return struct.pack(">I", len(value)) + value
+while True:
+    size, version, kind = struct.unpack(">IHH", read(8))
+    read(size)
+    if kind == 1:
+        payload = struct.pack(">H", 1) + text(b"1.0.0") + text(b"fake") + struct.pack(">I", 3)
+        out.write(struct.pack(">IHH", len(payload), 1, 2) + payload)
+        out.flush()
+    elif kind == 3:
+        sys.stderr.write("watch ignored\n")
+        sys.stderr.flush()
+)py" ) );
+	SFTPProviderConfig config;
+	config.watchAgentCommand = "/usr/bin/python3 " + script;
+	SFTPFixture fx( config, Milliseconds( 500 ) );
+	const std::string name = uniqueName( "silent-agent" );
+	FileSystem::makeDir( server.remoteRoot() + "/" + name );
+	SFTPLogCapture log;
+	auto watched = waitFor( fx.vfs.watch( server.uri( "testhost", name ) ) );
+	REQUIRE_OK( watched );
+	EXPECT_EQ( WatchStatus::Polling, watched.value().status() );
+	EXPECT_TRUE( log.contains( "efsw-agent did not confirm the watch" ) );
+	EXPECT_TRUE( log.contains( "the WATCH request was written to the channel" ) );
+	EXPECT_TRUE( log.contains( "no agent output since the request" ) );
+	EXPECT_TRUE( log.contains( "agent stderr: watch ignored" ) );
+	watched.value().reset();
+	FileSystem::fileRemove( script );
+}
+
 UTEST( SFTP, remoteWatchFallsBackToPolling ) {
 	REQUIRE_SSHD();
 	SFTPProviderConfig config;

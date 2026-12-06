@@ -272,9 +272,11 @@ std::optional<Time> IdleWaiter::wait( Window* window, bool presented,
 			idleGrace = eemin( idleGrace, StrictIdleGrace );
 			break;
 	}
-	// Strict mode never caps a sleep: polling code then stops instead of running late.
-	const std::optional<Time> maxSleep =
-		sleepOverride() == SleepOverride::Strict ? std::optional<Time>() : mSettings.maxSleep;
+	// Strict mode never caps a sleep: polling code then stops instead of running late. A plain
+	// Time and a flag: GCC 13 reports a false -Wmaybe-uninitialized for an optional copied here.
+	const bool capSleep =
+		mSettings.maxSleep.has_value() && sleepOverride() != SleepOverride::Strict;
+	const Time maxSleep = mSettings.maxSleep.value_or( Time::Zero );
 
 	const bool wasSleeping = mSleeping;
 	mSleeping =
@@ -314,8 +316,8 @@ std::optional<Time> IdleWaiter::wait( Window* window, bool presented,
 			waitTime = *schedule.nextTimer;
 			timerWait = true;
 		}
-		if ( maxSleep && ( !waitTime || *maxSleep < *waitTime ) ) {
-			waitTime = *maxSleep;
+		if ( capSleep && ( !waitTime || maxSleep < *waitTime ) ) {
+			waitTime = maxSleep;
 			capped = true;
 			timerWait = false;
 		}
