@@ -5,8 +5,10 @@
 #include <cstdlib>
 #include <deque>
 #include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/framebuffer.hpp>
 #include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/glyphdrawable.hpp>
+#include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/text.hpp>
 #include <eepp/graphics/textlayout.hpp>
 #include <eepp/system/base64.hpp>
@@ -44,6 +46,7 @@
 #include <eterm/terminal/terminalsession.hpp>
 #include <eterm/ui/uiterminal.hpp>
 #include <filesystem>
+#include <initializer_list>
 #include <limits>
 #include <thread>
 
@@ -774,7 +777,10 @@ UTEST( eterm_session, graphics_renderer_commits_recovery_only_after_all_uploads 
 					   ContextSettings( false, 0 ) );
 	ASSERT_TRUE( app.getWindow() );
 	auto* window = app.getWindow();
-	window->setClearColor( Color::Black );
+	const auto size = window->getSize();
+	// The default framebuffer of a hidden window can discard draws on native Windows OpenGL.
+	auto target = FrameBuffer::New( size.x, size.y, false, false, true, 4, window );
+	ASSERT_TRUE( target && target->created() );
 	KittyGraphicsRenderer renderer;
 	TerminalGraphicsUpdate image;
 	image.imageId = 7;
@@ -792,21 +798,22 @@ UTEST( eterm_session, graphics_renderer_commits_recovery_only_after_all_uploads 
 		placement.columns = placement.rows = 1;
 		return presentation;
 	};
-	const auto expectImage = [&] {
-		window->clear();
-		const auto size = window->getSize();
+	const auto expectImage = [&]( const Color& expected ) {
+		target->bind();
+		target->clear();
 		renderer.draw( KittyGraphicsRenderer::Pass::NonNegative, {}, size.asFloat(),
 					   size.asFloat() );
 		GlobalBatchRenderer::instance()->draw();
 		Uint8 pixel[4]{};
-		FrameReadback readback{ pixel, { 1, 1 }, sizeof( pixel ) };
-		readback.position = { size.x / 2, size.y / 2 };
-		ASSERT_TRUE( window->readFrameBuffer( readback ) );
-		EXPECT_EQ( Uint8{ 255 }, pixel[0] );
+		GLi->readPixels( size.x / 2, size.y / 2, 1, 1, pixel );
+		target->unbind();
+		EXPECT_EQ( expected.r, pixel[0] );
+		EXPECT_EQ( expected.g, pixel[1] );
+		EXPECT_EQ( expected.b, pixel[2] );
 	};
 	const auto oldPresentation = presentationFor( image.imageId, 1 );
 	renderer.setPresentation( oldPresentation );
-	expectImage();
+	expectImage( Color::White );
 
 	TerminalGraphicsUpdate reset;
 	reset.type = TerminalGraphicsUpdateType::ResetAll;
@@ -814,16 +821,18 @@ UTEST( eterm_session, graphics_renderer_commits_recovery_only_after_all_uploads 
 	auto replacement = image;
 	replacement.imageId = 8;
 	replacement.sequence = 4;
+	replacement.pixels = std::make_shared<const std::vector<Uint8>>(
+		std::initializer_list<Uint8>{ 0, 0, 255, 255 } );
 	reset.recoveryPresentation = presentationFor( replacement.imageId, 5 );
 	ASSERT_EQ( Result::Applied, renderer.applyUpdates( { reset, replacement } ) );
 	EXPECT_EQ( Uint64{ 1 }, renderer.lastAppliedSequence() );
-	expectImage();
+	expectImage( Color::White );
 	auto incompleteImage = replacement;
 	incompleteImage.sequence = 5;
 	incompleteImage.pixels.reset();
 	EXPECT_EQ( Result::RecoveryFailed, renderer.applyUpdates( { incompleteImage } ) );
 	EXPECT_EQ( Uint64{ 1 }, renderer.lastAppliedSequence() );
-	expectImage();
+	expectImage( Color::White );
 
 	reset.sequence = 6;
 	reset.recoveryPresentation = presentationFor( replacement.imageId, 7 );
@@ -834,7 +843,7 @@ UTEST( eterm_session, graphics_renderer_commits_recovery_only_after_all_uploads 
 	EXPECT_EQ( Uint64{ 7 }, renderer.lastAppliedSequence() );
 	// A stale text snapshot cannot replace the newly committed placement metadata.
 	renderer.setPresentation( oldPresentation );
-	expectImage();
+	expectImage( Color::Blue );
 }
 
 UTEST( eterm_session, graphics_update_queue_accepts_one_frame_above_backlog_budget ) {
