@@ -1,7 +1,6 @@
 #ifndef EE_UI_UITABLECELL_HPP
 #define EE_UI_UITABLECELL_HPP
 
-#include <eepp/ui/layoutinvalidation.hpp>
 #include <eepp/ui/models/modelindex.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -73,22 +72,22 @@ class EE_API UITableCell : public UIPushButton {
 		// Recycled cells are navigated through their model view; embedded editors opt in
 		// separately.
 		unsetTabFocusable();
+		auto onFontMetricsChange = [this]( const Event* ) {
+			// Re-evaluate font-relative bounds even when the model drawable is unchanged.
+			updateIconBounds();
+			notifyRowHeightChange();
+		};
+		mTextBox->on( Event::OnFontChanged, onFontMetricsChange );
+		mTextBox->on( Event::OnFontStyleChanged, onFontMetricsChange );
+		mTextBox->on( Event::OnPaddingChange, [this]( const Event* ) { notifyRowHeightChange(); } );
 		applyDefaultTheme();
 	}
 
 	virtual void onModelIndexChange() {}
 
-	Uint32 onMessage( const NodeMessage* msg ) {
-		// The view assigns the cell's geometry. Only its measured text contributes a new
-		// intrinsic height; unrelated embedded widgets must not invalidate the row metrics.
-		if ( msg->getMsg() == NodeMessage::LayoutAttributeChange && msg->getSender() == mTextBox &&
-			 ( layoutInvalidationFromMessage( msg ) &
-			   toLayoutInvalidationFlags( LayoutInvalidationReason::IntrinsicSize ) ) ) {
-			// Re-evaluate font-relative icon bounds, including unchanged model drawables.
-			updateIconBounds();
-			notifyRowHeightChange();
-		}
-		return UIPushButton::onMessage( msg );
+	void onParentChange() override {
+		UIPushButton::onParentChange();
+		notifyRowHeightChange();
 	}
 
 	void onSizeChange() {

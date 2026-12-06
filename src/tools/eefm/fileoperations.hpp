@@ -217,6 +217,8 @@ class FileOperations {
 
 	void updateRemovalProgress();
 
+	void renameMultiline( FileTab* tab, const VFSFileInfo& entry );
+
 	void newTextFile( FileTab* tab );
 
 	bool validateName( const std::string& name, const URI& directory );

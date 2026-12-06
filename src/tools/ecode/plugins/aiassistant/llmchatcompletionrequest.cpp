@@ -145,12 +145,13 @@ LLMChatCompletionRequest::~LLMChatCompletionRequest() {
 	cancel( true );
 }
 
+// Model generation can outlast a fixed HTTP transfer deadline even as tokens keep arriving.
 void LLMChatCompletionRequest::request() {
 	mCancel = false;
 	mCancelled = false;
 	mHadProgress = false;
 	mBuffer.clear();
-	Http::Response res = mHttp->downloadRequest( mRequest, mStream, Seconds( 5 ) );
+	Http::Response res = mHttp->downloadRequest( mRequest, mStream, Time::Zero );
 	if ( doneCb )
 		doneCb( *this, res );
 }
@@ -165,7 +166,7 @@ void LLMChatCompletionRequest::requestAsync() {
 			if ( doneCb )
 				doneCb( *this, res );
 		},
-		mRequest, mStream, Seconds( 5 ) );
+		mRequest, mStream, Time::Zero );
 }
 
 void LLMChatCompletionRequest::cancel( bool resetCancelCallback ) {

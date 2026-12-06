@@ -1,6 +1,7 @@
 #include "fileview.hpp"
 #include "icons.hpp"
 #include <algorithm>
+#include <eepp/graphics/fonttruetype.hpp>
 #include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/image.hpp>
 #include <eepp/scene/eventdispatcher.hpp>
@@ -119,6 +120,35 @@ class FileCell : public UITableCell {
 
 	bool isType( const Uint32& type ) const override {
 		return getType() == type || UITableCell::isType( type );
+	}
+
+	UIPushButton* setText( const String& text ) override {
+		if ( getCurIndex().column() != VFSDirectoryModel::Name ||
+			 text.find( U'\n' ) == String::InvalidPos )
+			return UITableCell::setText( text );
+
+		// Use the same glyph order as UICodeEditor::drawLineEndings, including font fallbacks.
+		constexpr auto returnSymbol = U'\u23CE';
+		constexpr auto returnArrow = U'\u21B5';
+		auto hasGlyph = [textView = getTextView()]( Uint32 codePoint ) {
+			const auto* font = textView->getFont();
+			if ( !font )
+				return false;
+			const auto style = textView->getFontStyle();
+			const auto glyph = font->getGlyph( codePoint, textView->getFontSize(),
+											   style & Text::Bold, style & Text::Italic );
+			return glyph.font && glyph.font->getType() == FontType::TTF &&
+				   static_cast<const FontTrueType*>( glyph.font )->hasGlyph( codePoint );
+		};
+		auto marker = U'\u00AC';
+		if ( hasGlyph( returnSymbol ) )
+			marker = returnSymbol;
+		else if ( hasGlyph( returnArrow ) )
+			marker = returnArrow;
+
+		String label( text );
+		label.replaceAll( U'\n', marker );
+		return UITableCell::setText( label );
 	}
 
 	UIPushButton* setIcon( DrawablePtr icon ) override {

@@ -2188,12 +2188,12 @@ Sets the row height in any element that contains fixed size rows.
 will require the value only if [row-mode](#row-mode) is `size`.
 
 TableView and TreeView use automatic, uniform row heights when this property is unset or `0`.
-Automatic rows preserve the theme's column-header spacing and follow cell text and vertical padding.
-Font and padding changes update the height and scroll range automatically, including shrinking below
-the initial height when the text becomes smaller. Header fonts, sort indicators, skins and header
-size constraints affect the header height separately. Before content is measured, or when every
-column is hidden, the fallback is `16dp`. A nonzero `row-height` fixes the height exactly and disables
-this automatic adjustment.
+Automatic rows fit one line in the cell font, including vertical padding and the theme's
+column-header spacing. Font and padding changes update the height and scroll range automatically.
+Line breaks and wrapping in cell content have no effect on the row height. Header fonts, sort
+indicators, skins and header size constraints affect the header height separately. Before metrics
+are available, or when every column is hidden, the fallback is `16dp`. A nonzero `row-height`
+sets the exact height and can be used to give all rows room for multiple lines.
 
 ---
 

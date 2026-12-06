@@ -315,6 +315,49 @@ UTEST( TableRowHeight, CellFontAndPaddingGrowAutomaticRowsButExplicitHeightsStay
 	EXPECT_GT( tree->getRowHeight(), 36.f );
 }
 
+UTEST( TableRowHeight, ScrollingToMultilineTextKeepsUniformRowHeight ) {
+	class MultilineModel : public RowHeightModel {
+	  public:
+		Variant data( const ModelIndex& index, ModelRole role ) const override {
+			if ( role == ModelRole::Display && index.row() == 39 && index.column() == 0 )
+				return Variant( "a\nb" );
+			return RowHeightModel::data( index, role );
+		}
+	};
+
+	UIApplication app(
+		WindowSettings( 800, 600, "Multiline cell text and row heights" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto model = std::make_shared<MultilineModel>();
+	UIAbstractTableView* views[] = { UITableView::New(), UITreeView::New() };
+	views[0]->setPixelsPosition( 400, 0 );
+	for ( auto* view : views ) {
+		view->setParent( app.getUI() );
+		view->setPixelsSize( 360, 180 );
+		view->setModel( model );
+		view->setColumnWidth( 0, 160 );
+	}
+	const auto index = model->index( 39 );
+	renderRows( app );
+	for ( auto* view : views ) {
+		const auto rowHeight = view->getRowHeight();
+		const auto contentHeight = view->getContentSize().getHeight();
+		ASSERT_TRUE( view->getCellFromIndex( index ) == nullptr );
+		view->scrollToBottom();
+		renderRows( app );
+		auto* cell = view->getCellFromIndex( index );
+		ASSERT_TRUE( cell != nullptr );
+		EXPECT_TRUE( cell->getText() == "a\nb" );
+		EXPECT_GT( cell->getTextView()->getPixelsSize().getHeight(), rowHeight );
+		EXPECT_EQ( view->getRowHeight(), rowHeight );
+		EXPECT_EQ( view->getContentSize().getHeight(), contentHeight );
+		view->scrollToTop();
+		renderRows( app );
+		EXPECT_EQ( view->getRowHeight(), rowHeight );
+	}
+}
+
 UTEST( TableRowHeight, FontBurstsShareOneUpdateAndStableHeightsDoNotRebuildGeometry ) {
 	UIApplication app(
 		WindowSettings( 800, 600, "Debounced row heights" ),
