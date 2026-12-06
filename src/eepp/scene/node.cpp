@@ -5,11 +5,16 @@
 #include <eepp/scene/actionmanager.hpp>
 #include <eepp/scene/eventconnectionstate.hpp>
 #include <eepp/scene/node.hpp>
+#include <eepp/scene/offthreaddrawinvalidations.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/scene/scenenode.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idleprivate.hpp>
+#include <eepp/window/input.hpp>
 
+#include <atomic>
 #include <cmath>
+#include <mutex>
 
 namespace EE { namespace Scene {
 
@@ -35,6 +40,8 @@ Node::Node() :
 	mEnabled( true ) {}
 
 Node::~Node() {
+	Private::OffThreadDrawInvalidations::forget( this );
+
 	if ( !SceneManager::instance()->isShuttingDown() && NULL != mSceneNode ) {
 		if ( mSceneNode != this && NULL != mSceneNode->getActionManager() )
 			mSceneNode->getActionManager()->removeAllActionsFromTarget( this );
@@ -1071,6 +1078,14 @@ void Node::onSceneChange() {
 	auto* previousScene = mSceneNode;
 	mSceneNode = findSceneNode();
 	eeASSERT( !mSceneNode->removeFromCloseQueue( this ) );
+	// The previous scene would keep calling scheduledUpdate() on the node, even after another
+	// scene destroys it.
+	if ( previousScene != mSceneNode && ( mNodeFlags & NODE_FLAG_SCHEDULED_UPDATE ) ) {
+		if ( previousScene )
+			previousScene->unsubscribeScheduledUpdate( this );
+		if ( mSceneNode )
+			mSceneNode->subscribeScheduledUpdate( this );
+	}
 	if ( ( mRotationOriginPoint.mCustomFromDp || mScaleOriginPoint.mCustomFromDp ) && !isUINode() &&
 		 previousScene && mSceneNode && previousScene != mSceneNode )
 		rescaleLogicalOrigins( mSceneNode->getPixelDensity() / previousScene->getPixelDensity() );
@@ -1258,6 +1273,10 @@ void Node::clearEventListener() {
 
 void Node::sendEvent( const Event* event ) {
 	if ( mEventConnectionState && 0 != mEventConnectionState->events.count( event->getType() ) ) {
+		// Listeners of a node in a live scene expect the main thread.
+		if ( NULL != mSceneNode && !Window::Engine::isMainThread() )
+			Window::Private::IdleDiagnostics::reportOffThreadEvent( typeid( *this ), mId,
+																	event->getType() );
 		auto listeners = mEventConnectionState->events[event->getType()];
 		for ( const auto& listener : listeners ) {
 			const_cast<Event*>( event )->mCallbackId = listener.id;
@@ -1358,9 +1377,16 @@ void Node::setReverseDraw( bool reverseDraw ) {
 }
 
 void Node::invalidateDraw() {
-	if ( NULL != mNodeDrawInvalidator ) {
-		mNodeDrawInvalidator->invalidate( this );
+	if ( !Window::Engine::isMainThread() ) {
+		// Any thread: the next scene update applies it on the main thread (the request wakes a
+		// sleeping loop). Repeated requests before then are one. No node state is read here: the
+		// main thread changes the node's invalidator as it moves between scenes. A node in no
+		// scene (UI built on a worker) is ignored when the request is applied.
+		Private::OffThreadDrawInvalidations::request( this );
+		return;
 	}
+	if ( NULL != mNodeDrawInvalidator )
+		mNodeDrawInvalidator->invalidate( this );
 }
 
 SceneNode* Node::findSceneNode() {

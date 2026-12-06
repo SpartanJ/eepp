@@ -145,6 +145,10 @@ class EE_API UITextInput : public UITextView, public TextDocument::Client {
 
 	TextDocument mDoc;
 	Float mWaitCursorTime;
+	/** Time without activity (typing, cursor moves, focus) after which the cursor stops blinking
+	 * and stays visible, as UICodeEditor does; lets an idle loop sleep. Zero blinks forever. */
+	Time mCursorBlinkStopDelay{ Seconds( 60 ) };
+	Clock mCursorActivity;
 	Vector2f mCurPos;
 	Text* mHintCache;
 	FontStyleConfig mHintStyleConfig;

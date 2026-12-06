@@ -559,6 +559,7 @@ void UICodeEditor::draw() {
 
 void UICodeEditor::scheduledUpdate( const Time& time ) {
 	UITouchDraggableWidget::scheduledUpdate( time );
+	runDeferredDocumentNotifications();
 
 	if ( mDisableCursorBlinkingAfterAMinuteOfInactivity &&
 		 mLastActivity.getElapsedTime() > Seconds( 60 ) ) {
@@ -818,7 +819,49 @@ void UICodeEditor::onDocumentLoaded() {
 	findRegionsDelayed();
 }
 
+/** Document notifications can arrive on a worker (TextDocument::loadAsyncFromFile() resets the
+ * document there): handle them on the main thread, one pending request per kind. */
+bool UICodeEditor::deferDocumentNotification( DeferredDocumentNotification notification ) {
+	if ( EE::Window::Engine::isMainThread() )
+		return false;
+	// Only atomics here: the node's scene and actions belong to the main thread. Nothing is
+	// queued in a scene either (it could be destroyed with the queue, or keep it after the
+	// editor is): the editor's own scheduled update, which moves with it and ends with it,
+	// delivers the notification. The latest one wins, and the handler reads the document's
+	// state when it runs.
+	const Uint64 pending = mDocGeneration.load( std::memory_order_acquire ) + 1;
+	if ( mDeferredDocumentNotifications[notification].exchange(
+			 pending, std::memory_order_acq_rel ) != pending )
+		EE::Window::Input::tryWakeUpEventLoop();
+	return true;
+}
+
+void UICodeEditor::runDeferredDocumentNotifications() {
+	for ( Uint32 notification = DeferredDocumentReset; notification <= DeferredSelectionChange;
+		  ++notification ) {
+		const Uint64 pending =
+			mDeferredDocumentNotifications[notification].exchange( 0, std::memory_order_acq_rel );
+		// Recorded for a document the editor no longer shows: dropped. Read for each one: a
+		// listener of the previous notification may have switched documents.
+		if ( pending != mDocGeneration.load( std::memory_order_acquire ) + 1 )
+			continue;
+		switch ( notification ) {
+			case DeferredDocumentReset:
+				onDocumentReset( mDoc.get() );
+				break;
+			case DeferredCursorChange:
+				onDocumentCursorChange( mDoc->getSelection().start() );
+				break;
+			case DeferredSelectionChange:
+				onDocumentSelectionChange( mDoc->getSelection() );
+				break;
+		}
+	}
+}
+
 void UICodeEditor::onDocumentReset( TextDocument* ) {
+	if ( deferDocumentNotification( DeferredDocumentReset ) )
+		return;
 	DocEvent event( this, mDoc.get(), Event::OnDocumentReset );
 	sendEvent( &event );
 	notifyAccessibilityWholeTextChanged();
@@ -1180,6 +1223,7 @@ void UICodeEditor::setDocument( std::shared_ptr<TextDocument> doc ) {
 		if ( clientsOfTypeCount == 1 || useCount == 1 )
 			onDocumentClosed( mDoc.get() );
 		mDoc = doc;
+		mDocGeneration.fetch_add( 1, std::memory_order_acq_rel );
 		if ( mAutoRegisterBaseCommands )
 			registerCommands();
 		mDoc->registerClient( this );
@@ -2504,6 +2548,8 @@ void UICodeEditor::onDocumentTextChanged( const DocumentContentChange& change ) 
 }
 
 void UICodeEditor::onDocumentCursorChange( const Doc::TextPosition& ) {
+	if ( deferDocumentNotification( DeferredCursorChange ) )
+		return;
 	resetCursor();
 	checkMatchingBrackets();
 	invalidateEditor();
@@ -2518,6 +2564,8 @@ void UICodeEditor::onDocumentInterestingCursorChange( const TextPosition& ) {
 }
 
 void UICodeEditor::onDocumentSelectionChange( const Doc::TextRange& ) {
+	if ( deferDocumentNotification( DeferredSelectionChange ) )
+		return;
 	// Publish from the view handling input, including its context menu. Read all cursors
 	// after debouncing so a selection notification never has to scan the cursor list.
 	const auto& selections = mDoc->getSelections();

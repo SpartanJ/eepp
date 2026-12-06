@@ -5,6 +5,7 @@
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/inifile.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 #include <eepp/ui/tools/keybindingsconfig.hpp>
 #include <eepp/ui/tools/uidocfindreplace.hpp>
@@ -14,6 +15,7 @@
 #include <eepp/ui/uitextedit.hpp>
 #include <eepp/ui/uitextinput.hpp>
 #include <eepp/window/clipboard.hpp>
+#include <eepp/window/engine.hpp>
 
 #include "../../tools/ecode/keybindingshelper.cpp"
 
@@ -23,6 +25,176 @@ using namespace EE::UI::Tools;
 using namespace EE::UI::Doc;
 using namespace EE::Scene;
 using namespace EE::System;
+
+UTEST( UICodeEditor, AsyncLoadDispatchesDocumentEventsOnTheMainThread ) {
+	UIApplication app( WindowSettings{ 320, 240, "Async load events", WindowStyle::Hidden } );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* editor = UICodeEditor::New();
+	editor->setParent( app.getUI()->getRoot() );
+	std::atomic<int> events{ 0 };
+	std::atomic<int> workerEvents{ 0 };
+	auto record = [&]( const Event* ) {
+		++events;
+		if ( !EE::Window::Engine::isMainThread() )
+			++workerEvents;
+	};
+	editor->on( Event::OnCursorPosChange, record );
+	editor->on( Event::OnSelectionChanged, record );
+	editor->on( Event::OnDocumentReset, record );
+
+	const std::string slash = FileSystem::getOSSlash();
+	const std::string path = Sys::getProcessPath() + "assets" + slash + "textformat" + slash +
+							 "english.utf8.crlf.nobom.txt";
+	auto pool = ThreadPool::createShared( 1 );
+	std::atomic<bool> loaded{ false };
+	ASSERT_TRUE( editor->loadAsyncFromFile(
+		path, pool, [&]( std::shared_ptr<TextDocument>, bool success ) { loaded = success; } ) );
+	// The document resets on the worker; the editor must handle that on the main thread.
+	pool.reset();
+	EXPECT_EQ( workerEvents.load(), 0 );
+	Clock clock;
+	while ( ( !loaded || events.load() == 0 ) && clock.getElapsedTime() < Seconds( 5 ) )
+		app.runFrame();
+	EXPECT_TRUE( loaded.load() );
+	EXPECT_GT( events.load(), 0 );
+	EXPECT_EQ( workerEvents.load(), 0 );
+}
+
+UTEST( UICodeEditor, WorkerNotificationIsDroppedAfterTheEditorSwitchesDocuments ) {
+	UIApplication app(
+		WindowSettings{ 320, 240, "Deferred document events", WindowStyle::Hidden } );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* editor = UICodeEditor::New();
+	editor->setParent( app.getUI()->getRoot() );
+	auto first = std::make_shared<TextDocument>();
+	auto second = std::make_shared<TextDocument>();
+	editor->setDocument( first );
+	app.runFrame();
+	std::vector<const TextDocument*> resets;
+	editor->on( Event::OnDocumentReset, [&]( const Event* event ) {
+		resets.push_back( static_cast<const DocEvent*>( event )->getDoc() );
+	} );
+
+	// The first document resets on a worker; the editor moves to the second before the frame.
+	std::thread worker( [&] { first->reset(); } );
+	worker.join();
+	editor->setDocument( second );
+	for ( int i = 0; i < 3; ++i )
+		app.runFrame();
+	EXPECT_TRUE( resets.empty() );
+
+	// Without a switch, the forwarded notification arrives for the document that reset.
+	std::thread again( [&] { second->reset(); } );
+	again.join();
+	for ( int i = 0; i < 3; ++i )
+		app.runFrame();
+	ASSERT_EQ( resets.size(), 1u );
+	EXPECT_TRUE( resets[0] == second.get() );
+
+	// A notification for the old document still pending does not hide one for the new document:
+	// reset the old one on a worker, switch, reset the new one on a worker, one frame.
+	resets.clear();
+	editor->setDocument( first );
+	app.runFrame();
+	std::thread oldReset( [&] { first->reset(); } );
+	oldReset.join();
+	editor->setDocument( second );
+	std::thread newReset( [&] { second->reset(); } );
+	newReset.join();
+	app.runFrame();
+	ASSERT_EQ( resets.size(), 1u );
+	EXPECT_TRUE( resets[0] == second.get() );
+
+	// A reset listener that switches documents: the rest of the old document's notifications
+	// (a reset also reports a cursor and a selection change) are not delivered for the new one.
+	editor->setDocument( first );
+	app.runFrame();
+	resets.clear();
+	int selectionChanges = 0;
+	bool switchOnReset = true;
+	editor->on( Event::OnDocumentReset, [&]( const Event* ) {
+		if ( switchOnReset ) {
+			switchOnReset = false;
+			editor->setDocument( second );
+		}
+	} );
+	editor->on( Event::OnSelectionChanged, [&]( const Event* ) { ++selectionChanges; } );
+	std::thread switching( [&] { first->reset(); } );
+	switching.join();
+	app.runFrame();
+	ASSERT_EQ( resets.size(), 1u );
+	EXPECT_TRUE( resets[0] == first.get() );
+	EXPECT_TRUE( editor->getDocumentRef() == second );
+	EXPECT_EQ( 0, selectionChanges );
+}
+
+UTEST( UICodeEditor, WorkerNotificationSurvivesTheEditorLeavingADestroyedScene ) {
+	UIApplication app(
+		WindowSettings{ 320, 240, "Deferred document events scenes", WindowStyle::Hidden } );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* embedded = UISceneNode::New();
+	embedded->setParent( app.getUI()->getRoot() );
+	auto document = std::make_shared<TextDocument>();
+	auto* editor = UICodeEditor::New();
+	editor->setParent( embedded->getRoot() );
+	editor->setDocument( document );
+	app.runFrame();
+	int resets = 0;
+	editor->on( Event::OnDocumentReset, [&]( const Event* ) { ++resets; } );
+
+	// Recorded while the editor is in the embedded scene; that scene is destroyed after the
+	// editor leaves it, before anything was delivered.
+	std::thread worker( [&] { document->reset(); } );
+	worker.join();
+	editor->setParent( app.getUI()->getRoot() );
+	eeDelete( embedded );
+	for ( int i = 0; i < 3; ++i )
+		app.runFrame();
+	EXPECT_EQ( 1, resets );
+
+	// And later notifications still arrive.
+	std::thread again( [&] { document->reset(); } );
+	again.join();
+	for ( int i = 0; i < 3; ++i )
+		app.runFrame();
+	EXPECT_EQ( 2, resets );
+}
+
+UTEST( UICodeEditor, WorkerNotificationIsDroppedWhenTheEditorIsDestroyedInAnotherScene ) {
+	UIApplication app(
+		WindowSettings{ 320, 240, "Deferred document events lifetime", WindowStyle::Hidden } );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* secondary = app.createWindow(
+		WindowSettings{ 320, 240, "Deferred document events target", WindowStyle::Hidden } );
+	ASSERT_TRUE( secondary != nullptr );
+	auto document = std::make_shared<TextDocument>();
+	auto* editor = UICodeEditor::New();
+	editor->setParent( app.getUI()->getRoot() );
+	editor->setDocument( document );
+	app.runFrame();
+
+	// Queued in the first scene; the editor then moves to the second, whose destruction of it
+	// cannot remove actions from the first. Run under a memory checker, a callback that reaches
+	// the destroyed editor shows as an invalid read.
+	std::thread worker( [&] {
+		document->reset();
+		document->setSelection( TextPosition{ 0, 0 } );
+	} );
+	worker.join();
+	editor->setParent( secondary->getRoot() );
+	eeDelete( editor );
+	for ( int i = 0; i < 3; ++i )
+		app.runFrame();
+
+	// A new editor at the same address cannot receive them either.
+	auto* replacement = UICodeEditor::New();
+	replacement->setParent( app.getUI()->getRoot() );
+	int resets = 0;
+	replacement->on( Event::OnDocumentReset, [&]( const Event* ) { ++resets; } );
+	for ( int i = 0; i < 3; ++i )
+		app.runFrame();
+	EXPECT_EQ( 0, resets );
+}
 
 UTEST( UICodeEditor, EmulatedPrimarySelectionFlushesAndClearsWithItsOwner ) {
 	UIApplication app( WindowSettings{ 320, 240, "Emulated primary selection" } );

@@ -204,6 +204,10 @@ class EE_API UIConsole : public UIWidget,
 	bool mFading{ false };
 	Clock mBlinkTimer;
 	Time mBlinkTime{ Seconds( 0.f ) };
+	/** Time without activity (typing, cursor moves, focus) after which the cursor stops blinking
+	 * and stays visible, as UICodeEditor does; lets an idle loop sleep. Zero blinks forever. */
+	Time mCursorBlinkStopDelay{ Seconds( 60 ) };
+	Clock mCursorActivity;
 	bool mCursorVisible{ true };
 	bool mLigaturesOverride{ false };
 	int mLastLogPos{ 0 };

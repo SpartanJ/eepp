@@ -38,10 +38,16 @@ class EE_API Input {
 	 */
 	virtual void waitEvent( const Time& timeout = Time::Zero ) = 0;
 
-	/** Wakes the backend's shared event loop without retaining a window-owned Input object. */
+	/** Wakes the backend's shared event loop without retaining a window-owned Input object.
+	 * Safe from any thread. */
 	static void wakeUpEventLoop();
 
-	/** @return Whether the backend queued a wake event. Requires a live event backend. */
+	/** Wakes the backend's shared event loop from any thread. Wakes requested before the loop
+	 * processes input are coalesced into one: the next input frame (beginInputFrame()) sees all
+	 * work submitted before it. The next IdleWaiter::wait() also returns at once, even when an
+	 * input frame consumed the wake before it for work that frame did not see.
+	 * @return Whether a wake event is queued, by this call or an earlier coalesced one. Requires a
+	 * live event backend. */
 	static bool tryWakeUpEventLoop();
 
 	/** @return If the mouse and keyboard are grabbed. */
@@ -289,6 +295,9 @@ class EE_API Input {
 
 	bool isModState( const Uint32& state ) const;
 
+	/** @return The time since this input last processed an event (user input, window and
+	 * system events, injected events); the per-frame InputEvent::EventsSent notification does
+	 * not count. */
 	Time getElapsedSinceLastEvent() const;
 
 	Time getElapsedSinceLastKeyboardEvent() const;

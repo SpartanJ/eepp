@@ -755,6 +755,7 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	bool mIncognito{ false };
 	Clock mLastRender;
 	Clock mSecondsCounter;
+	IdleWaiter mIdleWaiter;
 	ProjectConfig mProjectDocConfig;
 	std::unordered_set<Doc::TextDocument*> mTmpDocs;
 	std::string mCurrentProject;

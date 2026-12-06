@@ -6,6 +6,8 @@
 #include <eepp/scene/action.hpp>
 #include <eepp/system/mutex.hpp>
 #include <eepp/system/time.hpp>
+#include <eepp/system/updateschedule.hpp>
+#include <optional>
 #include <vector>
 using namespace EE::System;
 
@@ -47,6 +49,10 @@ class EE_API ActionManager {
 									SmallVector<Action*, 4>& actions );
 
 	void update( const Time& time );
+
+	/** @return The managed actions' Action::getNextUpdateTime() answers: whether any needs every
+	 * frame, and the earliest timer. Main thread only. */
+	UpdateSchedule getNextUpdateTime();
 
 	std::size_t count() const;
 

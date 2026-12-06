@@ -738,25 +738,53 @@ std::vector<TerminalSession::Event> TerminalSession::drainEvents() {
 }
 
 std::vector<TerminalGraphicsUpdate> TerminalSession::drainGraphicsUpdates() {
-	return mGraphicsUpdates.drain();
+	auto updates = mGraphicsUpdates.drain();
+	// The drain is bounded, and queued updates announce nothing themselves (the SnapshotReady that
+	// needs them may be drained already): a drain that took some asks for one more, which takes
+	// the rest or finds none.
+	if ( !updates.empty() ) {
+		std::shared_ptr<const std::function<void()>> notifier;
+		{
+			std::lock_guard<std::mutex> lock( mEventMutex );
+			notifier = mEventNotifier;
+		}
+		if ( notifier )
+			( *notifier )();
+	}
+	return updates;
+}
+
+void TerminalSession::setEventNotifier( std::function<void()> notifier ) {
+	std::lock_guard<std::mutex> lock( mEventMutex );
+	mEventNotifier =
+		notifier ? std::make_shared<const std::function<void()>>( std::move( notifier ) ) : nullptr;
 }
 
 void TerminalSession::enqueueEvent( Event event, bool coalescable ) {
-	std::lock_guard<std::mutex> lock( mEventMutex );
-	if ( coalescable ) {
-		for ( auto it = mEvents.rbegin(); it != mEvents.rend(); ++it ) {
-			const bool replaceable =
-				it->type == EventType::Title || it->type == EventType::IconTitle ||
-				it->type == EventType::SnapshotReady || it->type == EventType::ProgramStatus;
-			if ( !replaceable )
-				break;
-			if ( it->type == event.type ) {
-				*it = std::move( event );
-				return;
+	std::shared_ptr<const std::function<void()>> notifier;
+	{
+		std::lock_guard<std::mutex> lock( mEventMutex );
+		if ( coalescable ) {
+			for ( auto it = mEvents.rbegin(); it != mEvents.rend(); ++it ) {
+				const bool replaceable =
+					it->type == EventType::Title || it->type == EventType::IconTitle ||
+					it->type == EventType::SnapshotReady || it->type == EventType::ProgramStatus;
+				if ( !replaceable )
+					break;
+				if ( it->type == event.type ) {
+					*it = std::move( event );
+					return;
+				}
 			}
 		}
+		// A non-empty queue was announced already and has not been drained since.
+		if ( mEvents.empty() )
+			notifier = mEventNotifier;
+		mEvents.emplace_back( std::move( event ) );
 	}
-	mEvents.emplace_back( std::move( event ) );
+	// Outside the lock: the notifier may take locks of its own.
+	if ( notifier )
+		( *notifier )();
 }
 
 std::shared_ptr<const ProgramResumeRecord> TerminalSession::programResume() const {

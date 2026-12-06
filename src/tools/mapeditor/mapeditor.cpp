@@ -6,6 +6,7 @@
 #include <eepp/ui/uitheme.hpp>
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idlewaiter.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/window.hpp>
 
@@ -62,15 +63,20 @@ void mainLoop() {
 
 	SceneManager::instance()->update();
 
+	// Waits for input, wake-ups and pending deadlines; sleeps while idle.
+	static IdleWaiter idleWaiter;
+
 	if ( uiSceneNode->invalidated() ) {
 		win->clear();
 
 		SceneManager::instance()->draw();
 
 		win->display();
+		if ( win->isVisible() )
+			idleWaiter.markActive();
 	} else {
 #if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
-		win->getInput()->waitEvent( Milliseconds( win->hasFocus() ? 16 : 100 ) );
+		idleWaiter.wait( win, false, SceneManager::instance()->getNextUpdateTime() );
 #endif
 	}
 }

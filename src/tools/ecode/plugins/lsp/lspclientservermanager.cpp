@@ -321,14 +321,27 @@ void LSPClientServerManager::updateDirty() {
 		return;
 
 	mUpdateClock.restart();
+	checkDirty();
+}
 
+void LSPClientServerManager::checkDirty() {
+	bool queuedClose = false;
 	{
 		Lock l( mClientsMutex );
 		for ( auto& server : mClients ) {
 			if ( server.second && !server.second->hasDocuments() &&
-				 mLSPsToClose.find( server.first ) == mLSPsToClose.end() )
+				 mLSPsToClose.find( server.first ) == mLSPsToClose.end() ) {
 				mLSPsToClose.insert( { server.first, std::make_unique<Clock>() } );
+				queuedClose = true;
+			}
 		}
+	}
+
+	// This check runs from editor updates, which an idle (sleeping) main loop does not run: wake
+	// it when the decay time has passed.
+	if ( queuedClose && mPlugin ) {
+		mPlugin->mLifetime.weakHandle().run( [this]( LSPClientPlugin* ) { checkDirty(); },
+											 mLSPDecayTime + Seconds( 1 ) );
 	}
 
 	if ( !mLSPsToClose.empty() ) {

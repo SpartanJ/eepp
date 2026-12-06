@@ -20,39 +20,54 @@ bool Time::isValid( const std::string& str ) {
 }
 
 Time Time::fromString( const std::string& str ) {
+	// Parts as toString() writes them ("250ms", "1.5s", "2m", "1h 2m 3s"); a bare number is
+	// seconds.
 	auto timePart = String::split( str, " " );
 	Time time = Time::Zero;
 	for ( auto& part : timePart ) {
 		String::trimInPlace( part );
 		if ( part.empty() )
 			continue;
-		bool isMilliseconds = String::endsWith( part, "ms" );
-		bool isSeconds = false;
-		bool isMinutes = false;
-		if ( isMilliseconds || ( isSeconds = String::endsWith( part, "s" ) ) ||
-			 ( isMinutes = String::endsWith( part, "m" ) ) ||
-			 ( isSeconds = String::isNumber( part, true ) ) ) {
-			size_t to = part.find_first_of( "sm" );
-			if ( to == std::string::npos )
-				to = part.size();
-			std::string number;
-			for ( size_t pos = 0; pos < to; pos++ ) {
-				if ( String::isNumber( part[pos], true ) ) {
-					number += part[pos];
-				} else {
-					return Time::Zero;
-				}
-			}
-			double val;
-			if ( String::fromString( val, number ) ) {
-				if ( isSeconds ) {
-					time += Seconds( val );
-				} else if ( isMinutes ) {
-					time += Minutes( val );
-				} else {
-					time += Milliseconds( val );
-				}
-			}
+		enum class Unit { Milliseconds, Seconds, Minutes, Hours } unit;
+		size_t suffix = 0;
+		if ( String::endsWith( part, "ms" ) ) {
+			unit = Unit::Milliseconds;
+			suffix = 2;
+		} else if ( String::endsWith( part, "s" ) ) {
+			unit = Unit::Seconds;
+			suffix = 1;
+		} else if ( String::endsWith( part, "m" ) ) {
+			unit = Unit::Minutes;
+			suffix = 1;
+		} else if ( String::endsWith( part, "h" ) ) {
+			unit = Unit::Hours;
+			suffix = 1;
+		} else if ( String::isNumber( part, true ) ) {
+			unit = Unit::Seconds;
+		} else {
+			continue;
+		}
+		const std::string number = part.substr( 0, part.size() - suffix );
+		for ( char c : number ) {
+			if ( !String::isNumber( c, true ) )
+				return Time::Zero;
+		}
+		double val;
+		if ( !String::fromString( val, number ) )
+			continue;
+		switch ( unit ) {
+			case Unit::Milliseconds:
+				time += Milliseconds( val );
+				break;
+			case Unit::Seconds:
+				time += Seconds( val );
+				break;
+			case Unit::Minutes:
+				time += Minutes( val );
+				break;
+			case Unit::Hours:
+				time += Minutes( val * 60 );
+				break;
 		}
 	}
 	return time;

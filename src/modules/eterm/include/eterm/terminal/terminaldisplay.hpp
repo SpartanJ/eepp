@@ -451,6 +451,16 @@ class EE_ETERM_API TerminalDisplay {
 	int mMode{ MODE_VISIBLE | MODE_FOCUSED };
 	TerminalCursorMode mCursorMode{ SteadyUnderline };
 	Clock mClock;
+	Clock mCursorActivity;
+	/** Time without input (keys, text, clicks, focus) after which the cursor stops blinking and
+	 * stays visible, as UICodeEditor does; lets an idle loop sleep. */
+	Time mCursorBlinkStopDelay{ Seconds( 60 ) };
+	/** The cursor stopped blinking (see mCursorBlinkStopDelay) and is drawn steadily. MODE_BLINK
+	 * also sets the phase of blinking text, which is then left in its visible phase. */
+	bool mCursorBlinkStopped{ false };
+
+	/** @return Whether a blinking cursor is in its visible phase. */
+	bool isBlinkingCursorVisible() const { return mCursorBlinkStopped || ( mMode & MODE_BLINK ); }
 	Clock mLastDoubleClick;
 	Uint32 mColumns{ 0 };
 	Uint32 mRows{ 0 };
@@ -530,7 +540,8 @@ class EE_ETERM_API TerminalDisplay {
 
 	void drainGraphicsUpdates();
 
-	void drainSessionEvents();
+	/** @return Whether a SnapshotReady notification was drained. */
+	bool drainSessionEvents();
 
 	void publishPrimarySelection();
 

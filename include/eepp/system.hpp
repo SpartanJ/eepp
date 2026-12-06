@@ -61,6 +61,7 @@
 #include <eepp/system/threadlocalptr.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/system/time.hpp>
+#include <eepp/system/updateschedule.hpp>
 #include <eepp/system/translator.hpp>
 #include <eepp/system/uuid.hpp>
 #include <eepp/system/zip.hpp>

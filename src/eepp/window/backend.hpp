@@ -15,6 +15,11 @@ class EE_API WindowBackendLibrary {
 	virtual bool canUseOffscreenFallback() { return false; }
 
 	virtual bool initOffscreenVideo() { return false; }
+
+	/** Queues an event that ends the event loop's current wait. Called from any thread, while
+	 * the backend is registered with Input (Engine unregisters it before destroying it).
+	 * @return Whether an event was queued. */
+	virtual bool wakeUpEventLoop() { return false; }
 };
 
 }}} // namespace EE::Window::Backend

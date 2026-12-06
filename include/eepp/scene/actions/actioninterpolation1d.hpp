@@ -21,6 +21,8 @@ class EE_API ActionInterpolation1d : public Action {
 
 	Time getTotalTime() override;
 
+	UpdateSchedule getNextUpdateTime() override;
+
 	Interpolation1d* getInterpolation();
 
   protected:

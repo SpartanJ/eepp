@@ -26,6 +26,7 @@
 #include <eepp/ui/uitextview.hpp>
 #include <eepp/ui/uiwebview.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idleprivate.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/window.hpp>
 #include <nlohmann/json.hpp>
@@ -214,6 +215,9 @@ struct UIInspectorServer::Impl {
 	Uint16 port{ 0 };
 	std::atomic<bool> running{ false };
 	std::atomic<unsigned> authenticatedClients{ 0 };
+	/** Held while a client is authenticated: a remote driver expects the loop to keep its frame
+	 * rate (batches waiting frames, watches). Socket thread only. */
+	Window::Private::IdleKeepAwake clientsKeepAwake;
 	std::thread thread;
 	std::mutex mutex;
 	std::deque<Incoming> incoming;
@@ -377,13 +381,17 @@ struct UIInspectorServer::Impl {
 									break;
 								}
 								client.authenticated = true;
-								authenticatedClients.fetch_add( 1 );
+								if ( authenticatedClients.fetch_add( 1 ) == 0 )
+									clientsKeepAwake = Window::Private::IdleKeepAwake::acquire();
 							}
-							std::lock_guard<std::mutex> lock( mutex );
-							if ( incoming.size() < 1024 )
-								incoming.push_back( { client.id, std::move( line ) } );
-							else
-								client.closing = true;
+							{
+								std::lock_guard<std::mutex> lock( mutex );
+								if ( incoming.size() < 1024 )
+									incoming.push_back( { client.id, std::move( line ) } );
+								else
+									client.closing = true;
+							}
+							Window::Input::tryWakeUpEventLoop();
 						}
 					} else if ( status != Socket::NotReady ) {
 						client.closing = true;
@@ -400,11 +408,14 @@ struct UIInspectorServer::Impl {
 					}
 				}
 				if ( client.closing && client.output.empty() ) {
-					if ( client.authenticated )
-						authenticatedClients.fetch_sub( 1 );
+					if ( client.authenticated && authenticatedClients.fetch_sub( 1 ) == 1 )
+						clientsKeepAwake.release();
 					selector.remove( *client.socket );
-					std::lock_guard<std::mutex> lock( mutex );
-					incoming.push_back( { client.id, {}, true } );
+					{
+						std::lock_guard<std::mutex> lock( mutex );
+						incoming.push_back( { client.id, {}, true } );
+					}
+					Window::Input::tryWakeUpEventLoop();
 					it = clients.erase( it );
 				} else {
 					++it;

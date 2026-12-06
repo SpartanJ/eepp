@@ -1,7 +1,9 @@
-#include <eepp/window/backend/SDL2/inputsdl2.hpp>
-#include <eepp/window/backend/SDL3/inputsdl3.hpp>
+#include <atomic>
+#include <eepp/window/backend.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idleprivate.hpp>
 #include <eepp/window/input.hpp>
+#include <mutex>
 
 namespace EE { namespace Window {
 
@@ -55,21 +57,78 @@ bool Input::consumeNativeDragRelease() {
 	return pending;
 }
 
+namespace {
+
+/** A wake event is queued and the loop has not begun an input frame since. */
+std::atomic<bool> sWakePending{ false };
+/** A wake was requested since the loop last waited. Unlike sWakePending, which the next input
+ * frame clears, only IdleWaiter::wait() clears it: input frames consume wake events, also those
+ * of wakes requested for work they did not see (an event injected into a window whose frame
+ * already ran, work queued in a hosted loop such as TrayLoop), and the wait must not sleep on
+ * that work. */
+std::atomic<bool> sWakeRequested{ false };
+/** The backend whose event loop wakes are sent to; guarded so that a wake requested from another
+ * thread cannot reach it while Engine destroys it. */
+std::mutex sEventLoopBackendMutex;
+Backend::WindowBackendLibrary* sEventLoopBackend{ nullptr };
+
+} // namespace
+
+namespace Private {
+
+bool isWakeUpPending() {
+	return sWakePending.load( std::memory_order_acquire );
+}
+
+void wakeEventConsumed() {
+	sWakePending.store( false, std::memory_order_release );
+}
+
+bool consumeWakeUpRequest() {
+	return sWakeRequested.exchange( false, std::memory_order_acq_rel );
+}
+
+void setEventLoopBackend( Backend::WindowBackendLibrary* backend ) {
+	std::lock_guard<std::mutex> lock( sEventLoopBackendMutex );
+	sEventLoopBackend = backend;
+}
+
+void clearWakeUpState() {
+	sWakePending.store( false, std::memory_order_release );
+	sWakeRequested.store( false, std::memory_order_release );
+}
+
+} // namespace Private
+
 void Input::wakeUpEventLoop() {
 	tryWakeUpEventLoop();
 }
 
 bool Input::tryWakeUpEventLoop() {
-#if defined( EE_BACKEND_SDL3 )
-	return Backend::SDL3::InputSDL::wakeUpEventLoop();
-#elif defined( EE_BACKEND_SDL2 )
-	return Backend::SDL2::InputSDL::wakeUpEventLoop();
-#else
-	return false;
-#endif
+	// Before the coalescing below: a wake the next input frame consumes still keeps the next
+	// wait from sleeping.
+	sWakeRequested.store( true, std::memory_order_release );
+	// Bursts of cross-thread work (thousands of posted results) need a single wake: the input
+	// frame that follows it processes everything submitted before.
+	if ( sWakePending.exchange( true, std::memory_order_acq_rel ) )
+		return true;
+	bool queued = false;
+	{
+		std::lock_guard<std::mutex> lock( sEventLoopBackendMutex );
+		if ( sEventLoopBackend )
+			queued = sEventLoopBackend->wakeUpEventLoop();
+	}
+	// Without a queued event nothing would clear the flag, and later wakes would be dropped.
+	if ( !queued )
+		sWakePending.store( false, std::memory_order_release );
+	return queued;
 }
 
 void Input::beginInputFrame() {
+	// Work submitted before this point is processed by this frame; later submissions wake again.
+	// Cleared here rather than when the wake event arrives, so a wake event dropped by a nested
+	// native event loop cannot leave the flag set and swallow every later wake.
+	sWakePending.store( false, std::memory_order_release );
 	cleanStates();
 	++mEventsSentId;
 	drainQueuedEvents();
@@ -116,7 +175,9 @@ void Input::processEvent( InputEvent* Event ) {
 	// Raw window callbacks and resize handling run before scene dispatch. Bind only density
 	// here; scene dispatch already binds graphics, avoiding extra GL switches per native event.
 	auto densityContext = Graphics::PixelDensity::bindCurrent( &mWindow->getPixelDensity() );
-	mLastEvent.restart();
+	// EventsSent is emitted by every input frame, not by the user or the system.
+	if ( Event->Type != InputEvent::EventsSent )
+		mLastEvent.restart();
 
 	switch ( Event->Type ) {
 		case InputEvent::Window: {

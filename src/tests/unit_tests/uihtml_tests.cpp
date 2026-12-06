@@ -1070,8 +1070,6 @@ UTEST( UIRichText, spanPadding ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
-
 	compareImages( utest_state, utest_result, win, "eepp-ui-span-padding", "html" );
 
 	Engine::destroySingleton();
@@ -1104,8 +1102,6 @@ UTEST( UIRichText, anchorPadding ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
-
 	compareImages( utest_state, utest_result, win, "eepp-ui-anchor-padding", "html" );
 
 	auto anchors = sceneNode->getRoot()->findAllByTag( "a" );
@@ -1144,8 +1140,6 @@ UTEST( UIRichText, anchorPaddingLineHeight ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
-
 	compareImages( utest_state, utest_result, win, "eepp-ui-anchor-padding-lineheight", "html" );
 
 	auto anchors = sceneNode->getRoot()->findAllByTag( "a" );
@@ -1288,8 +1282,6 @@ UTEST( UIHTMLTable, complexLayout3 ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
-
 	compareImages( utest_state, utest_result, win, "eepp-uihtmltable-complex-layout-3", "html" );
 
 	Engine::destroySingleton();
@@ -2698,8 +2690,6 @@ UTEST( UIBorder, renderingVariations ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
-
 	compareImages( utest_state, utest_result, win, "eepp-ui-border-rendering", "html", 12 );
 
 	Engine::destroySingleton();
@@ -2766,8 +2756,6 @@ UTEST( UIBorder, renderingVariations2 ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
-
 	compareImages( utest_state, utest_result, win, "eepp-ui-border-rendering-2", "html", 12 );
 
 	Engine::destroySingleton();
@@ -6178,7 +6166,8 @@ UTEST( UIBackground, inlineSpanColorRendersBehindBackgroundImage ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
+	// No display() before the readback below: it reads the back buffer, whose contents are
+	// undefined after a buffer swap.
 
 	auto anchors = sceneNode->getRoot()->querySelectorAll( "#rss a" );
 	ASSERT_EQ( anchors.size(), (size_t)1 );

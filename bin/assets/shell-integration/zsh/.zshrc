@@ -11,6 +11,18 @@ unset ETERM_INTEGRATION_DIR
 if [[ $HISTFILE == "$__eterm_startup_dir/zsh/.zsh_history" ]]; then
     HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history
 fi
+# The global compinit skipped in .zshenv, now with the user's ZDOTDIR. A value set by a login
+# profile replaced the marker and is the user's choice; so is a profile that turned GLOBAL_RCS off,
+# which skipped the global zshrc and its compinit.
+if [[ ${skip_global_compinit-} == __eterm_deferred ]]; then
+    unset skip_global_compinit
+    if [[ -o globalrcs ]]; then
+        autoload -U compinit
+        compinit
+    fi
+fi
+# The cache compinit writes by default, from startup files that ran it with the temporary ZDOTDIR.
+rm -f -- "$__eterm_startup_dir/zsh/.zcompdump" "$__eterm_startup_dir/zsh/.zcompdump.zwc" 2>/dev/null
 [[ ! -r ${ZDOTDIR-$HOME}/.zshrc ]] || source "${ZDOTDIR-$HOME}/.zshrc"
 if [[ ${ETERM_SHELL_INTEGRATION-1} != 0 ]]; then
     source "$__eterm_startup_dir/directory-reporting.sh"

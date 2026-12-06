@@ -1076,6 +1076,9 @@ class EE_API Node : public Transformable {
 	 *
 	 * Marks the node as needing to be redrawn. This triggers a redraw in the
 	 * next frame. The invalidation is propagated to the draw invalidator node.
+	 *
+	 * Callable from any thread: from another thread it is applied on the main thread at the
+	 * start of the next frame (waking a sleeping loop), one pending request per node.
 	 */
 	void invalidateDraw();
 
@@ -1681,7 +1684,8 @@ class EE_API Node : public Transformable {
 	 *
 	 * Schedules the runnable function to be executed during the scene node's update
 	 * cycle, on the main thread. Useful for thread-safe operations from background
-	 * threads.
+	 * threads. Called from another thread, it wakes a sleeping application loop (see
+	 * EE::Window::IdleWaiter); a delay is a deadline the loop wakes for.
 	 *
 	 * @param runnable The function to execute.
 	 * @param delay The time to wait before execution (default: 0).
@@ -2608,6 +2612,12 @@ class EE_API Node : public Transformable {
 	 *
 	 * Registers this node with the SceneNode to receive scheduledUpdate() calls
 	 * each frame. Sets NODE_FLAG_SCHEDULED_UPDATE flag.
+	 *
+	 * An idle application loop in sleep mode (see EE::Window::IdleWaiter) runs frames only
+	 * about once a second, so a scheduled update that polls something outside the UI (a
+	 * socket, a flag another thread sets) reacts late unless the producer wakes the loop
+	 * (runOnMainThread() or Input::tryWakeUpEventLoop()). The loop logs a warning naming
+	 * scheduled updates it catches doing that.
 	 */
 	void subscribeScheduledUpdate();
 

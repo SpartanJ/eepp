@@ -49,4 +49,10 @@ void Delay::restart() {
 
 Delay::Delay( const Time& time ) : mTime( time ) {}
 
+UpdateSchedule Delay::getNextUpdateTime() {
+	// Due when the clock reaches the delay: the manager completes it in that update.
+	const Time elapsed = mClock.getElapsedTime();
+	return UpdateSchedule::timer( elapsed >= mTime ? Time::Zero : mTime - elapsed );
+}
+
 }}} // namespace EE::Scene::Actions

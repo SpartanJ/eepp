@@ -43,4 +43,11 @@ void Runnable::setCallback( RunnableFunc&& callback ) {
 
 void Runnable::onStart() {}
 
+UpdateSchedule Runnable::getNextUpdateTime() {
+	// Called, about to be called or without a callback, it completes (or calls) once its delay
+	// has passed. A looping runnable restarts its clock after each call, so this is also its next
+	// period.
+	return Delay::getNextUpdateTime();
+}
+
 }}} // namespace EE::Scene::Actions

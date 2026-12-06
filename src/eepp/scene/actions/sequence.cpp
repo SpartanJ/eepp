@@ -131,4 +131,12 @@ Sequence::Sequence( const std::vector<Action*> sequence ) :
 
 Sequence::Sequence( ActionContainer sequence ) : mSequence( std::move( sequence ) ), mCurPos( 0 ) {}
 
+UpdateSchedule Sequence::getNextUpdateTime() {
+	Action* current = mSequence[mCurPos];
+	// A finished step is followed by the next one, or completes the sequence, in an update.
+	if ( current->isDone() )
+		return UpdateSchedule::timer( UpdateSchedule::dueNow() );
+	return current->getNextUpdateTime();
+}
+
 }}} // namespace EE::Scene::Actions

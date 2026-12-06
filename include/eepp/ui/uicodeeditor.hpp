@@ -1,6 +1,7 @@
 ﻿#ifndef EE_UI_UICODEEDIT_HPP
 #define EE_UI_UICODEEDIT_HPP
 
+#include <atomic>
 #include <eepp/core/small_vector.hpp>
 #include <eepp/graphics/text.hpp>
 #include <eepp/scene/mainthreadlifetime.hpp>
@@ -12,6 +13,7 @@
 #include <eepp/ui/mouseshortcut.hpp>
 #include <eepp/ui/uifontstyleconfig.hpp>
 #include <eepp/ui/uitouchdraggablewidget.hpp>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -914,6 +916,12 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 	Font* mFont;
 	UIFontStyleConfig mFontStyleConfig;
 	std::shared_ptr<Doc::TextDocument> mDoc;
+	/** Changes when the editor switches documents (main thread); read by document notifications
+	 * forwarded from other threads, which are dropped when it changed. */
+	std::atomic<Uint64> mDocGeneration{ 0 };
+	/** Per DeferredDocumentNotification, forwarded from another thread and not delivered yet:
+	 * the document generation it is for, plus one; 0 for none. */
+	std::atomic<Uint64> mDeferredDocumentNotifications[3]{};
 	MainThreadLifetime<UICodeEditor> mAsyncLifetime;
 	bool mDirtyEditor{ false };
 	bool mAutoRegisterBaseCommands{ true };
@@ -1195,6 +1203,20 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 	virtual void onDocumentReloaded( TextDocument* doc );
 
 	virtual void onDocumentLoaded();
+
+	enum DeferredDocumentNotification : Uint32 {
+		DeferredDocumentReset = 0,
+		DeferredCursorChange = 1,
+		DeferredSelectionChange = 2,
+	};
+
+	/** Off the main thread, records @p notification for the document shown now and wakes the
+	 * loop; the next scheduledUpdate() delivers it on the main thread, unless the editor
+	 * switched documents first. Returns true. On the main thread, false. */
+	bool deferDocumentNotification( DeferredDocumentNotification notification );
+
+	/** Delivers the notifications deferDocumentNotification() recorded. Main thread. */
+	void runDeferredDocumentNotifications();
 
 	virtual void onDocumentReset( TextDocument* );
 

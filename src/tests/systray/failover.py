@@ -11,6 +11,9 @@ import subprocess
 import sys
 import time
 
+# Importing sni_host must not leave a __pycache__ in the source tree, where tests that scan the
+# repository would find it.
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from gi.repository import Gio, GLib  # noqa: E402

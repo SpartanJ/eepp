@@ -243,6 +243,10 @@ class EE_API UISceneNode : public SceneNode {
 	 */
 	virtual void update( const Time& elapsed );
 
+	/** Includes pending style, layout and asynchronous resource work.
+	 * @see SceneNode::getNextUpdateTime() */
+	UpdateSchedule getNextUpdateTime() override;
+
 	/**
 	 * @brief Flushes dirty styles, style states, and layouts without running scene/node updates.
 	 *
@@ -1157,6 +1161,9 @@ class EE_API UISceneNode : public SceneNode {
 	Uint32 mMaxInvalidationDepth{ 3 };
 	Node* mCurParent{ nullptr };
 	UISceneNode* mHostUISceneNode{ nullptr };
+	/** An onLayoutReady() waiter was added since the last dispatch: the next update serves it,
+	 * even when the scene is already settled. */
+	bool mLayoutReadyWaiterAdded{ false };
 	Uint32 mCurOnSizeChangeListener{ 0 };
 	Uint32 mCurrentMarker{ 0 };
 	Sizef mViewportPixelsSize;

@@ -1947,6 +1947,29 @@ UTEST( eterm_session, kitty_graphics_update_and_metadata_cross_worker_boundary )
 	EXPECT_STDSTREQ( "\033_Gi=13;OK\033\\", ptyPtr->mWrites );
 }
 
+UTEST( eterm_session, graphics_drain_asks_for_another_until_empty ) {
+	// The drain is bounded and queued uploads announce nothing: a drain that took some asks the
+	// host for another, which finds the rest or none.
+	auto pty = std::make_unique<MockPty>();
+	pty->mBuffer = "\033_Ga=t,f=32,s=1,v=1,i=13;AQIDBA==\033\\";
+	pty->mLoopWrites = false;
+	auto session =
+		TerminalSession::create( std::move( pty ), std::make_unique<MockProcess>(), 100 );
+	ASSERT_TRUE( waitForSnapshot( session, []( const TerminalSnapshot& value ) {
+					 return value.graphics && value.graphics->requiredUpdateSequence > 0;
+				 } ) != nullptr );
+	// The worker may still announce that snapshot: stopped first, only the drain notifies.
+	session->shutdown();
+	session->drainEvents();
+	std::atomic<int> notified{ 0 };
+	session->setEventNotifier( [&] { ++notified; } );
+	EXPECT_EQ( static_cast<size_t>( 1 ), session->drainGraphicsUpdates().size() );
+	EXPECT_EQ( 1, notified.load() );
+	EXPECT_TRUE( session->drainGraphicsUpdates().empty() );
+	EXPECT_EQ( 1, notified.load() );
+	session->setEventNotifier( {} );
+}
+
 UTEST( eterm, kitty_keyboard_state_stack_and_modes ) {
 	KittyKeyboardState state;
 	state.push( 1 );
@@ -6997,4 +7020,49 @@ UTEST( eterm_program_status, alert_transitions_ignore_refreshes_and_distinguish_
 	next = tracker.takeSnapshot();
 	EXPECT_FALSE(
 		ProgramStatusAlerts::isTransition( &previous->presentation, next->presentation, false ) );
+}
+
+UTEST( eterm_session, event_notifier_announces_each_undrained_queue_once ) {
+	auto pty = std::make_unique<MockPty>();
+	pty->mBuffer = "a";
+	auto session =
+		TerminalSession::create( std::move( pty ), std::make_unique<MockProcess>(), 100 );
+	auto first = waitForSnapshot( session, []( const TerminalSnapshot& ) { return true; } );
+	ASSERT_TRUE( first != nullptr );
+	std::atomic<int> notified{ 0 };
+	session->drainEvents();
+	session->setEventNotifier( [&] { ++notified; } );
+	const auto waitNotified = [&]( int count ) {
+		const auto deadline = MonotonicClock::now() + Seconds( 1 );
+		while ( notified.load() < count && MonotonicClock::now() < deadline )
+			Sys::sleep( Milliseconds( 1 ) );
+		return notified.load();
+	};
+	const auto waitNewer = [&]( Uint64 generation ) {
+		return waitForSnapshot( session, [generation]( const TerminalSnapshot& snapshot ) {
+			return snapshot.generation > generation;
+		} );
+	};
+
+	// New output after a drain is announced.
+	session->write( "b" );
+	EXPECT_EQ( 1, waitNotified( 1 ) );
+	auto second = waitNewer( first->generation );
+	ASSERT_TRUE( second != nullptr );
+
+	// More output while the announced events wait to be drained is not announced again.
+	session->write( "c" );
+	ASSERT_TRUE( waitNewer( second->generation ) != nullptr );
+	Sys::sleep( Milliseconds( 20 ) );
+	EXPECT_EQ( 1, notified.load() );
+
+	// Draining makes the next event announce again.
+	auto third = session->snapshot();
+	session->drainEvents();
+	session->write( "d" );
+	EXPECT_EQ( 2, waitNotified( 2 ) );
+	ASSERT_TRUE( waitNewer( third->generation ) != nullptr );
+
+	session->setEventNotifier( {} );
+	session->shutdown();
 }

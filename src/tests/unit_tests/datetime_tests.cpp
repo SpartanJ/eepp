@@ -9,6 +9,7 @@
 #include "utest.hpp"
 #include <eepp/core/string.hpp>
 #include <eepp/system/datetime.hpp>
+#include <eepp/system/time.hpp>
 
 using namespace EE;
 using namespace EE::System;
@@ -471,3 +472,19 @@ UTEST( DateTime, SystemLocaleMatchesWindowsRegionalSettings ) {
 	EXPECT_TRUE( locale.weekdayNames[0] == String::fromWide( day ).toUtf8() );
 }
 #endif
+
+UTEST( Time, stringRoundTrip ) {
+	using namespace EE::System;
+	// Every form toString() writes reads back, hours included.
+	for ( const Time& time :
+		  { Milliseconds( 250 ), Seconds( 1.5 ), Seconds( 59 ), Minutes( 2 ), Seconds( 90 ),
+			Minutes( 60 ), Minutes( 61 ) + Seconds( 1 ), Minutes( 150 ) } ) {
+		EXPECT_EQ( time.asMicroseconds(), Time::fromString( time.toString() ).asMicroseconds() );
+	}
+	EXPECT_EQ( Minutes( 120 ).asMicroseconds(), Time::fromString( "2h" ).asMicroseconds() );
+	EXPECT_EQ( ( Minutes( 61 ) + Seconds( 1 ) ).asMicroseconds(),
+			   Time::fromString( "1h 1m 1s" ).asMicroseconds() );
+	// A bare number is seconds; a malformed part makes the whole value zero.
+	EXPECT_EQ( Seconds( 3 ).asMicroseconds(), Time::fromString( "3" ).asMicroseconds() );
+	EXPECT_EQ( Time::Zero.asMicroseconds(), Time::fromString( "1x5s" ).asMicroseconds() );
+}

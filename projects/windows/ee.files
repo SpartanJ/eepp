@@ -274,6 +274,7 @@
 ../../include/eepp/system/threadpool.hpp
 ../../include/eepp/system/time.hpp
 ../../include/eepp/system/translator.hpp
+../../include/eepp/system/updateschedule.hpp
 ../../include/eepp/system/virtualfilesystem.hpp
 ../../include/eepp/system/zip.hpp
 ../../include/eepp/thirdparty/chipmunk/chipmunk_ffi.h
@@ -459,6 +460,7 @@
 ../../include/eepp/window/displaymanager.hpp
 ../../include/eepp/window/engine.hpp
 ../../include/eepp/window.hpp
+../../include/eepp/window/idlewaiter.hpp
 ../../include/eepp/window/inputevent.hpp
 ../../include/eepp/window/inputfinger.hpp
 ../../include/eepp/window/inputhelper.hpp
@@ -744,6 +746,10 @@
 ../../src/eepp/scene/mouseevent.cpp
 ../../src/eepp/scene/node.cpp
 ../../src/eepp/scene/nodemessage.cpp
+../../src/eepp/scene/offthreaddrawinvalidations.cpp
+../../src/eepp/scene/offthreaddrawinvalidations.hpp
+../../src/eepp/scene/realtimeupdate.cpp
+../../src/eepp/scene/realtimeupdate.hpp
 ../../src/eepp/scene/scenemanager.cpp
 ../../src/eepp/scene/scenenode.cpp
 ../../src/eepp/system/base64.cpp
@@ -1015,6 +1021,8 @@
 ../../src/eepp/window/cursormanager.cpp
 ../../src/eepp/window/displaymanager.cpp
 ../../src/eepp/window/engine.cpp
+../../src/eepp/window/idleprivate.hpp
+../../src/eepp/window/idlewaiter.cpp
 ../../src/eepp/window/input.cpp
 ../../src/eepp/window/inputfinger.cpp
 ../../src/eepp/window/inputhelper.cpp

@@ -214,6 +214,10 @@ void Action::sendEvent( const ActionType& actionType ) {
 		callback( this, actionType );
 }
 
+UpdateSchedule Action::getNextUpdateTime() {
+	return UpdateSchedule::frames();
+}
+
 void Action::onStart() {}
 
 void Action::onStop() {}

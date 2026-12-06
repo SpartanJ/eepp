@@ -6,8 +6,10 @@
 #include <eepp/scene/node.hpp>
 #include <eepp/system/private/scopedrestoretarget.hpp>
 #include <eepp/system/translator.hpp>
+#include <eepp/system/updateschedule.hpp>
 #include <eepp/window/cursor.hpp>
 #include <eepp/window/engine.hpp>
+#include <optional>
 #include <unordered_set>
 
 using namespace EE::Graphics;
@@ -359,6 +361,13 @@ class EE_API SceneNode : public Node {
 	 * @return Pointer to the ActionManager.
 	 */
 	ActionManager* getActionManager() const;
+
+	/** When the scene needs its next update() to keep its timing: its actions' deadlines
+	 * (Action::getNextUpdateTime()) and work it has queued for the next update.
+	 * Scheduled updates (subscribeScheduledUpdate()) poll and are not included.
+	 * @return Whether it needs frames (running animations, or work due now) and its earliest
+	 * timer; empty when nothing is pending. Main thread only. */
+	virtual UpdateSchedule getNextUpdateTime();
 
 	/**
 	 * @brief Subscribes a node for scheduled updates.

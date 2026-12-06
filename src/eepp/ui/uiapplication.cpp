@@ -68,7 +68,7 @@ static std::atomic<bool> sSystemFontsEnabledByDefault{ true };
 
 UIApplication::UIApplication( const WindowSettings& windowSettings, const Settings& appSettings,
 							  const ContextSettings& contextSettings ) :
-	mSettings( appSettings ) {
+	mSettings( appSettings ), mIdleWaiter( appSettings.idle ) {
 	const char* verbose = std::getenv( "EEPP_VERBOSE_INITIALIZATION" );
 	const bool verboseInitialization = verbose && std::strcmp( verbose, "1" ) == 0;
 	const auto started =
@@ -388,12 +388,16 @@ void UIApplication::start() {
 }
 
 bool UIApplication::runFrame() {
+	return runFrame( FrameWait::Frame );
+}
+
+bool UIApplication::runFrame( FrameWait wait ) {
 	if ( !mDidRun )
 		return false;
 	start();
 	if ( !mRunning )
 		return false;
-	tick();
+	tick( wait );
 	return mRunning;
 }
 
@@ -407,6 +411,7 @@ int UIApplication::run() {
 		[]( void* application ) { static_cast<UIApplication*>( application )->tick(); }, this,
 		mWindow->getFrameRateLimit(), 1 );
 #else
+	// eepp owns this loop: it waits by the idle settings.
 	while ( mRunning )
 		tick();
 #endif
@@ -468,7 +473,7 @@ void UIApplication::processPendingWindowDestruction() {
 		mRunning = false;
 }
 
-void UIApplication::tick() {
+void UIApplication::tick( FrameWait wait ) {
 	Engine::instance()->updateInput();
 	processClosedWindows();
 	SceneManager::instance()->update();
@@ -486,29 +491,33 @@ void UIApplication::tick() {
 		SceneManager::instance()->draw( entry.window );
 		entry.window->display( false, false );
 		presented = true;
+		// A frame nobody can see is not activity (a spinner in a hidden window).
+		if ( entry.window->isVisible() && !entry.window->isMinimized() )
+			mIdleWaiter.markActive();
 	}
 
+	// A window closed during the update or the draw (a timer, a callback, a draw() override): the
+	// quit policy applies before the loop waits, or it would sleep until the next unrelated wake.
+	processClosedWindows();
 	processPendingWindowDestruction();
 #if EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
 	if ( !mRunning )
 		emscripten_cancel_main_loop();
 #endif
 #if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
-	if ( mRunning && !mWindows.empty() ) {
-		auto* window = mWindows.front().window;
-		Engine::instance()->setCurrentWindow( window );
-		Int64 waitMilliseconds = window->hasFocus() ? 16 : 100;
-		if ( presented && window->getFrameRateLimit() > 0 ) {
-			waitMilliseconds = eemax<Int64>( 0, 1000 / window->getFrameRateLimit() -
-													mFrameClock.getElapsedTime().asMilliseconds() );
-		}
-		if ( waitMilliseconds > 0 )
-			window->getInput()->waitEvent( Milliseconds( waitMilliseconds ) );
-		mFrameClock.restart();
-	} else if ( mRunning ) {
-		Sys::sleep( Milliseconds( 16 ) );
-		mFrameClock.restart();
+	if ( mRunning ) {
+		// Without application windows, the final window is kept as the engine's current window
+		// and its event queue still pumps wake-ups.
+		auto* window =
+			!mWindows.empty() ? mWindows.front().window : Engine::instance()->getCurrentWindow();
+		if ( !mWindows.empty() )
+			Engine::instance()->setCurrentWindow( window );
+		mIdleWaiter.wait( window, presented, SceneManager::instance()->getNextUpdateTime(),
+						  wait == FrameWait::Frame );
 	}
+#else
+	// The browser schedules frames.
+	(void)wait;
 #endif
 }
 
@@ -525,6 +534,10 @@ UIApplication::Settings::Settings( std::optional<std::string> basePath,
 	emojiFont( emojiFont ),
 	fallbackFont( fallbackFont ),
 	threadPool( std::move( threadPool ) ) {}
+
+IdleWaiter& UIApplication::getIdleWaiter() {
+	return mIdleWaiter;
+}
 
 void UIApplication::setShowMemoryManagerResult( bool show ) {
 	mShowMemoryManagerResult = show;

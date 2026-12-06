@@ -47,4 +47,14 @@ Interpolation2d* ActionInterpolation2d::getInterpolation() {
 	return &mInterpolation;
 }
 
+UpdateSchedule ActionInterpolation2d::getNextUpdateTime() {
+	// Finished: the next update completes it.
+	if ( isDone() )
+		return UpdateSchedule::timer( UpdateSchedule::dueNow() );
+	// Stopped (paused) interpolations wait for start().
+	if ( !mInterpolation.isEnabled() )
+		return {};
+	return UpdateSchedule::frames();
+}
+
 }}} // namespace EE::Scene::Actions

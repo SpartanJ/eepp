@@ -343,6 +343,9 @@ class EE_API UIChart : public UIWidget {
 		Uint64 seriesRevision{ 0 };
 		std::vector<ReducedPoint> reduced;
 		std::vector<Vector2f> strokePoints;
+		/** Wakes a sleeping application loop when another thread writes the source. */
+		XYDataSource::Connection sourceWake;
+		const XYDataSource* wakeSource{ nullptr };
 	};
 
 	struct Layout {

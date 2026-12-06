@@ -5,6 +5,8 @@
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/window/engine.hpp>
 
+#include <eepp/scene/realtimeupdate.hpp>
+
 namespace EE { namespace Scene {
 
 SINGLETON_DECLARE_IMPLEMENTATION( SceneManager )
@@ -83,7 +85,18 @@ void SceneManager::update( const Time& elapsed ) {
 }
 
 void SceneManager::update() {
-	update( mClock.getElapsedTimeAndReset() );
+	const Time elapsed = mClock.getElapsedTimeAndReset();
+	// The real-time loop: actions added during this interval count from when they were added.
+	const Int64 now = Private::RealTimeUpdate::now();
+	Private::RealTimeUpdate realTime( now - elapsed.asMicroseconds(), now );
+	update( elapsed );
+}
+
+UpdateSchedule SceneManager::getNextUpdateTime() const {
+	UpdateSchedule schedule;
+	for ( auto* sceneNode : mSceneNodes )
+		schedule.add( sceneNode->getNextUpdateTime() );
+	return schedule;
 }
 
 SceneNode* SceneManager::getCurrentSceneNode() const {

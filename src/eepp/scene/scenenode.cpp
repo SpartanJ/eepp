@@ -3,10 +3,13 @@
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/scene/actionmanager.hpp>
+#include <eepp/scene/offthreaddrawinvalidations.hpp>
+#include <eepp/scene/realtimeupdate.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/scene/scenenode.hpp>
 #include <eepp/window/cursormanager.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idleprivate.hpp>
 #include <eepp/window/window.hpp>
 
 namespace EE { namespace Scene {
@@ -191,7 +194,15 @@ void SceneNode::update( const Time& time ) {
 void SceneNode::updateScene( const Time& time ) {
 	mElapsed = time;
 
-	mActionManager->update( time );
+	// Draw invalidations requested from other threads since the last update (any scene's nodes).
+	Private::OffThreadDrawInvalidations::apply();
+
+	{
+		// A real-time update's interval applies to these actions, not to other managers stepped
+		// from them.
+		Private::RealTimeUpdate::DrivenActions driven( mActionManager );
+		mActionManager->update( time );
+	}
 
 	if ( NULL == mParentNode && NULL != mEventDispatcher )
 		mEventDispatcher->update( time );
@@ -209,8 +220,23 @@ void SceneNode::updateScene( const Time& time ) {
 	// following nodes. As a rule user should always delete elements with a `close()` call.
 	// But it's still allowed to just delete any running node.
 	if ( !mScheduledUpdate.empty() ) {
-		for ( auto& node : mScheduledUpdate )
+		// After a sleep that only its cap ended, nothing should change in a visible scene: a
+		// scheduled update that invalidates it polled state that changed without waking the loop.
+		const bool findPolling =
+			mWindow && mWindow->isVisible() &&
+			Window::Private::IdleDiagnostics::isCapExpiredFrame( mWindow->getInput() );
+		for ( auto& node : mScheduledUpdate ) {
+			if ( !findPolling || invalidated() ) {
+				node->scheduledUpdate( time );
+				continue;
+			}
+			// Read before the update: scheduledUpdate() can destroy its node.
+			const std::type_info& type = typeid( *node );
+			const std::string id = node->getId();
 			node->scheduledUpdate( time );
+			if ( invalidated() )
+				Window::Private::IdleDiagnostics::reportPolledChange( type, id );
+		}
 	}
 
 	if ( mUpdateAllChildren )
@@ -519,6 +545,13 @@ void SceneNode::preDraw() {}
 void SceneNode::postDraw() {}
 
 void SceneNode::onDrawDebugDataChange() {}
+
+UpdateSchedule SceneNode::getNextUpdateTime() {
+	UpdateSchedule schedule = mActionManager->getNextUpdateTime();
+	if ( !mCloseList.empty() || Private::OffThreadDrawInvalidations::isAnyPending() )
+		schedule.everyFrame = true;
+	return schedule;
+}
 
 void SceneNode::subscribeScheduledUpdate( Node* node ) {
 	mScheduledUpdate.insert( node );

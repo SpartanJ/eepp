@@ -17,6 +17,7 @@
 #include <condition_variable>
 #include <deque>
 #include <eepp/system/time.hpp>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -231,6 +232,15 @@ class EE_ETERM_API TerminalSession final : public std::enable_shared_from_this<T
 
 	std::vector<Event> drainEvents();
 	std::vector<TerminalGraphicsUpdate> drainGraphicsUpdates();
+
+	/** Called when there is work for the UI loop, so an event-driven loop can wake instead of
+	 * polling: on the worker thread when events become available to drainEvents() after it found
+	 * none (snapshots and graphics updates come with a SnapshotReady event), and on the thread
+	 * calling drainGraphicsUpdates() when that drain took any update (the drain is bounded; the
+	 * next one takes the rest or finds none). The two can run at the same time: the notifier
+	 * must be thread-safe and nonblocking. Replaces the previous notifier; an empty one removes
+	 * it. */
+	void setEventNotifier( std::function<void()> notifier );
 	void requestGraphicsResync();
 	void setSearchQuery( TerminalSearchQuery query );
 	void navigateSearch( int direction );
@@ -371,6 +381,8 @@ class EE_ETERM_API TerminalSession final : public std::enable_shared_from_this<T
 	std::deque<Command> mCommands;
 	std::mutex mEventMutex;
 	std::deque<Event> mEvents;
+	/** Guarded by mEventMutex. */
+	std::shared_ptr<const std::function<void()>> mEventNotifier;
 	TerminalGraphicsUpdateQueue mGraphicsUpdates;
 	mutable std::mutex mPublishedSnapshotMutex;
 	std::shared_ptr<const TerminalSnapshot> mPublishedSnapshot;

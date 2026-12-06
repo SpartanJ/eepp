@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <eepp/window/backend/SDL3/clipboardsdl3.hpp>
+#include <eepp/window/backend/SDL3/inputsdl3.hpp>
 #include <eepp/window/backend/backendhelper.hpp>
 #include <eepp/window/draganddrop/waylanddraganddrop.hpp>
 #include <eepp/window/runtime.hpp>
@@ -86,6 +87,11 @@ WindowBackendSDL3::WindowBackendSDL3() : WindowBackendLibrary() {
 	//     SDL_SetHint( SDL_HINT_IME_SUPPORT_EXTENDED_TEXT, "1" );
 	if ( !SDL_GetHint( SDL_HINT_FORCE_RAISEWINDOW ) )
 		SDL_SetHint( SDL_HINT_FORCE_RAISEWINDOW, "1" );
+}
+
+bool WindowBackendSDL3::wakeUpEventLoop() {
+	// InputSDL owns the wake event: it queues it and recognizes it when the loop receives it.
+	return InputSDL::wakeUpEventLoop();
 }
 
 WindowBackendSDL3::~WindowBackendSDL3() {

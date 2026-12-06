@@ -11,6 +11,7 @@
 
 #include <eepp/ui/accessibility/accessibilitymanager.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/window/input.hpp>
 #include <eepp/window/window.hpp>
 
 #include <atomic>

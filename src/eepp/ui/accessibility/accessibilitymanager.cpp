@@ -9,6 +9,7 @@
 #include <eepp/ui/doc/textdocument.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <eepp/window/input.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -687,7 +688,7 @@ void AccessibilityManager::announce( const String& message, AccessibilityLive pr
 	if ( message.empty() || priority == AccessibilityLive::Off || !mScene ||
 		 !mScene->hasActiveAccessibilityClients() )
 		return;
-	mPendingAnnouncements.push_back( { message, priority, {} } );
+	queueAnnouncement( { message, priority, {} } );
 }
 
 void AccessibilityManager::onLiveRegionChanged( UIWidget* widget, AccessibilityLive priority ) {
@@ -707,8 +708,16 @@ void AccessibilityManager::onLiveRegionChanged( UIWidget* widget, AccessibilityL
 			pending->priority = priority;
 		}
 	} else if ( !message.empty() ) {
-		mPendingAnnouncements.push_back( { std::move( message ), priority, ref } );
+		queueAnnouncement( { std::move( message ), priority, ref } );
 	}
+}
+
+void AccessibilityManager::queueAnnouncement( AccessibilityAnnouncement&& announcement ) {
+	// Delivered by the next update(), which runs before the widget update: wake an idle loop so
+	// a change made by a timer or a posted task is not held until the next input.
+	if ( mPendingAnnouncements.empty() )
+		Window::Input::wakeUpEventLoop();
+	mPendingAnnouncements.push_back( std::move( announcement ) );
 }
 
 const std::vector<AccessibilityAnnouncement>&

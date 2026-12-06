@@ -1347,7 +1347,8 @@ int App::run( int argc, char* argv[] ) {
 		dropDown->start( quakeShortcut.Get() );
 		quakeInstance->windowReady();
 	}
-	appWindow->runMainLoop( [this, &quakeInstance] {
+	auto& idleWaiter = app.getIdleWaiter();
+	appWindow->runMainLoop( [this, &quakeInstance, &idleWaiter] {
 		// Give native resize and display-scale events a pass through input and layout before
 		// painting the first frame at the slide's starting position.
 		const bool openingFramePending = dropDown && dropDown->needsOpeningFrame();
@@ -1381,10 +1382,17 @@ int App::run( int argc, char* argv[] ) {
 			appWindow->display( true, !openingFrame );
 			if ( openingFrame )
 				dropDown->openingFramePresented();
+			if ( appWindow->isVisible() )
+				idleWaiter.markActive();
 		} else if ( !needsOpeningFrame || openingFrame ) {
 #if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
-			appWindow->getInput()->waitEvent(
-				Milliseconds( sliding || appWindow->hasFocus() ? 16 : 100 ) );
+			if ( sliding ) {
+				// The quake window slides on 16 ms frames, focused or not.
+				idleWaiter.markActive();
+				appWindow->getInput()->waitEvent( Milliseconds( 16 ) );
+			} else {
+				idleWaiter.wait( appWindow, false, SceneManager::instance()->getNextUpdateTime() );
+			}
 #endif
 		}
 		if ( benchmarkMode && secondsCounter.getElapsedTime() >= Seconds( 1 ) ) {

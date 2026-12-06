@@ -185,7 +185,8 @@ class EE_API TextureFactory : protected Mutex {
 	void purgeExpiredTextures();
 
 	/** @return The generation of the live-texture registry. It changes when a texture is created or
-	 * its last owning handle is released. */
+	 * its last owning handle is released. A change on another thread wakes a sleeping main loop
+	 * (Input::tryWakeUpEventLoop()), so observers that poll it on frames see it promptly. */
 	Uint64 getLiveTextureGeneration() const;
 
 	/** Destroys textures whose final owning handle was released. Must run on the graphics thread

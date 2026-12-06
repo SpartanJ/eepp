@@ -1252,7 +1252,7 @@ UTEST( UIHTMLFloat, autoWidthFloatsShrinkToFitRedditVoteColumn ) {
 	window->setClearColor( Color::White );
 	window->clear();
 	SceneManager::instance()->draw();
-	window->display();
+	// Read before display(): the readback uses the back buffer, undefined after a swap.
 	Image framebuffer = window->getFrontBufferImage();
 	bool rankPainted = false;
 	for ( int y = (int)rankPos.y; y < (int)( rankPos.y + rank->getPixelsSize().getHeight() );

@@ -4,6 +4,7 @@
 #include <eepp/graphics/font.hpp>
 #include <eepp/system/clock.hpp>
 #include <eepp/ui/accessibility/accessibility.hpp>
+#include <eepp/window/idlewaiter.hpp>
 #include <eepp/window/window.hpp>
 
 #include <memory>
@@ -87,6 +88,8 @@ class EE_API UIApplication {
 		std::optional<bool> enableSystemFonts;
 		//! Optional worker pool shared by the primary and secondary UI scenes.
 		std::shared_ptr<System::ThreadPool> threadPool;
+		//! How the main loop waits between frames, and when it sleeps. See IdleWaiter.
+		IdleWaiter::Settings idle;
 	};
 
 	/** Set EEPP_VERBOSE_INITIALIZATION=1 before construction to enable Log stdout output and
@@ -163,11 +166,27 @@ class EE_API UIApplication {
 	//! @return EXIT_SUCCESS if application run successfully
 	int run();
 
+	/** How runFrame() waits after the frame. */
+	enum class FrameWait : Uint8 {
+		/** At most one frame, in sleep mode and EEPP_IDLE_SLEEP=strict too: the host loop runs
+		 * again within a frame. Input, wake-ups and earlier scene deadlines end it sooner. */
+		Frame,
+		/** As run() waits: by the idle settings (Settings::idle), sleeping when idle. For a host
+		 * whose own work wakes eepp (Input::tryWakeUpEventLoop()) when it arrives while eepp
+		 * sleeps. A host with timer deadlines of its own keeps FrameWait::Frame until it can pass
+		 * them into the wait. */
+		Idle
+	};
+
 	/** Runs one frame of the application loop, for a loop that hosts the application instead
 	 * of run(): input, updates, drawing, then a wait for events of at most a frame, which
 	 * Input::tryWakeUpEventLoop() interrupts from any thread.
 	 * @return False once the application stopped: after requestQuit() or by its quit policy. */
 	bool runFrame();
+
+	/** runFrame(), waiting after the frame as @p wait says.
+	 * @return False once the application stopped: after requestQuit() or by its quit policy. */
+	bool runFrame( FrameWait wait );
 
 	//! Set if the application must show the memory manager result after closing the main window.
 	void setShowMemoryManagerResult( bool show );
@@ -179,6 +198,10 @@ class EE_API UIApplication {
 	static void setSystemFontsEnabledByDefault( bool enabled );
 
 	static bool systemFontsEnabledByDefault();
+
+	/** The main loop's idle policy: change its settings at runtime, or mark activity from work
+	 * that polls. */
+	IdleWaiter& getIdleWaiter();
 
 	String::HashType getStyleSheetDefaultMarker() const { return mStyleSheetMarker; }
 
@@ -201,7 +224,9 @@ class EE_API UIApplication {
 	void configureUIScene( UISceneNode* ui );
 
 	/** Processes one application frame across all open windows. */
-	void tick();
+	/** Runs one frame, then waits as @p wait says. Each call keeps its own policy, so a
+	 * runFrame() nested in a frame's callbacks cannot change how the outer frame waits. */
+	void tick( FrameWait wait = FrameWait::Idle );
 
 	/** Prepares the loop the first time run() or runFrame() runs. */
 	void start();
@@ -223,7 +248,7 @@ class EE_API UIApplication {
 	QuitPolicy mQuitPolicy{ QuitPolicy::OnPrimaryWindowClosed };
 	std::vector<WindowEntry> mWindows;
 	Settings mSettings;
-	System::Clock mFrameClock;
+	IdleWaiter mIdleWaiter;
 	std::unique_ptr<Private::UIApplicationSystemFontState> mSystemFontState;
 };
 

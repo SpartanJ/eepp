@@ -131,6 +131,14 @@ void UITextInput::drawWaitingCursor() {
 
 void UITextInput::updateWaitingCursor( const Time& time ) {
 	if ( mVisible && hasFocus() ) {
+		if ( mCursorBlinkStopDelay != Time::Zero &&
+			 mCursorActivity.getElapsedTime() > mCursorBlinkStopDelay ) {
+			if ( !mShowingWait ) {
+				mShowingWait = true;
+				invalidateDraw();
+			}
+			return;
+		}
 		mWaitCursorTime += time.asMilliseconds();
 
 		if ( mWaitCursorTime >= 500.f ) {
@@ -232,6 +240,7 @@ Uint32 UITextInput::onPressEnter() {
 void UITextInput::resetWaitCursor() {
 	mShowingWait = true;
 	mWaitCursorTime = 0.f;
+	mCursorActivity.restart();
 }
 
 void UITextInput::alignFix() {
@@ -584,6 +593,7 @@ void UITextInput::onDocumentCursorChange( const TextPosition& ) {
 	alignFix();
 	mWaitCursorTime = 0.f;
 	mShowingWait = true;
+	mCursorActivity.restart();
 	onCursorPosChange();
 }
 

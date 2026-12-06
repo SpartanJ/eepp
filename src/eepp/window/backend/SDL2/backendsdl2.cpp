@@ -6,6 +6,7 @@
 #include <cstring>
 #include <eepp/system/sys.hpp>
 #include <eepp/window/backend/SDL2/clipboardsdl2.hpp>
+#include <eepp/window/backend/SDL2/inputsdl2.hpp>
 #include <eepp/window/backend/backendhelper.hpp>
 #include <eepp/window/draganddrop/waylanddraganddrop.hpp>
 #include <eepp/window/runtime.hpp>
@@ -165,6 +166,11 @@ WindowBackendSDL2::WindowBackendSDL2() : WindowBackendLibrary() {
 	if ( !SDL_GetHint( SDL_HINT_FORCE_RAISEWINDOW ) )
 		SDL_SetHint( SDL_HINT_FORCE_RAISEWINDOW, "1" );
 #endif
+}
+
+bool WindowBackendSDL2::wakeUpEventLoop() {
+	// InputSDL owns the wake event: it queues it and recognizes it when the loop receives it.
+	return InputSDL::wakeUpEventLoop();
 }
 
 WindowBackendSDL2::~WindowBackendSDL2() {

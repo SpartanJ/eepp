@@ -8,6 +8,7 @@
 #include <eepp/window/displaymanager.hpp>
 #include <eepp/window/draganddrop.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idlewaiter.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/inputevent.hpp>
 #include <eepp/window/inputfinger.hpp>

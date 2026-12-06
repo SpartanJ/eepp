@@ -10,6 +10,11 @@
 
 namespace EE::System::SystemTray {
 
+namespace {
+/** Batches of queued work run back to back before each hosted frame. */
+constexpr int MaxBatchesPerFrame = 64;
+} // namespace
+
 struct TrayLoop::State {
 	std::mutex mutex;
 	std::condition_variable changed;
@@ -49,11 +54,27 @@ void TrayLoop::run() {
 			state.quit = false;
 			return;
 		}
-		auto batch = std::move( state.queue );
-		state.queue.clear();
+		// Work queued while a batch runs (by its callbacks or another thread) runs before the
+		// hosted frame: the frame consumes the wake that execute() sent for it and would then
+		// wait. Bounded, so callbacks that keep queuing work cannot starve the frame.
+		for ( int round = 0; round < MaxBatchesPerFrame && !state.queue.empty() && !state.quit;
+			  ++round ) {
+			auto batch = std::move( state.queue );
+			state.queue.clear();
+			lock.unlock();
+			for ( auto& function : batch )
+				function();
+			lock.lock();
+		}
+		if ( state.quit )
+			continue;
+		// Work is left after the bound: the hosted frame must not wait. Its input frame consumes
+		// the wake events execute() sent, but a requested wake also keeps its next wait from
+		// sleeping (Input::tryWakeUpEventLoop()); request one in case no execute() did.
+		const bool backlog = !state.queue.empty();
 		lock.unlock();
-		for ( auto& function : batch )
-			function();
+		if ( backlog && state.frame )
+			state.interrupt();
 		// The hosted loop waits for its events, or until execute() or quit() wakes it.
 		if ( state.frame )
 			state.frame();

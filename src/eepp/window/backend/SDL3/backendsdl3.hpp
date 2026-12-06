@@ -17,6 +17,8 @@ class EE_API WindowBackendSDL3 : public WindowBackendLibrary {
 
 	~WindowBackendSDL3();
 
+	bool wakeUpEventLoop() override;
+
 #if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD
 	bool canUseOffscreenFallback() override;
 

@@ -5,6 +5,8 @@
 #include <eepp/system/container.hpp>
 #include <eepp/system/singleton.hpp>
 #include <eepp/system/time.hpp>
+#include <eepp/system/updateschedule.hpp>
+#include <optional>
 using namespace EE::System;
 
 namespace EE { namespace UI {
@@ -43,6 +45,11 @@ class EE_API SceneManager {
 	void update( const Time& elapsed );
 
 	void update();
+
+	/** @return Every scene's SceneNode::getNextUpdateTime() combined: whether the application
+	 * loop needs frames, and its earliest timer. Pass it to IdleWaiter::wait(). Empty when no
+	 * scene has pending work. Main thread only. */
+	UpdateSchedule getNextUpdateTime() const;
 
 	/** Returns the currently bound scene, or nullptr if none is bound. Scoped contexts temporarily
 	 * override this persistent binding. Scene binding is restricted to the application thread. */

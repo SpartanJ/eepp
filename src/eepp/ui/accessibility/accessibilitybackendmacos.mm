@@ -9,6 +9,7 @@
 #include <eepp/ui/accessibility/accessibilitymanager.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <eepp/window/input.hpp>
 #include <eepp/window/window.hpp>
 
 #include <algorithm>
@@ -1910,6 +1911,8 @@ class MacAccessibilityRegistry {
 		// Do not mutate NSApplication while AppKit is serializing that first query. Deferring the
 		// focused-element projection to the next scene update avoids re-entering AXWindows.
 		mNeedsFocusSync = true;
+		// An idle loop would otherwise run that update only on the next input or wake-up.
+		EE::Window::Input::wakeUpEventLoop();
 	}
 
 	void update() {
@@ -2026,6 +2029,9 @@ class MacAccessibilityBackend final : public AccessibilityBackend {
 					  .second )
 				return;
 		}
+		// Posted from the next update(): wake an idle loop so it does not wait for input.
+		if ( mPendingEvents.empty() )
+			EE::Window::Input::wakeUpEventLoop();
 		mPendingEvents.emplace_back( event );
 	}
 

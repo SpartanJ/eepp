@@ -5,6 +5,7 @@
 #include <eepp/window/draganddrop/dragaccess.hpp>
 #include <eepp/window/draganddrop/dragmanager.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idleprivate.hpp>
 
 #ifdef EE_BACKEND_SDL3
 
@@ -46,18 +47,46 @@ void InputSDL::update() {
 	Private::DragManager::poll();
 }
 
+// SDL_WaitEventTimeout() before SDL 3.4.22 can miss an event pushed from another thread just
+// before it blocks (it checks the queue, then registers the window to wake), and sleep with the
+// event queued. Waiting in slices bounds the delay: each wait checks the queue first.
+static Time lostWakeUpSlice() {
+	static const Time slice =
+		SDL_GetVersion() < SDL_VERSIONNUM( 3, 4, 22 ) ? Milliseconds( 250 ) : Time::Zero;
+	return slice;
+}
+
 void InputSDL::waitEvent( const Time& timeout ) {
 	const auto waitTimeout = Private::DragManager::hasSession() &&
 									 ( timeout == Time::Zero || timeout > Milliseconds( 50 ) )
 								 ? Milliseconds( 50 )
 								 : timeout;
+	const Time slice = lostWakeUpSlice();
 	SDL_Event SDLEvent;
-	if ( waitTimeout == Time::Zero ) {
+	if ( waitTimeout == Time::Zero && slice == Time::Zero ) {
 		if ( SDL_WaitEvent( &SDLEvent ) )
 			mQueuedEvents.emplace_back( SDLEvent );
-	} else if ( SDL_WaitEventTimeout( &SDLEvent, (int)waitTimeout.asMilliseconds() ) ) {
-		if ( SDLEvent.type != SDL_EVENT_FIRST )
-			mQueuedEvents.emplace_back( SDLEvent );
+		return;
+	}
+	Clock clock;
+	for ( ;; ) {
+		Time step = waitTimeout;
+		if ( waitTimeout == Time::Zero ) {
+			step = slice;
+		} else {
+			const Time remaining = waitTimeout - clock.getElapsedTime();
+			if ( remaining <= Time::Zero )
+				return;
+			step = slice != Time::Zero && slice < remaining ? slice : remaining;
+		}
+		const int stepMs = static_cast<int>( ( step.asMicroseconds() + 999 ) / 1000 );
+		if ( SDL_WaitEventTimeout( &SDLEvent, stepMs ) ) {
+			if ( SDLEvent.type != SDL_EVENT_FIRST )
+				mQueuedEvents.emplace_back( SDLEvent );
+			return;
+		}
+		if ( slice == Time::Zero )
+			return;
 	}
 }
 
@@ -191,8 +220,10 @@ void InputSDL::init() {
 }
 
 void InputSDL::sendEvent( const SDL_Event& SDLEvent ) {
-	if ( SDLEvent.type == SDL_EVENT_USER && SDLEvent.user.data1 == &WakeEventMarker )
+	if ( SDLEvent.type == SDL_EVENT_USER && SDLEvent.user.data1 == &WakeEventMarker ) {
+		Private::wakeEventConsumed();
 		return;
+	}
 
 	InputEvent event;
 	event.Type = InputEvent::NoEvent;

@@ -1,9 +1,18 @@
 #include "../utest.hpp"
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <eepp/graphics/image.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/sys.hpp>
 #include <eepp/systray.hpp>
 #include <eepp/systray/traybackend.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/window/input.hpp>
+#include <functional>
+#include <mutex>
+#include <thread>
 
 using namespace EE;
 using namespace EE::System::SystemTray;
@@ -646,6 +655,106 @@ UTEST( SystemTray, loopQuitBeforeRun ) {
 	loop.run();
 	EXPECT_TRUE( ran );
 }
+
+#if EE_PLATFORM != EE_PLATFORM_MACOS
+namespace {
+/** Stand-in for a hosted frame's event wait: a frame clears pending wakes when it starts (as an
+ * input frame consumes queued wake events) and then waits for a new one. */
+struct FakeFrameWake {
+	static std::mutex mutex;
+	static std::condition_variable changed;
+	static bool woken;
+	static void wake() {
+		std::lock_guard<std::mutex> lock( mutex );
+		woken = true;
+		changed.notify_all();
+	}
+};
+std::mutex FakeFrameWake::mutex;
+std::condition_variable FakeFrameWake::changed;
+bool FakeFrameWake::woken = false;
+} // namespace
+
+UTEST( SystemTray, loopRunsWorkQueuedByCallbacksBeforeTheFrameWaits ) {
+	TrayLoop loop;
+	int frames = 0;
+	loop.setFramePump(
+		[&] {
+			++frames;
+			std::unique_lock<std::mutex> lock( FakeFrameWake::mutex );
+			FakeFrameWake::woken = false;
+			FakeFrameWake::changed.wait_for( lock, std::chrono::seconds( 2 ),
+											 [] { return FakeFrameWake::woken; } );
+		},
+		&FakeFrameWake::wake );
+	const auto start = std::chrono::steady_clock::now();
+	std::chrono::steady_clock::time_point followUpAt;
+	loop.execute( [&] {
+		// Queued after the loop took this batch.
+		loop.execute( [&] {
+			followUpAt = std::chrono::steady_clock::now();
+			loop.quit();
+		} );
+	} );
+	loop.run();
+	loop.setFramePump( {}, nullptr );
+	const auto delay =
+		std::chrono::duration_cast<std::chrono::milliseconds>( followUpAt - start ).count();
+	EXPECT_LT( delay, 500 );
+	EXPECT_EQ( 0, frames );
+}
+
+UTEST( SystemTray, loopWithABacklogKeepsTheHostedApplicationAwake ) {
+	// A chain longer than the batches the loop runs before each hosted frame: work is still
+	// queued when the frame starts, and its input frame consumes the wakes execute() sent.
+	EE::UI::UIApplication::Settings settings(
+		EE::System::Sys::getProcessPath() + ".." + EE::System::FileSystem::getOSSlash(), 1 );
+	settings.idle.enabled = true;
+	settings.idle.idleGrace = EE::System::Time::Zero;
+	settings.idle.maxSleep = std::nullopt;
+	EE::UI::UIApplication app(
+		EE::Window::WindowSettings( 64, 64, "Tray backlog", EE::Window::WindowStyle::Hidden ),
+		settings );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	TrayLoop loop;
+	// As UITrayPresenter pumps it: the hosted application sleeps by its idle settings.
+	loop.setFramePump( [&] { app.runFrame( EE::UI::UIApplication::FrameWait::Idle ); },
+					   [] { EE::Window::Input::tryWakeUpEventLoop(); } );
+	std::mutex mutex;
+	std::condition_variable changed;
+	bool finished = false;
+	// Ends an indefinite sleep, so a lost wake fails the timing check instead of hanging.
+	std::thread watchdog( [&] {
+		std::unique_lock<std::mutex> lock( mutex );
+		if ( !changed.wait_for( lock, std::chrono::seconds( 3 ), [&] { return finished; } ) ) {
+			loop.quit();
+			EE::Window::Input::tryWakeUpEventLoop();
+		}
+	} );
+	int remaining = 200;
+	std::function<void()> step = [&] {
+		if ( --remaining == 0 )
+			loop.quit();
+		else
+			loop.execute( step );
+	};
+	const auto start = std::chrono::steady_clock::now();
+	loop.execute( step );
+	loop.run();
+	const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+							 std::chrono::steady_clock::now() - start )
+							 .count();
+	{
+		std::lock_guard<std::mutex> lock( mutex );
+		finished = true;
+	}
+	changed.notify_all();
+	watchdog.join();
+	loop.setFramePump( {}, nullptr );
+	EXPECT_EQ( 0, remaining );
+	EXPECT_LT( elapsed, 500 );
+}
+#endif
 
 UTEST( SystemTray, presenterHidesWhileDismissed ) {
 	if ( !hasBackend( TrayBackend::XEmbed ) )

@@ -117,7 +117,13 @@ void UIConsole::scheduledUpdate( const Time& ) {
 	}
 
 	if ( hasFocus() && getUISceneNode()->getWindow()->hasFocus() ) {
-		if ( mBlinkTime != Time::Zero && mBlinkTimer.getElapsedTime() > mBlinkTime ) {
+		if ( mCursorBlinkStopDelay != Time::Zero &&
+			 mCursorActivity.getElapsedTime() > mCursorBlinkStopDelay ) {
+			if ( !mCursorVisible ) {
+				mCursorVisible = true;
+				invalidateDraw();
+			}
+		} else if ( mBlinkTime != Time::Zero && mBlinkTimer.getElapsedTime() > mBlinkTime ) {
 			mCursorVisible = !mCursorVisible;
 			mBlinkTimer.restart();
 			invalidateDraw();
@@ -1118,6 +1124,7 @@ void UIConsole::registerKeybindings() {
 void UIConsole::resetCursor() {
 	mCursorVisible = true;
 	mBlinkTimer.restart();
+	mCursorActivity.restart();
 }
 
 Uint32 UIConsole::onFocus( NodeFocusReason reason ) {

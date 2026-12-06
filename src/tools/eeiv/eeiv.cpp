@@ -1161,13 +1161,23 @@ void App::process() {
 		getWindow()->getInput()->update();
 		updateSlideShow();
 		SceneManager::instance()->update();
+		auto& idleWaiter = mUIApplication->getIdleWaiter();
 		if ( mConfig.BenchmarkMode || mUIApplication->getUI()->invalidated() ) {
 			getWindow()->clear();
 			SceneManager::instance()->draw();
 			getWindow()->display();
+			if ( getWindow()->isVisible() )
+				idleWaiter.markActive();
 		} else {
-			getWindow()->getInput()->waitEvent(
-				Milliseconds( getWindow()->hasFocus() ? 16 : 100 ) );
+			auto schedule = SceneManager::instance()->getNextUpdateTime();
+			// The slideshow polls its clock: wake for the next slide while asleep.
+			if ( mSlideShow ) {
+				const Uint64 elapsed = Sys::getTicks() - mSlideTicks;
+				schedule.add( elapsed >= mSlideTime
+								  ? UpdateSchedule::dueNow()
+								  : Milliseconds( static_cast<double>( mSlideTime - elapsed ) ) );
+			}
+			idleWaiter.wait( getWindow(), false, schedule );
 		}
 	} );
 }

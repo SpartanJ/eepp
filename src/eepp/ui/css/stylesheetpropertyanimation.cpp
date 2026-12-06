@@ -6,6 +6,8 @@
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiwidget.hpp>
 
+#include <eepp/scene/realtimeupdate.hpp>
+
 using namespace EE::Math::easing;
 
 namespace EE { namespace UI { namespace CSS {
@@ -302,16 +304,32 @@ void StyleSheetPropertyAnimation::stop() {
 	sendEvent( ActionType::OnStop );
 }
 
-void StyleSheetPropertyAnimation::update( const Time& time ) {
+void StyleSheetPropertyAnimation::update( const Time& elapsed ) {
 	if ( mPaused )
 		return;
 
+	// Resumed within the interval a real-time update covers (by the input that ended a sleep):
+	// only the part after it counts, as for an action added then. Clamped, not subtracted:
+	// ActionManager may already have cut the delta to when the animation was added, and the
+	// later of the two times bounds it (see RealTimeUpdate::timeSince()).
+	Time time = elapsed;
+	if ( mResumedAtUs != 0 ) {
+		if ( const auto since = Scene::Private::RealTimeUpdate::timeSince( mResumedAtUs );
+			 since && *since < time )
+			time = *since;
+		mResumedAtUs = 0;
+	}
+
+	const Time delay = mAnimation.getDelay();
+	const bool wasDelayed = mRealElapsed < delay;
 	mRealElapsed += time;
 
 	bool wasDone = false;
 
-	if ( mRealElapsed >= mAnimation.getDelay() ) {
-		mElapsed += time;
+	if ( mRealElapsed >= delay ) {
+		// Only the part of the step after the delay is active time: an update that spans the
+		// whole delay (the loop slept through it) must not advance the animation by it.
+		mElapsed += wasDelayed ? mRealElapsed - delay : time;
 
 		if ( mPendingIterations > 0 ) {
 			while ( mElapsed > mAnimation.getDuration() ) {
@@ -497,11 +515,19 @@ const AnimationOrigin& StyleSheetPropertyAnimation::getAnimationOrigin() const {
 	return mAnimationOrigin;
 }
 
+void StyleSheetPropertyAnimation::onResume() {
+	mResumedAtUs = Scene::Private::RealTimeUpdate::now();
+}
+
 void StyleSheetPropertyAnimation::setRunning( const bool& running ) {
+	if ( mPaused && running )
+		onResume();
 	mPaused = !running;
 }
 
 void StyleSheetPropertyAnimation::setPaused( const bool& paused ) {
+	if ( mPaused && !paused )
+		onResume();
 	mPaused = paused;
 	if ( !mPaused )
 		onUpdate( Time::Zero );
@@ -543,6 +569,19 @@ void StyleSheetPropertyAnimation::reverseAnimation() {
 		reverseTimes[i] = 1.f - reverseTimes[i];
 	}
 	mAnimationStepsTime = std::move( reverseTimes );
+}
+
+UpdateSchedule StyleSheetPropertyAnimation::getNextUpdateTime() {
+	// Finished: the next update completes it.
+	if ( isDone() )
+		return UpdateSchedule::timer( UpdateSchedule::dueNow() );
+	if ( mPaused )
+		return {};
+	// update() counts the time it is given against the delay first, so one update can cover the
+	// rest of the animation-delay and start the animation where it should be.
+	if ( mRealElapsed < mAnimation.getDelay() )
+		return UpdateSchedule::timer( mAnimation.getDelay() - mRealElapsed );
+	return UpdateSchedule::frames();
 }
 
 }}} // namespace EE::UI::CSS

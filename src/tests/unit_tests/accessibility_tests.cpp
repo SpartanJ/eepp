@@ -42,7 +42,10 @@
 #include <eepp/ui/uiwindow.hpp>
 #include <eepp/window/clipboard.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <future>
 #include <thread>
@@ -3524,6 +3527,74 @@ UTEST( Accessibility, ChildCountsDoNotCreateDescendantIdentities ) {
 	EXPECT_TRUE( manager->findNodeRef( first ).isValid() );
 	group->setAccessibilityRole( AccessibilityRole::Button );
 	EXPECT_EQ( manager->getChildCount( ref ), 0u );
+}
+
+UTEST( Accessibility, LiveAnnouncementFromTimerReachesClientWhileLoopSleeps ) {
+	// The manager delivers announcements at the start of the next update, before the widget
+	// update that queued them: an idle loop in sleep mode must be woken for that update.
+	auto settings = accessibilityTestSettings();
+	settings.idle.enabled = true;
+	settings.idle.idleGrace = Milliseconds( 100 );
+	settings.idle.maxSleep = std::nullopt;
+	UIApplication app( accessibilityTestWindow(), settings );
+	ASSERT_NE( app.getUI(), nullptr );
+	auto* scene = app.getUI();
+	auto* manager = scene->getAccessibilityManager();
+	class TimedBackend : public RecordingBackend {
+	  public:
+		std::chrono::steady_clock::time_point announcedAt;
+		void announce( const String& message, AccessibilityLive priority ) override {
+			announcedAt = std::chrono::steady_clock::now();
+			RecordingBackend::announce( message, priority );
+		}
+	};
+	auto backend = std::make_unique<TimedBackend>();
+	auto* recorder = backend.get();
+	manager->setBackend( std::move( backend ) );
+	manager->onNativeClientObserved();
+	auto* status = UILinearLayout::NewVertical();
+	status->setParent( scene->getRoot() );
+	status->applyProperty( CSS::StyleSheetProperty( "aria-live", "polite" ) );
+	auto* text = UITextView::New();
+	text->setParent( status );
+
+	// Wakes the loop every 3 s so a missing wake fails by timing instead of hanging.
+	std::atomic<bool> stop{ false };
+	std::thread watchdog( [&] {
+		for ( int i = 0; !stop; ++i ) {
+			std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) );
+			if ( i % 30 == 29 )
+				Input::tryWakeUpEventLoop();
+		}
+	} );
+	const auto start = std::chrono::steady_clock::now();
+	auto elapsedMs = [&] {
+		return std::chrono::duration_cast<std::chrono::milliseconds>(
+				   std::chrono::steady_clock::now() - start )
+			.count();
+	};
+	while ( !app.getIdleWaiter().isSleeping() && elapsedMs() < 2000 )
+		app.runFrame();
+	ASSERT_TRUE( app.getIdleWaiter().isSleeping() );
+
+	std::chrono::steady_clock::time_point changedAt;
+	scene->getRoot()->setTimeout(
+		[&] {
+			changedAt = std::chrono::steady_clock::now();
+			text->setText( "Build finished" );
+		},
+		Milliseconds( 300 ) );
+	const size_t before = recorder->announcements.size();
+	while ( recorder->announcements.size() == before && elapsedMs() < 5000 )
+		app.runFrame();
+	stop = true;
+	watchdog.join();
+
+	ASSERT_EQ( recorder->announcements.size(), before + 1 );
+	const auto latency =
+		std::chrono::duration_cast<std::chrono::milliseconds>( recorder->announcedAt - changedAt )
+			.count();
+	EXPECT_LT( latency, 100 );
 }
 
 UTEST( Accessibility, QueuedLiveAnnouncementsAreRevalidatedOnDelivery ) {

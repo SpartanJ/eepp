@@ -67,6 +67,8 @@ class EE_API StyleSheetPropertyAnimation : public Action {
 
 	Time getTotalTime() override;
 
+	UpdateSchedule getNextUpdateTime() override;
+
 	Action* clone() const override;
 
 	Action* reverse() const override;
@@ -103,6 +105,11 @@ class EE_API StyleSheetPropertyAnimation : public Action {
 	std::string mFillModeValue;
 	AnimationOrigin mAnimationOrigin;
 	bool mPaused;
+	/** When a paused animation resumed (steady clock, microseconds), until its next update; 0
+	 * otherwise. */
+	Int64 mResumedAtUs{ 0 };
+
+	void onResume();
 
 	StyleSheetPropertyAnimation( const AnimationDefinition& animation,
 								 const PropertyDefinition* propertyDef,

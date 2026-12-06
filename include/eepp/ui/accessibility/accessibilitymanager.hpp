@@ -210,6 +210,9 @@ class EE_API AccessibilityManager {
 		return true;
 	}
 
+	/** Queues an announcement for the next update() and wakes an idle loop for it. */
+	void queueAnnouncement( AccessibilityAnnouncement&& announcement );
+
 	static constexpr AccessibilitySourceId WidgetSource = 1;
 	UISceneNode* mScene;
 	std::unique_ptr<AccessibilityBackend> mBackend;

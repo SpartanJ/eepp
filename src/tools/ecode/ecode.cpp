@@ -1025,6 +1025,8 @@ void App::mainLoop() {
 		mWindow->clear();
 		SceneManager::instance()->draw();
 		mWindow->display();
+		if ( mWindow->isVisible() )
+			mIdleWaiter.markActive();
 		if ( unlikely( firstFrame ) ) {
 			Log::info( "First frame took: %.2f ms", globalClock.getElapsedTime().asMilliseconds() );
 			firstFrame = false;
@@ -1032,7 +1034,7 @@ void App::mainLoop() {
 		}
 	} else {
 #if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
-		mWindow->getInput()->waitEvent( Milliseconds( mWindow->hasFocus() ? 16 : 100 ) );
+		mIdleWaiter.wait( mWindow, false, SceneManager::instance()->getNextUpdateTime() );
 #endif
 	}
 

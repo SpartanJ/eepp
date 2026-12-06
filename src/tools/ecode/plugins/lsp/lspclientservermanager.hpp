@@ -103,6 +103,9 @@ class LSPClientServerManager {
 	void rangeFormatting( std::shared_ptr<TextDocument> doc );
 
   protected:
+	/** updateDirty() without its once-per-second throttle. */
+	void checkDirty();
+
 	friend class LSPClientServer;
 	PluginManager* mPluginManager{ nullptr };
 	LSPClientPlugin* mPlugin{ nullptr };

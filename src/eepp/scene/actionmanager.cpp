@@ -3,6 +3,10 @@
 #include <eepp/scene/action.hpp>
 #include <eepp/scene/actionmanager.hpp>
 #include <eepp/system/lock.hpp>
+#include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
+
+#include <eepp/scene/realtimeupdate.hpp>
 
 namespace EE { namespace Scene {
 
@@ -17,12 +21,20 @@ ActionManager::~ActionManager() {
 }
 
 void ActionManager::addAction( Action* action ) {
-	Lock l( mMutex );
+	{
+		Lock l( mMutex );
 
-	bool found = ( std::find( mActions.begin(), mActions.end(), action ) != mActions.end() );
+		if ( std::find( mActions.begin(), mActions.end(), action ) != mActions.end() )
+			return;
 
-	if ( !found )
+		action->mAddedAtUs = Private::RealTimeUpdate::now();
 		mActions.emplace_back( action );
+	}
+
+	// Work posted from another thread (runOnMainThread(), MainThreadExecutor, ...) must not wait
+	// for the loop's next timeout. The main thread itself is awake and sees the action this tick.
+	if ( !Window::Engine::isMainThread() )
+		Window::Input::tryWakeUpEventLoop();
 }
 
 Action* ActionManager::getActionByTag( const Action::UniqueID& tag ) {
@@ -115,6 +127,7 @@ bool ActionManager::removeActionsByTagFromTarget( Node* target, const Action::Un
 }
 
 void ActionManager::update( const Time& time, Action** actions, size_t count ) {
+	Private::RealTimeUpdate::UpdatingActions updating( this );
 	ActionList removeList;
 	ActionList deferredRemoveList;
 
@@ -132,7 +145,16 @@ void ActionManager::update( const Time& time, Action** actions, size_t count ) {
 			 deferredRemoveList.end() )
 			continue;
 
-		action->update( time );
+		// In a real-time update, an action added within the interval it covers (by the input
+		// that ended a sleep) does not get the part before it existed (see RealTimeUpdate).
+		Time actionTime = time;
+		if ( action->mAddedAtUs != 0 ) {
+			if ( const auto since = Private::RealTimeUpdate::timeSince( action->mAddedAtUs );
+				 since && *since < actionTime )
+				actionTime = *since;
+			action->mAddedAtUs = 0;
+		}
+		action->update( actionTime );
 
 		if ( action->isDone() ) {
 			action->sendEvent( Action::ActionType::OnDone );
@@ -178,6 +200,20 @@ void ActionManager::update( const Time& time ) {
 		actions = mActions;
 	}
 	update( time, actions.data(), size );
+}
+
+UpdateSchedule ActionManager::getNextUpdateTime() {
+	Lock l( mMutex );
+	UpdateSchedule schedule;
+	// Every action: one that needs every frame must not hide an earlier timer.
+	for ( Action* action : mActions ) {
+		// Removed at the next update without being updated again.
+		if ( std::find( mActionsRemoveList.begin(), mActionsRemoveList.end(), action ) !=
+			 mActionsRemoveList.end() )
+			continue;
+		schedule.add( action->getNextUpdateTime() );
+	}
+	return schedule;
 }
 
 std::size_t ActionManager::count() const {

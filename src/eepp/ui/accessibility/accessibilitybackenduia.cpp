@@ -312,6 +312,9 @@ void UIAutomationAccessibilityBackend::onEvent( const AccessibilityPendingEvent&
 	}
 	if ( !mContext->hasActiveClients() )
 		return;
+	// Raised from the next update(): wake an idle loop so it does not wait for input.
+	if ( mPendingEvents.empty() )
+		EE::Window::Input::wakeUpEventLoop();
 	mPendingEvents.emplace_back( event );
 }
 

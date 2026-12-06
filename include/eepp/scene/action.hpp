@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <eepp/core.hpp>
 #include <eepp/system/time.hpp>
+#include <eepp/system/updateschedule.hpp>
+#include <optional>
 using namespace EE::System;
 
 namespace EE { namespace Scene {
@@ -52,6 +54,18 @@ class EE_API Action {
 
 	/** The total action time. */
 	virtual Time getTotalTime() = 0;
+
+	/** When the action needs its next update(), so that an idle application loop can sleep until
+	 * then.
+	 * @return UpdateSchedule::frames() when it needs an update every frame (running animations,
+	 * paced by the loop's frame rate); UpdateSchedule::timer() with the time left until it is due
+	 * (a pending delay or runnable), or with UpdateSchedule::dueNow() once it is due or has to be
+	 * updated once to complete; an empty schedule when it needs no update until something else
+	 * changes it (a stopped or paused animation). Composite actions add their children's
+	 * schedules, which can need both frames and a timer. The default, frames(), is right for any
+	 * action that changes state on every update; override it to let the loop sleep. Called on the
+	 * main thread. */
+	virtual UpdateSchedule getNextUpdateTime();
 
 	/** Clones the action. */
 	virtual Action* clone() const;
@@ -104,6 +118,7 @@ class EE_API Action {
 
   protected:
 	friend class Node;
+	friend class ActionManager;
 	struct ActionCallbackEntry {
 		ActionType type;
 		Uint32 id;
@@ -117,6 +132,9 @@ class EE_API Action {
 	Uint32 mFlags{ 0 };
 	Uint32 mNumCallBacks{ 0 };
 	ActionCallbackMap mCallbacks;
+	/** When the action was added to its manager (steady clock, microseconds), until its first
+	 * update; 0 afterwards. */
+	Int64 mAddedAtUs{ 0 };
 
 	virtual void onStart();
 

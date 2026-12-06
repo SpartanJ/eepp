@@ -138,7 +138,9 @@ UIApplication* Presenter::application() {
 	// Popup windows come and go; only the icon decides when the application ends.
 	mOwnedApp->setQuitPolicy( UIApplication::QuitPolicy::Explicit );
 	mApp = mOwnedApp.get();
-	mLoop->setFramePump( [app = mApp] { app->runFrame(); },
+	// Tray work wakes eepp (the interrupt below) when it arrives, so the hosted application may
+	// sleep by its idle settings between frames.
+	mLoop->setFramePump( [app = mApp] { app->runFrame( UIApplication::FrameWait::Idle ); },
 						 [] { EE::Window::Input::tryWakeUpEventLoop(); } );
 	return mApp;
 }

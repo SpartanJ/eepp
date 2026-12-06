@@ -33,8 +33,10 @@
 #endif
 #include <cmath>
 #include <cstdlib>
+#include <eepp/scene/offthreaddrawinvalidations.hpp>
 #include <eepp/window/draganddrop/dragmanager.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idleprivate.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/runtime.hpp>
 #include <eepp/window/terminal/terminalruntime.hpp>
@@ -136,6 +138,8 @@ Engine::~Engine() {
 
 	Scene::SceneManager::destroySingleton();
 	UISceneNode::finishAsyncResourceMainThreadQueueShutdown();
+	// Draw invalidations requested by workers for nodes that no scene owns any more.
+	Scene::Private::OffThreadDrawInvalidations::clear();
 
 	// Scene destruction can leave borrowed textures in the batch. Destroying the batch explicitly
 	// discards those submissions while their resource managers are still alive.
@@ -196,7 +200,14 @@ Engine::~Engine() {
 
 	eeSAFE_DELETE( mDisplayManager );
 
+	// Wakes requested from other threads from now on find no backend.
+	Private::setEventLoopBackend( nullptr );
 	eeSAFE_DELETE( mBackend );
+
+	// Idle loop state (idleprivate.hpp): wake requests, keep-awake handles, diagnostics.
+	Private::clearWakeUpState();
+	Private::IdleKeepAwake::clear();
+	Private::IdleDiagnostics::clear();
 
 	SystemFontResolver::destroySingleton();
 
@@ -239,6 +250,7 @@ EE::Window::Window* Engine::createSDL2Window( const WindowSettings& Settings,
 #if defined( EE_SDL_VERSION_2 )
 	if ( NULL == mBackend ) {
 		mBackend = createSDL2Backend( Settings );
+		Private::setEventLoopBackend( mBackend );
 	}
 
 	return eeNew( Backend::SDL2::WindowSDL, ( Settings, Context ) );
@@ -261,6 +273,7 @@ EE::Window::Window* Engine::createSDL3Window( const WindowSettings& Settings,
 #if defined( EE_SDL_VERSION_3 )
 	if ( NULL == mBackend ) {
 		mBackend = createSDL3Backend( Settings );
+		Private::setEventLoopBackend( mBackend );
 	}
 
 	return eeNew( Backend::SDL3::WindowSDL, ( Settings, Context ) );
@@ -291,6 +304,7 @@ void Engine::tryTerminalFallback() {
 #elif DEFAULT_BACKEND == BACKEND_SDL3
 	mBackend = createSDL3Backend( {} );
 #endif
+	Private::setEventLoopBackend( mBackend );
 	if ( !mBackend || !mBackend->canUseOffscreenFallback() )
 		return;
 

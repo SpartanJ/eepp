@@ -498,6 +498,8 @@ std::shared_ptr<TerminalDisplay> TerminalDisplay::create(
 								terminal->getGridPixelSize().getWidth(),
 								terminal->getGridPixelSize().getHeight() );
 	terminal->mSession->setPresentationRate( presentationRateForWindow( window ) );
+	// Output, bells and process exits must reach an idle (or sleeping) loop without polling.
+	terminal->mSession->setEventNotifier( [] { EE::Window::Input::tryWakeUpEventLoop(); } );
 	terminal->mProgram = std::move( program );
 	terminal->mArgs = std::move( args );
 	terminal->mEnv = std::move( environment );
@@ -804,11 +806,35 @@ bool TerminalDisplay::update( bool isMouseOverMe ) {
 	drainGraphicsUpdates();
 	consumeSnapshot();
 	drainGraphicsUpdates();
-	drainSessionEvents();
-	if ( mFocus && isBlinkingCursor() && mClock.getElapsedTime().asSeconds() > 0.7 ) {
-		mMode ^= MODE_BLINK;
-		mClock.restart();
-		invalidateCursor();
+	// A snapshot published after consumeSnapshot() coalesces into a SnapshotReady that was already
+	// queued (announced), so it woke nobody: drained here, it is applied now, not at the next wake.
+	if ( drainSessionEvents() ) {
+		consumeSnapshot();
+		// Its image uploads may have been queued after the drain above.
+		drainGraphicsUpdates();
+	}
+	if ( mFocus && isBlinkingCursor() ) {
+		if ( mCursorBlinkStopDelay != Time::Zero &&
+			 mCursorActivity.getElapsedTime() > mCursorBlinkStopDelay ) {
+			// Stopped: the cursor is drawn steadily, and blinking text, whose phase follows
+			// MODE_BLINK, stays visible.
+			if ( !mCursorBlinkStopped ) {
+				mCursorBlinkStopped = true;
+				mMode &= ~MODE_BLINK;
+				invalidateLines();
+				invalidateCursor();
+			}
+		} else if ( mCursorBlinkStopped ) {
+			mCursorBlinkStopped = false;
+			mMode |= MODE_BLINK;
+			mClock.restart();
+			invalidateLines();
+			invalidateCursor();
+		} else if ( mClock.getElapsedTime().asSeconds() > 0.7 ) {
+			mMode ^= MODE_BLINK;
+			mClock.restart();
+			invalidateCursor();
+		}
 	}
 	if ( mAlreadyClickedLButton ) {
 		const auto* input = mWindow->getInput();
@@ -900,7 +926,7 @@ void TerminalDisplay::consumeSnapshot() {
 		invalidateLine( previousCursor.y );
 		invalidateCursor();
 	}
-	if ( isBlinkingCursor() ) {
+	if ( isBlinkingCursor() && !mCursorBlinkStopped ) {
 		mMode |= MODE_BLINK;
 		mClock.restart();
 	}
@@ -914,9 +940,10 @@ void TerminalDisplay::consumeSnapshot() {
 	mDirty = true;
 }
 
-void TerminalDisplay::drainSessionEvents() {
+bool TerminalDisplay::drainSessionEvents() {
 	if ( !mSession )
-		return;
+		return false;
+	bool snapshotReady = false;
 	for ( auto& event : mSession->drainEvents() ) {
 		switch ( event.type ) {
 			case TerminalSession::EventType::Title:
@@ -962,9 +989,11 @@ void TerminalDisplay::drainSessionEvents() {
 				sendEvent( { EventType::PROGRAM_STATUS_CHANGE } );
 				break;
 			case TerminalSession::EventType::SnapshotReady:
+				snapshotReady = true;
 				break;
 		}
 	}
+	return snapshotReady;
 }
 
 TerminalColorPalette TerminalDisplay::makeColorPalette() const {
@@ -1244,6 +1273,7 @@ void TerminalDisplay::onMouseMove( const Vector2i& pos, const Uint32& flags ) {
 }
 
 void TerminalDisplay::onMouseDown( const Vector2i& pos, const Uint32& flags ) {
+	mCursorActivity.restart();
 	const Uint32 modifiers = mWindow->getInput()->getModState();
 	const bool shiftPressed = ( modifiers & KEYMOD_SHIFT ) != 0;
 	const bool appCapturingMouse = isAppCapturingMouse();
@@ -1889,7 +1919,7 @@ void TerminalDisplay::drawGrid( const Vector2f& pos ) {
 					break;
 				}
 				case BlinkUnderline: {
-					if ( !( mMode & MODE_BLINK ) )
+					if ( !isBlinkingCursorVisible() )
 						break;
 				}
 				case SteadyUnderline: {
@@ -1897,7 +1927,7 @@ void TerminalDisplay::drawGrid( const Vector2f& pos ) {
 					break;
 				}
 				case BlinkBar: {
-					if ( !( mMode & MODE_BLINK ) )
+					if ( !isBlinkingCursorVisible() )
 						break;
 				}
 				case SteadyBar: {
@@ -1908,7 +1938,7 @@ void TerminalDisplay::drawGrid( const Vector2f& pos ) {
 				}
 				case BlinkingBlock:
 				case BlinkingBlockDefault: {
-					if ( !( mMode & MODE_BLINK ) )
+					if ( !isBlinkingCursorVisible() )
 						break;
 				}
 				case SteadyBlock:
@@ -2585,6 +2615,7 @@ void TerminalDisplay::onProcessExit( int exitCode ) {
 }
 
 void TerminalDisplay::onTextInput( const Uint32& chr ) {
+	mCursorActivity.restart();
 	if ( !mSession )
 		return;
 	mSession->textInput( chr );
@@ -2624,6 +2655,7 @@ bool TerminalDisplay::isRegisteredShortcut( const Keycode& keyCode, const Uint32
 
 void TerminalDisplay::onKeyDown( const Keycode& keyCode, const Uint32& chr, const Uint32& mod,
 								 const Scancode& scancode, bool repeat ) {
+	mCursorActivity.restart();
 	if ( mWindow->getIME().isEditing() )
 		return;
 	Uint32 smod = Input::sanitizeMod( mod );
@@ -2794,6 +2826,7 @@ void TerminalDisplay::setFocus( bool focus ) {
 
 	mFocus = focus;
 	if ( mFocus ) {
+		mCursorActivity.restart();
 		mMode |= MODE_FOCUSED;
 		mWindow->startTextInput();
 	} else {

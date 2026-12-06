@@ -62,7 +62,11 @@ EE_MAIN_FUNC int main( int, char** ) {
 			}
 		)css" );
 
-	win->runMainLoop( [] {
+	// Decides how long the loop waits for events: it polls while the app is in use and sleeps
+	// after a few seconds without activity, until input, a wake-up or a pending timer.
+	IdleWaiter idleWaiter;
+
+	win->runMainLoop( [&idleWaiter] {
 		// Update the input state
 		win->getInput()->update();
 
@@ -83,10 +87,14 @@ EE_MAIN_FUNC int main( int, char** ) {
 
 			// Display the scene to the screen.
 			win->display();
+
+			// A frame on screen is activity: it keeps the loop from sleeping.
+			if ( win->isVisible() )
+				idleWaiter.markActive();
 		} else {
 #if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
-			// For for an input event or timeout after 16ms if has focus, otherwise wait 100ms.
-			win->getInput()->waitEvent( Milliseconds( win->hasFocus() ? 16 : 100 ) );
+			// Wait for an input event, a wake-up or the next pending timer or animation frame.
+			idleWaiter.wait( win, false, SceneManager::instance()->getNextUpdateTime() );
 #endif
 		}
 	} );

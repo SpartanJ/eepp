@@ -118,6 +118,20 @@ void drainAsyncResourceMainThreadQueue() {
 	}
 }
 
+std::optional<Time> asyncResourceMainThreadNextTime() {
+	if ( !sAsyncResourceMainThreadPending.load( std::memory_order_acquire ) )
+		return std::nullopt;
+	std::lock_guard<std::mutex> lock( sAsyncResourceMainThreadMutex );
+	std::optional<Time> next;
+	for ( const auto& item : sAsyncResourceMainThreadQueue ) {
+		const Time elapsed = item.clock.getElapsedTime();
+		const Time due = elapsed >= item.delay ? UpdateSchedule::dueNow() : item.delay - elapsed;
+		if ( !next || due < *next )
+			next = due;
+	}
+	return next;
+}
+
 } // namespace
 
 static void refreshWebViewDocumentLayoutAfterStyleChange( UIWidget* root ) {
@@ -1558,6 +1572,7 @@ bool UISceneNode::isStyleAndLayoutReady() const {
 EventConnection UISceneNode::onLayoutReady( std::function<void()> callback ) {
 	if ( !callback )
 		return {};
+	mLayoutReadyWaiterAdded = true;
 	return connect( Event::OnLayoutReady,
 					[this, callback = std::move( callback )]( const Event* event ) {
 						// Event dispatch copies listeners. An earlier callback can cancel this
@@ -1648,8 +1663,11 @@ void UISceneNode::update( const Time& elapsed ) {
 
 	// Readiness work runs outside scheduled-widget traversal and only while waiters exist.
 	// Normal invalidation limits still apply: an unsettled scene waits for another tick.
-	if ( isStyleAndLayoutReady() && hasEventsOfType( Event::OnLayoutReady ) )
+	if ( isStyleAndLayoutReady() && hasEventsOfType( Event::OnLayoutReady ) ) {
+		// Waiters added by these callbacks set it again.
+		mLayoutReadyWaiterAdded = false;
 		sendCommonEvent( Event::OnLayoutReady );
+	}
 
 	if ( mFirstUpdate && mVerbose ) {
 		mFirstUpdate = false;
@@ -2864,6 +2882,28 @@ void UISceneNode::runAsyncResourceOnMainThread(
 	postAsyncResourceOnMainThread( resourceState, generation, std::move( func ), delay );
 }
 
+UpdateSchedule UISceneNode::getNextUpdateTime() {
+	UpdateSchedule schedule = SceneNode::getNextUpdateTime();
+	schedule.add( asyncResourceMainThreadNextTime() );
+	// Left over when the invalidation depth ran out, or added after the update.
+	if ( !mDirtyStyle.empty() || !mDirtyStyleState.empty() || !mDirtyLayouts.empty() ||
+		 !mPendingDensityRebinds.empty() )
+		schedule.everyFrame = true;
+	if ( mAccessibilityManager && mAccessibilityManager->mHasDeferredPolicy )
+		schedule.everyFrame = true;
+	// Readiness waiters are served by the updates that settle the scene, and a waiter added to a
+	// settled scene (e.g. by another waiter's callback) by the next one. Persistent listeners of
+	// a settled scene are not pending work.
+	if ( hasEventsOfType( Event::OnLayoutReady ) &&
+		 ( mLayoutReadyWaiterAdded || !isStyleAndLayoutReady() ) )
+		schedule.everyFrame = true;
+	// Embedded scenes (a web view's document) are updated by their host's widgets, not by the
+	// scene manager, so their schedules are the host's.
+	for ( auto* childScene : mChildUISceneNodes )
+		schedule.add( childScene->getNextUpdateTime() );
+	return schedule;
+}
+
 void UISceneNode::postAsyncResourceOnMainThread(
 	const std::shared_ptr<AsyncResourceLoadState>& resourceState, Uint64 generation,
 	AsyncResourceMainThreadFunc func, const Time& delay ) {
@@ -2876,6 +2916,9 @@ void UISceneNode::postAsyncResourceOnMainThread(
 			{ resourceState, generation, std::move( func ), delay, Clock() } );
 		sAsyncResourceMainThreadPending.store( true, std::memory_order_release );
 	}
+	// Loader threads post here; the loop would otherwise only notice at its next timeout.
+	if ( !Engine::isMainThread() )
+		EE::Window::Input::tryWakeUpEventLoop();
 }
 
 void UISceneNode::openAsyncResourceMainThreadQueue() {

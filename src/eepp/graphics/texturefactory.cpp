@@ -11,9 +11,21 @@
 #include <eepp/system/lock.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
 #include <jpeg-compressor/jpge.h>
 
 namespace EE { namespace Graphics {
+
+namespace {
+
+/** Wakes a sleeping main loop after the live texture registry changed on another thread (loader
+ * threads create and release textures): observers poll getLiveTextureGeneration() on frames. */
+void wakeLiveTextureObservers() {
+	if ( EE::Window::Engine::existsSingleton() && !EE::Window::Engine::isMainThread() )
+		EE::Window::Input::tryWakeUpEventLoop();
+}
+
+} // namespace
 
 SINGLETON_DECLARE_IMPLEMENTATION( TextureFactory )
 
@@ -144,6 +156,7 @@ TexturePtr TextureFactory::pushTexture( const std::string& Filepath, const Uint3
 	mLiveTextures.emplace( resourceId.value(),
 						   LiveTextureRecord{ resourceId, std::move( weakTexture ) } );
 	mLiveTextureGeneration.fetch_add( 1, std::memory_order_release );
+	wakeLiveTextureObservers();
 
 	if ( LocalCopy ) {
 		Tex->lock();
@@ -276,6 +289,7 @@ void TextureFactory::queueReleasedTexture( Texture* texture ) {
 	Lock l( *this );
 	mReleasedTextures.push_back( texture );
 	mLiveTextureGeneration.fetch_add( 1, std::memory_order_release );
+	wakeLiveTextureObservers();
 }
 
 void TextureFactory::collectReleasedTextures() {

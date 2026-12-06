@@ -18,6 +18,8 @@ class EE_API Runnable : public Delay {
 
 	bool isDone() override;
 
+	UpdateSchedule getNextUpdateTime() override;
+
 	Action* clone() const override;
 
 	Action* reverse() const override;

@@ -195,6 +195,8 @@ void App::handleFileAction( efsw::WatchID, const std::string&, const std::string
 		 ( action == efsw::Actions::Add || action == efsw::Actions::Modified ||
 		   action == efsw::Actions::Moved ) ) {
 		keybindingsChanged.store( true, std::memory_order_release );
+		// The main loop polls the flag; wake it, it may be asleep.
+		Input::tryWakeUpEventLoop();
 	}
 }
 

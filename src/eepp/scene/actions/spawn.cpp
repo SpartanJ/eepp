@@ -131,4 +131,20 @@ Spawn::Spawn( const std::vector<Action*> spawn ) :
 
 Spawn::Spawn( ActionContainer spawn ) : mSpawn( std::move( spawn ) ), mAllDone( false ) {}
 
+UpdateSchedule Spawn::getNextUpdateTime() {
+	if ( mAllDone )
+		return UpdateSchedule::timer( UpdateSchedule::dueNow() );
+	// Both facts of every child: an animation does not hide a timer that runs beside it.
+	UpdateSchedule schedule;
+	bool pending = false;
+	for ( auto& spawn : mSpawn ) {
+		if ( spawn->isDone() )
+			continue;
+		pending = true;
+		schedule.add( spawn->getNextUpdateTime() );
+	}
+	// Every child finished: the next update completes the spawn.
+	return pending ? schedule : UpdateSchedule::timer( UpdateSchedule::dueNow() );
+}
+
 }}} // namespace EE::Scene::Actions

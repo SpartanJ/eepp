@@ -11,6 +11,7 @@
 #include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uitooltip.hpp>
+#include <eepp/window/input.hpp>
 #include <limits>
 
 using namespace EE::Graphics;
@@ -276,15 +277,28 @@ void UIChart::setModel( std::shared_ptr<ChartModel> model ) {
 
 void UIChart::scheduledUpdate( const Time& time ) {
 	UIWidget::scheduledUpdate( time );
-	for ( const auto& cache : mCaches ) {
-		if ( !cache.series->dataSource() )
-			continue;
-		const auto read = cache.series->dataSource()->acquireRead();
-		if ( !cache.geometry || cache.generation != read.generation() ) {
-			invalidateDraw();
-			break;
+	bool changed = false;
+	for ( auto& cache : mCaches ) {
+		const auto source = cache.series->dataSource();
+		if ( source.get() != cache.wakeSource ) {
+			cache.sourceWake.disconnect();
+			cache.wakeSource = source.get();
+			// The generation check below runs on frames, which an idle loop stops producing
+			// until it is woken. Writers notify on their own thread, the main thread included:
+			// a write after this update ran for the frame (a timer, a layout-ready callback)
+			// needs the next frame as much as a worker's.
+			if ( source ) {
+				cache.sourceWake =
+					source->onChanged( []( Uint64 ) { EE::Window::Input::tryWakeUpEventLoop(); } );
+			}
 		}
+		if ( changed || !source )
+			continue;
+		const auto read = source->acquireRead();
+		changed = !cache.geometry || cache.generation != read.generation();
 	}
+	if ( changed )
+		invalidateDraw();
 }
 
 LineSeries& UIChart::addLineSeries( String name ) {
