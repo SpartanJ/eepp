@@ -3385,35 +3385,6 @@ UTEST( eterm, printable_runs_clear_only_overwritten_selections ) {
 	EXPECT_EQ( static_cast<Rune>( 'b' ), display->mCells[2 * display->mColumns].u );
 }
 
-UTEST( eterm, unicode_runs_keep_wide_cell_and_wrap_semantics ) {
-	auto pty = std::make_unique<MockPty>();
-	auto display = std::make_shared<MockDisplay>();
-	auto term =
-		TerminalEmulator::create( std::move( pty ), std::make_unique<MockProcess>(), display, 100 );
-	// 79 narrow cells leave one column: the wide character wraps and marks the row as wrapped.
-	const std::string text = std::string( 79, 'a' ) + "\xE7\x95\x8C\xF0\x9F\x98\x80\xE2\x94\x80"
-													  "b";
-	term->write( text.data(), text.size() );
-	term->update();
-	const auto cell = [&]( int x, int y ) { return display->mCells[y * display->mColumns + x]; };
-	EXPECT_TRUE( ( cell( 79, 0 ).mode & ATTR_WRAP ) != 0 );
-	EXPECT_EQ( static_cast<Rune>( 0x754C ), cell( 0, 1 ).u );
-	EXPECT_TRUE( ( cell( 0, 1 ).mode & ATTR_WIDE ) != 0 );
-	EXPECT_TRUE( ( cell( 1, 1 ).mode & ATTR_WDUMMY ) != 0 );
-	EXPECT_EQ( static_cast<Rune>( 0x1F600 ), cell( 2, 1 ).u );
-	EXPECT_TRUE( ( cell( 2, 1 ).mode & ( ATTR_WIDE | ATTR_EMOJI ) ) == ( ATTR_WIDE | ATTR_EMOJI ) );
-	EXPECT_EQ( static_cast<Rune>( 0x2500 ), cell( 4, 1 ).u );
-	EXPECT_TRUE( ( cell( 4, 1 ).mode & ATTR_BOXDRAW ) != 0 );
-	EXPECT_EQ( static_cast<Rune>( 'b' ), cell( 5, 1 ).u );
-
-	// Overwriting the second half of a wide character clears its first half.
-	term->write( "\033[2;2Hx", 7 );
-	term->update();
-	EXPECT_EQ( static_cast<Rune>( ' ' ), cell( 0, 1 ).u );
-	EXPECT_TRUE( ( cell( 0, 1 ).mode & ATTR_WIDE ) == 0 );
-	EXPECT_EQ( static_cast<Rune>( 'x' ), cell( 1, 1 ).u );
-}
-
 namespace {
 
 struct ClusterTerminal {
@@ -3433,6 +3404,7 @@ struct ClusterTerminal {
 		input->mBuffer += text;
 		while ( input->mReadOffset < input->mBuffer.size() )
 			term->update();
+		// A time-limited read can leave a frame pending even after consuming the input.
 		term->update();
 	}
 
@@ -3450,6 +3422,32 @@ struct ClusterTerminal {
 };
 
 } // namespace
+
+UTEST( eterm, unicode_runs_keep_wide_cell_and_wrap_semantics ) {
+	ClusterTerminal t;
+	// 79 narrow cells leave one column: the wide character wraps and marks the row as wrapped.
+	t.feed( std::string( 79, 'a' ) + "\xE7\x95\x8C\xF0\x9F\x98\x80\xE2\x94\x80"
+									 "b" );
+	ASSERT_EQ( 80, t.display->mColumns );
+	ASSERT_GE( t.display->mCells.size(), size_t{ 160 } );
+
+	EXPECT_TRUE( ( t.cell( 79, 0 ).mode & ATTR_WRAP ) != 0 );
+	EXPECT_EQ( static_cast<Rune>( 0x754C ), t.cell( 0, 1 ).u );
+	EXPECT_TRUE( ( t.cell( 0, 1 ).mode & ATTR_WIDE ) != 0 );
+	EXPECT_TRUE( ( t.cell( 1, 1 ).mode & ATTR_WDUMMY ) != 0 );
+	EXPECT_EQ( static_cast<Rune>( 0x1F600 ), t.cell( 2, 1 ).u );
+	EXPECT_TRUE( ( t.cell( 2, 1 ).mode & ( ATTR_WIDE | ATTR_EMOJI ) ) ==
+				 ( ATTR_WIDE | ATTR_EMOJI ) );
+	EXPECT_EQ( static_cast<Rune>( 0x2500 ), t.cell( 4, 1 ).u );
+	EXPECT_TRUE( ( t.cell( 4, 1 ).mode & ATTR_BOXDRAW ) != 0 );
+	EXPECT_EQ( static_cast<Rune>( 'b' ), t.cell( 5, 1 ).u );
+
+	// Overwriting the second half of a wide character clears its first half.
+	t.feed( "\033[2;2Hx" );
+	EXPECT_EQ( static_cast<Rune>( ' ' ), t.cell( 0, 1 ).u );
+	EXPECT_TRUE( ( t.cell( 0, 1 ).mode & ATTR_WIDE ) == 0 );
+	EXPECT_EQ( static_cast<Rune>( 'x' ), t.cell( 1, 1 ).u );
+}
 
 UTEST( eterm, height_only_resize_preserves_cursor_row_contents ) {
 	ClusterTerminal t;
