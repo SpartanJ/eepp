@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cmath>
 #include <eepp/graphics/image.hpp>
+#include <eepp/math/math.hpp>
 #include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
@@ -481,7 +482,11 @@ UTEST( UIDiffView, MultiFileImageRowsResizeAfterAsyncLoad ) {
 	auto repoPath = FileSystem::createTempDirectory( "eepp-diff-preview-" );
 	ASSERT_FALSE( repoPath.empty() );
 	FileSystem::dirAddSlashAtEnd( repoPath );
-	ASSERT_TRUE( Graphics::Image( 128, 1024, 4, Color::Red )
+	constexpr int expandedHeightDp = 500;
+	// Keep the source taller than the cap and avoid rounding error when scaling it to fit.
+	const int largeImageHeight =
+		Math::nextPowOfTwo( Graphics::PixelDensity::dpToPxI( expandedHeightDp ) + 1 );
+	ASSERT_TRUE( Graphics::Image( 128, largeImageHeight, 4, Color::Red )
 					 .saveToFile( repoPath + "large.png", Graphics::Image::SaveType::PNG ) );
 	ASSERT_TRUE( Graphics::Image( 32, 32, 4, Color::Blue )
 					 .saveToFile( repoPath + "small.png", Graphics::Image::SaveType::PNG ) );
@@ -508,7 +513,7 @@ diff --git a/text.txt b/text.txt
 	auto* small = diffs[1]->getRightImageViewer();
 	ASSERT_TRUE( large && small );
 
-	const Float loadingHeight = Graphics::PixelDensity::dpToPx( 64 );
+	const Float loadingHeight = std::ceil( Graphics::PixelDensity::dpToPx( 64 ) );
 	const Float maxHeight =
 		Graphics::PixelDensity::dpToPx( UIDiffView::DefaultImagePreviewMaxHeight );
 	const Float imageGap = std::ceil( Graphics::PixelDensity::dpToPx( 8 ) );
@@ -525,19 +530,19 @@ diff --git a/text.txt b/text.txt
 
 	EXPECT_TRUE( imagesLoaded() );
 	EXPECT_EQ( maxHeight, diffs[0]->getPixelsSize().y );
-	EXPECT_EQ( maxHeight, large->getImage()->getPixelsSize().y );
+	EXPECT_EQ( std::floor( maxHeight ), large->getImage()->getPixelsSize().y );
 	EXPECT_EQ( std::ceil( maxHeight ) + imageGap, diffs[1]->getPixelsPosition().y );
 	EXPECT_EQ( loadingHeight, diffs[1]->getPixelsSize().y );
 	EXPECT_EQ( 32.f, small->getImage()->getPixelsSize().y );
-	EXPECT_EQ( std::ceil( loadingHeight ) + imageGap,
+	EXPECT_EQ( loadingHeight + imageGap,
 			   diffs[2]->getPixelsPosition().y - diffs[1]->getPixelsPosition().y );
 
-	for ( const auto height : { 240, 500 } ) {
+	for ( const auto height : { 240, expandedHeightDp } ) {
 		diffs[0]->setMaxHeightEq( std::to_string( height ) + "dp" );
 		scene->flushDirtyStyleAndLayout();
 		const Float heightPx = Graphics::PixelDensity::dpToPx( height );
 		EXPECT_EQ( heightPx, diffs[0]->getPixelsSize().y );
-		EXPECT_EQ( heightPx, large->getImage()->getPixelsSize().y );
+		EXPECT_EQ( std::floor( heightPx ), large->getImage()->getPixelsSize().y );
 		EXPECT_EQ( std::ceil( heightPx ) + imageGap, diffs[1]->getPixelsPosition().y );
 	}
 
