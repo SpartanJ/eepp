@@ -130,6 +130,7 @@
 #include <eepp/ui/doc/languages/vue.hpp>
 #include <eepp/ui/doc/languages/webassemblyinterfacetypes.hpp>
 #include <eepp/ui/doc/languages/webassemblytextformat.hpp>
+#include <eepp/ui/doc/languages/wgsl.hpp>
 #include <eepp/ui/doc/languages/wren.hpp>
 #include <eepp/ui/doc/languages/x86assembly.hpp>
 #include <eepp/ui/doc/languages/xit.hpp>
@@ -829,6 +830,9 @@ static void preDefinitionLangsChunk2( SyntaxDefinitionManager* sdm ) {
 	sdm->addPreDefinition( { "WebAssembly Interface Types",
 							 []() -> SyntaxDefinition& { return addWebAssemblyInterfaceTypes(); },
 							 { "%.wit$" } } );
+
+	sdm->addPreDefinition(
+		{ "WGSL", []() -> SyntaxDefinition& { return addWgsl(); }, { "%.wgsl$" } } );
 
 	sdm->addPreDefinition(
 		{ "Wren", []() -> SyntaxDefinition& { return addWren(); }, { "%.wren$" } } );
