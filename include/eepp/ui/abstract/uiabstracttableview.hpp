@@ -101,7 +101,7 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 
 	int visibleColumnCount() const;
 
-	/** In pixels. A nonzero value fixes the height; zero restores automatic sizing. */
+	/** In pixels. A nonzero value fixes the height; zero fits one line of cell text and padding. */
 	void setRowHeight( const Float& rowHeight );
 
 	/** In pixels. */

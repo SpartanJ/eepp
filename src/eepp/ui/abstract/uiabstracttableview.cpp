@@ -1,6 +1,7 @@
 #include <eepp/ui/abstract/uiabstracttableview.hpp>
 
 #include <algorithm>
+#include <eepp/graphics/font.hpp>
 #include <eepp/system/thread.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiimage.hpp>
@@ -157,8 +158,8 @@ void UIAbstractTableView::scheduleRowHeightUpdate() {
 	auto* layout = static_cast<TableHeaderLayout*>( mHeader );
 	if ( layout->updatingRowHeight )
 		return;
-	// Restart one pending action as font/theme changes visit the text nodes. Measurements use
-	// only the allocated (recycled) cells, never the entire model, and stay out of hit testing.
+	// Restart one pending action as font/theme changes visit the text nodes. Read font metrics
+	// from the styled cells without measuring model text or doing layout during hit testing.
 	debounce(
 		[this] {
 			auto* layout = static_cast<TableHeaderLayout*>( mHeader );
@@ -176,6 +177,13 @@ void UIAbstractTableView::scheduleRowHeightUpdate() {
 		Time::Zero, String::hash( "updateTableRowHeight" ) );
 }
 
+static Float singleLineHeight( const UITextView& label ) {
+	const auto* font = label.getFont();
+	const auto& padding = label.getPixelsPadding();
+	return ( font ? eefloor( font->getLineSpacing( label.getFontSize() ) ) : 0.f ) + padding.Top +
+		   padding.Bottom;
+}
+
 void UIAbstractTableView::updateRowHeight() {
 	// Header buttons become fixed-size after column layout. Measure their natural content
 	// directly; reading their assigned height prevents both font updates and shrinking.
@@ -188,9 +196,11 @@ void UIAbstractTableView::updateRowHeight() {
 			continue;
 		const auto& padding = header->getPixelsPadding();
 		const Float verticalPadding = padding.Top + padding.Bottom;
-		const Float textHeight = header->getTextView()->getPixelsSize().getHeight();
+		auto& label = *header->getTextView();
+		const Float textHeight = label.getPixelsSize().getHeight();
 		rowPadding = eemax( rowPadding, verticalPadding );
-		defaultRowHeight = eemax( defaultRowHeight, eeceil( textHeight + verticalPadding ) );
+		defaultRowHeight =
+			eemax( defaultRowHeight, eeceil( singleLineHeight( label ) + verticalPadding ) );
 		const auto* extra = header->getExtraInnerWidget();
 		const Float skinHeight = PixelDensity::dpToPx(
 			eemax( header->getSkinSize().getHeight(),
@@ -218,11 +228,11 @@ void UIAbstractTableView::updateRowHeight() {
 			if ( !index.isValid() || isColumnHidden( index.column() ) )
 				continue;
 			const auto& padding = cell->getPixelsPadding();
-			// Preserve the theme's header spacing, but let body text shrink independently of
-			// header fonts, sort indicators, skin dimensions and header-only constraints.
+			// A uniform row fits one line in the cell's font. Preserve the theme's header
+			// spacing while keeping multiline labels and header-only geometry out of the stride.
 			layout->autoRowHeight =
 				eemax( layout->autoRowHeight,
-					   eeceil( cell->getTextView()->getPixelsSize().getHeight() +
+					   eeceil( singleLineHeight( *cell->getTextView() ) +
 							   eemax( rowPadding, padding.Top + padding.Bottom ) ) );
 		}
 	}

@@ -14,6 +14,7 @@
 #include <atomic>
 #include <eepp/system/applications.hpp>
 #include <eepp/system/sha1.hpp>
+#include <eepp/ui/uitextedit.hpp>
 #include <eepp/vfs/path.hpp>
 #include <utility>
 
@@ -1776,11 +1777,47 @@ void FileOperations::renameSelection() {
 		return;
 	auto rows = tab->selectedRows();
 	if ( rows.size() == 1 ) {
-		tab->view->beginRename( rows[0] );
+		const auto& entry = tab->model->entry( rows[0] );
+		if ( entry.name.find( '\n' ) == std::string::npos )
+			tab->view->beginRename( rows[0] );
+		else
+			renameMultiline( tab, entry );
 	} else if ( rows.size() > 1 ) {
 		std::erase_if( mRenames, []( const auto& dialog ) { return dialog.expired(); } );
 		mRenames.push_back( BulkRenameDialog::show( mApp, *tab ) );
 	}
+}
+
+void FileOperations::renameMultiline( FileTab* tab, const VFSFileInfo& entry ) {
+	auto* box = UIMessageBox::New( UIMessageBox::TEXT_EDIT, {} );
+	box->setTitle( mUI->i18n( "eefm_rename", "Rename..." ) );
+	box->setCloseShortcut( { KEY_ESCAPE, KEYMOD_NONE } );
+	auto* editor = box->getTextEdit();
+	editor->setWordWrap( true );
+	editor->setSize( 480, 100 );
+	const String name( entry.name );
+	editor->setText( name );
+	auto& document = editor->getDocument();
+	const auto dot = entry.isDirectory() ? String::InvalidPos : name.rfind( U'.' );
+	if ( dot != String::InvalidPos && dot > 0 ) {
+		document.setSelection( Doc::TextRange(
+			{ 0, 0 }, document.positionOffset( { 0, 0 }, static_cast<int>( dot ) ) ) );
+	} else {
+		document.selectAll();
+	}
+
+	box->on( Event::OnConfirm, [this, box, editor, model = std::weak_ptr( tab->model ),
+								folder = tab->model->uri(), entry]( const Event* ) {
+		auto* current = mApp.panes().currentTab();
+		if ( current && current->model == model.lock() && current->model->uri() == folder ) {
+			auto name = editor->getText().toUtf8();
+			if ( name != entry.name )
+				renameEntry( current, entry, name );
+		}
+		if ( !box->isClosing() )
+			box->closeWindow();
+	} );
+	box->showWhenReady();
 }
 
 void FileOperations::renameEntry( FileTab* tab, const VFSFileInfo& entry,
