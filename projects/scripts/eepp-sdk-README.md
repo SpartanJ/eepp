@@ -121,7 +121,7 @@ bash projects/scripts/package_sdk.sh macos arm64
 
 # FreeBSD: native x86_64 build (libraries are stored under libs/bsd/).
 pkg install -y bash git curl premake5 gmake cmake pkgconf dbus libxkbcommon libxcb \
-  mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst \
+  libglvnd mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst \
   wayland wayland-protocols libepoll-shim libudev-devd libinotify
 bash projects/scripts/build-sdl3.sh "$(mktemp -d)" --install -DCMAKE_INSTALL_PREFIX=/usr/local
 premake5 --disable-static-build --with-backend=SDL3 gmake
