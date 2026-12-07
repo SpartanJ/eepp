@@ -3012,8 +3012,11 @@ UTEST( eterm_display, hyperlink_hover_tracks_snapshot_policy_and_pointer_bounds 
 	EXPECT_TRUE( display.getHoveredHyperlink().empty() );
 	display.setOsc8HyperlinksEnabled( true );
 	session->reset();
+	// Toggling the policy also publishes a snapshot without links, but it still holds the text.
+	// The worker runs commands in order, so the cleared screen is the reset's, with nothing
+	// queued after it (a slow worker let the toggle's snapshot pass for it on CI).
 	ASSERT_TRUE( waitForSnapshot( session, []( const TerminalSnapshot& snapshot ) {
-					 return snapshot.visibleHyperlinks.empty();
+					 return snapshot.visibleHyperlinks.empty() && snapshot.cells[0].u != 'F';
 				 } ) != nullptr );
 	display.update( false );
 	display.updateHyperlinkHover( first, true );

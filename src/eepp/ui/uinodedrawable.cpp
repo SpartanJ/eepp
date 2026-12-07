@@ -4,9 +4,11 @@
 #include <eepp/core/core.hpp>
 #include <eepp/graphics/arcdrawable.hpp>
 #include <eepp/graphics/drawableresource.hpp>
+#include <eepp/graphics/framebuffer.hpp>
 #include <eepp/graphics/image.hpp>
 #include <eepp/graphics/pixeldensity.hpp>
 #include <eepp/graphics/rectangledrawable.hpp>
+#include <eepp/graphics/renderer/opengl.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/texture.hpp>
 #include <eepp/graphics/texturedrawable.hpp>
@@ -368,24 +370,12 @@ void UINodeDrawable::draw( const Vector2f& position, const Sizef& size, const Ui
 		}
 	}
 
-	bool masked = false;
-	ClippingMask* clippingMask = GLi->getClippingMask();
-	// The stencil mask is only needed for layers that would spill past the rounded corners;
-	// a radio button's dot, for instance, sits well inside its circle.
-	if ( !mGroup.empty() && mBackgroundColor.hasRadius() &&
-		 !layersInsideBackgroundShape( position, size ) ) {
-		masked = true;
-		clippingMask->setMaskMode( ClippingMask::Inclusive );
-		clippingMask->clearMasks();
-		// Not the background itself: the stencil takes every fragment its coverage ramp
-		// rasterizes, which would let layers spill half a pixel past the antialiased edge.
-		if ( !mClipShape )
-			mClipShape = std::make_unique<RoundedClipShape>();
-		auto* clipShape = static_cast<RoundedClipShape*>( mClipShape.get() );
-		clipShape->set( mBackgroundColor.getRadiuses(), position, size );
-		clippingMask->appendMask( *clipShape );
-		clippingMask->stencilMaskEnable();
-	}
+	// Layers that would spill past the rounded corners are drawn into an offscreen buffer and
+	// composited through the rounded shape. A radio button's dot, for instance, sits well inside
+	// its circle and draws directly.
+	const bool masked = !mGroup.empty() && mBackgroundColor.hasRadius() &&
+						!layersInsideBackgroundShape( position, size ) &&
+						beginLayerBuffer( position, size );
 
 	bool isPolySmooth = GLi->isPolygonSmooth();
 	bool isLineSmooth = GLi->isLineSmooth();
@@ -439,9 +429,8 @@ void UINodeDrawable::draw( const Vector2f& position, const Sizef& size, const Ui
 			GLi->lineSmooth( isLineSmooth );
 	}
 
-	if ( masked ) {
-		clippingMask->stencilMaskDisable();
-	}
+	if ( masked )
+		endLayerBuffer( position, size );
 
 	if ( mClipEnabled || mBackgroundMode == BackgroundMode::Html )
 		GLi->getClippingMask()->clipPlaneDisable();
@@ -471,7 +460,91 @@ bool drawsWithinItsBox( Drawable* drawable ) {
 	}
 }
 
+/** Gradients and url() images are built the same at any size: the layer draws them at its size.
+ * Shapes, icons and glyphs resolve lengths against it; references without a function (paths,
+ * resource names) are rebuilt too, as before. */
+bool drawableRefDependsOnSize( std::string_view drawableRef ) {
+	const size_t paren = drawableRef.find( '(' );
+	if ( paren == std::string_view::npos )
+		return true;
+	const std::string_view name = String::trim( drawableRef.substr( 0, paren ) );
+	return name != "linear-gradient" && name != "repeating-linear-gradient" &&
+		   name != "radial-gradient" && name != "repeating-radial-gradient" && name != "url";
+}
+
 } // namespace
+
+bool UINodeDrawable::beginLayerBuffer( const Vector2f& position, const Sizef& size ) {
+	UISceneNode* sceneNode = mOwner ? mOwner->getUISceneNode() : nullptr;
+	if ( !sceneNode || sceneNode->mLayerFrameBufferFailed )
+		return false;
+
+	// A pixel of margin on each side keeps the composited edge, whose coverage ramp reaches half
+	// a pixel past the shape, sampling cleared texels.
+	mLayerOrigin = Vector2f( std::floor( position.x ) - 1, std::floor( position.y ) - 1 );
+	const Sizei needed( (int)std::ceil( position.x + size.getWidth() - mLayerOrigin.x ) + 1,
+						(int)std::ceil( position.y + size.getHeight() - mLayerOrigin.y ) + 1 );
+	// Grown in steps, so nodes of similar sizes share the buffer without reallocating it.
+	const auto roundUp = []( int value ) { return ( value + 63 ) / 64 * 64; };
+
+	auto& frameBuffer = sceneNode->mLayerFrameBuffer;
+	if ( !frameBuffer ) {
+		frameBuffer = FrameBuffer::New( roundUp( needed.getWidth() ), roundUp( needed.getHeight() ),
+										false, false, false, 4, sceneNode->getWindow() );
+		if ( !frameBuffer || !frameBuffer->created() ) {
+			Log::warning( "UINodeDrawable: unable to create the rounded layer buffer, background "
+						  "layers will not be clipped to rounded corners" );
+			frameBuffer.reset();
+			sceneNode->mLayerFrameBufferFailed = true;
+			return false;
+		}
+		frameBuffer->setName( "rounded-layers" );
+		frameBuffer->setClearColor( ColorAf( 0, 0, 0, 0 ) );
+		// Clipping is suspended below rather than translated into the buffer.
+		frameBuffer->setAdjustCurrentClipping( false );
+	} else if ( needed.getWidth() > frameBuffer->getWidth() ||
+				needed.getHeight() > frameBuffer->getHeight() ) {
+		frameBuffer->resize( std::max( frameBuffer->getWidth(), roundUp( needed.getWidth() ) ),
+							 std::max( frameBuffer->getHeight(), roundUp( needed.getHeight() ) ) );
+	}
+
+	// The scissor box and the clip planes are in the coordinates of the screen, not of the
+	// buffer: suspend them while drawing into it. The composite is clipped by them instead.
+	ClippingMask* clippingMask = GLi->getClippingMask();
+	mLayerScissorsClipped = clippingMask->isScissorsClipEnabled();
+	if ( mLayerScissorsClipped )
+		GLi->disable( GL_SCISSOR_TEST );
+	// Copied into a buffer kept between draws, so this does not allocate once it has grown.
+	mLayerClipPlanes = clippingMask->getPlanesClipped();
+	if ( !mLayerClipPlanes.empty() ) {
+		GLi->clip2DPlaneDisable();
+		clippingMask->setPlanesClipped( {} );
+	}
+
+	frameBuffer->bind();
+	frameBuffer->clear();
+	GLi->translatef( -mLayerOrigin.x, -mLayerOrigin.y, 0.f );
+	return true;
+}
+
+void UINodeDrawable::endLayerBuffer( const Vector2f& position, const Sizef& size ) {
+	FrameBuffer* frameBuffer = mOwner->getUISceneNode()->mLayerFrameBuffer.get();
+	// Flushes the layers and restores the view and matrices.
+	frameBuffer->unbind();
+
+	ClippingMask* clippingMask = GLi->getClippingMask();
+	if ( mLayerScissorsClipped )
+		GLi->enable( GL_SCISSOR_TEST );
+	if ( !mLayerClipPlanes.empty() )
+		clippingMask->setPlanesClipped( mLayerClipPlanes );
+
+	if ( !mClipShape )
+		mClipShape = std::make_unique<RoundedClipShape>();
+	auto* clipShape = static_cast<RoundedClipShape*>( mClipShape.get() );
+	clipShape->set( mBackgroundColor.getRadiuses(), position, size );
+	clipShape->setTexture( frameBuffer->getTexture().get(), position - mLayerOrigin );
+	clipShape->draw( position, size );
+}
 
 bool UINodeDrawable::layersInsideBackgroundShape( const Vector2f& position, const Sizef& size ) {
 	const BorderRadiuses radius =
@@ -1023,9 +1096,10 @@ Sizef UINodeDrawable::LayerDrawable::calcDrawableSize( const std::string& drawab
 					size = naturalSize;
 				}
 			} else if ( sizePart[0] != "auto" ) {
+				// Percentages resolve against the box the layer is drawn in: the owner's own
+				// size is not snapped to whole pixels, so 100% could overshoot the box.
 				CSS::StyleSheetLength wl( sizePart[0] );
-				size.x = mContainer->getOwner()->convertLength(
-					wl, mContainer->getOwner()->getPixelsSize().getWidth() );
+				size.x = mContainer->getOwner()->convertLength( wl, mSize.getWidth() );
 
 				if ( sizePart[1] == "auto" ) {
 					Sizef drawableSize( naturalSize );
@@ -1033,13 +1107,11 @@ Sizef UINodeDrawable::LayerDrawable::calcDrawableSize( const std::string& drawab
 						drawableSize.getHeight() * ( size.getWidth() / drawableSize.getWidth() );
 				} else {
 					CSS::StyleSheetLength hl( sizePart[1] );
-					size.y = mContainer->getOwner()->convertLength(
-						hl, mContainer->getOwner()->getPixelsSize().getHeight() );
+					size.y = mContainer->getOwner()->convertLength( hl, mSize.getHeight() );
 				}
 			} else {
 				CSS::StyleSheetLength hl( sizePart[1] );
-				size.y = mContainer->getOwner()->convertLength(
-					hl, mContainer->getOwner()->getPixelsSize().getHeight() );
+				size.y = mContainer->getOwner()->convertLength( hl, mSize.getHeight() );
 
 				Sizef drawableSize( naturalSize );
 				size.x = drawableSize.getWidth() * ( size.getHeight() / drawableSize.getHeight() );
@@ -1067,9 +1139,9 @@ Vector2f UINodeDrawable::LayerDrawable::calcPosition( const std::string& positio
 	bool needsRoundingX = positionX.back() == '%';
 	bool needsRoundingY = positionY.back() == '%';
 
-	Sizef ownerSize = mContainer->getOwner()->getPixelsSize();
-	Float refWidth = ownerSize.getWidth();
-	Float refHeight = ownerSize.getHeight();
+	// Like the layer size, positions resolve against the box the layer is drawn in.
+	Float refWidth = mSize.getWidth();
+	Float refHeight = mSize.getHeight();
 	Float originOffX = 0;
 	Float originOffY = 0;
 
@@ -1244,7 +1316,9 @@ void UINodeDrawable::LayerDrawable::update() {
 
 	// Drawables built from a reference can depend on the layer size. A copy, because the setter
 	// resets the member it would otherwise be reading.
-	if ( !mDrawableRef.empty() && ( mDrawableRefSize != mSize || needsRemoteDrawableRefresh() ) ) {
+	if ( !mDrawableRef.empty() &&
+		 ( ( mDrawableRefSize != mSize && drawableRefDependsOnSize( mDrawableRef ) ) ||
+		   needsRemoteDrawableRefresh() ) ) {
 		const std::string drawableRef = mDrawableRef;
 		setDrawable( drawableRef );
 	}

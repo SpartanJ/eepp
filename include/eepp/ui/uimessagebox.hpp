@@ -31,7 +31,8 @@ class EE_API UIMessageBox : public UIWindow {
 		UIApplication& application, const EE::Window::WindowSettings& windowSettings,
 		const Type& type, const String& message,
 		const Uint32& windowFlags = UI_MESSAGE_BOX_DEFAULT_FLAGS,
-		const EE::Window::ContextSettings& contextSettings = EE::Window::ContextSettings(),
+		const EE::Window::ContextSettings& contextSettings =
+			EE::Window::ContextSettings::desktop2D( false ),
 		bool modal = true,
 		ApplicationWindowPosition position = ApplicationWindowPosition::WindowManager );
 

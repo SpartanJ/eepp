@@ -261,8 +261,13 @@ class EE_API UINodeDrawable : public Drawable {
 
 	UINode* mOwner;
 	UIBackgroundDrawable mBackgroundColor;
-	//! Hard-edged copy of the rounded background for the stencil mask, created on first use.
+	//! Rounded shape the clipped layers are composited through, created on first use.
 	std::unique_ptr<Drawable> mClipShape;
+	//! Top-left of the scene's layer buffer in this node's coordinates, while drawing into it.
+	Vector2f mLayerOrigin;
+	//! Clip planes suspended while drawing into the layer buffer; kept to reuse its capacity.
+	std::vector<Rectf> mLayerClipPlanes;
+	bool mLayerScissorsClipped{ false };
 	using LayerDrawablePtr = std::unique_ptr<LayerDrawable, ResourceDeleter<LayerDrawable>>;
 	std::map<int, LayerDrawablePtr> mGroup;
 	Sizef mSize;
@@ -278,9 +283,18 @@ class EE_API UINodeDrawable : public Drawable {
 	void update();
 
 	/** @return True when every background layer provably draws inside the rounded background
-	 * shape, so clipping it with a stencil mask would change nothing. Conservative: repeated
-	 * or fixed layers return false. */
+	 * shape, so clipping it to the shape would change nothing. Conservative: repeated or fixed
+	 * layers return false. */
 	bool layersInsideBackgroundShape( const Vector2f& position, const Sizef& size );
+
+	/** Redirects drawing into the scene's layer buffer, so the layers can be composited through
+	 * the rounded background shape by endLayerBuffer(). @return False when the buffer is
+	 * unavailable: the layers then draw unclipped. */
+	bool beginLayerBuffer( const Vector2f& position, const Sizef& size );
+
+	/** Restores drawing to the previous target and composites the layers drawn since
+	 * beginLayerBuffer() through the rounded background shape. */
+	void endLayerBuffer( const Vector2f& position, const Sizef& size );
 };
 
 }} // namespace EE::UI

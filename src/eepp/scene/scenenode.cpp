@@ -339,8 +339,12 @@ void SceneNode::createFrameBuffer() {
 		fboSize.setWidth( 1 );
 	if ( fboSize.getHeight() < 1 )
 		fboSize.setHeight( 1 );
-	mFrameBuffer =
-		FrameBuffer::New( fboSize.getWidth(), fboSize.getHeight(), true, false, false, 4, mWindow );
+	// A stencil only for applications that asked their window for one: the UI needs none.
+	const WindowInfo* info = mWindow->getWindowInfo();
+	const bool stencil = info->Framebuffer.Known ? info->Framebuffer.StencilBits > 0
+												 : info->ContextConfig.StencilBufferSize > 0;
+	mFrameBuffer = FrameBuffer::New( fboSize.getWidth(), fboSize.getHeight(), stencil, false, false,
+									 4, mWindow );
 
 	// Frame buffer failed to create?
 	if ( mFrameBuffer == nullptr || !mFrameBuffer->created() ) {

@@ -46,6 +46,12 @@
 #define SDL2_THREADED_GLCONTEXT
 #endif
 
+// Desktop platforms give the worker context its own hidden 1x1 window. Mobile and web keep it on
+// the main window: they support a single window (or canvas).
+#if EE_PLATFORM == EE_PLATFORM_WIN || EE_PLATFORM == EE_PLATFORM_MACOS || defined( EE_X11_PLATFORM )
+#define SDL2_WORKER_GL_WINDOW
+#endif
+
 namespace EE { namespace Window { namespace Backend { namespace SDL2 {
 
 NativeWindowContext WindowSDL::getNativeDragContext() {
@@ -351,15 +357,25 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 						 mWindow.ContextConfig.SharedGLContext ? 1 : 0 );
 #ifdef SDL2_THREADED_GLCONTEXT
 	if ( mWindow.ContextConfig.SharedGLContext ) {
-		if ( std::strcmp( SDL_GetCurrentVideoDriver(), "offscreen" ) == 0 ) {
-			// EGL cannot bind one surface on two threads at once. The worker needs its own
-			// drawable while sharing GL objects with the main window's context.
+		// The worker gets its own hidden 1x1 drawable where windows are cheap. Bound to the main
+		// window instead, the driver keeps the window's buffers alive for that context: Mesa holds
+		// the color and depth-stencil buffers the window had when the context was created, through
+		// every later resize. EGL also cannot bind one surface on two threads at once, so the
+		// offscreen driver always needs it.
+		const bool offscreen = std::strcmp( SDL_GetCurrentVideoDriver(), "offscreen" ) == 0;
+#ifdef SDL2_WORKER_GL_WINDOW
+		const bool ownDrawable = true;
+#else
+		const bool ownDrawable = offscreen;
+#endif
+		if ( ownDrawable ) {
 			mSDLWindowThread = SDL_CreateWindow( "eepp worker context", SDL_WINDOWPOS_UNDEFINED,
 												 SDL_WINDOWPOS_UNDEFINED, 1, 1,
 												 SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN );
 			if ( !mSDLWindowThread ) {
 				Log::error( "Unable to create worker GL surface: %s", SDL_GetError() );
-				return false;
+				if ( offscreen )
+					return false;
 			}
 		}
 		mGLContextThread = SDL_GL_CreateContext( mSDLWindowThread ? mSDLWindowThread : mSDLWindow );

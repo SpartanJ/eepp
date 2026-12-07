@@ -26,6 +26,19 @@ void VertexBufferOGL::draw() {
 		if ( mElemDraw < 0 )
 			lSize = getIndexCount();
 
+#if EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
+		// Emscripten's client-side array emulation (FULL_ES2) reads only 8 and 16-bit indices:
+		// it drops a 32-bit indexed draw with a GL_INVALID_OPERATION that only glGetError sees.
+		// The draw copies the indices into a GL buffer, so one scratch array serves every buffer.
+		if ( getVertexCount() <= 65536 ) {
+			static std::vector<Uint16> indices16;
+			indices16.resize( lSize );
+			for ( Int32 i = 0; i < lSize; ++i )
+				indices16[i] = static_cast<Uint16>( mIndexArray[i] );
+			GLi->drawElements( mDrawType, lSize, GL_UNSIGNED_SHORT, indices16.data() );
+			return;
+		}
+#endif
 		GLi->drawElements( mDrawType, lSize, GL_UNSIGNED_INT, &mIndexArray[0] );
 	} else {
 		GLi->drawArrays( mDrawType, 0, getVertexCount() );

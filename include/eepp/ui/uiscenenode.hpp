@@ -45,6 +45,7 @@ class UIEventDispatcher;
 class UIWidget;
 class UINode;
 class UIDensityReflow;
+class UINodeDrawable;
 class UIWindow;
 class UILayout;
 class UIIcon;
@@ -1088,6 +1089,7 @@ class EE_API UISceneNode : public SceneNode {
 	friend class EE::UI::UIStyle;
 	friend class EE::UI::UINode;
 	friend class EE::UI::UIDensityReflow;
+	friend class EE::UI::UINodeDrawable;
 	friend class EE::UI::AccessibilityManager;
 	friend class DrawableResolver;
 	friend class EE::Window::Engine;
@@ -1161,6 +1163,10 @@ class EE_API UISceneNode : public SceneNode {
 	Uint32 mMaxInvalidationDepth{ 3 };
 	Node* mCurParent{ nullptr };
 	UISceneNode* mHostUISceneNode{ nullptr };
+	//! Offscreen target UINodeDrawable clips rounded background layers with; created on first
+	//! use and shared by every node of the scene, it only grows.
+	FrameBufferUniquePtr mLayerFrameBuffer;
+	bool mLayerFrameBufferFailed{ false };
 	/** An onLayoutReady() waiter was added since the last dispatch: the next update serves it,
 	 * even when the scene is already settled. */
 	bool mLayoutReadyWaiterAdded{ false };

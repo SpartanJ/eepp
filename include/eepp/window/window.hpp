@@ -171,15 +171,18 @@ class ContextSettings {
 	ContextSettings() = default;
 
 	/** Context for 2D desktop UI. eepp's 2D renderer never enables depth testing, so no depth
-	 * buffer is requested; @p stencilBufferSize keeps the bits ClippingMask uses (one is enough
-	 * for its binary masks). The general defaults keep a 24-bit depth buffer for games and 3D
-	 * consumers. Drivers treat sizes as minimums: read the format they chose with
-	 * Window::getWindowInfo()->Framebuffer. */
+	 * buffer is requested, and the UI clips to rounded corners without a stencil buffer either.
+	 * Pass a @p stencilBufferSize for applications drawing ClippingMask stencil masks of their own
+	 * (one bit is enough for its binary masks). Drivers usually pair a stencil with a depth
+	 * buffer, which costs more video memory than a color buffer of the window. The general
+	 * defaults keep a 24-bit depth buffer for games and 3D consumers; UIApplication and its native
+	 * windows default to this context. Drivers treat sizes as
+	 * minimums: read the format they chose with Window::getWindowInfo()->Framebuffer. */
 	static ContextSettings desktop2D( bool vsync,
 									  Int32 frameRateLimit = FrameRateLimitScreenRefreshRate,
 									  Uint32 multisamples = 0,
 									  GraphicsLibraryVersion version = GLv_default,
-									  bool sharedGLContext = true, Uint32 stencilBufferSize = 1 ) {
+									  bool sharedGLContext = true, Uint32 stencilBufferSize = 0 ) {
 		return ContextSettings( vsync, frameRateLimit, multisamples, version, sharedGLContext, true,
 								0, stencilBufferSize );
 	}

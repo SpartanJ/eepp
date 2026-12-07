@@ -89,7 +89,8 @@ class EE_API UIWindow : public UIWidget {
 		UIApplication& application, const EE::Window::WindowSettings& windowSettings,
 		WindowBaseContainerType type = SIMPLE_LAYOUT,
 		const StyleConfig& windowStyleConfig = StyleConfig(),
-		const EE::Window::ContextSettings& contextSettings = EE::Window::ContextSettings(),
+		const EE::Window::ContextSettings& contextSettings =
+			EE::Window::ContextSettings::desktop2D( false ),
 		bool modal = false,
 		ApplicationWindowPosition position = ApplicationWindowPosition::WindowManager );
 

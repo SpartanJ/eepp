@@ -64,8 +64,9 @@ void report( const char* name, const FrameStats& stats ) {
 } // namespace
 
 /** A dense control panel: radio buttons (ring + dot), rounded buttons with borders, round
- * badges and loaders. Measures the first frame (tessellation), steady redraws, moving every
- * shape (must reuse the cached geometry) and resizing them (rebuilds it). */
+ * badges, rounded gradient buttons (clipped offscreen) and loaders. Measures the first frame
+ * (tessellation), steady redraws, moving every shape (must reuse the cached geometry) and resizing
+ * them (rebuilds it). */
 UTEST( Benchmark, RoundedShapesFrame ) {
 	const int frames =
 		std::getenv( "EE_BENCH_FRAMES" ) ? std::atoi( std::getenv( "EE_BENCH_FRAMES" ) ) : 200;
@@ -84,7 +85,7 @@ UTEST( Benchmark, RoundedShapesFrame ) {
 		for ( int column = 0; column < Columns; ++column ) {
 			const std::string position =
 				String::format( "x='%dpx' y='%dpx' ", 4 + column * 32, 4 + row * 32 );
-			switch ( ( row + column ) % 4 ) {
+			switch ( ( row + column ) % 5 ) {
 				case 0:
 					layout += "<RadioButton " + position +
 							  ( column % 2 == 0 ? "selected='true' " : "" ) + "/>";
@@ -98,6 +99,13 @@ UTEST( Benchmark, RoundedShapesFrame ) {
 					layout += "<widget class='box' " + position +
 							  "layout_width='20px' layout_height='20px' style='background-color: "
 							  "#f67400; border-radius: 100%;' />";
+					break;
+				case 3:
+					// A gradient layer reaches the rounded corners: it is drawn offscreen and
+					// composited through the background shape.
+					layout += "<widget class='box' " + position +
+							  "layout_width='28px' layout_height='20px' style='border-radius: 6px; "
+							  "background-image: linear-gradient(#cf6165, #b85a5c);' />";
 					break;
 				default:
 					layout += "<Loader " + position +

@@ -95,9 +95,11 @@ class EE_API UIApplication {
 	/** Set EEPP_VERBOSE_INITIALIZATION=1 before construction to enable Log stdout output and
 	 * report cumulative window, base UI, first update and first presentation timings. The timer
 	 * starts at construction; application setup before construction is excluded. Custom loops
-	 * using UISceneNode::update() and Window::display() are also measured. */
+	 * using UISceneNode::update() and Window::display() are also measured.
+	 * The default context is ContextSettings::desktop2D(): no depth or stencil buffer. Pass a
+	 * stencil size when drawing ClippingMask stencil masks of your own, and a depth size for 3D. */
 	UIApplication( const WindowSettings& windowSettings, const Settings& appSettings = Settings(),
-				   const ContextSettings& contextSettings = ContextSettings() );
+				   const ContextSettings& contextSettings = ContextSettings::desktop2D( false ) );
 
 	//! All resources allocated by the library will be safetely released
 	virtual ~UIApplication();
@@ -112,9 +114,10 @@ class EE_API UIApplication {
 	/** Creates a secondary application-owned native window and its UISceneNode. The new scene
 	 * inherits the primary scene's font, theme, icon theme, stylesheet, and rendering policies.
 	 * The returned scene remains owned by UIApplication.
+	 * The default context is ContextSettings::desktop2D(), as for the main window.
 	 * @return The new UI scene, or nullptr if native window creation failed. */
 	UISceneNode* createWindow( const WindowSettings& windowSettings,
-							   const ContextSettings& contextSettings = ContextSettings() );
+							   const ContextSettings& contextSettings = ContextSettings::desktop2D( false ) );
 
 	/** Returns the application-owned UI scene associated with @p window, or nullptr when the
 	 * window is not owned by this application. */

@@ -50,7 +50,8 @@ class EE_API UIFileDialog : public UIWindow {
 		Uint32 dialogFlags = UIFileDialog::DefaultFlags,
 		const std::string& defaultFilePattern = "*",
 		const std::string& defaultDirectory = Sys::getProcessPath(),
-		const ContextSettings& contextSettings = ContextSettings(), bool modal = true,
+		const ContextSettings& contextSettings = ContextSettings::desktop2D( false ),
+		bool modal = true,
 		ApplicationWindowPosition position = ApplicationWindowPosition::WindowManager );
 
 	virtual ~UIFileDialog();

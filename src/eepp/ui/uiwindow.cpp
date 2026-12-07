@@ -483,9 +483,14 @@ void UIWindow::createFrameBuffer() {
 		fboSize.setWidth( 1 );
 	if ( fboSize.getHeight() < 1 )
 		fboSize.setHeight( 1 );
-	mFrameBuffer =
-		FrameBuffer::New( fboSize.getWidth(), fboSize.getHeight(), true, false,
-						  ( mStyleConfig.WinFlags & UI_WIN_COLOR_BUFFER ) ? true : false );
+	// A stencil only for applications that asked their window for one: the UI needs none.
+	EE::Window::Window* window = getUISceneNode()->getWindow();
+	const WindowInfo* info = window->getWindowInfo();
+	const bool stencil = info->Framebuffer.Known ? info->Framebuffer.StencilBits > 0
+												 : info->ContextConfig.StencilBufferSize > 0;
+	mFrameBuffer = FrameBuffer::New( fboSize.getWidth(), fboSize.getHeight(), stencil, false,
+									 ( mStyleConfig.WinFlags & UI_WIN_COLOR_BUFFER ) ? true : false,
+									 4, window );
 
 	// Frame buffer failed to create?
 	if ( !mFrameBuffer || !mFrameBuffer->created() ) {

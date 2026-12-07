@@ -9,7 +9,9 @@
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uibackgrounddrawable.hpp>
+#include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uiwidget.hpp>
 
 using namespace EE;
 using namespace EE::Graphics;
@@ -191,25 +193,122 @@ UTEST( AntialiasedShapes, translucentShapesBlendOnce ) {
 }
 
 UTEST( AntialiasedShapes, clipMaskEndsOnTheShapeEdge ) {
-	// The stencil takes every fragment rasterized: a mask drawn with the background's coverage
-	// ramp let clipped layers show hard pixels up to half a pixel outside the antialiased edge.
-	Image image = renderLayout( R"xml(<widget layout_width="40px" layout_height="40px"
+	// Layers spilling past rounded corners are composited through the background shape, so a
+	// clipped layer gets the same antialiased edge as a background painted in its color: no hard
+	// pixels past the edge, no seam inside it.
+	Image clipped = renderLayout( R"xml(<widget layout_width="40px" layout_height="40px"
 					style="border-radius: 100%; background-image: rectangle(solid, #ff0000);" />)xml" );
+	Image painted = renderLayout( R"xml(<widget layout_width="40px" layout_height="40px"
+					style="border-radius: 100%; background-color: #ff0000;" />)xml" );
+	ASSERT_EQ( clipped.getWidth(), painted.getWidth() );
 	const Vector2f center( 30, 30 );
-	int outside = 0, inside = 0;
-	for ( int y = 5; y < 55; ++y ) {
-		for ( int x = 5; x < 55; ++x ) {
-			const Vector2f pixel( x + 0.5f, y + 0.5f );
-			const Float distance = pixel.distance( center );
-			// Nothing past the true edge (an antialiased mask reached 20.26 px here).
-			if ( distance > 20.f )
-				outside += image.getPixel( x, y ).r != 0;
-			else if ( distance < 19.5f )
-				inside += image.getPixel( x, y ).r < 250;
+	int outside = 0, inside = 0, different = 0;
+	for ( unsigned y = 0; y < clipped.getHeight(); ++y ) {
+		for ( unsigned x = 0; x < clipped.getWidth(); ++x ) {
+			const Color a = clipped.getPixel( x, y );
+			const Color b = painted.getPixel( x, y );
+			// Premultiplying the layer may round the edge pixels by a step.
+			different +=
+				std::abs( a.r - b.r ) > 2 || std::abs( a.g - b.g ) > 2 || std::abs( a.b - b.b ) > 2;
+			const Float distance = Vector2f( x + 0.5f, y + 0.5f ).distance( center );
+			// The coverage ramp spans half a pixel on each side of the edge.
+			if ( distance > 20.75f )
+				outside += a.r != 0;
+			else if ( distance < 19.f )
+				inside += a.r < 250;
 		}
 	}
 	EXPECT_EQ( outside, 0 );
 	EXPECT_EQ( inside, 0 );
+	EXPECT_EQ( different, 0 );
+}
+
+UTEST( AntialiasedShapes, clippedLayersKeepTheirPlace ) {
+	// The clipped layers go through an offscreen buffer: they must come back unflipped and
+	// unshifted.
+	const auto halfLayer = []( const char* size, const char* position ) {
+		return renderLayout( std::string( R"xml(<widget layout_width="40px" layout_height="40px"
+					style="border-radius: 100%; background-image: rectangle(solid, #ff0000);
+						   background-size: )xml" ) +
+							 size + "; background-position: " + position + R"xml(;" />)xml" );
+	};
+	Image top = halfLayer( "100% 50%", "top" );
+	EXPECT_GT( top.getPixel( 30, 15 ).r, 240 );
+	EXPECT_GT( top.getPixel( 40, 29 ).r, 240 );
+	EXPECT_EQ( top.getPixel( 40, 30 ).r, 0 );
+	EXPECT_EQ( top.getPixel( 30, 45 ).r, 0 );
+	// Corners stay clipped.
+	EXPECT_EQ( top.getPixel( 11, 11 ).r, 0 );
+	EXPECT_EQ( top.getPixel( 48, 11 ).r, 0 );
+
+	Image left = halfLayer( "50% 100%", "left" );
+	EXPECT_GT( left.getPixel( 15, 30 ).r, 240 );
+	EXPECT_GT( left.getPixel( 29, 40 ).r, 240 );
+	EXPECT_EQ( left.getPixel( 30, 40 ).r, 0 );
+	EXPECT_EQ( left.getPixel( 45, 30 ).r, 0 );
+	EXPECT_EQ( left.getPixel( 11, 48 ).r, 0 );
+}
+
+UTEST( AntialiasedShapes, percentageLayersFitTheDrawnBox ) {
+	// Backgrounds draw in the box snapped to whole pixels: at 1.5x a 63dp wide node is 94.5 px,
+	// drawn 94 px wide, and its 100% layer must be 94 px too. Half a pixel past the box it made
+	// the selected tab's rounded corners clip its bottom line.
+	UIApplication app(
+		WindowSettings{ 200, 120, "Antialiased Shapes Test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.5f ) );
+	app.getUI()->loadLayoutFromString(
+		R"xml(<vbox layout_width="match_parent" layout_height="match_parent" padding="10px">
+			<widget id="node" layout_width="63dp" layout_height="24dp"
+					style="border-top-left-radius: 2dp; border-top-right-radius: 2dp;
+						   background-image: rectangle(solid, #ff0000);
+						   background-size: 100% 1dp; background-position-y: bottom;" />
+		</vbox>)xml" );
+	app.getUI()->flushDirtyStyleAndLayout();
+	app.getWindow()->clear();
+	app.getUI()->draw();
+	GlobalBatchRenderer::instance()->draw();
+	UIWidget* node = app.getUI()->find<UIWidget>( "node" );
+	ASSERT_TRUE( node != nullptr );
+	ASSERT_NEAR( node->getPixelsSize().getWidth(), 94.5f, 0.01f );
+	auto* layer = node->getBackground()->getLayer( 0 );
+	ASSERT_TRUE( layer != nullptr );
+	EXPECT_NEAR( layer->getDrawableSize().getWidth(), 94.f, 0.01f );
+	// Placed against the bottom of the drawn box.
+	EXPECT_NEAR( layer->getOffset().y + layer->getDrawableSize().getHeight(), 36.f, 0.01f );
+}
+
+UTEST( AntialiasedShapes, gradientLayersSurviveResizes ) {
+	// Gradients do not depend on the layer size: resizing keeps the drawable (no reparse, no
+	// allocations) and it still fills the new size.
+	UIApplication app(
+		WindowSettings{ 120, 80, "Antialiased Shapes Test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	app.getUI()->loadLayoutFromString(
+		R"xml(<widget id="container" layout_width="match_parent" layout_height="match_parent">
+			<widget id="node" x="10px" y="10px" layout_width="40px" layout_height="20px"
+					style="background-image: linear-gradient(#ff0000, #ff0000);" />
+		</widget>)xml" );
+	const auto drawFrame = [&] {
+		app.getUI()->update( Time::Zero );
+		app.getUI()->flushDirtyStyleAndLayout();
+		app.getWindow()->setClearColor( Color::Black );
+		app.getWindow()->clear();
+		app.getUI()->getRoot()->invalidateDraw();
+		app.getUI()->draw();
+		GlobalBatchRenderer::instance()->draw();
+		return app.getWindow()->getFrontBufferImage();
+	};
+	drawFrame();
+	UIWidget* node = app.getUI()->find<UIWidget>( "node" );
+	ASSERT_TRUE( node != nullptr );
+	const Drawable* gradient = node->getBackground()->getLayer( 0 )->getDrawable().get();
+	ASSERT_TRUE( gradient != nullptr );
+	node->setPixelsSize( 60, 20 );
+	Image image = drawFrame();
+	EXPECT_TRUE( node->getBackground()->getLayer( 0 )->getDrawable().get() == gradient );
+	// Red up to the new right edge, then the theme's background.
+	EXPECT_GT( image.getPixel( 69, 20 ).r, 240 );
+	EXPECT_EQ( image.getPixel( 70, 20 ).getValue(), image.getPixel( 5, 20 ).getValue() );
 }
 
 UTEST( AntialiasedShapes, rotatedLayerKeepsTheClipMask ) {
