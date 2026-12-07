@@ -18,9 +18,8 @@ std::vector<ChartPoint> wave( size_t count, double phase ) {
 } // namespace
 
 EE_MAIN_FUNC int main( int, char** ) {
-	UIApplication app(
-		{ 1280, 850, "eepp - Charts Example" }, UIApplication::Settings{},
-		ContextSettings( true, ContextSettings::FrameRateLimitScreenRefreshRate, 4 ) );
+	UIApplication app( { 1280, 850, "eepp - Charts Example" }, UIApplication::Settings{},
+					   ContextSettings::desktop2D( true ) );
 	auto* ui = app.getUI();
 	ui->getRoot()->setBackgroundColor( Color( 22, 27, 37 ) );
 	auto* layout = ui->loadLayoutFromString( R"xml(

@@ -169,6 +169,8 @@ class EE_API WindowSDL : public Window {
 
 	void setGLConfig();
 
+	void queryFramebufferFormat();
+
 	std::string getVersion();
 
 	void updateDesktopResolution() const;

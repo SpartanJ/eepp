@@ -4,9 +4,8 @@
 #include <iostream>
 
 EE_MAIN_FUNC int main( int argc, char* argv[] ) {
-	UIApplication app(
-		{ 1280, 720, "eepp - UIMarkdownView Example" }, {},
-		ContextSettings( false, ContextSettings::FrameRateLimitScreenRefreshRate, 4 ) );
+	UIApplication app( { 1280, 720, "eepp - UIMarkdownView Example" }, {},
+					   ContextSettings::desktop2D( false ) );
 
 	args::ArgumentParser parser( "eepp Markdown View Example" );
 	args::HelpFlag help( parser, "help", "Display this help menu", { 'h', "help" } );

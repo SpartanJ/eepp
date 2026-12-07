@@ -1,4 +1,6 @@
 #include <eepp/graphics/arcdrawable.hpp>
+#include <eepp/graphics/pathtessellator.hpp>
+#include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/vertexbuffer.hpp>
 
 namespace EE { namespace Graphics {
@@ -65,7 +67,45 @@ void ArcDrawable::draw( const Vector2f& position, const Sizef& size ) {
 		mNeedsUpdate = true;
 	}
 
-	PrimitiveDrawable::draw( mOffset + position, size );
+	// mPosition keeps the position as given: storing the offset center there made draw(), which
+	// passes mPosition back in, add the offset again on every call.
+	mPosition = position;
+	// Tessellated geometry is built around the origin and translated when drawn, so moving the
+	// shape reuses it; only the legacy pie vertices hold the center.
+	const Vector2f center( mOffset + position );
+	if ( mCenter != center ) {
+		mCenter = center;
+		if ( !mTessellated )
+			mNeedsUpdate = true;
+	}
+
+	// Bring the vertices up to date first: whether they are tessellated decides how to draw.
+	if ( mNeedsUpdate )
+		updateVertex();
+
+	if ( !mTessellated ) {
+		// The vertices are current: the base class sees an unchanged position and draws them.
+		PrimitiveDrawable::draw( position, size );
+		return;
+	}
+
+	// The vertices carry their own coverage ramps, so no GL polygon smoothing, even when the
+	// caller enabled it (UINodeDrawable does for background-smooth): it would fade the shared
+	// interior triangle edges into visible seams. bind() flushes the pending batch first.
+	const bool polygonSmooth = GLi->isPolygonSmooth();
+	mVertexBuffer->bind();
+	if ( polygonSmooth )
+		GLi->polygonSmooth( false );
+	GLi->translatef( center.x, center.y, 0 );
+	mVertexBuffer->draw();
+	GLi->translatef( -center.x, -center.y, 0 );
+	if ( polygonSmooth )
+		GLi->polygonSmooth( true );
+	mVertexBuffer->unbind();
+}
+
+void ArcDrawable::onPositionChange() {
+	// draw() compares the resulting center with the one the vertices were built for.
 }
 
 Float ArcDrawable::getRadius() const {
@@ -118,17 +158,59 @@ const Vector2f& ArcDrawable::getOffset() const {
 }
 
 void ArcDrawable::setOffset( const Vector2f& offset ) {
-	if ( mOffset != offset ) {
-		mOffset = offset;
-		mNeedsUpdate = true;
+	// Like a position change: draw() rebuilds the legacy vertices when the center moves.
+	mOffset = offset;
+}
+
+bool ArcDrawable::tessellate( Float arcAngle ) {
+	const bool fullCircle = std::abs( arcAngle ) >= 360.f;
+	if ( mFillMode == DRAW_FILL && !fullCircle )
+		return false;
+
+	if ( !mTessellated || mRecreateVertexBuffer ) {
+		mVertexBuffer = VertexBuffer::NewVertexArray(
+			VERTEX_FLAGS_PRIMITIVE | VERTEX_FLAG_GET( VERTEX_FLAG_USE_INDICES ),
+			PRIMITIVE_TRIANGLES );
+		mRecreateVertexBuffer = false;
+		mTessellated = true;
 	}
+
+	// Tessellate into the buffer's own arrays, so a rebuild reuses their capacity.
+	PathMesh mesh;
+	mesh.swap( *mVertexBuffer );
+	mesh.clear();
+	// Around the origin: draw() translates to the current position.
+	if ( mFillMode == DRAW_FILL ) {
+		PathTessellator::fillCircle( mesh, Vector2f::Zero, mRadius, mColor );
+	} else if ( fullCircle ) {
+		PathTessellator::strokeCircle( mesh, Vector2f::Zero, mRadius, mLineWidth, mColor );
+	} else {
+		StrokeStyle style;
+		style.width = mLineWidth;
+		PathTessellator::strokeArc( mesh, Vector2f::Zero, mRadius, mArcStartAngle, arcAngle, style,
+									mColor );
+	}
+	mesh.swap( *mVertexBuffer );
+	return true;
 }
 
 void ArcDrawable::updateVertex() {
+	Float arcAngleA = mArcAngle > 360 ? mArcAngle - 360 * std::floor( mArcAngle / 360 ) : mArcAngle;
+
+	// Angles past a full turn wrap (450° draws 90°, 720° nothing), as they always have.
+	if ( tessellate( arcAngleA ) ) {
+		mNeedsUpdate = false;
+		return;
+	}
+
+	if ( mTessellated ) {
+		mTessellated = false;
+		mRecreateVertexBuffer = true;
+	}
+
 	prepareVertexBuffer( mFillMode == DRAW_LINE ? PRIMITIVE_LINE_STRIP : PRIMITIVE_TRIANGLE_FAN );
 
 	Float angleShift = 360 / static_cast<Float>( mSegmentsCount );
-	Float arcAngleA = mArcAngle > 360 ? mArcAngle - 360 * std::floor( mArcAngle / 360 ) : mArcAngle;
 
 	switch ( mFillMode ) {
 		case DRAW_LINE: {
@@ -142,7 +224,7 @@ void ArcDrawable::updateVertex() {
 			Float y = mRadius * eesin( startAngle );
 
 			for ( Uint32 ii = 0; ii < segmentsCount; ii++ ) {
-				mVertexBuffer->addVertex( Vector2f( x + mPosition.x, y + mPosition.y ) );
+				mVertexBuffer->addVertex( Vector2f( x + mCenter.x, y + mCenter.y ) );
 				mVertexBuffer->addColor( mColor );
 
 				Float tx = -y;
@@ -161,17 +243,17 @@ void ArcDrawable::updateVertex() {
 			for ( Float i = 0; i < arcAngleA; i += angleShift ) {
 				Float startAngle = mArcStartAngle + i;
 
-				mVertexBuffer->addVertex( Vector2f( mPosition.x, mPosition.y ) );
+				mVertexBuffer->addVertex( Vector2f( mCenter.x, mCenter.y ) );
 				mVertexBuffer->addColor( mColor );
 
 				mVertexBuffer->addVertex(
-					Vector2f( mPosition.x + mRadius * Math::sinAng( startAngle ),
-							  mPosition.y + mRadius * Math::cosAng( startAngle ) ) );
+					Vector2f( mCenter.x + mRadius * Math::sinAng( startAngle ),
+							  mCenter.y + mRadius * Math::cosAng( startAngle ) ) );
 				mVertexBuffer->addColor( mColor );
 
 				mVertexBuffer->addVertex(
-					Vector2f( mPosition.x + mRadius * Math::sinAng( startAngle + angleShift ),
-							  mPosition.y + mRadius * Math::cosAng( startAngle + angleShift ) ) );
+					Vector2f( mCenter.x + mRadius * Math::sinAng( startAngle + angleShift ),
+							  mCenter.y + mRadius * Math::cosAng( startAngle + angleShift ) ) );
 				mVertexBuffer->addColor( mColor );
 			}
 

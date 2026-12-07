@@ -569,6 +569,8 @@ bool App::init() {
 	contextSettings.VSync = mConfig.VSync;
 	contextSettings.FrameRateLimit = mConfig.BenchmarkMode ? 0 : mConfig.FrameLimit;
 	contextSettings.SharedGLContext = true;
+	// A 2D viewer needs no depth buffer; an explicit depthbuffersize in the INI still applies.
+	contextSettings.DepthBufferSize = mIni.getValueI( "window", "depthbuffersize", 0 );
 	windowSettings.Title = "eeiv";
 	windowSettings.DensityMode = mConfig.UIScaleMode;
 	windowSettings.DensityOverrides = mConfig.displayDensityOverrides;

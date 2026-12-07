@@ -170,6 +170,20 @@ class ContextSettings {
 
 	ContextSettings() = default;
 
+	/** Context for 2D desktop UI. eepp's 2D renderer never enables depth testing, so no depth
+	 * buffer is requested; @p stencilBufferSize keeps the bits ClippingMask uses (one is enough
+	 * for its binary masks). The general defaults keep a 24-bit depth buffer for games and 3D
+	 * consumers. Drivers treat sizes as minimums: read the format they chose with
+	 * Window::getWindowInfo()->Framebuffer. */
+	static ContextSettings desktop2D( bool vsync,
+									  Int32 frameRateLimit = FrameRateLimitScreenRefreshRate,
+									  Uint32 multisamples = 0,
+									  GraphicsLibraryVersion version = GLv_default,
+									  bool sharedGLContext = true, Uint32 stencilBufferSize = 1 ) {
+		return ContextSettings( vsync, frameRateLimit, multisamples, version, sharedGLContext, true,
+								0, stencilBufferSize );
+	}
+
 	GraphicsLibraryVersion Version{ GLv_default };
 	Uint32 DepthBufferSize{ 24 };
 	Uint32 StencilBufferSize{ 1 };
@@ -178,6 +192,22 @@ class ContextSettings {
 	bool VSync{ false };
 	bool DoubleBuffering{ true };
 	bool SharedGLContext{ true };
+};
+
+/** Default framebuffer format of a created window's main context, as the platform reports it.
+ * ContextSettings holds the request; SDL attributes are minimums, so a zero depth request can
+ * still produce a packed depth/stencil attachment. */
+struct FramebufferFormat {
+	Uint8 RedBits{ 0 };
+	Uint8 GreenBits{ 0 };
+	Uint8 BlueBits{ 0 };
+	Uint8 AlphaBits{ 0 };
+	Uint8 DepthBits{ 0 };
+	Uint8 StencilBits{ 0 };
+	Uint8 Samples{ 0 };
+	bool DoubleBuffered{ false };
+	//! False until the backend has queried the context, or when the query failed.
+	bool Known{ false };
 };
 
 /** @brief WindowInfo Contains the window state information */
@@ -202,6 +232,7 @@ class WindowInfo {
 	RGB ClearColor;
 	bool Created;
 	bool Maximized;
+	FramebufferFormat Framebuffer;
 	eeWindowContext Context;
 };
 

@@ -182,6 +182,17 @@ class EE_API Primitives {
 	/** @return The blend mode used to draw primitives */
 	const BlendMode& getBlendMode() const;
 
+	/** Antialiases the edges of filled triangles, quads and polygons with coverage geometry.
+	 * Off by default: shapes drawn edge to edge (meshes, tiles) would show faint seams where
+	 * their fading edges meet. Worth enabling for shapes drawn on their own, such as arrows and
+	 * markers. Lines, outlines, circles, arcs, rounded and rotated rectangles are antialiased
+	 * regardless; pixel-aligned horizontal and vertical lines and rectangles stay hard-edged.
+	 * Polygons must be convex, as for the hard-edged fill. */
+	void setFillAntialiasing( bool antialias );
+
+	/** @return Whether filled triangles, quads and polygons get antialiased edges. */
+	bool isFillAntialiasing() const;
+
 	/** Set the line width to draw primitives */
 	void setLineWidth( const Float& width );
 
@@ -194,6 +205,7 @@ class EE_API Primitives {
 	BlendMode mBlendMode;
 	Float mLineWidth;
 	bool mForceDraw;
+	bool mFillAntialiasing{ false };
 };
 
 }} // namespace EE::Graphics

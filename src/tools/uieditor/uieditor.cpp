@@ -1128,7 +1128,7 @@ int App::init( const Float& pixelDensityConf, const bool& useAppTheme, std::stri
 		WindowSettings( 1280, 720, "eepp - UI Editor", WindowStyle::Default, WindowBackend::Default,
 						32, mResPath + "icon/ee.png", pixelDensityConf ),
 		UIApplication::Settings( std::move( resourceBasePath ), pixelDensityConf ),
-		ContextSettings( false, ContextSettings::FrameRateLimitScreenRefreshRate, 4 ) );
+		ContextSettings::desktop2D( false ) );
 	mWindow = mUIApplication->getWindow();
 	mAppUISceneNode = mUIApplication->getUI();
 	if ( !mWindow || !mWindow->isOpen() || !mAppUISceneNode )

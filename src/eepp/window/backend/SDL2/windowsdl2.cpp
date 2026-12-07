@@ -2,6 +2,7 @@
 
 #ifdef EE_BACKEND_SDL2
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <eepp/graphics/globalbatchrenderer.hpp>
@@ -271,11 +272,6 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 		tmpFlags |= SDL_WINDOW_FULLSCREEN;
 	}
 
-	if ( mWindow.ContextConfig.Multisamples > 0 ) {
-		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, 1 );
-		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, mWindow.ContextConfig.Multisamples );
-	}
-
 #if EE_PLATFORM != EE_PLATFORM_MACOS && EE_PLATFORM != EE_PLATFORM_IOS && \
 	EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
 	if ( Settings.PixelDensity > 0 ) {
@@ -412,6 +408,8 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 
 	SDL_GL_MakeCurrent( mSDLWindow, mGLContext );
 
+	queryFramebufferFormat();
+
 	mID = SDL_GetWindowID( mSDLWindow );
 
 #ifdef EE_USE_WMINFO
@@ -538,25 +536,51 @@ std::string WindowSDL::getVersion() {
 	return String::format( "SDL %d.%d.%d", ver.major, ver.minor, ver.patch );
 }
 
-void WindowSDL::setGLConfig() {
-	if ( mWindow.ContextConfig.DepthBufferSize )
-		SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, mWindow.ContextConfig.DepthBufferSize ); // Depth
-	SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER,
-						 ( mWindow.ContextConfig.DoubleBuffering ? 1 : 0 ) ); // Double Buffering
-	if ( mWindow.ContextConfig.StencilBufferSize )
-		SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE, mWindow.ContextConfig.StencilBufferSize );
+static void setGLAttribute( SDL_GLattr attribute, int value, const char* name ) {
+	if ( SDL_GL_SetAttribute( attribute, value ) != 0 )
+		Log::warning( "Unable to request GL attribute %s=%d: %s", name, value, SDL_GetError() );
+}
 
-	if ( mWindow.WindowConfig.BitsPerPixel == 16 ) {
-		SDL_GL_SetAttribute( SDL_GL_RED_SIZE, 4 );
-		SDL_GL_SetAttribute( SDL_GL_GREEN_SIZE, 4 );
-		SDL_GL_SetAttribute( SDL_GL_BLUE_SIZE, 4 );
-		SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE, 4 );
-	} else {
-		SDL_GL_SetAttribute( SDL_GL_RED_SIZE, 8 );
-		SDL_GL_SetAttribute( SDL_GL_GREEN_SIZE, 8 );
-		SDL_GL_SetAttribute( SDL_GL_BLUE_SIZE, 8 );
-		SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE, 8 );
-	}
+void WindowSDL::setGLConfig() {
+	// Set every framebuffer attribute, zero included: SDL_GL_ResetAttributes() leaves a 16-bit
+	// depth request behind, so skipping a zero size would not request "none".
+	const auto& context = mWindow.ContextConfig;
+	setGLAttribute( SDL_GL_DEPTH_SIZE, context.DepthBufferSize, "depth" );
+	setGLAttribute( SDL_GL_STENCIL_SIZE, context.StencilBufferSize, "stencil" );
+	setGLAttribute( SDL_GL_DOUBLEBUFFER, context.DoubleBuffering ? 1 : 0, "double buffer" );
+	setGLAttribute( SDL_GL_MULTISAMPLEBUFFERS, context.Multisamples > 0 ? 1 : 0,
+					"multisample buffers" );
+	setGLAttribute( SDL_GL_MULTISAMPLESAMPLES, context.Multisamples, "multisample samples" );
+
+	const int channelBits = mWindow.WindowConfig.BitsPerPixel == 16 ? 4 : 8;
+	setGLAttribute( SDL_GL_RED_SIZE, channelBits, "red" );
+	setGLAttribute( SDL_GL_GREEN_SIZE, channelBits, "green" );
+	setGLAttribute( SDL_GL_BLUE_SIZE, channelBits, "blue" );
+	setGLAttribute( SDL_GL_ALPHA_SIZE, channelBits, "alpha" );
+}
+
+void WindowSDL::queryFramebufferFormat() {
+	// Requires the main context to be current: SDL answers from the bound default framebuffer.
+	FramebufferFormat format;
+	bool known = true;
+	const auto query = [&known]( SDL_GLattr attribute ) -> Uint8 {
+		int value = 0;
+		if ( SDL_GL_GetAttribute( attribute, &value ) != 0 ) {
+			known = false;
+			return 0;
+		}
+		return static_cast<Uint8>( std::clamp( value, 0, 255 ) );
+	};
+	format.RedBits = query( SDL_GL_RED_SIZE );
+	format.GreenBits = query( SDL_GL_GREEN_SIZE );
+	format.BlueBits = query( SDL_GL_BLUE_SIZE );
+	format.AlphaBits = query( SDL_GL_ALPHA_SIZE );
+	format.DepthBits = query( SDL_GL_DEPTH_SIZE );
+	format.StencilBits = query( SDL_GL_STENCIL_SIZE );
+	format.Samples = query( SDL_GL_MULTISAMPLEBUFFERS ) ? query( SDL_GL_MULTISAMPLESAMPLES ) : 0;
+	format.DoubleBuffered = query( SDL_GL_DOUBLEBUFFER ) != 0;
+	format.Known = known;
+	mWindow.Framebuffer = format;
 }
 
 void WindowSDL::toggleFullscreen() {

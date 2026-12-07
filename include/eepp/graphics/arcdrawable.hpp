@@ -58,8 +58,19 @@ class EE_API ArcDrawable : public PrimitiveDrawable {
 	Float mArcAngle;
 	Float mArcStartAngle;
 	Vector2f mOffset;
+	//! Position plus offset as of the last draw: the arc's center.
+	Vector2f mCenter;
+	//! Whether the current vertex buffer holds indexed, antialiased PathTessellator triangles.
+	bool mTessellated{ false };
 
 	void updateVertex();
+
+	virtual void onPositionChange();
+
+	/** Builds full circles and line arcs with geometry antialiasing (PathTessellator).
+	 * @return False for shapes the tessellator does not cover (partial filled pies), which
+	 * keep the hard-edged fan. */
+	bool tessellate( Float arcAngle );
 };
 
 }} // namespace EE::Graphics

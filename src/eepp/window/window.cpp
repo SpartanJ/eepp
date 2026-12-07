@@ -1005,6 +1005,22 @@ void Window::logSuccessfulInit( const std::string& BackendName ) {
 		GLi->versionStr(), GLi->getVendor(), GLi->getRenderer(), GLi->getVersion(),
 		GLi->getShadingLanguageVersion(), getWidth(), getHeight(), getScale() ) );
 
+	const auto& requested = mWindow.ContextConfig;
+	const auto& actual = mWindow.Framebuffer;
+	msg += String::format( "\n\tFramebuffer requested: depth %u, stencil %u, samples %u, %s",
+						   requested.DepthBufferSize, requested.StencilBufferSize,
+						   requested.Multisamples,
+						   requested.DoubleBuffering ? "double buffered" : "single buffered" );
+	if ( actual.Known ) {
+		msg += String::format(
+			"\n\tFramebuffer actual: RGBA %u/%u/%u/%u, depth %u, stencil %u, samples %u, %s",
+			actual.RedBits, actual.GreenBits, actual.BlueBits, actual.AlphaBits, actual.DepthBits,
+			actual.StencilBits, actual.Samples,
+			actual.DoubleBuffered ? "double buffered" : "single buffered" );
+	} else {
+		msg += "\n\tFramebuffer actual: unknown";
+	}
+
 #ifndef EE_SILENT
 	Log::info( msg );
 #else

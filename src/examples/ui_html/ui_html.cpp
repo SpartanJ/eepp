@@ -123,9 +123,8 @@ EE_MAIN_FUNC int main( int argc, char** argv ) {
 		WindowSettings{ 1280, 720, "eepp - UI HTML Example", WindowStyle::Default,
 						WindowBackend::Default, 32, Sys::getProcessPath() + "assets/icon/ee.png" },
 		appSettings,
-		ContextSettings( false,
-						 benchmarkMode.Get() ? 0 : ContextSettings::FrameRateLimitScreenRefreshRate,
-						 4 ) );
+		ContextSettings::desktop2D(
+			false, benchmarkMode.Get() ? 0 : ContextSettings::FrameRateLimitScreenRefreshRate ) );
 
 	Log::instance()->setLogLevelThreshold( LogLevel::Debug );
 	Log::instance()->setLogToStdOut( !Runtime::isOffscreen() );

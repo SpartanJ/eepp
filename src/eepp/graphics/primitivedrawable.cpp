@@ -78,7 +78,11 @@ const BlendMode& PrimitiveDrawable::getBlendMode() const {
 }
 
 void PrimitiveDrawable::setLineWidth( const Float& width ) {
-	mLineWidth = width;
+	if ( mLineWidth != width ) {
+		mLineWidth = width;
+		// Geometry-antialiased strokes bake the width into their vertices.
+		mNeedsUpdate = true;
+	}
 }
 
 const Float& PrimitiveDrawable::getLineWidth() const {
@@ -90,7 +94,11 @@ bool PrimitiveDrawable::isSmooth() const {
 }
 
 void PrimitiveDrawable::setSmooth( bool smooth ) {
-	mSmooth = smooth;
+	if ( mSmooth != smooth ) {
+		mSmooth = smooth;
+		// Smooth shapes may be built as different, geometry-antialiased vertices.
+		mNeedsUpdate = true;
+	}
 }
 
 void PrimitiveDrawable::onAlphaChange() {

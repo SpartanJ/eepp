@@ -261,6 +261,8 @@ class EE_API UINodeDrawable : public Drawable {
 
 	UINode* mOwner;
 	UIBackgroundDrawable mBackgroundColor;
+	//! Hard-edged copy of the rounded background for the stencil mask, created on first use.
+	std::unique_ptr<Drawable> mClipShape;
 	using LayerDrawablePtr = std::unique_ptr<LayerDrawable, ResourceDeleter<LayerDrawable>>;
 	std::map<int, LayerDrawablePtr> mGroup;
 	Sizef mSize;
@@ -274,6 +276,11 @@ class EE_API UINodeDrawable : public Drawable {
 	virtual void onSizeChange();
 
 	void update();
+
+	/** @return True when every background layer provably draws inside the rounded background
+	 * shape, so clipping it with a stencil mask would change nothing. Conservative: repeated
+	 * or fixed layers return false. */
+	bool layersInsideBackgroundShape( const Vector2f& position, const Sizef& size );
 };
 
 }} // namespace EE::UI

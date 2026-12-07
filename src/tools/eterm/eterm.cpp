@@ -1111,9 +1111,9 @@ int App::run( int argc, char* argv[] ) {
 	windowSettings.DensityMode = config->window.pixelDensityMode;
 	windowSettings.DensityOverrides = config->window.displayDensityOverrides;
 	UIApplication app( windowSettings, appSettings,
-					   ContextSettings( config->window.vsync, frameRateLimit,
-										config->window.multisamples,
-										config->window.rendererVersion ) );
+					   ContextSettings::desktop2D( config->window.vsync, frameRateLimit,
+												   config->window.multisamples,
+												   config->window.rendererVersion ) );
 	appWindow = app.getWindow();
 	application = &app;
 	scene = app.getUI();

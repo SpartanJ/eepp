@@ -59,7 +59,7 @@ class AppConfig {
 	EE::UI::ColorSchemeExtPreference colorScheme{ EE::UI::ColorSchemeExtPreference::System };
 	Uint32 frameRateLimit{ ContextSettings::FrameRateLimitScreenRefreshRate };
 	GraphicsLibraryVersion rendererVersion{ GLv_default };
-	Uint32 multisamples{ 4 };
+	Uint32 multisamples{ 0 };
 
   private:
 	std::string mConfigPath;

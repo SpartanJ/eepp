@@ -115,6 +115,8 @@ void UIHTMLListStyle::drawPrimitiveMarker( CSSListStyleType type, const Vector2f
 			Float cx = std::floor( screenPos.x + paddingPx.Left - fontSize * 0.8f );
 			Float cy = std::floor( lineTop + lineHeight * 0.5f );
 			p.setFillMode( PrimitiveFillMode::DRAW_FILL );
+			// Disclosure markers stand alone: smooth their diagonal edges.
+			p.setFillAntialiasing( true );
 			p.drawTriangle( Triangle2f( { mx( cx - size * 0.35f ), cy - size * 0.5f },
 										{ mx( cx - size * 0.35f ), cy + size * 0.5f },
 										{ mx( cx + size * 0.35f ), cy } ) );
@@ -125,6 +127,8 @@ void UIHTMLListStyle::drawPrimitiveMarker( CSSListStyleType type, const Vector2f
 			Float cx = std::floor( screenPos.x + paddingPx.Left - fontSize * 0.8f );
 			Float cy = std::floor( lineTop + lineHeight * 0.5f );
 			p.setFillMode( PrimitiveFillMode::DRAW_FILL );
+			// Disclosure markers stand alone: smooth their diagonal edges.
+			p.setFillAntialiasing( true );
 			p.drawTriangle( Triangle2f( { mx( cx - size * 0.5f ), cy - size * 0.25f },
 										{ mx( cx + size * 0.5f ), cy - size * 0.25f },
 										{ mx( cx ), cy + size * 0.45f } ) );

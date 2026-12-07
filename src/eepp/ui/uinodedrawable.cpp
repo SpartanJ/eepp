@@ -2,19 +2,23 @@
 #include <array>
 #include <cctype>
 #include <eepp/core/core.hpp>
+#include <eepp/graphics/arcdrawable.hpp>
 #include <eepp/graphics/drawableresource.hpp>
 #include <eepp/graphics/image.hpp>
 #include <eepp/graphics/pixeldensity.hpp>
+#include <eepp/graphics/rectangledrawable.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/texture.hpp>
 #include <eepp/graphics/texturedrawable.hpp>
 #include <eepp/graphics/texturefactory.hpp>
+#include <eepp/graphics/textureregion.hpp>
 #include <eepp/math/easing.hpp>
 #include <eepp/network/http.hpp>
 #include <eepp/system/functionstring.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/ui/css/stylesheetlength.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
+#include <eepp/ui/roundedclipshape.hpp>
 #include <eepp/ui/uinode.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -366,11 +370,20 @@ void UINodeDrawable::draw( const Vector2f& position, const Sizef& size, const Ui
 
 	bool masked = false;
 	ClippingMask* clippingMask = GLi->getClippingMask();
-	if ( !mGroup.empty() && mBackgroundColor.hasRadius() ) {
+	// The stencil mask is only needed for layers that would spill past the rounded corners;
+	// a radio button's dot, for instance, sits well inside its circle.
+	if ( !mGroup.empty() && mBackgroundColor.hasRadius() &&
+		 !layersInsideBackgroundShape( position, size ) ) {
 		masked = true;
 		clippingMask->setMaskMode( ClippingMask::Inclusive );
 		clippingMask->clearMasks();
-		clippingMask->appendMask( mBackgroundColor );
+		// Not the background itself: the stencil takes every fragment its coverage ramp
+		// rasterizes, which would let layers spill half a pixel past the antialiased edge.
+		if ( !mClipShape )
+			mClipShape = std::make_unique<RoundedClipShape>();
+		auto* clipShape = static_cast<RoundedClipShape*>( mClipShape.get() );
+		clipShape->set( mBackgroundColor.getRadiuses(), position, size );
+		clippingMask->appendMask( *clipShape );
 		clippingMask->stencilMaskEnable();
 	}
 
@@ -436,6 +449,115 @@ void UINodeDrawable::draw( const Vector2f& position, const Sizef& size, const Ui
 
 void UINodeDrawable::draw( const Vector2f& position ) {
 	draw( position, mSize );
+}
+
+namespace {
+
+/** Whether @p drawable draws only inside the box it is given (so its four corners bound it). */
+bool drawsWithinItsBox( Drawable* drawable ) {
+	switch ( drawable->getDrawableType() ) {
+		case Drawable::TEXTURE:
+			return true;
+		case Drawable::TEXTUREREGION:
+			return static_cast<TextureRegion*>( drawable )->getOffset() == Vector2i::Zero;
+		case Drawable::RECTANGLE: {
+			auto* rectangle = static_cast<RectangleDrawable*>( drawable );
+			// A stroke is centered on the edge; rotation and scale move the corners.
+			return rectangle->getFillMode() == DRAW_FILL && rectangle->getRotation() == 0.f &&
+				   rectangle->getScale() == Vector2f::One;
+		}
+		default:
+			return false;
+	}
+}
+
+} // namespace
+
+bool UINodeDrawable::layersInsideBackgroundShape( const Vector2f& position, const Sizef& size ) {
+	const BorderRadiuses radius =
+		Borders::normalizeRadiuses( mBackgroundColor.getRadiuses(), size );
+	// Points within a hundredth of a pixel of the edge count as inside.
+	constexpr Float kEpsilon = 0.01f;
+	const auto insideShape = [&]( const Vector2f& point ) {
+		const Float left = point.x - position.x;
+		const Float top = point.y - position.y;
+		const Float right = position.x + size.getWidth() - point.x;
+		const Float bottom = position.y + size.getHeight() - point.y;
+		if ( left < -kEpsilon || top < -kEpsilon || right < -kEpsilon || bottom < -kEpsilon )
+			return false;
+		// Distances to the two edges that meet at each corner, and that corner's radii.
+		const struct {
+			Float dx, dy;
+			Sizef r;
+		} corners[4] = { { left, top, radius.topLeft },
+						 { right, top, radius.topRight },
+						 { right, bottom, radius.bottomRight },
+						 { left, bottom, radius.bottomLeft } };
+		for ( const auto& corner : corners ) {
+			if ( corner.r.x <= 0.f || corner.r.y <= 0.f || corner.dx >= corner.r.x ||
+				 corner.dy >= corner.r.y )
+				continue;
+			const Float ex = ( corner.r.x - corner.dx ) / corner.r.x;
+			const Float ey = ( corner.r.y - corner.dy ) / corner.r.y;
+			const Float limit = 1.f + kEpsilon / std::min( corner.r.x, corner.r.y );
+			if ( ex * ex + ey * ey > limit * limit )
+				return false;
+		}
+		return true;
+	};
+	for ( const auto& entry : mGroup ) {
+		LayerDrawable* layer = entry.second.get();
+		if ( !layer->mDrawable )
+			continue;
+		if ( layer->mRepeatX != RepeatX::NoRepeat || layer->mRepeatY != RepeatY::NoRepeat ||
+			 layer->mAttachment == LayerDrawable::Attachment::Fixed )
+			return false;
+		// Resolve the layer's offset and size for this draw, as LayerDrawable::draw does.
+		if ( layer->mPosition != position || layer->mSize != size ) {
+			layer->mPosition = position;
+			layer->mSize = size;
+			layer->invalidate();
+		}
+		if ( layer->mNeedsUpdate )
+			layer->update();
+		const Vector2f origin( position + layer->mOffset );
+		const Sizef& drawSize = layer->mDrawableSize;
+		if ( layer->mDrawable->getDrawableType() == Drawable::ARC ) {
+			// Circles (CSS circle()) are centered on their offset, with the radius taken from
+			// the drawn width; check points around the outer edge of the shape.
+			auto* arc = static_cast<ArcDrawable*>( layer->mDrawable.get() );
+			const Vector2f center( origin + arc->getOffset() );
+			Float reach = drawSize.getWidth() * 0.5f;
+			if ( arc->getFillMode() == DRAW_LINE )
+				reach += arc->getLineWidth() * 0.5f;
+			// The coverage ramp reaches half a pixel further.
+			reach += 0.5f;
+			// This runs on every draw of a masked node: directions come from a table built once.
+			static const std::array<Vector2f, 32> directions = [] {
+				std::array<Vector2f, 32> table;
+				for ( size_t i = 0; i < table.size(); ++i ) {
+					const Float angle = 2.f * EE_PI * i / table.size();
+					table[i] = Vector2f( std::cos( angle ), std::sin( angle ) );
+				}
+				return table;
+			}();
+			for ( const Vector2f& direction : directions ) {
+				if ( !insideShape( center + direction * reach ) )
+					return false;
+			}
+		} else if ( !drawsWithinItsBox( layer->mDrawable.get() ) ) {
+			// Rotated, scaled, stroked or arbitrary shapes can reach outside the box tested
+			// below: keep the mask for them.
+			return false;
+		} else if ( !insideShape( origin ) ||
+					!insideShape( { origin.x + drawSize.getWidth(), origin.y } ) ||
+					!insideShape(
+						{ origin.x + drawSize.getWidth(), origin.y + drawSize.getHeight() } ) ||
+					!insideShape( { origin.x, origin.y + drawSize.getHeight() } ) ) {
+			return false;
+		}
+	}
+	return true;
 }
 
 void UINodeDrawable::draw() {

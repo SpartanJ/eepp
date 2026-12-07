@@ -731,8 +731,9 @@ bool App::init( const std::vector<std::string>& locations, bool forceSplit ) {
 	}
 	mApp = std::make_unique<UIApplication>(
 		ws, appSettings,
-		ContextSettings( mConfig->window.vsync, static_cast<Int32>( mConfig->window.maxFPS ),
-						 mConfig->window.multisamples, mConfig->window.rendererVersion ) );
+		ContextSettings::desktop2D(
+			mConfig->window.vsync, static_cast<Int32>( mConfig->window.maxFPS ),
+			mConfig->window.multisamples, mConfig->window.rendererVersion ) );
 	mUI = mApp->getUI();
 	if ( !mUI )
 		return false;

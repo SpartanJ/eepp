@@ -4989,7 +4989,10 @@ void UICodeEditor::drawLineNumbers( const DocumentLineRange& lineRange, const Ve
 					tri.V[0] += lnPos;
 					tri.V[1] += lnPos;
 					tri.V[2] += lnPos;
+					// The fold arrow stands alone: smooth its diagonal edges.
+					primitives.setFillAntialiasing( true );
 					primitives.drawTriangle( tri );
+					primitives.setFillAntialiasing( false );
 				}
 			}
 

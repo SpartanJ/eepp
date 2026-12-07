@@ -1700,6 +1700,8 @@ void DebuggerPlugin::drawLineNumbersBefore( UICodeEditor* editor,
 			tri.V[0] = lnPos + Vector2f{ 0, 0 };
 			tri.V[1] = lnPos + Vector2f{ 0, dim };
 			tri.V[2] = lnPos + Vector2f{ dim, dim * 0.5f };
+			// The current-line arrow stands alone: smooth its diagonal edges.
+			p.setFillAntialiasing( true );
 			p.drawTriangle( tri );
 		}
 	}

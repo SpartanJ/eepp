@@ -60,11 +60,18 @@ using namespace EE::Window;
 // Only the measuring thread counts: background threads (native accessibility I/O, worker pools)
 // would otherwise add nondeterministic noise, and the UI thread's cost is what is measured.
 
-namespace {
+// External linkage, so other benchmarks in this binary can count allocations with them too.
+namespace BenchmarkAllocations {
 
 thread_local bool tCountAllocations{ false };
 thread_local Uint64 tAllocations{ 0 };
 thread_local Uint64 tAllocatedBytes{ 0 };
+
+} // namespace BenchmarkAllocations
+
+using namespace BenchmarkAllocations;
+
+namespace {
 
 void* countedAllocate( std::size_t size ) {
 	if ( tCountAllocations ) {

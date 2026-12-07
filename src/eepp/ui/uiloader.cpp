@@ -23,9 +23,11 @@ UILoader::UILoader() :
 	mIndeterminate( true ) {
 	subscribeScheduledUpdate();
 
-	mArc.setFillMode( DRAW_FILL );
-	mCircle.setFillMode( DRAW_FILL );
+	// The ring is an antialiased arc stroke: no circle mask (and so no stencil) is needed.
+	mArc.setFillMode( DRAW_LINE );
 	setFillColor( Color::White );
+	updateRing();
+	updateArcAngles();
 }
 
 UILoader::~UILoader() {}
@@ -43,22 +45,7 @@ void UILoader::draw() {
 
 	Rectf rect( mScreenPos.trunc(), Sizef( (int)mSize.x, (int)mSize.y ) );
 	mArc.setPosition( rect.getCenter() );
-	mCircle.setPosition( rect.getCenter() );
-
-	ClippingMask* clippingMask = Renderer::instance()->getClippingMask();
-
-	if ( mCircle.getRadius() > 0 ) {
-		clippingMask->setMaskMode( ClippingMask::Exclusive );
-		clippingMask->clearMasks();
-		clippingMask->appendMask( mCircle );
-		clippingMask->stencilMaskEnable();
-	}
-
 	mArc.draw();
-
-	if ( mCircle.getRadius() > 0 ) {
-		clippingMask->stencilMaskDisable();
-	}
 }
 
 void UILoader::scheduledUpdate( const Time& time ) {
@@ -83,19 +70,17 @@ void UILoader::scheduledUpdate( const Time& time ) {
 		if ( mArcStartAngle > 360 )
 			mArcStartAngle = fmod( mArcStartAngle, 360 );
 
-		mArc.setArcAngle( mArcAngle );
-		mArc.setArcStartAngle( mArcStartAngle );
+		updateArcAngles();
 	} else {
 		mArcStartAngle += time.asMilliseconds() * ( mAnimationSpeed * 1.5f );
-		mArc.setArcStartAngle( mArcStartAngle );
+		updateArcAngles();
 	}
 }
 
 UILoader* UILoader::setOutlineThickness( const Float& thickness ) {
 	if ( thickness != mOutlineThickness ) {
 		mOutlineThickness = thickness;
-		mCircle.setRadius( PixelDensity::dpToPx( mRadius ) -
-						   PixelDensity::dpToPx( mOutlineThickness ) );
+		updateRing();
 		invalidateDraw();
 	}
 	return this;
@@ -108,9 +93,7 @@ const Float& UILoader::getOutlineThickness() const {
 UILoader* UILoader::setRadius( const Float& radius ) {
 	if ( radius != mRadius ) {
 		mRadius = radius;
-		Float rRadius = PixelDensity::dpToPx( radius );
-		mCircle.setRadius( rRadius - PixelDensity::dpToPx( mOutlineThickness ) );
-		mArc.setRadius( rRadius );
+		updateRing();
 		invalidateDraw();
 	}
 	return this;
@@ -124,7 +107,6 @@ UILoader* UILoader::setFillColor( const Color& color ) {
 	if ( color != mColor ) {
 		mColor = color;
 		mArc.setColor( mColor );
-		mCircle.setColor( mColor );
 		invalidateDraw();
 	}
 	return this;
@@ -192,7 +174,7 @@ UILoader* UILoader::setProgress( const Float& progress ) {
 
 		if ( !mIndeterminate ) {
 			mArcAngle = progress / mMaxProgress * 360.f;
-			mArc.setArcAngle( mArcAngle );
+			updateArcAngles();
 		}
 
 		invalidateDraw();
@@ -308,9 +290,26 @@ Float UILoader::getArcStartAngle() const {
 UILoader* UILoader::setArcStartAngle( const Float& arcStartAngle ) {
 	if ( arcStartAngle != mArcStartAngle ) {
 		mArcStartAngle = arcStartAngle;
+		updateArcAngles();
 		invalidateDraw();
 	}
 	return this;
+}
+
+void UILoader::updateRing() {
+	// The stroke is centered on its radius: center it inside the outline band. An outline as
+	// thick as the radius fills the whole disc, as the masked pie did.
+	const Float radius = PixelDensity::dpToPx( mRadius );
+	const Float thickness = eemin( PixelDensity::dpToPx( mOutlineThickness ), radius );
+	mArc.setRadius( radius - thickness * 0.5f );
+	mArc.setLineWidth( thickness );
+}
+
+void UILoader::updateArcAngles() {
+	// Loader angles keep the convention of the filled pie it used to draw: zero points down
+	// and angles grow counter-clockwise on screen. Line arcs start at +x and grow clockwise.
+	mArc.setArcStartAngle( 90.f - mArcStartAngle - mArcAngle );
+	mArc.setArcAngle( mArcAngle );
 }
 
 }} // namespace EE::UI

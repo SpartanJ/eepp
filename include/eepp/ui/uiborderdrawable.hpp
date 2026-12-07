@@ -100,6 +100,8 @@ class EE_API UIBorderDrawable : public Drawable {
 
 	const UINode* mOwner;
 	Graphics::VertexBufferUniquePtr mVertexBuffer;
+	//! Antialiased rounded border (indexed triangles), used instead of mVertexBuffer when set.
+	Graphics::VertexBufferUniquePtr mRoundedBuffer;
 	mutable Borders mBorders;
 	BorderStr mBorderStr;
 	BorderType mBorderType;
@@ -108,6 +110,7 @@ class EE_API UIBorderDrawable : public Drawable {
 	bool mColorNeedsUpdate;
 	mutable bool mHasBorder;
 	bool mSmooth{ false };
+	bool mRounded{ false };
 
 	virtual void onAlphaChange();
 

@@ -631,11 +631,20 @@ void UIChart::updateLayout() {
 }
 
 void UIChart::updateGeometry( SeriesCache& cache, const XYDataRead& read ) {
+	// Antialiased strokes come from PathTessellator as indexed triangles; the hard-edged
+	// reference path below emits plain triangles.
+	const bool antialias = mChartStyle.geometryAntialiasing;
 	cache.reduced.clear();
-	if ( cache.geometry )
+	cache.pathPoints.clear();
+	if ( cache.geometry && cache.indexedGeometry == antialias ) {
 		cache.geometry->clear();
-	else
-		cache.geometry = VertexBuffer::New( VERTEX_FLAGS_PRIMITIVE, PRIMITIVE_TRIANGLES );
+	} else {
+		cache.geometry = VertexBuffer::New(
+			antialias ? VERTEX_FLAGS_PRIMITIVE | VERTEX_FLAG_GET( VERTEX_FLAG_USE_INDICES )
+					  : VERTEX_FLAGS_PRIMITIVE,
+			PRIMITIVE_TRIANGLES );
+		cache.indexedGeometry = antialias;
+	}
 	if ( cache.fillGeometry )
 		cache.fillGeometry->clear();
 	const Float strokeWidth = cache.series->width() * mChartStyle.seriesWidthScale;
@@ -711,7 +720,12 @@ void UIChart::updateGeometry( SeriesCache& cache, const XYDataRead& read ) {
 			static_cast<Float>( yView.toPixel( point.y, mLayout.plot.Top, mLayout.plot.getHeight(),
 											   true, cache.series->yAxis() ) ) );
 	}
+	if ( antialias )
+		cache.pathPoints.reserve( cache.strokePoints.size() );
 	auto emitPoint = [&]( Vector2f current ) {
+		// The tessellator splits the path at the NaN gaps itself.
+		if ( antialias && strokeWidth > 0 )
+			cache.pathPoints.emplace_back( current );
 		if ( !std::isfinite( current.x ) || !std::isfinite( current.y ) ) {
 			if ( priorSegment )
 				addSquareCap( previous, priorDirection, priorNormal, false );
@@ -729,7 +743,7 @@ void UIChart::updateGeometry( SeriesCache& cache, const XYDataRead& read ) {
 					addFillTriangle( previous, { previous.x, bottom }, current );
 					addFillTriangle( current, { previous.x, bottom }, { current.x, bottom } );
 				}
-				if ( strokeWidth <= 0 ) {
+				if ( strokeWidth <= 0 || antialias ) {
 					previous = current;
 					previousValid = true;
 					return;
@@ -795,6 +809,18 @@ void UIChart::updateGeometry( SeriesCache& cache, const XYDataRead& read ) {
 	}
 	if ( priorSegment )
 		addSquareCap( previous, priorDirection, priorNormal, false );
+	if ( !cache.pathPoints.empty() ) {
+		StrokeStyle style;
+		style.width = halfWidth * 2.f;
+		style.miterLimit = cache.series->miterLimit();
+		style.join = cache.series->join();
+		style.cap = cache.series->cap();
+		mStrokeMesh.clear();
+		PathTessellator::strokePolyline( mStrokeMesh, cache.pathPoints.data(),
+										 cache.pathPoints.size(), false, style, seriesColor );
+		// The geometry takes the new arrays; the shared mesh keeps the old capacity.
+		mStrokeMesh.swap( *cache.geometry );
+	}
 }
 
 void UIChart::drawAxes() {

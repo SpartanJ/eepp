@@ -411,7 +411,7 @@ bool App::init() {
 					   32, Sys::getResourcePath( "eproc" ) + windowIcon );
 	ws.DensityMode = mConfig->pixelDensityMode;
 	ws.DensityOverrides = mConfig->displayDensityOverrides;
-	ContextSettings ctx;
+	ContextSettings ctx( ContextSettings::desktop2D( mConfig->vsync ) );
 	ctx.Multisamples = mConfig->multisamples;
 	ctx.VSync = mConfig->vsync;
 	ctx.FrameRateLimit = mConfig->frameRateLimit;

@@ -27,7 +27,8 @@ template <typename T> class Vector2 {
 	/** @return The Dot product of the 2D vectors. */
 	T dot( const Vector2<T>& V2 ) const;
 
-	/** @return The Cross product of the 2D vectors.  */
+	/** @return The 2D cross product (z of the 3D cross product): positive when @p V2 points
+	 * counter-clockwise from this vector in mathematical axes (clockwise on a y-down screen). */
 	T cross( const Vector2<T>& V2 ) const;
 
 	/** @return The perpendicular vector */
@@ -323,7 +324,7 @@ template <typename T> T Vector2<T>::dot( const Vector2<T>& V2 ) const {
 }
 
 template <typename T> T Vector2<T>::cross( const Vector2<T>& V2 ) const {
-	return x * V2.x - y * V2.y;
+	return x * V2.y - y * V2.x;
 }
 
 template <typename T> Vector2<T> Vector2<T>::perp() const {

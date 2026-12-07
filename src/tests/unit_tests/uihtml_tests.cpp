@@ -182,7 +182,8 @@ UTEST( UIHTMLTable, complexLayout ) {
 
 		win->clear();
 		SceneManager::instance()->draw();
-		win->display();
+		// No display(): the capture reads the back buffer, undefined after a swap (black on
+		// NVIDIA).
 	}
 
 	auto hnMain = sceneNode->getRoot()->find( "hnmain" );
@@ -251,7 +252,8 @@ UTEST( UIHTMLTable, complexLayout2 ) {
 
 		win->clear();
 		SceneManager::instance()->draw();
-		win->display();
+		// No display(): the capture reads the back buffer, undefined after a swap (black on
+		// NVIDIA).
 
 		if ( hnMain && hnMain->getBackgroundColor() == expectedMainBg )
 			break;
@@ -302,7 +304,9 @@ UTEST( UIHTML, redditOldThreadWebViewSmoke ) {
 		SceneManager::instance()->update();
 		win->clear();
 		SceneManager::instance()->draw();
-		win->display();
+		// The capture reads the back buffer, undefined after a swap: keep the last frame there.
+		if ( i + 1 < 8 )
+			win->display();
 	}
 
 	UISceneNode* documentScene = webView->getDocumentSceneNode();
@@ -1028,7 +1032,7 @@ UTEST( UIRichText, anchorMargins ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
+	// No display(): the capture reads the back buffer, undefined after a swap (black on NVIDIA).
 
 	auto anchors = sceneNode->getRoot()->findAllByTag( "a" );
 
@@ -6348,7 +6352,7 @@ UTEST( UIBackground, InlineBlockImageSpans ) {
 
 	win->clear();
 	SceneManager::instance()->draw();
-	win->display();
+	// No display(): the capture reads the back buffer, undefined after a swap (black on NVIDIA).
 
 	auto anchors = sceneNode->getRoot()->findAllByTag( "a" );
 	auto spans = sceneNode->getRoot()->querySelectorAll( "a > span" );

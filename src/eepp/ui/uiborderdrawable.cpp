@@ -5,6 +5,8 @@
 #include <eepp/ui/uiborderdrawable.hpp>
 #include <eepp/ui/uinode.hpp>
 
+#include <eepp/ui/roundedgeometry.hpp>
+
 namespace EE { namespace UI {
 
 UIBorderDrawable* UIBorderDrawable::New( const UINode* owner ) {
@@ -45,19 +47,25 @@ void UIBorderDrawable::draw( const Vector2f& position, const Sizef& size ) {
 	}
 
 	if ( mHasBorder ) {
-		bool isPolySmooth = GLi->isPolygonSmooth();
+		if ( mRounded ) {
+			// A rounded border carries its own coverage ramp: drawn without polygon smoothing,
+			// even when the caller enabled it.
+			RoundedGeometry::drawAt( mRoundedBuffer.get(), mPosition );
+		} else {
+			bool isPolySmooth = GLi->isPolygonSmooth();
 
-		if ( mSmooth )
-			GLi->polygonSmooth( true );
+			if ( mSmooth )
+				GLi->polygonSmooth( true );
 
-		mVertexBuffer->bind();
-		GLi->translatef( mPosition.x, mPosition.y, 0 );
-		mVertexBuffer->draw();
-		GLi->translatef( -mPosition.x, -mPosition.y, 0 );
-		mVertexBuffer->unbind();
+			mVertexBuffer->bind();
+			GLi->translatef( mPosition.x, mPosition.y, 0 );
+			mVertexBuffer->draw();
+			GLi->translatef( -mPosition.x, -mPosition.y, 0 );
+			mVertexBuffer->unbind();
 
-		if ( mSmooth && !isPolySmooth )
-			GLi->polygonSmooth( isPolySmooth );
+			if ( mSmooth && !isPolySmooth )
+				GLi->polygonSmooth( isPolySmooth );
+		}
 
 		// Patterned sides currently use axis-aligned primitives and therefore only render correctly
 		// when all border radii are zero. Rounded dotted/dashed borders need path-aware segments.
@@ -412,6 +420,24 @@ void UIBorderDrawable::update() {
 	hidePatterned( solidBorders.right );
 	hidePatterned( solidBorders.bottom );
 	hidePatterned( solidBorders.left );
+	// Uniform rounded borders get antialiased geometry; every other border keeps the general
+	// strip (square corners stay pixel exact).
+	const BorderRadiuses& radius = solidBorders.radius;
+	const bool rounded = radius.topLeft != Sizef::Zero || radius.topRight != Sizef::Zero ||
+						 radius.bottomLeft != Sizef::Zero || radius.bottomRight != Sizef::Zero;
+	const auto createBorders = [&]( const Vector2f& pos, const Sizef& size ) {
+		if ( rounded && !mRoundedBuffer ) {
+			mRoundedBuffer = VertexBuffer::NewVertexArray(
+				VERTEX_FLAGS_PRIMITIVE | VERTEX_FLAG_GET( VERTEX_FLAG_USE_INDICES ),
+				PRIMITIVE_TRIANGLES );
+		}
+		mRounded = rounded &&
+				   RoundedGeometry::uniformBorder( mRoundedBuffer.get(), solidBorders, pos, size );
+		if ( mRounded )
+			mVertexBuffer->clear();
+		else
+			Borders::createBorders( mVertexBuffer.get(), solidBorders, pos, size );
+	};
 
 	switch ( mBorderType ) {
 		case BorderType::Outside: {
@@ -434,12 +460,12 @@ void UIBorderDrawable::update() {
 				size.y += mBorders.bottom.width * 2;
 			}
 
-			Borders::createBorders( mVertexBuffer.get(), solidBorders, pos, size );
+			createBorders( pos, size );
 
 			break;
 		}
 		case BorderType::Inside: {
-			Borders::createBorders( mVertexBuffer.get(), solidBorders, Vector2f::Zero, mSize );
+			createBorders( Vector2f::Zero, mSize );
 			break;
 		}
 		case BorderType::Outline: {
@@ -462,7 +488,7 @@ void UIBorderDrawable::update() {
 				size.y += mBorders.bottom.width;
 			}
 
-			Borders::createBorders( mVertexBuffer.get(), solidBorders, pos, size );
+			createBorders( pos, size );
 
 			break;
 		}

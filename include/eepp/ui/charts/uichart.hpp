@@ -2,6 +2,8 @@
 #define EE_UI_CHARTS_UICHART_HPP
 
 #include <eepp/core/observablevalue.hpp>
+#include <eepp/graphics/linestyle.hpp>
+#include <eepp/graphics/pathtessellator.hpp>
 #include <eepp/graphics/vertexbuffer.hpp>
 #include <eepp/ui/charts/chartaxis.hpp>
 #include <eepp/ui/charts/chartreduction.hpp>
@@ -47,11 +49,11 @@ using TooltipPayload = std::variant<TooltipText, TooltipData>;
 using PointTooltipProvider =
 	std::function<std::optional<TooltipPayload>( const PointTooltipContext& )>;
 
-/** Stroke corner treatment. Miter is bounded by LineSeries::miterLimit(). */
-enum class LineJoin : Uint8 { Miter, Bevel };
-
-/** Treatment of the first and last point in each continuous run. */
-enum class LineCap : Uint8 { Butt, Square };
+// Stroke corner and end treatments are the graphics ones (LineJoin, LineCap in
+// eepp/graphics/linestyle.hpp). Miter is bounded by LineSeries::miterLimit(); caps apply to the
+// first and last point of each continuous run.
+using EE::Graphics::LineCap;
+using EE::Graphics::LineJoin;
 
 /** Per-series connection method. MonotoneCubic avoids overshoot between ordered X samples. */
 enum class LineInterpolation : Uint8 { Linear, MonotoneCubic };
@@ -104,6 +106,11 @@ struct ChartStyle {
 	Float hoverDistance{ 10.f };
 	Float axisWidth{ 1.f };
 	Float seriesWidthScale{ 1.f }; //!< Multiplies stroke widths for this chart view.
+	/** Strokes series with antialiased geometry from PathTessellator (coverage ramps at the
+	 * stroke edges), so lines stay smooth without multisampling. Each series keeps its own
+	 * join and cap (miter and butt by default); round ones are drawn round here. False selects
+	 * the hard-edged reference geometry. Fills keep their hard-edged geometry. */
+	bool geometryAntialiasing{ true };
 	std::optional<Color> axisColor;
 	std::optional<Color> tickColor;
 	std::optional<Color> tickLabelColor;
@@ -343,9 +350,13 @@ class EE_API UIChart : public UIWidget {
 		Uint64 seriesRevision{ 0 };
 		std::vector<ReducedPoint> reduced;
 		std::vector<Vector2f> strokePoints;
+		//! Antialiased geometry only: the final, interpolated path; NaN points mark gaps.
+		std::vector<Vector2f> pathPoints;
 		/** Wakes a sleeping application loop when another thread writes the source. */
 		XYDataSource::Connection sourceWake;
 		const XYDataSource* wakeSource{ nullptr };
+		//! Whether geometry was created indexed, for the antialiased stroke.
+		bool indexedGeometry{ false };
 	};
 
 	struct Layout {
@@ -401,6 +412,8 @@ class EE_API UIChart : public UIWidget {
 	ObservableValue<Uint64>::Connection mModelConnection;
 	SmallVector<ViewAxis, 4> mAxes;
 	SmallVector<SeriesCache, 2> mCaches;
+	//! Tessellation output reused by every series: swapped into a series' geometry when done.
+	PathMesh mStrokeMesh;
 	Layout mLayout;
 	Uint64 mViewRevision{ 1 };
 	Uint64 mLayoutRevision{ 1 };

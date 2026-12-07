@@ -2,7 +2,6 @@
 #define EE_UI_UILOADER_HPP
 
 #include <eepp/graphics/arcdrawable.hpp>
-#include <eepp/graphics/circledrawable.hpp>
 #include <eepp/ui/uiwidget.hpp>
 
 namespace EE { namespace UI {
@@ -64,7 +63,6 @@ class EE_API UILoader : public UIWidget {
 	Float mRadius;
 	Float mOutlineThickness;
 	ArcDrawable mArc;
-	CircleDrawable mCircle;
 	Color mColor;
 	Float mArcAngle;
 	Float mArcStartAngle;
@@ -83,6 +81,10 @@ class EE_API UILoader : public UIWidget {
 	virtual void onPaddingChange();
 
 	void updateRadius();
+
+	void updateRing();
+
+	void updateArcAngles();
 };
 
 }} // namespace EE::UI

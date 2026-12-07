@@ -462,3 +462,58 @@ UTEST( UIChart, screenGridStaysFixedWhileDataGridPans ) {
 	EXPECT_TRUE( secondary.getPixel( 80, 100 ).g > 180 );
 	PixelDensity::setPixelDensity( previousDensity );
 }
+
+UTEST( UIChart, geometryAntialiasingRampsDiagonalEdges ) {
+	const Float previousDensity = PixelDensity::getPixelDensity();
+	UIApplication app(
+		WindowSettings{ 220, 220, "Chart Antialiasing Test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* chart = UIChart::New();
+	chart->setPixelsSize( 200, 200 );
+	chart->setParent( app.getUI()->getRoot() );
+	ChartStyle style;
+	style.leftMargin = style.rightMargin = style.topMargin = style.bottomMargin = 0.f;
+	style.minimumAxisMargin = style.axisLabelPadding = 0.f;
+	style.axisColor = Color( 0, 0, 0, 0 );
+	chart->xAxis().setFormatter( []( double, double ) { return String(); } );
+	chart->yAxis().setFormatter( []( double, double ) { return String(); } );
+	chart->setAxisRange( chart->xAxis(), { 0, 100 } );
+	chart->setAxisRange( chart->yAxis(), { 0, 100 } );
+	auto& line = chart->addLineSeries( "Diagonal" );
+	line.setColor( Color( 0, 255, 0 ) );
+	line.setWidth( 3.f );
+	// A shallow slope crosses many rows partially, where coverage shows as intermediate values.
+	line.setPoints( std::vector<ChartPoint>{ { 10, 30 }, { 50, 45 }, { 90, 35 } } );
+	// Counts the pixels of one column that are neither background nor fully covered.
+	const auto partialPixels = [&]( bool antialias ) {
+		style.geometryAntialiasing = antialias;
+		chart->setChartStyle( style );
+		app.getUI()->flushDirtyStyleAndLayout();
+		app.getWindow()->setClearColor( Color( 0, 0, 0 ) );
+		app.getWindow()->clear();
+		app.getUI()->draw();
+		GlobalBatchRenderer::instance()->draw();
+		Image image = app.getWindow()->getFrontBufferImage();
+		// The plot has its own background: coverage is measured against it, far from the line.
+		const int background = image.getPixel( 60, 5 ).g;
+		int partial = 0;
+		int full = 0;
+		for ( unsigned y = 0; y < 200 && y < image.getHeight(); ++y ) {
+			const int green = image.getPixel( 60, y ).g;
+			partial += green > background + 20 && green < 235;
+			full += green >= 235;
+		}
+		return std::make_pair( partial, full );
+	};
+	const auto hard = partialPixels( false );
+	const auto smooth = partialPixels( true );
+	// Switching back must rebuild the non-indexed geometry, not draw a stale indexed buffer.
+	const auto hardAgain = partialPixels( false );
+	EXPECT_EQ( hard.first, 0 );
+	EXPECT_GT( hard.second, 0 );
+	EXPECT_GE( smooth.first, 2 );
+	EXPECT_GT( smooth.second, 0 );
+	EXPECT_EQ( hardAgain.first, hard.first );
+	EXPECT_EQ( hardAgain.second, hard.second );
+	PixelDensity::setPixelDensity( previousDensity );
+}

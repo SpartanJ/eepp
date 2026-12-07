@@ -4821,6 +4821,8 @@ void App::init( InitParameters& params, LogFileFamily& logFileFamily ) {
 #else
 	mConfig.context = engine->createContextSettings( &mConfig.ini, "window", false );
 #endif
+	// A 2D editor needs no depth buffer; an explicit depthbuffersize in the INI still applies.
+	mConfig.context.DepthBufferSize = mConfig.ini.getValueI( "window", "depthbuffersize", 0 );
 
 	if ( firstRun )
 		mConfig.context.FrameRateLimit = currentDisplay->getRefreshRate();

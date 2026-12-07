@@ -1,0 +1,414 @@
+#include "utest.h"
+#include <algorithm>
+#include <eepp/graphics/circledrawable.hpp>
+#include <eepp/graphics/globalbatchrenderer.hpp>
+#include <eepp/graphics/image.hpp>
+#include <eepp/graphics/primitives.hpp>
+#include <eepp/graphics/renderer/renderer.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/sys.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uibackgrounddrawable.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::Window;
+
+namespace {
+
+/** Lays out @p widgets 10px from the top-left of a black 120×80 window at density 1, draws them
+ * and reads the frame back. */
+Image renderLayout( const std::string& widgets ) {
+	UIApplication app(
+		WindowSettings{ 120, 80, "Antialiased Shapes Test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	app.getUI()->loadLayoutFromString(
+		"<vbox layout_width='match_parent' layout_height='match_parent' padding='10px' "
+		"style='background-color: #000000;'>" +
+		widgets + "</vbox>" );
+	app.getUI()->flushDirtyStyleAndLayout();
+	app.getWindow()->setClearColor( Color::Black );
+	app.getWindow()->clear();
+	app.getUI()->draw();
+	GlobalBatchRenderer::instance()->draw();
+	return app.getWindow()->getFrontBufferImage();
+}
+
+/** Counts pixels whose red channel is neither background (black) nor fully covered. */
+int partialPixels( Image& image, const Rect& area ) {
+	int partial = 0;
+	for ( int y = area.Top; y < area.Bottom; ++y ) {
+		for ( int x = area.Left; x < area.Right; ++x ) {
+			const Uint8 red = image.getPixel( x, y ).r;
+			partial += red > 15 && red < 240;
+		}
+	}
+	return partial;
+}
+
+} // namespace
+
+UTEST( AntialiasedShapes, roundedBackgroundHasSoftCornersAndSharpEdges ) {
+	Image image = renderLayout( R"xml(<widget layout_width="60px" layout_height="30px"
+					style="background-color: #ffffff; border-radius: 10px;" />)xml" );
+	ASSERT_TRUE( image.getWidth() >= 80 && image.getHeight() >= 50 );
+	// The top-left corner arc is antialiased.
+	EXPECT_GE( partialPixels( image, Rect( 10, 10, 20, 20 ) ), 4 );
+	// Straight edges at whole pixels stay exact: covered inside, untouched outside.
+	EXPECT_EQ( image.getPixel( 40, 10 ).r, 255 );
+	EXPECT_EQ( image.getPixel( 40, 9 ).r, 0 );
+	EXPECT_EQ( image.getPixel( 10, 25 ).r, 255 );
+	EXPECT_EQ( image.getPixel( 9, 25 ).r, 0 );
+	EXPECT_EQ( partialPixels( image, Rect( 25, 8, 55, 12 ) ), 0 );
+}
+
+UTEST( AntialiasedShapes, uniformRoundBorderIsAntialiasedRing ) {
+	Image image = renderLayout( R"xml(<widget layout_width="40px" layout_height="40px"
+					style="border: 2px solid #ffffff; border-radius: 100%;" />)xml" );
+	ASSERT_TRUE( image.getWidth() >= 60 && image.getHeight() >= 60 );
+	EXPECT_GE( partialPixels( image, Rect( 10, 10, 50, 50 ) ), 16 );
+	// The ring keeps its hole and reaches the box edges at the axis points.
+	EXPECT_EQ( image.getPixel( 30, 30 ).r, 0 );
+	EXPECT_GT( image.getPixel( 30, 10 ).r, 200 );
+	EXPECT_GT( image.getPixel( 10, 30 ).r, 200 );
+}
+
+UTEST( AntialiasedShapes, transparentRoundedBackgroundStillClipsImages ) {
+	// The background color is transparent, yet its rounded shape must still clip the image
+	// layer through the stencil mask: the square image would otherwise fill the corners.
+	Image image = renderLayout( R"xml(<widget layout_width="40px" layout_height="40px"
+					style="border-radius: 100%; background-image: rectangle(solid, #ff0000);" />)xml" );
+	ASSERT_TRUE( image.getWidth() >= 60 && image.getHeight() >= 60 );
+	EXPECT_GT( image.getPixel( 30, 30 ).r, 200 );
+	EXPECT_EQ( image.getPixel( 11, 11 ).r, 0 );
+	EXPECT_EQ( image.getPixel( 48, 48 ).r, 0 );
+}
+
+UTEST( AntialiasedShapes, circleLayerInsideRoundedShapeIsDrawn ) {
+	// A radio-button-like dot sits inside its circle: drawn whether or not it is masked.
+	Image image = renderLayout( R"xml(<widget layout_width="24px" layout_height="24px"
+					style="border: 1px solid #ffffff; border-radius: 100%;
+						   background-image: circle(solid, #ffffff);
+						   background-size: 12px 12px; background-position: 12px 12px;" />)xml" );
+	ASSERT_TRUE( image.getWidth() >= 40 && image.getHeight() >= 40 );
+	EXPECT_GT( image.getPixel( 22, 22 ).r, 200 );
+	EXPECT_EQ( image.getPixel( 13, 22 ).r, 0 );
+}
+
+UTEST( AntialiasedShapes, loaderRingKeepsItsHoleWithoutStencil ) {
+	Image image = renderLayout( R"xml(<Loader layout_width="40px" layout_height="40px"
+					outline-thickness="6px" indeterminate="false" max-progress="100" progress="100"
+					fill-color="#ffffff" />)xml" );
+	ASSERT_TRUE( image.getWidth() >= 60 && image.getHeight() >= 60 );
+	EXPECT_EQ( image.getPixel( 30, 30 ).r, 0 );
+	EXPECT_GT( image.getPixel( 30, 12 ).r, 200 );
+	EXPECT_GT( image.getPixel( 12, 30 ).r, 200 );
+	EXPECT_GE( partialPixels( image, Rect( 10, 10, 50, 50 ) ), 16 );
+}
+
+namespace {
+
+struct ExposedCircle : CircleDrawable {
+	using ArcDrawable::mVertexBuffer;
+};
+
+struct ExposedBackground : UIBackgroundDrawable {
+	ExposedBackground() : UIBackgroundDrawable( nullptr ) {}
+
+	using UIBackgroundDrawable::mVertexBuffer;
+};
+
+} // namespace
+
+UTEST( AntialiasedShapes, movingShapesReusesTheirGeometry ) {
+	UIApplication app(
+		WindowSettings{ 64, 64, "Antialiased Shapes Cache Test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	// Geometry is built around the origin and translated when drawn: moving neither rebuilds
+	// nor reallocates the cached vertices.
+	ExposedCircle circle;
+	circle.setColor( Color::White );
+	circle.draw( Vector2f( 20, 20 ), Sizef( 16, 16 ) );
+	ASSERT_TRUE( circle.mVertexBuffer != nullptr );
+	const auto circlePositions = circle.mVertexBuffer->getPositionArray();
+	const Vector2f* circleData = circle.mVertexBuffer->getPositionArray().data();
+	circle.draw( Vector2f( 33.5f, 41.25f ), Sizef( 16, 16 ) );
+	EXPECT_TRUE( circle.mVertexBuffer->getPositionArray() == circlePositions );
+	EXPECT_EQ( circle.mVertexBuffer->getPositionArray().data(), circleData );
+
+	ExposedBackground background;
+	background.setColor( Color::White );
+	background.setRadius( 6 );
+	background.draw( Vector2f( 4, 4 ), Sizef( 40, 20 ) );
+	ASSERT_TRUE( background.mVertexBuffer != nullptr );
+	const auto backgroundPositions = background.mVertexBuffer->getPositionArray();
+	const Vector2f* backgroundData = background.mVertexBuffer->getPositionArray().data();
+	background.draw( Vector2f( 9.5f, 17 ), Sizef( 40, 20 ) );
+	EXPECT_TRUE( background.mVertexBuffer->getPositionArray() == backgroundPositions );
+	EXPECT_EQ( background.mVertexBuffer->getPositionArray().data(), backgroundData );
+	GlobalBatchRenderer::instance()->draw();
+}
+
+UTEST( AntialiasedShapes, translucentShapesBlendOnce ) {
+	// Half-transparent white over black: any overlapping triangle raises a pixel above 128,
+	// any missing triangle drops the shape's core below it.
+	const auto check = [&]( const std::string& widget, const std::vector<Vector2i>& core ) {
+		Image image = renderLayout( widget );
+		int brightest = 0;
+		for ( unsigned y = 0; y < image.getHeight(); ++y ) {
+			for ( unsigned x = 0; x < image.getWidth(); ++x )
+				brightest = std::max<int>( brightest, image.getPixel( x, y ).r );
+		}
+		EXPECT_LE( brightest, 129 );
+		for ( const Vector2i& point : core )
+			EXPECT_NEAR( image.getPixel( point.x, point.y ).r, 128, 1 );
+	};
+	// Rounded background: center and the inside of a corner.
+	check( R"xml(<widget layout_width="60px" layout_height="30px"
+				style="background-color: #ffffff80; border-radius: 10px;" />)xml",
+		   { { 40, 25 }, { 14, 14 }, { 66, 36 } } );
+	// Uniform round border: the closed stroke meets itself at its starting corner.
+	check( R"xml(<widget layout_width="40px" layout_height="40px"
+				style="border: 3px solid #ffffff80; border-radius: 100%;" />)xml",
+		   { { 30, 11 }, { 11, 30 }, { 48, 30 }, { 30, 48 } } );
+	check( R"xml(<widget layout_width="50px" layout_height="30px"
+				style="border: 4px solid #ffffff80; border-radius: 8px;" />)xml",
+		   { { 35, 12 }, { 12, 25 }, { 57, 25 }, { 35, 37 } } );
+	// Loader ring, full circle.
+	check( R"xml(<Loader layout_width="40px" layout_height="40px" outline-thickness="6px"
+				indeterminate="false" max-progress="100" progress="100"
+				fill-color="#ffffff80" />)xml",
+		   { { 30, 13 }, { 13, 30 }, { 47, 30 }, { 30, 47 } } );
+	// Background and border together: the border band covers the background once more, so
+	// only the background interior is checked for its exact alpha.
+	Image both = renderLayout( R"xml(<widget layout_width="40px" layout_height="40px"
+				style="background-color: #ffffff80; border: 2px solid #ffffff80;
+					   border-radius: 100%;" />)xml" );
+	EXPECT_NEAR( both.getPixel( 30, 30 ).r, 128, 1 );
+}
+
+UTEST( AntialiasedShapes, clipMaskEndsOnTheShapeEdge ) {
+	// The stencil takes every fragment rasterized: a mask drawn with the background's coverage
+	// ramp let clipped layers show hard pixels up to half a pixel outside the antialiased edge.
+	Image image = renderLayout( R"xml(<widget layout_width="40px" layout_height="40px"
+					style="border-radius: 100%; background-image: rectangle(solid, #ff0000);" />)xml" );
+	const Vector2f center( 30, 30 );
+	int outside = 0, inside = 0;
+	for ( int y = 5; y < 55; ++y ) {
+		for ( int x = 5; x < 55; ++x ) {
+			const Vector2f pixel( x + 0.5f, y + 0.5f );
+			const Float distance = pixel.distance( center );
+			// Nothing past the true edge (an antialiased mask reached 20.26 px here).
+			if ( distance > 20.f )
+				outside += image.getPixel( x, y ).r != 0;
+			else if ( distance < 19.5f )
+				inside += image.getPixel( x, y ).r < 250;
+		}
+	}
+	EXPECT_EQ( outside, 0 );
+	EXPECT_EQ( inside, 0 );
+}
+
+UTEST( AntialiasedShapes, rotatedLayerKeepsTheClipMask ) {
+	// The square's unrotated corners fit inside the rounded box, but rotated by 45° its tips
+	// reach past the box edges: the mask must stay on.
+	Image image = renderLayout( R"xml(<widget layout_width="40px" layout_height="40px"
+					style="border-radius: 4px;
+						   background-image: rectangle(solid, #ff0000, 45º);
+						   background-size: 30px 30px; background-position: center;" />)xml" );
+	EXPECT_GT( image.getPixel( 30, 30 ).r, 200 );
+	// The tips of the rotated square: just outside each box edge, at its middle.
+	EXPECT_EQ( image.getPixel( 30, 9 ).r, 0 );
+	EXPECT_EQ( image.getPixel( 9, 30 ).r, 0 );
+	EXPECT_EQ( image.getPixel( 50, 30 ).r, 0 );
+	EXPECT_EQ( image.getPixel( 30, 50 ).r, 0 );
+}
+
+UTEST( AntialiasedShapes, polygonSmoothingLeavesTessellatedShapesAlone ) {
+	// background-smooth turns GL polygon smoothing on around the layers; tessellated shapes
+	// carry their own coverage ramps and must render the same without seams.
+	const std::string shape = R"xml(<widget layout_width="40px" layout_height="40px"
+					style="border-radius: 10px; background-color: #3daee9;
+						   border: 2px solid #ffffff;
+						   background-image: circle(solid, #ff8000);
+						   background-size: 24px 24px; background-position: center;)xml";
+	Image plain = renderLayout( shape + R"xml(" />)xml" );
+	Image smoothed = renderLayout( shape + R"xml( background-smooth: true;" />)xml" );
+	ASSERT_EQ( plain.getWidth(), smoothed.getWidth() );
+	int different = 0;
+	for ( unsigned y = 0; y < plain.getHeight(); ++y ) {
+		for ( unsigned x = 0; x < plain.getWidth(); ++x )
+			different += plain.getPixel( x, y ) != smoothed.getPixel( x, y );
+	}
+	EXPECT_EQ( different, 0 );
+
+	// The caller's GL state is restored after drawing.
+	UIApplication app(
+		WindowSettings{ 64, 64, "Antialiased Shapes Smooth Test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	CircleDrawable circle;
+	ExposedBackground background;
+	background.setRadius( 6 );
+	GLi->polygonSmooth( true );
+	circle.draw( Vector2f( 20, 20 ), Sizef( 16, 16 ) );
+	EXPECT_TRUE( GLi->isPolygonSmooth() );
+	background.draw( Vector2f( 4, 4 ), Sizef( 30, 20 ) );
+	EXPECT_TRUE( GLi->isPolygonSmooth() );
+	GLi->polygonSmooth( false );
+	circle.draw( Vector2f( 20, 20 ), Sizef( 16, 16 ) );
+	EXPECT_FALSE( GLi->isPolygonSmooth() );
+	GlobalBatchRenderer::instance()->draw();
+}
+
+namespace {
+
+/** Draws with @p draw over black in a 120×80 window and reads the frame back. */
+template <typename Draw> Image renderPrimitives( Draw&& draw ) {
+	UIApplication app(
+		WindowSettings{ 120, 80, "Antialiased Primitives Test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	app.getWindow()->setClearColor( Color::Black );
+	app.getWindow()->clear();
+	Primitives primitives;
+	draw( primitives );
+	GlobalBatchRenderer::instance()->draw();
+	return app.getWindow()->getFrontBufferImage();
+}
+
+int partialPixelsAnyChannel( Image& image ) {
+	int partial = 0;
+	for ( unsigned y = 0; y < image.getHeight(); ++y ) {
+		for ( unsigned x = 0; x < image.getWidth(); ++x ) {
+			const Color c = image.getPixel( x, y );
+			const Uint8 v = std::max( { c.r, c.g, c.b } );
+			partial += v > 15 && v < 240;
+		}
+	}
+	return partial;
+}
+
+} // namespace
+
+UTEST( AntialiasedShapes, primitivesLines ) {
+	// Diagonal lines get coverage ramps; horizontal and vertical ones stay one crisp pixel.
+	Image diagonal = renderPrimitives( []( Primitives& p ) {
+		p.setColor( Color::White );
+		p.drawLine( Line2f( { 10, 10 }, { 100, 60 } ) );
+	} );
+	EXPECT_GT( partialPixelsAnyChannel( diagonal ), 40 );
+	Image straight = renderPrimitives( []( Primitives& p ) {
+		p.setColor( Color::White );
+		p.drawLine( Line2f( { 10, 20.5f }, { 100, 20.5f } ) );
+		p.drawLine( Line2f( { 50.5f, 30 }, { 50.5f, 70 } ) );
+	} );
+	// The bodies are one full pixel wide with nothing beside them. The end pixels are left
+	// out: NVIDIA softens GL line ends, Mesa does not.
+	int soft = 0;
+	for ( int x = 12; x < 98; ++x ) {
+		soft += straight.getPixel( x, 20 ).r != 255;
+		soft += straight.getPixel( x, 19 ).r != 0 || straight.getPixel( x, 21 ).r != 0;
+	}
+	for ( int y = 32; y < 68; ++y ) {
+		soft += straight.getPixel( 50, y ).r != 255;
+		soft += straight.getPixel( 49, y ).r != 0 || straight.getPixel( 51, y ).r != 0;
+	}
+	EXPECT_EQ( soft, 0 );
+}
+
+UTEST( AntialiasedShapes, primitivesFillAntialiasingIsOptIn ) {
+	const Triangle2f triangle( { 10, 10 }, { 60, 70 }, { 110, 15 } );
+	Image hard = renderPrimitives( [&]( Primitives& p ) {
+		p.setColor( Color::White );
+		EXPECT_FALSE( p.isFillAntialiasing() );
+		p.drawTriangle( triangle );
+	} );
+	EXPECT_EQ( partialPixelsAnyChannel( hard ), 0 );
+	Image smooth = renderPrimitives( [&]( Primitives& p ) {
+		p.setColor( Color::White );
+		p.setFillAntialiasing( true );
+		p.drawTriangle( triangle );
+	} );
+	EXPECT_GT( partialPixelsAnyChannel( smooth ), 60 );
+	// Outlines are antialiased regardless (the diagonal edges ramp).
+	Image outline = renderPrimitives( [&]( Primitives& p ) {
+		p.setColor( Color::White );
+		p.setFillMode( DRAW_LINE );
+		p.drawTriangle( triangle );
+	} );
+	EXPECT_GT( partialPixelsAnyChannel( outline ), 60 );
+}
+
+UTEST( AntialiasedShapes, primitivesRotatedRectangles ) {
+	Image rotated = renderPrimitives( []( Primitives& p ) {
+		p.setColor( Color::White );
+		p.drawRectangle( Rectf( 30, 20, 90, 60 ), 30.f );
+	} );
+	EXPECT_GT( partialPixelsAnyChannel( rotated ), 60 );
+	EXPECT_GT( rotated.getPixel( 60, 40 ).r, 250 );
+	Image upright = renderPrimitives( []( Primitives& p ) {
+		p.setColor( Color::White );
+		p.drawRectangle( Rectf( 30, 20, 90, 60 ), 90.f );
+		p.drawRectangle( Rectf( 5, 5, 20, 15 ) );
+	} );
+	EXPECT_EQ( partialPixelsAnyChannel( upright ), 0 );
+}
+
+UTEST( AntialiasedShapes, primitivesGradientsMatchTheGpu ) {
+	// Per-corner colors on tessellated shapes interpolate like the GPU does on the hard-edged
+	// ones: away from the edges the two renders agree.
+	const auto compareInterior = [&]( auto&& draw, const char* shape ) {
+		Image hard = renderPrimitives( [&]( Primitives& p ) { draw( p, false ); } );
+		Image smooth = renderPrimitives( [&]( Primitives& p ) { draw( p, true ); } );
+		int compared = 0, worst = 0;
+		for ( unsigned y = 2; y + 2 < hard.getHeight(); ++y ) {
+			for ( unsigned x = 2; x + 2 < hard.getWidth(); ++x ) {
+				// Interior only: the pixel and its neighbours are all fully covered in both.
+				bool interior = true;
+				for ( int dy = -2; dy <= 2 && interior; ++dy ) {
+					for ( int dx = -2; dx <= 2 && interior; ++dx ) {
+						interior = hard.getPixel( x + dx, y + dy ) != Color( 0, 0, 0, 255 ) &&
+								   smooth.getPixel( x + dx, y + dy ) != Color( 0, 0, 0, 255 );
+					}
+				}
+				if ( !interior )
+					continue;
+				const Color a = hard.getPixel( x, y );
+				const Color b = smooth.getPixel( x, y );
+				worst = std::max( { worst, std::abs( a.r - b.r ), std::abs( a.g - b.g ),
+									std::abs( a.b - b.b ) } );
+				++compared;
+			}
+		}
+		EXPECT_GT_MSG( compared, 500, shape );
+		EXPECT_LE_MSG( worst, 3, shape );
+	};
+	compareInterior(
+		[]( Primitives& p, bool antialias ) {
+			p.setFillAntialiasing( antialias );
+			p.drawTriangle( Triangle2f( { 10, 10 }, { 60, 75 }, { 110, 12 } ), Color::Red,
+							Color::Green, Color::Blue );
+		},
+		"triangle" );
+	// Which diagonal splits a quad (and so its gradient) is up to the driver: Mesa's llvmpipe
+	// and radeonsi differ. The tessellated quad splits along 0-2; near each corner, where both
+	// splits agree, it takes that corner's color.
+	const Quad2f quad( { 12, 8 }, { 20, 70 }, { 105, 72 }, { 98, 10 } );
+	const Color colors[4] = { Color::Red, Color::Green, Color::Blue, Color::White };
+	Image smooth = renderPrimitives( [&]( Primitives& p ) {
+		p.setFillAntialiasing( true );
+		p.drawQuad( quad, colors[0], colors[1], colors[2], colors[3] );
+	} );
+	const Vector2f centroid( ( quad[0] + quad[1] + quad[2] + quad[3] ) * 0.25f );
+	for ( int i = 0; i < 4; ++i ) {
+		Vector2f toCenter( centroid - quad[i] );
+		toCenter.normalize();
+		const Vector2f sample( quad[i] + toCenter * 4.f );
+		const Color pixel = smooth.getPixel( sample.x, sample.y );
+		EXPECT_LE( std::abs( pixel.r - colors[i].r ), 40 );
+		EXPECT_LE( std::abs( pixel.g - colors[i].g ), 40 );
+		EXPECT_LE( std::abs( pixel.b - colors[i].b ), 40 );
+	}
+}

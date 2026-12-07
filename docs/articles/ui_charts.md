@@ -237,7 +237,7 @@ series.setVisible( true );
 | Text | `font`, `fontSize`, `tickLabelColor`, `axisLabelColor` |
 | Margins and text gaps | `leftMargin`, `rightMargin`, `topMargin`, `topMarginWithLabel`, `bottomMargin`, `bottomMarginWithLabel`, `minimumAxisMargin`, `axisLabelPadding`, `rightAxisLabelPadding`, `axisLabelGap`, `axisLabelInset`, `tickLabelGap` |
 | Ticks | `tickLength`, `xTickSpacing`, `yTickSpacing`, `xTickLabelAngle`, `xTickLabelAnchor` |
-| Strokes and hover | `axisWidth`, `axisColor`, `tickColor`, `hoverColor`, `hoverDistance`, `seriesColor` |
+| Strokes and hover | `axisWidth`, `axisColor`, `tickColor`, `hoverColor`, `hoverDistance`, `seriesColor`, `geometryAntialiasing` |
 | Grid | `verticalGrid`, `horizontalGrid` |
 
 An unset optional color follows the current UI theme. The chart uses the theme's `--tab-line`
@@ -246,6 +246,25 @@ series and hover colors, with built-in fallback colors. Tick color defaults to t
 color. Grid color defaults to the axis color with reduced opacity. `ChartStyle::font == nullptr`
 uses the UI theme's default font. The optional `font` pointer is borrowed; its font must outlive
 the chart's use of it. A series's explicit `setColor()` overrides the style's default series color.
+
+### Antialiased lines
+
+Series strokes are built with `PathTessellator`: the geometry carries a one-pixel coverage ramp
+at every edge, so lines are smooth without a multisampled window, and `LineJoin::Round` and
+`LineCap::Round` are drawn round. Joins of translucent lines do not blend twice, except inside a
+sharp turn next to a segment shorter than about the line width. Filled areas keep hard edges;
+their top edge is normally covered by the stroke. Setting `ChartStyle::geometryAntialiasing` to
+false selects the older hard-edged triangles, which look smooth only with multisampling
+(`ContextSettings::Multisamples`).
+
+```cpp
+series.setJoin( LineJoin::Round );
+series.setCap( LineCap::Round );
+
+ChartStyle style = chart->chartStyle();
+style.geometryAntialiasing = false; // Hard-edged strokes.
+chart->setChartStyle( style );
+```
 
 ### Filled areas
 

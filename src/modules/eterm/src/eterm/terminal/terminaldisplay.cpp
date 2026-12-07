@@ -2849,7 +2849,9 @@ void TerminalDisplay::createFrameBuffer() {
 		fboSize.setWidth( 1 );
 	if ( fboSize.getHeight() < 1 )
 		fboSize.setHeight( 1 );
-	mFrameBuffer = FrameBuffer::New( fboSize.getWidth(), fboSize.getHeight(), true );
+	// Terminal content clips with scissors only (kitty images included), so the cache needs no
+	// stencil, which would add a packed depth/stencil buffer the size of the texture.
+	mFrameBuffer = FrameBuffer::New( fboSize.getWidth(), fboSize.getHeight(), false );
 
 	// Frame buffer failed to create?
 	if ( !mFrameBuffer || !mFrameBuffer->created() )

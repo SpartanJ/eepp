@@ -77,7 +77,12 @@ void AppConfig::load() {
 			break;
 		}
 	}
-	const int savedMultisamples = mState.getValueI( "renderer", "multisamples", multisamples );
+	int savedMultisamples = mState.getValueI( "renderer", "multisamples", multisamples );
+	// Charts and rounded shapes are antialiased geometry now, so the default is no MSAA. 4×
+	// was the old default, saved back with every other setting: move such state to the new
+	// default once. A level chosen after this (4× included) is kept.
+	if ( !mState.getValueB( "renderer", "geometry_antialiasing", false ) && savedMultisamples == 4 )
+		savedMultisamples = 0;
 	if ( savedMultisamples == 0 || savedMultisamples == 2 || savedMultisamples == 4 ||
 		 savedMultisamples == 8 || savedMultisamples == 16 )
 		multisamples = static_cast<Uint32>( savedMultisamples );
@@ -118,6 +123,7 @@ bool AppConfig::save() {
 	mState.setValue( "renderer", "version",
 					 Renderer::graphicsLibraryVersionToString( rendererVersion ) );
 	mState.setValueI( "renderer", "multisamples", multisamples );
+	mState.setValueB( "renderer", "geometry_antialiasing", true );
 	return mState.writeFile();
 }
 

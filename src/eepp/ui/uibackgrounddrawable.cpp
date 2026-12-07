@@ -4,6 +4,8 @@
 #include <eepp/ui/uibackgrounddrawable.hpp>
 #include <eepp/ui/uinode.hpp>
 
+#include <eepp/ui/roundedgeometry.hpp>
+
 namespace EE { namespace UI {
 
 UIBackgroundDrawable* UIBackgroundDrawable::New( const UINode* owner ) {
@@ -29,10 +31,8 @@ void UIBackgroundDrawable::draw( const Vector2f& position ) {
 }
 
 void UIBackgroundDrawable::draw( const Vector2f& position, const Sizef& size ) {
-	if ( mPosition != position ) {
-		mPosition = position;
-		mNeedsUpdate = true;
-	}
+	// Moving reuses the rounded geometry: it is built around the origin and translated here.
+	mPosition = position;
 
 	if ( mSize != size ) {
 		mSize = size;
@@ -44,17 +44,9 @@ void UIBackgroundDrawable::draw( const Vector2f& position, const Sizef& size ) {
 	}
 
 	if ( hasRadius() && mVertexBuffer ) {
-		bool isPolySmooth = GLi->isPolygonSmooth();
-
-		if ( mSmooth && !isPolySmooth )
-			GLi->polygonSmooth( true );
-
-		mVertexBuffer->bind();
-		mVertexBuffer->draw();
-		mVertexBuffer->unbind();
-
-		if ( mSmooth && !isPolySmooth )
-			GLi->polygonSmooth( isPolySmooth );
+		// The rounded shape carries its own coverage ramp: drawn without polygon smoothing, even
+		// when the caller enabled it.
+		RoundedGeometry::drawAt( mVertexBuffer.get(), mPosition );
 	} else {
 		Primitives primitives;
 		primitives.setColor( getColor() );
@@ -174,17 +166,19 @@ void UIBackgroundDrawable::onColorFilterChange() {
 }
 
 void UIBackgroundDrawable::onPositionChange() {
-	mNeedsUpdate = true;
+	// The rounded geometry is built around the origin and translated when drawn.
 }
 
 void UIBackgroundDrawable::update() {
 	updateRadiuses();
 	if ( hasRadius() ) {
 		if ( nullptr == mVertexBuffer ) {
-			mVertexBuffer =
-				VertexBuffer::NewVertexArray( VERTEX_FLAGS_PRIMITIVE, PRIMITIVE_TRIANGLE_FAN );
+			mVertexBuffer = VertexBuffer::NewVertexArray(
+				VERTEX_FLAGS_PRIMITIVE | VERTEX_FLAG_GET( VERTEX_FLAG_USE_INDICES ),
+				PRIMITIVE_TRIANGLES );
 		}
-		Borders::createBackground( mVertexBuffer.get(), mRadiuses, mPosition, mSize, mColor );
+		RoundedGeometry::background( mVertexBuffer.get(), mRadiuses, Vector2f::Zero, mSize,
+									 mColor );
 	}
 	mColorNeedsUpdate = false;
 	mNeedsRadiusUpdate = false;

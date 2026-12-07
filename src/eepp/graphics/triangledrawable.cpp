@@ -63,6 +63,8 @@ void TriangleDrawable::draw( const Vector2f& position, const Sizef& size ) {
 
 	Primitives p;
 	p.setFillMode( mFillMode );
+	// A triangle drawable is a shape on its own (arrows, markers): smooth its edges.
+	p.setFillAntialiasing( true );
 
 	if ( mCustomColors ) {
 		p.drawTriangle( mComputedTriangle, mColors[0], mColors[1], mColors[2] );
