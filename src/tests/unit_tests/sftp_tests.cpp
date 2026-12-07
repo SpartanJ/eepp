@@ -1818,35 +1818,29 @@ UTEST( SFTP, unconfirmedWatchReportsWhereTheRequestStopped ) {
 	// An agent that answers its handshake and then ignores WATCH: the fallback warning says the
 	// request reached the channel, that nothing came back, and what the agent wrote to stderr.
 	REQUIRE_SSHD();
-	if ( !FileSystem::fileExists( "/usr/bin/python3" ) )
-		UTEST_SKIP( "python3 not available" );
-	const std::string script = server.dir() + "silent-watch-agent.py";
-	FileSystem::fileWrite( script, std::string_view( R"py(import struct, sys
-inp, out = sys.stdin.buffer, sys.stdout.buffer
-def read(n):
-    data = b""
-    while len(data) < n:
-        chunk = inp.read(n - len(data))
-        if not chunk:
-            sys.exit(0)
-        data += chunk
-    return data
-def text(value):
-    return struct.pack(">I", len(value)) + value
-while True:
-    size, version, kind = struct.unpack(">IHH", read(8))
-    read(size)
-    if kind == 1:
-        payload = struct.pack(">H", 1) + text(b"1.0.0") + text(b"fake") + struct.pack(">I", 3)
-        out.write(struct.pack(">IHH", len(payload), 1, 2) + payload)
-        out.flush()
-    elif kind == 3:
-        sys.stderr.write("watch ignored\n")
-        sys.stderr.flush()
-)py" ) );
+	// A shell script: it starts in milliseconds everywhere (macOS's /usr/bin/python3 is a
+	// launcher that can take a second, longer than the handshake may take here).
+	const std::string script = server.dir() + "silent-watch-agent.sh";
+	FileSystem::fileWrite( script, std::string_view( R"sh(#!/bin/sh
+# Answers HELLO with a fixed HELLO_REPLY (version 1, "1.0.0", "fake", capabilities 3) and
+# ignores WATCH, noting it on stderr.
+while :; do
+	set -- $(dd bs=1 count=8 2>/dev/null | od -An -tu1)
+	[ $# -eq 8 ] || exit 0
+	size=$(( ($1 << 24) | ($2 << 16) | ($3 << 8) | $4 ))
+	kind=$(( ($7 << 8) | $8 ))
+	[ "$size" -gt 0 ] && dd bs=1 count="$size" >/dev/null 2>&1
+	if [ "$kind" -eq 1 ]; then
+		printf '\000\000\000\027\000\001\000\002\000\001\000\000\000\0051.0.0\000\000\000\004fake\000\000\000\003'
+	elif [ "$kind" -eq 3 ]; then
+		echo "watch ignored" >&2
+	fi
+done
+)sh" ) );
 	SFTPProviderConfig config;
-	config.watchAgentCommand = "/usr/bin/python3 " + script;
-	SFTPFixture fx( config, Milliseconds( 500 ) );
+	config.watchAgentCommand = "/bin/sh " + script;
+	// The test lasts this long: the agent never confirms.
+	SFTPFixture fx( config, Seconds( 2 ) );
 	const std::string name = uniqueName( "silent-agent" );
 	FileSystem::makeDir( server.remoteRoot() + "/" + name );
 	SFTPLogCapture log;
