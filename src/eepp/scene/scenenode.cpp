@@ -223,7 +223,7 @@ void SceneNode::updateScene( const Time& time ) {
 		// After a sleep that only its cap ended, nothing should change in a visible scene: a
 		// scheduled update that invalidates it polled state that changed without waking the loop.
 		const bool findPolling =
-			mWindow && mWindow->isVisible() &&
+			mWindow && Window::Private::IdleWindowVisibility::isVisible( *mWindow ) &&
 			Window::Private::IdleDiagnostics::isCapExpiredFrame( mWindow->getInput() );
 		for ( auto& node : mScheduledUpdate ) {
 			if ( !findPolling || invalidated() ) {

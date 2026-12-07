@@ -8,12 +8,29 @@
 namespace EE { namespace Window {
 
 class Input;
+class Window;
 
 namespace Backend {
 class WindowBackendLibrary;
 }
 
 namespace Private {
+
+/** Models a visible window for idle-mode tests while its native window stays hidden.
+ * Only the idle loop and its polling diagnostic use this override. Main thread only. */
+class EE_API IdleWindowVisibility {
+  public:
+	explicit IdleWindowVisibility( const Window& window );
+	~IdleWindowVisibility();
+
+	IdleWindowVisibility( const IdleWindowVisibility& ) = delete;
+	IdleWindowVisibility& operator=( const IdleWindowVisibility& ) = delete;
+
+	static bool isVisible( const Window& window );
+
+  private:
+	const Window* mPrevious;
+};
 
 /** Internal: while alive, every IdleWaiter stays active and polls as it does without sleep mode.
  * For library code that a remote peer drives by frames (the inspector server). Thread-safe;
@@ -60,11 +77,11 @@ class EE_API IdleKeepAwake {
 class IdleDiagnostics {
   public:
 	/** IdleWaiter::wait(): records how the last wait ended. Main thread. */
-	static void recordWait( bool capExpired );
+	static EE_API void recordWait( bool capExpired );
 
 	/** @return Whether the frame running now follows a sleep that ended only because its cap
 	 * expired, and no input reached @p input since. Main thread. */
-	static bool isCapExpiredFrame( Input* input );
+	static EE_API bool isCapExpiredFrame( Input* input );
 
 	/** Logs, once per type, that a scheduled update changed the scene in a capped-sleep frame. */
 	static void reportPolledChange( const std::type_info& type, const std::string& id );

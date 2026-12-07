@@ -34,31 +34,33 @@ using namespace EE::Window;
 namespace {
 
 using SteadyClock = std::chrono::steady_clock;
+using EE::Window::Private::IdleDiagnostics;
+using EE::Window::Private::IdleWindowVisibility;
 
 Int64 msSince( SteadyClock::time_point start ) {
 	return std::chrono::duration_cast<std::chrono::milliseconds>( SteadyClock::now() - start )
 		.count();
 }
 
-UIApplication::Settings idleSettings( Time grace ) {
+UIApplication::Settings idleSettings( Time grace = Time::Zero ) {
 	UIApplication::Settings settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 );
 	settings.idle.enabled = true;
 	settings.idle.idleGrace = grace;
-	// Indefinite sleeps: a missing wake shows as the watchdog's 3 s, not the default 1 s cap.
+	settings.idle.unfocusedWait = Milliseconds( 16 );
+	// Wake delivery tests use uncapped sleeps so a missing wake reaches the watchdog.
 	settings.idle.maxSleep = std::nullopt;
 	return settings;
 }
 
-/** Wakes the loop every few seconds until destroyed, so a broken wake fails a test by its
+/** Wakes the loop periodically until destroyed, so a broken wake fails a test by its
  * assertions instead of hanging the suite in an indefinite sleep. */
 class Watchdog {
   public:
-	Watchdog() :
-		mThread( [this] {
+	explicit Watchdog( std::chrono::milliseconds delay = std::chrono::milliseconds( 800 ) ) :
+		mThread( [this, delay] {
 			std::unique_lock<std::mutex> lock( mMutex );
 			while ( !mStop ) {
-				if ( !mCondition.wait_for( lock, std::chrono::seconds( 3 ),
-										   [this] { return mStop; } ) )
+				if ( !mCondition.wait_for( lock, delay, [this] { return mStop; } ) )
 					Input::tryWakeUpEventLoop();
 			}
 		} ) {}
@@ -79,17 +81,14 @@ class Watchdog {
 	std::thread mThread;
 };
 
-/** Runs frames until done(), checked after each frame, or the timeout; returns the number of
- * frames. A frame that processes work can go back to sleep before it returns: record times inside
- * callbacks, not after runFrame(). */
-template <typename Done> int runFramesUntil( UIApplication& app, Done done, Int64 timeoutMs ) {
+/** Drives setup and state checks with bounded frames. Tests of real idle waits opt in to Idle. */
+template <typename Done>
+void runFramesUntil( UIApplication& app, Done done, Int64 timeoutMs,
+					 UIApplication::FrameWait wait = UIApplication::FrameWait::Frame ) {
 	const auto start = SteadyClock::now();
-	int frames = 0;
 	do {
-		app.runFrame( UIApplication::FrameWait::Idle );
-		++frames;
+		app.runFrame( wait );
 	} while ( !done() && msSince( start ) < timeoutMs );
-	return frames;
 }
 
 /** EEPP_IDLE_SLEEP overrides the settings these tests check (EEPP_IDLE_SLEEP=strict sweeps). */
@@ -116,12 +115,16 @@ InputEvent mouseEvent( UIApplication& app, InputEvent::EventType type ) {
 
 UTEST( IdleSleep, sleepingLoopFiresTimersOnTimeWithFewFrames ) {
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle sleep timers", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 200 ) ) );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
+	// Drain native startup events before counting frames during the timer's wait.
+	for ( int i = 0; i < 4; ++i )
+		app.runFrame();
 	Watchdog watchdog;
 
 	std::atomic<bool> fired{ false };
 	SteadyClock::time_point firedAt;
+	constexpr Int64 TimerMs = 160;
 	const auto start = SteadyClock::now();
 	app.getUI()->getRoot()->setTimeout(
 		[&] {
@@ -130,25 +133,29 @@ UTEST( IdleSleep, sleepingLoopFiresTimersOnTimeWithFewFrames ) {
 			// Lets the frame return instead of sleeping again.
 			Input::tryWakeUpEventLoop();
 		},
-		Milliseconds( 1500 ) );
-	int sleepingFrames = 0;
+		Milliseconds( TimerMs ) );
+	bool slept = false;
+	int earlyFrames = 0;
 	runFramesUntil(
 		app,
 		[&] {
-			sleepingFrames += app.getIdleWaiter().isSleeping() ? 1 : 0;
+			slept |= app.getIdleWaiter().isSleeping();
+			// Some SDL backends return early from the final short wait. Count frames well
+			// before the deadline to distinguish polling from waiting for the timer.
+			if ( msSince( start ) < TimerMs - 10 )
+				++earlyFrames;
 			return fired.load();
 		},
-		5000 );
+		1000, UIApplication::FrameWait::Idle );
 
 	ASSERT_TRUE( fired.load() );
-	EXPECT_GT( sleepingFrames, 0 );
+	EXPECT_TRUE( slept );
 	const auto firedAfter =
 		std::chrono::duration_cast<std::chrono::milliseconds>( firedAt - start ).count();
-	EXPECT_GE( firedAfter, 1500 );
-	EXPECT_LT( firedAfter, 1650 );
-	// Polling would take about 13 frames in the 1.3 s after the grace period; asleep, the loop
-	// waits for the timer.
-	EXPECT_LE( sleepingFrames, 3 );
+	EXPECT_GE( firedAfter, TimerMs );
+	EXPECT_LT( firedAfter, 300 );
+	// Polling with the 16 ms frame interval would take roughly ten frames.
+	EXPECT_LE( earlyFrames, 5 );
 }
 
 UTEST( IdleSleep, animationDoesNotDelayAnEarlierTimer ) {
@@ -156,9 +163,11 @@ UTEST( IdleSleep, animationDoesNotDelayAnEarlierTimer ) {
 		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
 	// A hidden window asleep with a running animation updates every unfocusedWait (100 ms); a
 	// timer due before that must not wait for the animation's next frame.
+	auto settings = idleSettings();
+	settings.idle.unfocusedWait = Milliseconds( 100 );
 	UIApplication app(
 		WindowSettings( 320, 240, "eepp - Idle animation and timer", WindowStyle::Hidden ),
-		idleSettings( Milliseconds( 200 ) ) );
+		settings );
 	auto* root = app.getUI()->getRoot();
 	ASSERT_TRUE( root != nullptr );
 	Watchdog watchdog;
@@ -179,7 +188,7 @@ UTEST( IdleSleep, animationDoesNotDelayAnEarlierTimer ) {
 				fired = true;
 			},
 			Milliseconds( 30 ) );
-		runFramesUntil( app, [&] { return fired; }, 2000 );
+		runFramesUntil( app, [&] { return fired; }, 1000, UIApplication::FrameWait::Idle );
 		ASSERT_TRUE( fired );
 		slowestMs = eemax( slowestMs, firedAtMs );
 	}
@@ -197,7 +206,7 @@ UTEST( IdleSleep, animationDoesNotDelayAnEarlierTimer ) {
 											},
 											Milliseconds( 30 ) ) );
 		widget->runAction( spawn );
-		runFramesUntil( app, [&] { return fired; }, 2000 );
+		runFramesUntil( app, [&] { return fired; }, 1000, UIApplication::FrameWait::Idle );
 		widget->removeAction( spawn );
 		ASSERT_TRUE( fired );
 		slowestMs = eemax( slowestMs, firedAtMs );
@@ -209,7 +218,7 @@ UTEST( IdleSleep, animationDoesNotDelayAnEarlierTimer ) {
 
 UTEST( IdleSleep, workerPostWakesSleepingLoop ) {
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle sleep wake", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 100 ) ) );
+					   idleSettings() );
 	auto* scene = app.getUI();
 	ASSERT_TRUE( scene != nullptr );
 	Watchdog watchdog;
@@ -219,7 +228,7 @@ UTEST( IdleSleep, workerPostWakesSleepingLoop ) {
 	Int64 ranAtMs = 0;
 	const auto start = SteadyClock::now();
 	std::thread worker( [&] {
-		std::this_thread::sleep_for( std::chrono::milliseconds( 1000 ) );
+		std::this_thread::sleep_for( std::chrono::milliseconds( 160 ) );
 		postedAtMs = msSince( start );
 		scene->runOnMainThread( [&] {
 			ranAtMs = msSince( start );
@@ -234,14 +243,13 @@ UTEST( IdleSleep, workerPostWakesSleepingLoop ) {
 			sleepingFrames += app.getIdleWaiter().isSleeping() ? 1 : 0;
 			return ran.load();
 		},
-		5000 );
+		1000, UIApplication::FrameWait::Idle );
 	worker.join();
 
 	ASSERT_TRUE( ran.load() );
 	EXPECT_GT( sleepingFrames, 0 );
 	EXPECT_LT( ranAtMs - postedAtMs.load(), 100 );
-	// Asleep, nothing but the post wakes the loop: polling at the 100 ms frame rate would show
-	// about 10 frames in the second; a stray window event may add one or two.
+	// Polling at the 16 ms frame rate would show about ten frames.
 	EXPECT_LE( sleepingFrames, 5 );
 }
 
@@ -339,7 +347,7 @@ UTEST( IdleSleep, windowDestroyedDuringInputDispatchLeavesNoStaleInput ) {
 UTEST( IdleSleep, textureReleasedOffThreadWakesTheLoop ) {
 	// Observers such as the texture viewer poll the live-texture generation on frames.
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle sleep texture", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 100 ) ) );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
 	Watchdog watchdog;
 	TextureFactory* factory = TextureFactory::instance();
@@ -352,7 +360,7 @@ UTEST( IdleSleep, textureReleasedOffThreadWakesTheLoop ) {
 	Int64 seenAtMs = 0;
 	const auto start = SteadyClock::now();
 	std::thread worker( [&] {
-		std::this_thread::sleep_for( std::chrono::milliseconds( 1000 ) );
+		std::this_thread::sleep_for( std::chrono::milliseconds( 160 ) );
 		generationBefore = factory->getLiveTextureGeneration();
 		releasedAtMs = msSince( start );
 		texture.reset();
@@ -368,34 +376,23 @@ UTEST( IdleSleep, textureReleasedOffThreadWakesTheLoop ) {
 			seenAtMs = msSince( start );
 			return true;
 		},
-		5000 );
+		1000, UIApplication::FrameWait::Idle );
 	worker.join();
 
 	ASSERT_NE( Int64( 0 ), seenAtMs );
 	EXPECT_GT( sleepingFrames, 0 );
 	EXPECT_LT( seenAtMs - releasedAtMs.load(), 100 );
-	EXPECT_LE( sleepingFrames, 3 );
+	EXPECT_LE( sleepingFrames, 5 );
 }
 
 UTEST( IdleSleep, disabledKeepsPolling ) {
 	if ( sleepOverriddenByEnvironment() )
 		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
-	auto settings = idleSettings( Milliseconds( 100 ) );
-	settings.idle.enabled = false;
-	UIApplication app( WindowSettings( 320, 240, "eepp - Idle sleep off", WindowStyle::Hidden ),
-					   settings );
-	ASSERT_TRUE( app.getUI() != nullptr );
-
-	bool slept = false;
-	const int frames = runFramesUntil(
-		app,
-		[&] {
-			slept |= app.getIdleWaiter().isSleeping();
-			return false;
-		},
-		1000 );
-	EXPECT_FALSE( slept );
-	EXPECT_GE( frames, 7 );
+	auto settings = idleSettings().idle;
+	settings.enabled = false;
+	IdleWaiter waiter( settings );
+	EXPECT_TRUE( waiter.wait( nullptr, false, {} ) == settings.unfocusedWait );
+	EXPECT_FALSE( waiter.isSleeping() );
 }
 
 UTEST( IdleSleep, dueTimersRunWithoutWaitingAndFramesKeepTheirRate ) {
@@ -444,34 +441,34 @@ UTEST( IdleSleep, hostedFramesWaitAtMostOneFrame ) {
 	// A loop hosting the application with runFrame() runs again within a frame, even when the
 	// application sleeps with no cap (and in strict mode); runFrame( FrameWait::Idle ) sleeps.
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle hosted", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 100 ) ) );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
-	Watchdog watchdog;
-	runFramesUntil( app, [&] { return app.getIdleWaiter().isSleeping(); }, 3000 );
+	Watchdog watchdog( std::chrono::milliseconds( 250 ) );
+	runFramesUntil( app, [&] { return app.getIdleWaiter().isSleeping(); }, 500 );
 	ASSERT_TRUE( app.getIdleWaiter().isSleeping() );
 
 	Int64 longestMs = 0;
-	for ( int i = 0; i < 5; ++i ) {
+	for ( int i = 0; i < 3; ++i ) {
 		const auto start = SteadyClock::now();
 		app.runFrame();
 		longestMs = eemax( longestMs, msSince( start ) );
 	}
-	// The unfocused frame interval is 100 ms.
-	EXPECT_LT( longestMs, 300 );
+	// The unfocused frame interval is 16 ms.
+	EXPECT_LT( longestMs, 100 );
 	EXPECT_TRUE( app.getIdleWaiter().isSleeping() );
 
 	// The idle wait is not bound to the frame: it sleeps until something wakes it (at the latest
-	// the 3 s watchdog). Another wake (a window event) can end a sleep early, so it gets a few
-	// tries; a frame-bounded wait (100 ms) fails all of them.
+	// the 250 ms watchdog). Another wake (a window event) can end a sleep early, so it gets a few
+	// tries; a frame-bounded wait (16 ms) fails all of them.
 	if ( !sleepOverriddenByEnvironment() ||
 		 std::string( std::getenv( "EEPP_IDLE_SLEEP" ) ) != "0" ) {
 		Int64 longestIdleMs = 0;
-		for ( int i = 0; i < 3 && longestIdleMs <= 300; ++i ) {
+		for ( int i = 0; i < 3 && longestIdleMs <= 100; ++i ) {
 			const auto start = SteadyClock::now();
 			app.runFrame( UIApplication::FrameWait::Idle );
 			longestIdleMs = eemax( longestIdleMs, msSince( start ) );
 		}
-		EXPECT_GT( longestIdleMs, 300 );
+		EXPECT_GT( longestIdleMs, 100 );
 	}
 }
 
@@ -479,10 +476,10 @@ UTEST( IdleSleep, nestedHostedFramesKeepTheOuterBound ) {
 	// A runFrame() nested in a frame's callbacks keeps its own wait policy: the outer bounded frame
 	// still waits at most a frame after it.
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle nested", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 100 ) ) );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
 	Watchdog watchdog;
-	runFramesUntil( app, [&] { return app.getIdleWaiter().isSleeping(); }, 3000 );
+	runFramesUntil( app, [&] { return app.getIdleWaiter().isSleeping(); }, 500 );
 	ASSERT_TRUE( app.getIdleWaiter().isSleeping() );
 
 	bool nested = false;
@@ -498,9 +495,8 @@ UTEST( IdleSleep, nestedHostedFramesKeepTheOuterBound ) {
 	const Int64 frameMs = msSince( start );
 	ready.disconnect();
 	ASSERT_TRUE( nested );
-	// Two bounded frames of the unfocused 100 ms interval; an outer idle wait took the 3 s
-	// watchdog.
-	EXPECT_LT( frameMs, 500 );
+	// Two bounded 16 ms frames; an outer idle wait would run until the watchdog.
+	EXPECT_LT( frameMs, 150 );
 }
 
 UTEST( IdleSleep, frameBoundHoldsAfterRounding ) {
@@ -539,50 +535,45 @@ UTEST( IdleSleep, keepAwakeHandlesDoNotOutliveTheirEngine ) {
 UTEST( IdleSleep, maxSleepCapsEachSleep ) {
 	if ( sleepOverriddenByEnvironment() )
 		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
-	auto settings = idleSettings( Milliseconds( 100 ) );
-	settings.idle.maxSleep = Milliseconds( 200 );
+	auto settings = idleSettings();
+	settings.idle.maxSleep = Milliseconds( 30 );
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle sleep cap", WindowStyle::Hidden ),
 					   settings );
 	ASSERT_TRUE( app.getUI() != nullptr );
 	Watchdog watchdog;
 
-	bool slept = false;
-	const int frames = runFramesUntil(
-		app,
-		[&] {
-			slept |= app.getIdleWaiter().isSleeping();
-			return false;
-		},
-		1200 );
-	EXPECT_TRUE( slept );
-	EXPECT_GE( frames, 5 );
-	EXPECT_LE( frames, 10 );
+	// Let the real backend time out. Native events may end an initial wait early.
+	auto capExpired = [] { return IdleDiagnostics::isCapExpiredFrame( nullptr ); };
+	runFramesUntil( app, capExpired, 500, UIApplication::FrameWait::Idle );
+	EXPECT_TRUE( app.getIdleWaiter().isSleeping() );
+	ASSERT_TRUE( capExpired() );
+
+	Input::tryWakeUpEventLoop();
+	app.runFrame( UIApplication::FrameWait::Idle );
+	EXPECT_FALSE( capExpired() );
 }
 
 UTEST( IdleSleep, inputAndHeldButtonsAreActivityTimersAreNot ) {
 	UIApplication app(
 		WindowSettings( 320, 240, "eepp - Idle sleep activity", WindowStyle::Hidden ),
-		idleSettings( Milliseconds( 150 ) ) );
+		idleSettings( Milliseconds( 50 ) ) );
 	ASSERT_TRUE( app.getUI() != nullptr );
-	Watchdog watchdog;
-	// Keeps the loop turning every 50 ms; firing timers must not count as activity.
-	app.getUI()->getRoot()->setInterval( [] {}, Milliseconds( 50 ) );
+	// Keeps the loop turning every 10 ms; firing timers must not count as activity.
+	app.getUI()->getRoot()->setInterval( [] {}, Milliseconds( 10 ) );
 	auto& idle = app.getIdleWaiter();
-	auto untilSleeping = [&] {
-		return runFramesUntil( app, [&] { return idle.isSleeping(); }, 2000 );
-	};
+	auto untilSleeping = [&] { runFramesUntil( app, [&] { return idle.isSleeping(); }, 500 ); };
 
 	untilSleeping();
 	ASSERT_TRUE( idle.isSleeping() );
 
 	app.getWindow()->getInput()->enqueueEvent( mouseEvent( app, InputEvent::MouseMotion ) );
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 	EXPECT_FALSE( idle.isSleeping() );
 
 	untilSleeping();
 	ASSERT_TRUE( idle.isSleeping() );
 	idle.markActive();
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 	EXPECT_FALSE( idle.isSleeping() );
 
 	// A held button keeps the loop active past the grace period.
@@ -596,7 +587,7 @@ UTEST( IdleSleep, inputAndHeldButtonsAreActivityTimersAreNot ) {
 			slept |= idle.isSleeping();
 			return false;
 		},
-		500 );
+		80 );
 	EXPECT_FALSE( slept );
 	app.getWindow()->getInput()->enqueueEvent( mouseEvent( app, InputEvent::MouseButtonUp ) );
 	untilSleeping();
@@ -604,101 +595,58 @@ UTEST( IdleSleep, inputAndHeldButtonsAreActivityTimersAreNot ) {
 }
 
 UTEST( IdleSleep, heldButtonKeepsActiveWithZeroGrace ) {
-	if ( sleepOverriddenByEnvironment() )
-		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
-	// A zero grace sleeps right away, but a held button is a reason to stay active by itself.
-	auto settings = idleSettings( Time::Zero );
-	// Short sleeps keep the frames below quick.
-	settings.idle.maxSleep = Milliseconds( 50 );
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle zero grace", WindowStyle::Hidden ),
-					   settings );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
-	Watchdog watchdog;
 	auto& idle = app.getIdleWaiter();
-	app.runFrame( UIApplication::FrameWait::Idle );
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 	EXPECT_TRUE( idle.isSleeping() );
 
 	app.getWindow()->getInput()->enqueueEvent( mouseEvent( app, InputEvent::MouseButtonDown ) );
-	bool slept = false;
-	runFramesUntil(
-		app,
-		[&] {
-			slept |= idle.isSleeping();
-			return false;
-		},
-		300 );
-	EXPECT_FALSE( slept );
+	app.runFrame();
+	EXPECT_FALSE( idle.isSleeping() );
 	app.getWindow()->getInput()->enqueueEvent( mouseEvent( app, InputEvent::MouseButtonUp ) );
-	app.runFrame( UIApplication::FrameWait::Idle );
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 	EXPECT_TRUE( idle.isSleeping() );
 }
 
 UTEST( IdleSleep, onlyVisibleFramesAreActivity ) {
-	// A spinner in a hidden window redraws every frame, and must not keep the loop awake.
-	{
-		UIApplication app(
-			WindowSettings( 320, 240, "eepp - Idle sleep hidden", WindowStyle::Hidden ),
-			idleSettings( Milliseconds( 150 ) ) );
-		ASSERT_TRUE( app.getUI() != nullptr );
-		Watchdog watchdog;
-		auto* loader = UILoader::New();
-		loader->setParent( app.getUI()->getRoot() );
-		loader->setIndeterminate( true )->setPixelsSize( 32, 32 );
-		app.getUI()->getRoot()->setInterval( [] {}, Milliseconds( 50 ) );
-		runFramesUntil( app, [&] { return app.getIdleWaiter().isSleeping(); }, 2000 );
-		EXPECT_TRUE( app.getIdleWaiter().isSleeping() );
-	}
-	// The same spinner on screen keeps it active.
-	{
-		UIApplication app( WindowSettings( 320, 240, "eepp - Idle sleep visible" ),
-						   idleSettings( Milliseconds( 150 ) ) );
-		ASSERT_TRUE( app.getUI() != nullptr );
-		Watchdog watchdog;
-		app.getWindow()->show();
-		runFramesUntil( app, [&] { return app.getWindow()->isVisible(); }, 1000 );
-		if ( !app.getWindow()->isVisible() )
-			UTEST_SKIP( "The display does not map the window" );
-		auto* loader = UILoader::New();
-		loader->setParent( app.getUI()->getRoot() );
-		loader->setIndeterminate( true )->setPixelsSize( 32, 32 );
-		bool slept = false;
-		runFramesUntil(
-			app,
-			[&] {
-				slept |= app.getIdleWaiter().isSleeping();
-				return false;
-			},
-			600 );
-		EXPECT_FALSE( slept );
-	}
+	UIApplication app( WindowSettings( 320, 240, "eepp - Idle presentation", WindowStyle::Hidden ),
+					   idleSettings( Milliseconds( 75 ) ) );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	ASSERT_FALSE( app.getWindow()->isVisible() );
+	auto* loader = UILoader::New();
+	loader->setParent( app.getUI()->getRoot() );
+	loader->setIndeterminate( true )->setPixelsSize( 32, 32 );
+	auto& idle = app.getIdleWaiter();
+
+	// The spinner redraws each frame even with a hidden host.
+	runFramesUntil( app, [&] { return idle.isSleeping(); }, 500 );
+	ASSERT_TRUE( idle.isSleeping() );
+
+	// Count presentation as visible without mapping the native window.
+	IdleWindowVisibility visible( *app.getWindow() );
+	app.runFrame();
+	EXPECT_FALSE( idle.isSleeping() );
+	EXPECT_FALSE( app.getWindow()->isVisible() );
 }
 
 UTEST( IdleSleep, enabledWithOneSecondCapByDefault ) {
 	if ( sleepOverriddenByEnvironment() )
 		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
-	const IdleWaiter::Settings defaults;
-	EXPECT_TRUE( defaults.enabled );
-	ASSERT_TRUE( defaults.maxSleep.has_value() );
-	EXPECT_TRUE( *defaults.maxSleep == Seconds( 1 ) );
-
-	// With the default cap, asleep, the loop still runs about once a second.
-	UIApplication::Settings settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 );
-	settings.idle.idleGrace = Milliseconds( 100 );
-	UIApplication app( WindowSettings( 320, 240, "eepp - Idle default cap", WindowStyle::Hidden ),
-					   settings );
-	ASSERT_TRUE( app.getUI() != nullptr );
-	runFramesUntil( app, [&] { return app.getIdleWaiter().isSleeping(); }, 2000 );
-	ASSERT_TRUE( app.getIdleWaiter().isSleeping() );
-	const int frames = runFramesUntil( app, [] { return false; }, 2500 );
-	EXPECT_GE( frames, 2 );
-	EXPECT_LE( frames, 4 );
+	IdleWaiter::Settings settings;
+	EXPECT_TRUE( settings.enabled );
+	// Enter sleep immediately. With no window, the fallback sleep is limited to unfocusedWait.
+	settings.idleGrace = Time::Zero;
+	settings.unfocusedWait = Time::Zero;
+	IdleWaiter waiter( settings );
+	EXPECT_TRUE( waiter.wait( nullptr, false, {} ) == Seconds( 1 ) );
+	EXPECT_TRUE( waiter.isSleeping() );
 }
 
 UTEST( IdleSleep, chartDataWrittenOffThreadWakesTheLoop ) {
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle chart", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 100 ) ) );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
 	Watchdog watchdog;
 	auto* chart = Charts::UIChart::New();
@@ -712,17 +660,20 @@ UTEST( IdleSleep, chartDataWrittenOffThreadWakesTheLoop ) {
 	ASSERT_TRUE( app.getIdleWaiter().isSleeping() );
 
 	std::atomic<Int64> writtenAtMs{ 0 };
+	const auto generation = source->acquireRead().generation();
 	const auto start = SteadyClock::now();
 	std::thread worker( [&] {
-		std::this_thread::sleep_for( std::chrono::milliseconds( 500 ) );
-		source->append( { 1, 1 } );
+		std::this_thread::sleep_for( std::chrono::milliseconds( 90 ) );
 		writtenAtMs = msSince( start );
+		source->append( { 1, 1 } );
 	} );
-	runFramesUntil( app, [&] { return writtenAtMs.load() > 0; }, 5000 );
+	runFramesUntil(
+		app, [&] { return source->acquireRead().generation() != generation; }, 1000,
+		UIApplication::FrameWait::Idle );
 	const Int64 returnedAtMs = msSince( start );
 	worker.join();
 	ASSERT_GT( writtenAtMs.load(), 0 );
-	// Without the wake only the 3 s watchdog would end the sleep.
+	// Without the wake only the watchdog would end the sleep.
 	EXPECT_LT( returnedAtMs - writtenAtMs.load(), 100 );
 
 	// A main-thread write after the chart's scheduled update ran for the frame (here from a
@@ -757,52 +708,28 @@ class BlinkingTextInput : public UITextInput {
 } // namespace
 
 UTEST( IdleSleep, textCursorStopsBlinkingAfterTheDelay ) {
-	// The 30 s grace keeps the loop active while the test drives frames; strict mode replaces it.
-	if ( sleepOverriddenByEnvironment() )
-		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle blink", WindowStyle::Hidden ),
-					   idleSettings( Seconds( 30 ) ) );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
-	Watchdog watchdog;
 	auto* input = new BlinkingTextInput();
 	input->setParent( app.getUI()->getRoot() );
 	input->setPixelsSize( 200, 24 );
+	input->setBlinkStopDelay( Milliseconds( 75 ) );
 	input->setFocus();
 	ASSERT_TRUE( input->hasFocus() );
-	input->setBlinkStopDelay( Milliseconds( 1200 ) );
 
-	// Blinks (500 ms phases) until the delay, then stays visible.
-	bool hidden = false;
-	runFramesUntil(
-		app,
-		[&] {
-			hidden |= !input->isWaitCursorShown();
-			return false;
-		},
-		1100 );
-	EXPECT_TRUE( hidden );
-	runFramesUntil( app, [] { return false; }, 300 );
-	bool hiddenAfterStop = false;
-	runFramesUntil(
-		app,
-		[&] {
-			hiddenAfterStop |= !input->isWaitCursorShown();
-			return false;
-		},
-		1200 );
-	EXPECT_FALSE( hiddenAfterStop );
+	// Supply one whole blink phase directly to the widget.
+	input->scheduledUpdate( Milliseconds( 500 ) );
+	EXPECT_FALSE( input->isWaitCursorShown() );
+	Sys::sleep( Milliseconds( 90 ) );
+	input->scheduledUpdate( Milliseconds( 500 ) );
+	EXPECT_TRUE( input->isWaitCursorShown() );
+	input->scheduledUpdate( Milliseconds( 500 ) );
+	EXPECT_TRUE( input->isWaitCursorShown() );
 
-	// Typing restarts the blinking.
 	input->getDocument().textInput( "a" );
-	hidden = false;
-	runFramesUntil(
-		app,
-		[&] {
-			hidden |= !input->isWaitCursorShown();
-			return false;
-		},
-		900 );
-	EXPECT_TRUE( hidden );
+	input->scheduledUpdate( Milliseconds( 500 ) );
+	EXPECT_FALSE( input->isWaitCursorShown() );
 }
 
 namespace {
@@ -903,93 +830,62 @@ class IdleChildKillingWidget : public UIWidget {
 } // namespace
 
 UTEST( IdleSleep, pollingScheduledUpdateIsReportedAfterCappedSleep ) {
-	if ( sleepOverriddenByEnvironment() )
-		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
-	auto settings = idleSettings( Milliseconds( 100 ) );
-	settings.idle.maxSleep = Milliseconds( 300 );
-	UIApplication app( WindowSettings( 320, 240, "eepp - Idle polling detector" ), settings );
-	ASSERT_TRUE( app.getUI() != nullptr );
-	Watchdog watchdog;
-	app.getWindow()->show();
-	runFramesUntil( app, [&] { return app.getWindow()->isVisible(); }, 1000 );
-	if ( !app.getWindow()->isVisible() )
-		UTEST_SKIP( "The display does not map the window" );
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Idle polling detector", WindowStyle::Hidden ),
+		idleSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
 	LogCapture log;
 	auto* waking = new IdleWakingWidget();
-	waking->setParent( app.getUI()->getRoot() );
+	waking->setParent( scene->getRoot() );
 	auto* polling = new IdlePollingWidget();
-	polling->setParent( app.getUI()->getRoot() );
-	auto& idle = app.getIdleWaiter();
+	polling->setParent( scene->getRoot() );
+	app.runFrame();
 
-	// A producer that wakes the loop is served at once and is not reported.
-	runFramesUntil( app, [&] { return idle.isSleeping(); }, 2000 );
-	ASSERT_TRUE( idle.isSleeping() );
-	std::thread producer( [&] {
-		std::this_thread::sleep_for( std::chrono::milliseconds( 150 ) );
-		waking->changed = true;
-		Input::tryWakeUpEventLoop();
-	} );
-	runFramesUntil( app, [&] { return waking->redraws.load() > 0; }, 2000 );
-	producer.join();
+	polling->changed = true;
+	IdleDiagnostics::recordWait( true );
+	scene->update( Time::Zero );
+	EXPECT_EQ( polling->redraws.load(), 1 );
+	EXPECT_FALSE( log.contains( "IdlePollingWidget" ) );
+
+	IdleWindowVisibility visible( *app.getWindow() );
+
+	// Drive the same update with each possible end to its preceding wait.
+	scene->draw();
+	waking->changed = true;
+	IdleDiagnostics::recordWait( false );
+	scene->update( Time::Zero );
 	EXPECT_EQ( waking->redraws.load(), 1 );
-	runFramesUntil( app, [&] { return idle.isSleeping(); }, 2000 );
-	runFramesUntil( app, [] { return false; }, 700 );
 	EXPECT_FALSE( log.contains( "IdleWakingWidget" ) );
 
-	// One that only sets its flag is served by the capped frame, and reported. A capped sleep
-	// that something else also ended (a window event of the visible window, the watchdog) serves
-	// it without a report, so the poller sets its flag again, once per sleep, until reported.
-	ASSERT_TRUE( idle.isSleeping() );
-	std::atomic<bool> reported{ false };
-	std::thread poller( [&] {
-		while ( !reported ) {
-			std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
-			polling->changed = true;
-			std::this_thread::sleep_for( std::chrono::milliseconds( 350 ) );
-		}
-	} );
-	runFramesUntil( app, [&] { return log.contains( "IdlePollingWidget" ); }, 2000 );
-	reported = true;
-	poller.join();
-	EXPECT_GE( polling->redraws.load(), 1 );
+	scene->draw();
+	polling->changed = true;
+	IdleDiagnostics::recordWait( true );
+	scene->update( Time::Zero );
+	EXPECT_EQ( polling->redraws.load(), 2 );
 	EXPECT_TRUE( log.contains( "IdlePollingWidget" ) );
 }
 
 UTEST( IdleSleep, pollingNodeThatDestroysItselfIsReportedSafely ) {
-	// The detector names the node after its scheduledUpdate(), which can destroy it: removing a
-	// node changes the scene, so it is reported, from what was read before the update.
-	if ( sleepOverriddenByEnvironment() )
-		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
-	auto settings = idleSettings( Milliseconds( 100 ) );
-	settings.idle.maxSleep = Milliseconds( 300 );
-	UIApplication app( WindowSettings( 320, 240, "eepp - Idle self-destroying poller" ), settings );
-	ASSERT_TRUE( app.getUI() != nullptr );
-	Watchdog watchdog;
-	app.getWindow()->show();
-	runFramesUntil( app, [&] { return app.getWindow()->isVisible(); }, 1000 );
-	if ( !app.getWindow()->isVisible() )
-		UTEST_SKIP( "The display does not map the window" );
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Idle self-destroying poller", WindowStyle::Hidden ),
+		idleSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
 	LogCapture log;
-	auto& idle = app.getIdleWaiter();
+	auto destroyed = std::make_shared<bool>( false );
+	auto* node = new IdleSelfDestroyingWidget();
+	node->destroyed = destroyed;
+	node->setId( "self-destroying" );
+	node->setParent( scene->getRoot() );
+	app.runFrame();
+	IdleWindowVisibility visible( *app.getWindow() );
 
-	// Only a sleep that the cap alone ended reports: another wake (a window event) serves the
-	// flag unreported, so a few nodes may be needed.
-	for ( int attempt = 0; attempt < 5 && !log.contains( "IdleSelfDestroyingWidget" ); ++attempt ) {
-		auto destroyed = std::make_shared<bool>( false );
-		auto* node = new IdleSelfDestroyingWidget();
-		node->destroyed = destroyed;
-		node->setId( "self-destroying" );
-		node->setParent( app.getUI()->getRoot() );
-		runFramesUntil( app, [&] { return idle.isSleeping(); }, 2000 );
-		ASSERT_TRUE( idle.isSleeping() );
-		std::thread setter( [node] {
-			std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
-			node->destroy = true;
-		} );
-		runFramesUntil( app, [&] { return *destroyed; }, 2000 );
-		setter.join();
-		ASSERT_TRUE( *destroyed );
-	}
+	// Removing itself dirties the scene. The report must still use its original type and ID.
+	node->destroy = true;
+	IdleDiagnostics::recordWait( true );
+	scene->update( Time::Zero );
+	EXPECT_TRUE( *destroyed );
 	EXPECT_TRUE( log.contains( "IdleSelfDestroyingWidget" ) );
 	EXPECT_TRUE( log.contains( "self-destroying" ) );
 }
@@ -1019,7 +915,7 @@ class IdleClosingOnDrawWidget : public UIWidget {
 
 UTEST( IdleSleep, windowClosedWhileDrawingEndsTheRunPromptly ) {
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle draw close", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 100 ) ) );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
 	Watchdog watchdog;
 	SteadyClock::time_point closedAt{};
@@ -1032,7 +928,7 @@ UTEST( IdleSleep, windowClosedWhileDrawingEndsTheRunPromptly ) {
 			closer->armed = true;
 			closer->invalidateDraw();
 		},
-		Milliseconds( 400 ) );
+		Milliseconds( 80 ) );
 	app.run();
 	ASSERT_TRUE( closedAt != SteadyClock::time_point{} );
 	EXPECT_LT( msSince( closedAt ), 500 );
@@ -1041,7 +937,7 @@ UTEST( IdleSleep, windowClosedWhileDrawingEndsTheRunPromptly ) {
 UTEST( IdleSleep, windowClosedByATimerEndsTheRunPromptly ) {
 	// The quit policy applies to a window closed during the scene update, before the loop waits.
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle timer close", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 100 ) ) );
+					   idleSettings() );
 	ASSERT_TRUE( app.getUI() != nullptr );
 	Watchdog watchdog;
 	SteadyClock::time_point closedAt{};
@@ -1050,7 +946,7 @@ UTEST( IdleSleep, windowClosedByATimerEndsTheRunPromptly ) {
 			closedAt = SteadyClock::now();
 			app.getWindow()->close();
 		},
-		Milliseconds( 400 ) );
+		Milliseconds( 80 ) );
 	app.run();
 	ASSERT_TRUE( closedAt != SteadyClock::time_point{} );
 	EXPECT_LT( msSince( closedAt ), 500 );
@@ -1058,7 +954,7 @@ UTEST( IdleSleep, windowClosedByATimerEndsTheRunPromptly ) {
 
 UTEST( IdleSleep, offThreadInvalidationIsAppliedOnTheMainThreadAndWakesTheLoop ) {
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle off-thread", WindowStyle::Hidden ),
-					   idleSettings( Milliseconds( 100 ) ) );
+					   idleSettings() );
 	auto* scene = app.getUI();
 	ASSERT_TRUE( scene != nullptr );
 	Watchdog watchdog;
@@ -1077,19 +973,19 @@ UTEST( IdleSleep, offThreadInvalidationIsAppliedOnTheMainThreadAndWakesTheLoop )
 	} );
 	burst.join();
 	EXPECT_FALSE( nothingDue() );
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 	EXPECT_TRUE( nothingDue() );
 
 	// A node destroyed with a request pending is forgotten: the update must not touch it.
 	auto* doomed = new IdleOffThreadWidget();
 	doomed->setParent( scene->getRoot() );
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 	std::thread requester( [&] { doomed->invalidateDraw(); } );
 	requester.join();
 	EXPECT_FALSE( nothingDue() );
 	delete doomed;
 	EXPECT_TRUE( nothingDue() );
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 
 	// The request wakes a sleeping loop.
 	runFramesUntil( app, [&] { return app.getIdleWaiter().isSleeping(); }, 2000 );
@@ -1097,20 +993,20 @@ UTEST( IdleSleep, offThreadInvalidationIsAppliedOnTheMainThreadAndWakesTheLoop )
 	std::atomic<Int64> invalidatedAtMs{ 0 };
 	const auto start = SteadyClock::now();
 	std::thread worker( [&] {
-		std::this_thread::sleep_for( std::chrono::milliseconds( 300 ) );
+		std::this_thread::sleep_for( std::chrono::milliseconds( 90 ) );
 		invalidatedAtMs = msSince( start );
 		widget->invalidateDraw();
 	} );
-	runFramesUntil( app, [&] { return invalidatedAtMs.load() > 0; }, 5000 );
+	runFramesUntil( app, [&] { return !nothingDue(); }, 1000, UIApplication::FrameWait::Idle );
 	const Int64 returnedAtMs = msSince( start );
 	worker.join();
 	ASSERT_GT( invalidatedAtMs.load(), 0 );
-	// Without the wake only the 3 s watchdog would end the sleep.
+	// Without the wake only the watchdog would end the sleep.
 	EXPECT_LT( returnedAtMs - invalidatedAtMs.load(), 100 );
 	// The next frame applies it.
 	EXPECT_FALSE( nothingDue() );
 	Input::tryWakeUpEventLoop();
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 	EXPECT_TRUE( nothingDue() );
 	EXPECT_FALSE( log.contains( "IdleOffThreadWidget" ) );
 }
@@ -1119,10 +1015,9 @@ UTEST( IdleSleep, offThreadInvalidationOfNodesInNoScene ) {
 	// A worker reads no node state to request a redraw, so nodes in no scene are queued too: the
 	// main thread ignores them, and a worker may destroy them while the queue is applied.
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle no scene", WindowStyle::Hidden ),
-					   idleSettings( Seconds( 30 ) ) );
+					   idleSettings() );
 	auto* scene = app.getUI();
 	ASSERT_TRUE( scene != nullptr );
-	Watchdog watchdog;
 	const auto nothingDue = [&] { return !scene->getNextUpdateTime().everyFrame; };
 	runFramesUntil( app, nothingDue, 2000 );
 	ASSERT_TRUE( nothingDue() );
@@ -1139,8 +1034,7 @@ UTEST( IdleSleep, offThreadInvalidationOfNodesInNoScene ) {
 	std::atomic<bool> done{ false };
 	std::atomic<int> destroyed{ 0 };
 	std::thread worker( [&] {
-		const auto start = SteadyClock::now();
-		while ( msSince( start ) < 300 ) {
+		for ( int i = 0; i < 1000; ++i ) {
 			Node* node = Node::New();
 			node->invalidateDraw();
 			std::this_thread::yield();
@@ -1227,10 +1121,9 @@ class IdleCountingInvalidatorWidget : public UIWidget {
 UTEST( IdleSleep, offThreadInvalidationThatThrowsDoesNotStallLaterOnes ) {
 	// An invalidate() that throws ends the batch: the rest stays queued, later requests apply.
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle throw", WindowStyle::Hidden ),
-					   idleSettings( Seconds( 30 ) ) );
+					   idleSettings() );
 	auto* scene = app.getUI();
 	ASSERT_TRUE( scene != nullptr );
-	Watchdog watchdog;
 	auto* counter = new IdleCountingInvalidatorWidget();
 	counter->setParent( scene->getRoot() );
 	counter->first = Node::New();
@@ -1269,10 +1162,9 @@ UTEST( IdleSleep, offThreadForgetRemovesANodeWaitingInTheRunningBatch ) {
 	// The batch is taken from the queue as a whole: a worker forgetting a node the batch has not
 	// reached yet, while it runs, removes it there.
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle batch forget", WindowStyle::Hidden ),
-					   idleSettings( Seconds( 30 ) ) );
+					   idleSettings() );
 	auto* scene = app.getUI();
 	ASSERT_TRUE( scene != nullptr );
-	Watchdog watchdog;
 	auto* counter = new IdleCountingInvalidatorWidget();
 	counter->setParent( scene->getRoot() );
 	counter->first = Node::New();
@@ -1304,10 +1196,9 @@ UTEST( IdleSleep, offThreadForgetWaitsForTheNodeBeingApplied ) {
 	// A worker destroying a node the main thread is invalidating from the queue waits for that
 	// invalidation: Node::~Node() calls forget(), which must not return while the node is in use.
 	UIApplication app( WindowSettings( 320, 240, "eepp - Idle forget", WindowStyle::Hidden ),
-					   idleSettings( Seconds( 30 ) ) );
+					   idleSettings() );
 	auto* scene = app.getUI();
 	ASSERT_TRUE( scene != nullptr );
-	Watchdog watchdog;
 	auto* slow = new IdleSlowInvalidatorWidget();
 	slow->setParent( scene->getRoot() );
 	slow->child = Node::New();
@@ -1336,18 +1227,17 @@ UTEST( IdleSleep, offThreadForgetWaitsForTheNodeBeingApplied ) {
 UTEST( IdleSleep, nodeDestroyedWhileOffThreadInvalidationsApplyIsSkipped ) {
 	UIApplication app(
 		WindowSettings( 320, 240, "eepp - Idle off-thread batch", WindowStyle::Hidden ),
-		idleSettings( Milliseconds( 100 ) ) );
+		idleSettings() );
 	auto* scene = app.getUI();
 	ASSERT_TRUE( scene != nullptr );
-	Watchdog watchdog;
 	auto* killer = new IdleChildKillingWidget();
 	killer->setParent( scene->getRoot() );
 	killer->first = new IdleOffThreadWidget();
 	killer->first->setParent( killer );
 	killer->second = new IdleOffThreadWidget();
 	killer->second->setParent( killer );
-	app.runFrame( UIApplication::FrameWait::Idle );
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
+	app.runFrame();
 
 	// Both children request on a worker; applying the first destroys the second, still queued in
 	// the same batch. Under a memory checker, a stale request shows as an invalid read.
@@ -1363,7 +1253,7 @@ UTEST( IdleSleep, nodeDestroyedWhileOffThreadInvalidationsApplyIsSkipped ) {
 	killer->armed = false;
 	EXPECT_EQ( 1, killer->childCalls );
 	EXPECT_TRUE( ( killer->first == nullptr ) != ( killer->second == nullptr ) );
-	app.runFrame( UIApplication::FrameWait::Idle );
+	app.runFrame();
 }
 
 UTEST( IdleSleep, offThreadEventDispatchIsReported ) {

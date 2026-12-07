@@ -17,6 +17,7 @@
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uiwidget.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/idleprivate.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/platformhelper.hpp>
 #include <eepp/window/runtime.hpp>
@@ -492,7 +493,8 @@ void UIApplication::tick( FrameWait wait ) {
 		entry.window->display( false, false );
 		presented = true;
 		// A frame nobody can see is not activity (a spinner in a hidden window).
-		if ( entry.window->isVisible() && !entry.window->isMinimized() )
+		if ( EE::Window::Private::IdleWindowVisibility::isVisible( *entry.window ) &&
+			 !entry.window->isMinimized() )
 			mIdleWaiter.markActive();
 	}
 

@@ -61,6 +61,7 @@ const Time StrictIdleGrace = Seconds( 1 );
 // IdleDiagnostics state, main thread except the reported sets.
 bool sCapExpired{ false };
 Clock sWaitEnd;
+const Window* sIdleVisibleWindow{ nullptr };
 
 /** What a diagnostic was already reported for, by hash: checking allocates nothing, and the
  * first entries are stored inline. A hash collision only silences a duplicate warning. Any
@@ -118,6 +119,19 @@ bool idleLogEnabled() {
 } // namespace
 
 namespace Private {
+
+IdleWindowVisibility::IdleWindowVisibility( const Window& window ) :
+	mPrevious( sIdleVisibleWindow ) {
+	sIdleVisibleWindow = &window;
+}
+
+IdleWindowVisibility::~IdleWindowVisibility() {
+	sIdleVisibleWindow = mPrevious;
+}
+
+bool IdleWindowVisibility::isVisible( const Window& window ) {
+	return sIdleVisibleWindow == &window || window.isVisible();
+}
 
 IdleKeepAwake::IdleKeepAwake( IdleKeepAwake&& other ) noexcept :
 	mEpoch( other.mEpoch ), mActive( other.mActive ) {
