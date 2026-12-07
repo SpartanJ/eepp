@@ -20,11 +20,9 @@ if ! $SKIP_BUILD; then
 	[ -z "$BUILD_ARCH_ARG" ] || BUILD_ARGS+=("$BUILD_ARCH_ARG")
 	cd "$PACKAGE_ROOT"
 	if $USE_FRAMEWORKS; then
-		[ "$BACKEND" = SDL2 ] || package_error "Framework packaging currently supports SDL2 only"
-		bash "$SCRIPT_DIR/make.sh" "${BUILD_ARGS[@]}" ${DEBUG_SYMBOLS:+$DEBUG_SYMBOLS}
+		bash "$SCRIPT_DIR/make.sh" "${BUILD_ARGS[@]}" "--backend=$BACKEND" ${DEBUG_SYMBOLS:+$DEBUG_SYMBOLS}
 	elif ! bash "$SCRIPT_DIR/make_no_fw.sh" "${BUILD_ARGS[@]}" "--backend=$BACKEND" ${DEBUG_SYMBOLS:+$DEBUG_SYMBOLS}; then
-		[ "$BACKEND" = SDL2 ] || package_error "SDL3 build failed"
-		bash "$SCRIPT_DIR/make.sh" "${BUILD_ARGS[@]}" ${DEBUG_SYMBOLS:+$DEBUG_SYMBOLS}
+		bash "$SCRIPT_DIR/make.sh" "${BUILD_ARGS[@]}" "--backend=$BACKEND" ${DEBUG_SYMBOLS:+$DEBUG_SYMBOLS}
 	fi
 fi
 
@@ -82,7 +80,14 @@ resolve_dependency() {
 				if [ -f "$candidate" ]; then printf '%s\n' "$candidate"; return; fi
 			done
 			for rpath_owner in "$owner" "$BINARY"; do
-				paths=$(otool -l "$rpath_owner" | awk '/cmd LC_RPATH/ {r=1; next} r && $1 == "path" {print $2; r=0}')
+				paths=$(otool -arch "$ARCH" -l "$rpath_owner" | awk '
+					/cmd LC_RPATH/ { r=1; next }
+					r && $1 == "path" {
+						sub(/^[[:space:]]*path /, "")
+						sub(/ \(offset [0-9]+\)$/, "")
+						print
+						r=0
+					}')
 				while IFS= read -r rpath; do
 					case "$rpath" in
 						@loader_path/*) rpath="$(dirname "$rpath_owner")/${rpath#@loader_path/}" ;;
@@ -106,7 +111,7 @@ resolve_dependency() {
 
 bundle_dependencies() {
 	local original=$1 bundled=$2 deps dep resolved name
-	deps=$(otool -L "$original")
+	deps=$(otool -arch "$ARCH" -L "$original")
 	while IFS= read -r dep; do
 		case "$dep" in /System/Library/*|/usr/lib/*|'') continue ;; esac
 		name=$(basename "$dep")
@@ -121,7 +126,7 @@ bundle_dependencies() {
 			bundle_dependencies "$resolved" "$MACOS/$name"
 		fi
 		install_name_tool -change "$dep" "@loader_path/$name" "$bundled"
-	done < <(printf '%s\n' "$deps" | tail -n +2 | awk '{print $1}')
+	done < <(printf '%s\n' "$deps" | tail -n +2 | sed -E 's/^[[:space:]]*//; s/ \(compatibility version.*$//')
 }
 
 bundle_dependencies "$BINARY" "$MACOS/$APP"

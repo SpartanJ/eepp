@@ -483,9 +483,7 @@ class AtSpiAccessibilityBackend final : public AccessibilityBackend {
 
 	bool isAvailable() const { return mApplication && mApplication->isAvailable(); }
 
-	bool isInitializationComplete() const override {
-		return mApplication && mApplication->isInitialized();
-	}
+	bool isInitializationComplete() const { return mApplication && mApplication->isInitialized(); }
 
 	bool hasActiveClients() const { return mApplication && mApplication->hasActiveClients(); }
 
@@ -499,13 +497,13 @@ class AtSpiAccessibilityBackend final : public AccessibilityBackend {
 			mApplication->onEvent( mManager, event );
 	}
 
-	bool supportsTextChanges() const override { return true; }
+	bool supportsTextChanges() const { return true; }
 
-	bool onTextChanged( AccessibilityNodeRef ref, const AccessibilityTextChange& change ) override {
+	bool onTextChanged( AccessibilityNodeRef ref, const AccessibilityTextChange& change ) {
 		return mApplication && mApplication->onTextChanged( mManager, ref, change );
 	}
 
-	void announce( const String& message, AccessibilityLive priority ) override {
+	void announce( const String& message, AccessibilityLive priority ) {
 		if ( mApplication )
 			mApplication->announce( mManager, message, priority );
 	}

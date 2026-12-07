@@ -5,7 +5,7 @@ Each platform has one application packager. Pass the Premake target name as the 
 ```sh
 projects/linux/build.app.sh eterm
 projects/macos/build.app.sh eeiv --dmg
-projects/mingw32/build.app.sh eproc --backend SDL3 --arch x86_64
+projects/mingw32/build.app.sh eproc --arch x86_64
 projects/freebsd/build.app.sh eefm
 projects/haiku/build.app.sh ecode
 ```
@@ -13,7 +13,7 @@ projects/haiku/build.app.sh ecode
 On Windows with MSVC:
 
 ```powershell
-projects/windows/build.app.ps1 -App eterm -Backend sdl3 -Arch x64
+projects/windows/build.app.ps1 -App eterm -Arch x64
 ```
 
 The registered applications are `ecode`, `eterm`, `eeiv`, `eproc` and `eefm`. Outputs go to
@@ -21,10 +21,13 @@ The registered applications are `ecode`, `eterm`, `eeiv`, `eproc` and `eefm`. Ou
 a tar.gz, Windows produces a zip, and macOS produces an app bundle with an optional DMG. The
 MinGW platform directory is `mingw32`, while its archives use the name `windows`.
 The existing `projects/<platform>/ecode/` entry points forward to these packagers.
+Application packages default to SDL3. The ecode and SDK workflows use the upstream SDL3
+release pinned in `premake5.lua`. The SDK README includes the platform build steps.
 
 Linux cross builds require `CC` and `CXX` to select the target toolchain, along with its
 `STRIP` tool. The packager locates SDL using the target compiler's library search paths;
-install the target SDL runtime there before packaging. This also applies to `--skip-build`.
+install the target SDL3 runtime with `bash projects/linux/scripts/install_sdl3.sh --aarch64`
+when cross-compiling for ARM64. This also applies to `--skip-build`.
 
 ### Additional AnyLinux images
 
@@ -209,17 +212,16 @@ the tool for SDK packaging; the executable must also have been built for that pl
 ## macOS bundles and DMGs
 
 ```sh
-projects/macos/build.app.sh eterm --backend SDL3 --dmg
-projects/macos/build.app.sh ecode --use-frameworks
+projects/macos/build.app.sh eterm --dmg
+projects/macos/build.app.sh ecode
 # Sign/notarize the app before creating the release DMG when using Developer ID signing.
 projects/macos/create.dmg.sh ecode --version nightly
 ```
 
-The macOS packager uses the existing `make_no_fw.sh` / `make.sh` build workflows. SDL2 is the
-default backend; `--use-frameworks` selects the official SDL2 framework. An explicit architecture
-that differs from the host uses Premake 5 through the same build scripts. Cross builds need
-libraries containing the requested architecture; for example, the official SDL2 framework
-supports the Intel ecode cross-build entry point.
+The macOS packager uses `make_no_fw.sh` for dylib builds and `make.sh` for framework builds.
+Use `--use-frameworks` to link against the selected SDL framework in `/Library/Frameworks`.
+Cross builds use Premake 5 and require libraries built for the requested architecture. The
+Intel ecode cross-build entry point selects `x86_64`.
 
 Assets live in `Contents/Resources/assets`. `Sys::getResourcePath()` resolves the resource base
 for macOS bundles and Linux/BSD AppImages, and returns the executable directory for ordinary
@@ -256,8 +258,8 @@ To build and create DMGs for several applications in sequence, pass their names 
 shared packaging options. `all` selects ecode, eefm, eeiv and eproc:
 
 ```sh
-projects/macos/build.and.create.dmg.sh eproc ecode eeiv --backend SDL3
-projects/macos/build.and.create.dmg.sh all --backend SDL3
+projects/macos/build.and.create.dmg.sh eproc ecode eeiv
+projects/macos/build.and.create.dmg.sh all
 ```
 
 For an existing build, skip compilation and optionally select a staged source/output directory:

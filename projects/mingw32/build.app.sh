@@ -19,7 +19,7 @@ if [ "$APP" = eterm ]; then
 fi
 cp "$SOURCE_DIR/eepp$SUFFIX.dll" "$STAGING/"
 SDL_DLL="$BACKEND.dll"
-if [ -f "$SOURCE_DIR/$SDL_DLL" ]; then
+if [ -f "$SOURCE_DIR/$SDL_DLL" ] && { $SKIP_BUILD || [ "$ARCH" = x86_64 ]; }; then
 	cp -L "$SOURCE_DIR/$SDL_DLL" "$STAGING/"
 else
 	SDL_VERSION=$(awk -v key="remote_${BACKEND}_version_number" 'tolower($1) == tolower(key) {gsub(/"/, "", $3); print $3; exit}' "$PACKAGE_ROOT/premake5.lua")

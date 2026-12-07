@@ -113,11 +113,11 @@ jobs:
           update-alternatives --set c++ /usr/bin/g++
           update-alternatives --config gcc
           update-alternatives --config g++
-          bash projects/linux/scripts/install_sdl2.sh
+          bash projects/linux/scripts/install_sdl3.sh
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
-          key: linux-gcc13-x86_64-sdl2-ubuntu20
+          key: linux-gcc13-x86_64-sdl3-ubuntu20
           max-size: 250M
       - name: Build ecode
         run: |
@@ -165,7 +165,7 @@ jobs:
       - name: Install packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y patchelf binutils curl xvfb xauth libsdl2-dev libdw-dev libfontconfig1 libdbus-1-3 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+          sudo apt-get install -y patchelf binutils curl xvfb xauth libdw-dev libfontconfig1 libdbus-1-3 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
       - name: Build and verify ecode AnyLinux image
         env:
           VERSION: ${{ needs.release.outputs.version }}
@@ -243,7 +243,7 @@ jobs:
           echo "AR=aarch64-linux-gnu-ar" >> "$GITHUB_ENV"
           echo "RANLIB=aarch64-linux-gnu-ranlib" >> "$GITHUB_ENV"
           echo "STRIP=aarch64-linux-gnu-strip" >> "$GITHUB_ENV"
-          echo "RARCH=arm64" >> "$GITHUB_ENV" >> "$GITHUB_ENV"
+          echo "RARCH=arm64" >> "$GITHUB_ENV"
           echo $(ldd --version)
           echo $(gcc --version)
       - name: Update Packages
@@ -269,11 +269,11 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get install -y premake4 libfuse2 fuse gcc-aarch64-linux-gnu g++-aarch64-linux-gnu zsync
-          bash projects/linux/scripts/install_sdl2.sh --aarch64
+          bash projects/linux/scripts/install_sdl3.sh --aarch64
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
-          key: linux-gcc-cross-arm64-sdl2
+          key: linux-gcc-cross-arm64-sdl3
           max-size: 250M
       - name: Build ecode
         run: |
@@ -331,7 +331,7 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
-          key: linux-mingw-x86_64-sdl2
+          key: linux-mingw-x86_64-sdl3
           max-size: 250M
       - name: Build ecode
         run: |
@@ -377,13 +377,13 @@ jobs:
           sudo apt-get update
       - name: Install dependencies
         run: |
-          sudo apt-get install -y libfuse2 fuse
+          sudo apt-get install -y cmake libfuse2 fuse
           wget https://cdn.ensoft.dev/eepp-assets/premake-5.0.0-beta6-linux.tar.gz
           tar xvzf premake-5.0.0-beta6-linux.tar.gz
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
-          key: linux-llvm-mingw-arm64-sdl2
+          key: linux-llvm-mingw-arm64-sdl3
           max-size: 250M
       - name: Build ecode
         run: |
@@ -436,24 +436,26 @@ jobs:
           echo "INSTALL_REF=${{ needs.release.outputs.version }}" >> "$GITHUB_ENV"
       - name: Install Dependencies
         run: |
-          brew install bash create-dmg premake
-          curl -OL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.dmg
-          hdiutil attach SDL2-2.32.10.dmg
-          sudo cp -r /Volumes/SDL2/SDL2.framework /Library/Frameworks/
-          hdiutil detach /Volumes/SDL2
+          brew install bash create-dmg premake cmake pkg-config
+          sdl_prefix="$RUNNER_TEMP/sdl3"
+          bash projects/scripts/build-sdl3.sh "$RUNNER_TEMP/sdl3-build" --install \
+            -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_OSX_ARCHITECTURES=arm64
+          echo "PKG_CONFIG_PATH=$sdl_prefix/lib/pkgconfig" >> "$GITHUB_ENV"
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
-          key: macos-arm64-sdl2-framework
+          key: macos-arm64-sdl3-dylib
           max-size: 250M
       - name: Build
         run: |
           bash projects/scripts/patch_commit_number.sh
-          bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/macos/ecode/build.app.sh --use-frameworks --version ${{ env.INSTALL_REF }}
-      - name: Verify SDL2 framework packaging
+          bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/macos/ecode/build.app.sh --version ${{ env.INSTALL_REF }}
+      - name: Verify SDL3 dylib packaging
         run: |
-          otool -D projects/macos/ecode/ecode.app/Contents/MacOS/SDL2 | grep -F '@loader_path/SDL2'
-          otool -L projects/macos/ecode/ecode.app/Contents/MacOS/libeepp.dylib | grep -F '@loader_path/SDL2 ('
+          dylib_dir=projects/macos/ecode/ecode.app/Contents/MacOS
+          otool -D "$dylib_dir/libSDL3.0.dylib" | grep -Fx '@loader_path/libSDL3.0.dylib'
+          otool -L "$dylib_dir/libeepp.dylib" | grep -F '@loader_path/libSDL3.0.dylib ('
           codesign --verify --deep --strict projects/macos/ecode/ecode.app
           EEPP_WINDOW_HIDDEN=1 projects/macos/ecode/ecode.app/Contents/MacOS/ecode --version
       - name: Sign Application
@@ -517,24 +519,26 @@ jobs:
           echo "INSTALL_REF=${{ needs.release.outputs.version }}" >> "$GITHUB_ENV"
       - name: Install Dependencies
         run: |
-          brew install bash create-dmg premake p7zip
-          curl -OL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.dmg
-          hdiutil attach SDL2-2.32.10.dmg
-          sudo cp -r /Volumes/SDL2/SDL2.framework /Library/Frameworks/
-          hdiutil detach /Volumes/SDL2
+          brew install bash create-dmg premake p7zip cmake pkg-config
+          sdl_prefix="$RUNNER_TEMP/sdl3"
+          bash projects/scripts/build-sdl3.sh "$RUNNER_TEMP/sdl3-build" --install \
+            -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64
+          echo "PKG_CONFIG_PATH=$sdl_prefix/lib/pkgconfig" >> "$GITHUB_ENV"
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
-          key: macos-x86_64-sdl2-framework
+          key: macos-x86_64-sdl3-dylib
           max-size: 250M
       - name: Build
         run: |
           bash projects/scripts/patch_commit_number.sh
           bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/macos/ecode/cross.build.app.sh --version ${{ env.INSTALL_REF }}
-      - name: Verify SDL2 framework packaging
+      - name: Verify SDL3 dylib packaging
         run: |
-          otool -D projects/macos/ecode/ecode.app/Contents/MacOS/SDL2 | grep -F '@loader_path/SDL2'
-          otool -L projects/macos/ecode/ecode.app/Contents/MacOS/libeepp.dylib | grep -F '@loader_path/SDL2 ('
+          dylib_dir=projects/macos/ecode/ecode.app/Contents/MacOS
+          otool -D "$dylib_dir/libSDL3.0.dylib" | grep -Fx '@loader_path/libSDL3.0.dylib'
+          otool -L "$dylib_dir/libeepp.dylib" | grep -F '@loader_path/libSDL3.0.dylib ('
           codesign --verify --deep --strict projects/macos/ecode/ecode.app
           EEPP_WINDOW_HIDDEN=1 projects/macos/ecode/ecode.app/Contents/MacOS/ecode --version
       - name: Sign Application
@@ -581,25 +585,26 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
-          key: freebsd-14.1-x86_64-sdl2
+          key: freebsd-14.4-x86_64-sdl3
           max-size: 250M
           vm: 'true'
       - uses: vmactions/freebsd-vm@v1
         env:
           INSTALL_REF: ${{ needs.release.outputs.version }}
         with:
-          release: '14.1'
+          release: '14.4'
           envs: 'INSTALL_REF CCACHE_DIR CCACHE_BASEDIR CCACHE_COMPILERCHECK CCACHE_MAXSIZE CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_NOHARDLINK CCACHE_NOFILECLONE'
-          sync: sshfs
+          sync: scp
           usesh: true
           mem: 8192
           disable-cache: true
           prepare: |
             pkg upgrade -y
-            pkg install -y bash pcre2 git sdl2 curl premake5 gsed gmake ccache4
+            pkg install -y bash pcre2 git curl premake5 gsed gmake cmake pkgconf dbus libxkbcommon libxcb mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst wayland wayland-protocols libepoll-shim libudev-devd libinotify ccache4
           run: |
             set -eu
             bash -e -o pipefail <<'BUILD'
+            bash projects/scripts/build-sdl3.sh /tmp/eepp-sdl3-build --install -DCMAKE_INSTALL_PREFIX=/usr/local
             source projects/scripts/ci/setup-ccache.sh
             mkdir -p .ci-metrics
             trap 'ccache --show-stats > .ci-metrics/ccache.txt; ccache --print-stats > .ci-metrics/ccache-stats.tsv' EXIT
@@ -639,22 +644,28 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
-          key: haiku-x86_64-sdl2
+          key: haiku-x86_64-sdl3
           max-size: 250M
           vm: 'true'
       - uses: vmactions/haiku-vm@v1
         env:
           INSTALL_REF: ${{ needs.release.outputs.version }}
         with:
+          release: r1beta6
+          sync: scp
           envs: 'INSTALL_REF CCACHE_DIR CCACHE_BASEDIR CCACHE_COMPILERCHECK CCACHE_MAXSIZE CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_NOHARDLINK CCACHE_NOFILECLONE'
           usesh: true
           mem: 8192
           disable-cache: true
           prepare: |
-            pkgman install -y libsdl2 libsdl2_devel git gcc premake5 ccache
+            pkgman install -y cmake curl unzip pkgconfig mesa_devel git gcc premake5 ccache
           run: |
             set -eu
             bash -e -o pipefail <<'BUILD'
+            sdl_prefix="$HOME/config/non-packaged"
+            bash projects/scripts/build-sdl3.sh /tmp/eepp-sdl3-build --install \
+              -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib
+            export PKG_CONFIG_PATH="$sdl_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
             source projects/scripts/ci/setup-ccache.sh
             mkdir -p .ci-metrics
             trap 'ccache --show-stats > .ci-metrics/ccache.txt; ccache --print-stats > .ci-metrics/ccache-stats.tsv' EXIT
@@ -696,7 +707,7 @@ jobs:
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
-        key: windows-msvc-x86_64-sdl2
+        key: windows-msvc-x86_64-sdl3
         max-size: 1100M
     - name: Build
       shell: pwsh
@@ -736,7 +747,7 @@ jobs:
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
-        key: windows-msvc-arm64-sdl2
+        key: windows-msvc-arm64-sdl3
         max-size: 1100M
     - name: Build
       shell: pwsh

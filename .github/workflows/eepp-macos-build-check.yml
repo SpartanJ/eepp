@@ -20,7 +20,12 @@ jobs:
         git submodule update --init --recursive
     - name: Install dependencies
       run: |
-        brew install wget sdl3 premake
+        brew install cmake pkg-config premake
+        sdl_prefix="$RUNNER_TEMP/sdl3"
+        bash projects/scripts/build-sdl3.sh "$RUNNER_TEMP/sdl3-build" --install \
+          -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+        echo "PKG_CONFIG_PATH=$sdl_prefix/lib/pkgconfig" >> "$GITHUB_ENV"
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
@@ -32,7 +37,7 @@ jobs:
     - name: Application packaging tests
       run: |
         EEPP_TEST_RESOURCE_BINARY="$PWD/bin/unit_tests/eepp-unit_tests" \
-          EEPP_TEST_SDL3_DYLIB="$(brew --prefix sdl3)/lib/libSDL3.0.dylib" \
+          EEPP_TEST_SDL3_DYLIB="$(pkg-config --variable=libdir sdl3)/libSDL3.0.dylib" \
           python3 projects/scripts/tests/test_app_packaging.py
     - name: Set SDK version
       id: sdk_version

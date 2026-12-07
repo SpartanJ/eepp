@@ -42,9 +42,20 @@ mkdir -p "$LIB_DEST"
 LIB_SOURCE="$SOURCE_DIR/libeepp.so"
 [ -f "$LIB_SOURCE" ] || LIB_SOURCE="$LIB_DIR/libeepp.so"
 cp -L "$LIB_SOURCE" "$LIB_DEST/"
+SDL_NAME=libSDL2-2.0.so.0
+[ "$BACKEND" != SDL3 ] || SDL_NAME=libSDL3.so.0
 if [ "$PLATFORM" = haiku ]; then
 	cp "$SOURCE_DIR/$APP" "$STAGING/$APP"
-	cp -L /boot/system/lib/libSDL2-2.0.so.0 "$LIB_DEST/"
+	# Use the same installation as Premake when SDL3 comes from a custom prefix.
+	SDL_LIBDIR=
+	if [ "$BACKEND" = SDL3 ]; then
+		SDL_LIBDIR=$(pkg-config --variable=libdir sdl3 2>/dev/null || true)
+	fi
+	if [ -n "$SDL_LIBDIR" ] && [ -f "$SDL_LIBDIR/$SDL_NAME" ]; then
+		SDL_PATH="$SDL_LIBDIR/$SDL_NAME"
+	else
+		SDL_PATH=$(findpaths -e B_FIND_PATH_LIB_DIRECTORY "$SDL_NAME" | sed -n '1p')
+	fi
 else
 	cp "$SOURCE_DIR/$APP" "$STAGING/$APP.bin"
 	cat > "$STAGING/AppRun" <<RUNNER
@@ -69,8 +80,6 @@ DESKTOP
 	cp "$SOURCE_DIR/assets/icon/$APP.png" "$STAGING/$APP.png"
 	# Native builds resolve SDL from eepp. Cross builds must use the target toolchain:
 	# the host's ldd cannot inspect a foreign executable and may try to run its loader.
-	SDL_NAME=libSDL2-2.0.so.0
-	[ "$BACKEND" != SDL3 ] || SDL_NAME=libSDL3.so.0
 	if [ "$PLATFORM" = linux ] && [ "$ARCH" != "$HOST_ARCH" ]; then
 		[ -n "${CXX:-${CC:-}}" ] || package_error "Cross packaging requires CXX or CC for target $ARCH"
 		SDL_PATH=$("${CXX:-$CC}" "-print-file-name=$SDL_NAME")
@@ -79,10 +88,10 @@ DESKTOP
 		# which pipefail would treat as a dependency lookup failure.
 		SDL_PATH=$(ldd "$LIB_SOURCE" | awk -v name="$SDL_NAME" '$1 == name && $2 == "=>" && !found {print $3; found=1}')
 	fi
-	[ -f "$SDL_PATH" ] || package_error "Cannot resolve $SDL_NAME from libeepp.so"
-	cp -L "$SDL_PATH" "$LIB_DEST/$SDL_NAME"
-	"${STRIP:-strip}" "$LIB_DEST/$SDL_NAME"
 fi
+[ -f "$SDL_PATH" ] || package_error "Cannot resolve $SDL_NAME from libeepp.so"
+cp -L "$SDL_PATH" "$LIB_DEST/$SDL_NAME"
+[ "$PLATFORM" = haiku ] || "${STRIP:-strip}" "$LIB_DEST/$SDL_NAME"
 
 if [ "$PLATFORM" = linux ]; then
 	APPIMAGETOOL=${APPIMAGETOOL:-appimagetool}

@@ -29,10 +29,10 @@ class EE_API JoystickManagerSDL : public JoystickManager {
 
 	void removeJoystick( SDL_JoystickID id );
 
-	void rescan() override;
+	void rescan();
 
   protected:
-	void create( const Uint32& index ) override;
+	void create( const Uint32& index );
 
 	void openAsync();
 

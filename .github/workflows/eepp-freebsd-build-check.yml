@@ -44,11 +44,12 @@ jobs:
         prepare: |
           set -eu
           pkg upgrade -y
-          pkg install -y bash git sdl3 premake5 gmake ccache4 pkgconf libxcb libxkbcommon dbus
+          pkg install -y bash git curl premake5 gmake ccache4 cmake pkgconf dbus libxkbcommon libxcb mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst wayland wayland-protocols libepoll-shim libudev-devd libinotify
         run: |
           set -eu
           mkdir -p build-logs
           bash -e -o pipefail <<'BUILD'
+          bash projects/scripts/build-sdl3.sh /tmp/eepp-sdl3-build --install -DCMAKE_INSTALL_PREFIX=/usr/local
           source projects/scripts/ci/setup-ccache.sh
           mkdir -p .ci-metrics
           trap 'ccache --show-stats > .ci-metrics/ccache.txt; ccache --print-stats > .ci-metrics/ccache-stats.tsv' EXIT

@@ -12,7 +12,7 @@ if [ -z "$SYSROOTPATH" ]; then
 export SYSROOTPATH=`xcrun --sdk iphoneos --show-sdk-platform-path`/Developer/SDKs/iPhoneOS$IOSVERSION.sdk/
 fi
 
-premake5 --file=../../premake5.lua --os=ios --with-static-eepp --with-gles1 --with-gles2 --with-static-backend gmake
+premake5 --file=../../premake5.lua --os=ios --with-backend=SDL2 --with-static-eepp --with-gles1 --with-gles2 --with-static-backend gmake
 
 cd ../../make/ios/
 if [ -n "${EEPP_COMPILER_CACHE:-}" ]; then

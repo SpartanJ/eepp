@@ -24,7 +24,7 @@ package_init() {
 	[ -f "$APP_DIR/assets.list" ] || package_error "Missing $APP_DIR/assets.list"
 	ARCH=$(uname -m)
 	VERSION=
-	BACKEND=SDL2
+	BACKEND=SDL3
 	SKIP_BUILD=false
 	ANYLINUX=false
 	DMG=false
@@ -71,9 +71,6 @@ package_init() {
 	case "$BACKEND" in SDL2|sdl2) BACKEND=SDL2 ;; SDL3|sdl3) BACKEND=SDL3 ;; *) package_error "Unsupported backend: $BACKEND" ;; esac
 	if [ "$PLATFORM" = macos ] && [ "$ARCH" = x86 ]; then
 		package_error "macOS packages require arm64 or x86_64"
-	fi
-	if [ "$PLATFORM" = haiku ] && [ "$BACKEND" != SDL2 ]; then
-		package_error "Haiku packages currently require SDL2"
 	fi
 	case "$BUILDTYPE" in release|debug) ;; *) package_error "Unsupported build type: $BUILDTYPE" ;; esac
 	if [ "$PLATFORM" != mingw32 ] && [ "$BUILDTYPE" != release ]; then

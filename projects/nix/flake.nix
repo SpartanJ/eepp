@@ -48,12 +48,13 @@
                 {
                   stdenv,
                   efsw,
+                  fetchurl,
                   soil2,
                   premakeNinja,
                   premakeCMake,
                   glew,
                   libx11,
-                  SDL2,
+                  sdl3,
                   premake5,
                   pkg-config,
                   patchelf,
@@ -62,7 +63,17 @@
                 let
                   # Architecture-specific variables
                   archConfig = if stdenv.isAarch64 then "release_arm64" else "release_x86_64";
-                  archLibDir = if stdenv.isAarch64 then "libs/linux/aarch64" else "libs/linux/x86_64";
+                  archLibDir = if stdenv.isAarch64 then "libs/linux/arm64" else "libs/linux/x86_64";
+                  releaseSDL3 = sdl3.overrideAttrs (final: previous: {
+                    version = "3.4.22";
+                    src = fetchurl {
+                      url = "https://github.com/libsdl-org/SDL/releases/download/release-${final.version}/SDL3-${final.version}.tar.gz";
+                      hash = "sha256-YDEdfreCuk243PKcAcJeBAcZc6Rkox3ZYBbc2+PslCc=";
+                    };
+                    meta = previous.meta // {
+                      changelog = "https://github.com/libsdl-org/SDL/releases/tag/release-${final.version}";
+                    };
+                  });
                 in
 
                 stdenv.mkDerivation {
@@ -78,7 +89,7 @@
 
                   buildInputs = [
                     glew
-                    SDL2
+                    releaseSDL3
                     libx11
                   ];
 
@@ -93,7 +104,7 @@
                     cp -rp ${premakeNinja} premake/premake-ninja
                     cp -rp ${premakeCMake} premake/premake-cmake
 
-                    premake5 --disable-static-build gmake
+                    premake5 --disable-static-build --with-backend=SDL3 gmake
                   '';
 
                   buildPhase = ''

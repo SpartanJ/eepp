@@ -13,7 +13,9 @@ URLS=(
 
 for url in "${URLS[@]}"; do
 	echo "Downloading: $url"
-	if wget --timeout=60 --tries=1 "$url" -O "$DESTINATION"; then
+	if command -v curl >/dev/null 2>&1; then
+		if curl -fL --connect-timeout 15 --max-time 180 -o "$DESTINATION" "$url"; then exit 0; fi
+	elif wget --timeout=60 --tries=1 "$url" -O "$DESTINATION"; then
 		exit 0
 	fi
 	rm -f "$DESTINATION"

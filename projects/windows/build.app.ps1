@@ -1,7 +1,7 @@
 param(
   [Parameter(Mandatory = $true, Position = 0)][string]$App,
   [ValidateSet("x64", "x86_64", "arm64")][string]$Arch = "x64",
-  [ValidateSet("sdl2", "sdl3")][string]$Backend = "sdl2",
+  [ValidateSet("sdl2", "sdl3")][string]$Backend = "sdl3",
   [string]$Version,
   [switch]$SkipBuild,
   [string]$SourceDir,
@@ -50,8 +50,8 @@ try {
     $vsAction = "vs2026"
     $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (Test-Path $vsWhere) {
-        $vsVersion = & $vsWhere -latest -property catalog_productLineVersion
-        if ($vsVersion -lt 18.0) {
+        $vsVersion = & $vsWhere -latest -property installationVersion
+        if ($vsVersion -and ([version]$vsVersion).Major -lt 18) {
             $vsAction = "vs2022"
         }
     }

@@ -182,7 +182,7 @@ newoption { trigger = "disable-static-build", description = "Disables eepp stati
 newoption { trigger = "without-text-shaper", description = "Disables text-shaping capabilities." }
 newoption {
 	trigger = "with-backend",
-	description = "Select the backend to use for window and input handling.\n\t\t\tIf no backend is selected or if the selected is not installed the script will search for a backend present in the system, and will use it.",
+	description = "Select the backend to use for window and input handling.\n\t\t\tPremake detects installed backends and defaults to SDL3 when none are found.",
 	allowed = {
 		{ "SDL2",  "SDL2" },
 		{ "SDL3",  "SDL3" },
@@ -391,9 +391,8 @@ link_list = { }
 os_links = { }
 backends = { }
 static_backends = { }
-backend_selected = false
 remote_sdl2_version = "SDL2-2.32.10"
-remote_sdl3_version = "SDL3-3.4.20"
+remote_sdl3_version = "SDL3-3.4.22"
 
 function build_arch_configuration()
 	if os.is_real("mingw32") or os.is_real("mingw64") then
@@ -974,6 +973,11 @@ function set_apple_config()
 			if table.contains(backends, "SDL3") then
 				local sdl3flags = popen("pkg-config --cflags sdl3"):gsub("\n", "")
 				buildoptions { sdl3flags }
+				local sdl3lib = popen("pkg-config --variable=libdir sdl3"):gsub("\n", "")
+				if sdl3lib ~= "" then
+					libdirs { sdl3lib }
+					linkoptions { '-Wl,-rpath,"' .. sdl3lib .. '"' }
+				end
 			end
 		end
 	end
@@ -1022,61 +1026,39 @@ function set_ios_config()
 	end
 end
 
-function initialize_backends()
-	if not _OPTIONS["with-backend"] then
-		_OPTIONS["with-backend"] = "SDL2"
+function backend_available( name )
+	if os_findlib( name, name ) then
+		return true
 	end
 
-	if next(backends) == nil then
-		backends = string.explode(_OPTIONS["with-backend"],",")
-	end
-end
-
-function backend_is( name, libname )
-	initialize_backends()
-
-	local backend_sel = table.contains( backends, name )
-
-	local ret_val = os_findlib( libname ) and backend_sel
-
-	if os.is_real("mingw32") or os.is_real("mingw64") or os.is_real("emscripten") then
-		ret_val = backend_sel
-	end
-
-	if ret_val then
-		backend_selected = true
-	end
-
-	return ret_val
+	-- A custom SDL3 prefix or a cross sysroot may be visible only to pkg-config.
+	return name == "SDL3" and
+		(os.is_real("linux") or os.is_real("haiku") or
+			(os.is_real("macosx") and not is_xcode() and not _OPTIONS["use-frameworks"])) and
+		popen("pkg-config --exists sdl3 2>/dev/null && echo yes"):match("yes") ~= nil
 end
 
 function select_backend()
-	if backend_is("SDL2", "SDL2") then
-		print("Selected SDL2")
-		add_sdl2()
+	local requested = _OPTIONS["with-backend"]
+	if os.is_real("emscripten") then
+		return requested or "SDL2"
+	end
+	if os.is_real("mingw32") or os.is_real("mingw64") then
+		return requested or "SDL3"
 	end
 
-	if backend_is("SDL3", "SDL3") then
-		print("Selected SDL3")
-		add_sdl3()
+	local preferred = requested or "SDL2"
+	if backend_available( preferred ) then
+		return preferred
+	end
+	local alternate = preferred == "SDL2" and "SDL3" or "SDL2"
+	if backend_available( alternate ) then
+		return alternate
 	end
 
-	-- If the selected backend is not present, try to find one present
-	if not backend_selected then
-		if os_findlib("SDL3", "SDL3") then
-			add_sdl3()
-		elseif os_findlib("SDL2", "SDL2") then
-			add_sdl2()
-		else
-			if table.contains( backends, "SDL3" ) then
-				add_sdl3()
-				print("ERROR: Couldnt find any backend. Forced SDL3.")
-			else
-				add_sdl2()
-				print("ERROR: Couldnt find any backend. Forced SDL2.")
-			end
-		end
-	end
+	local fallback = requested or "SDL3"
+	print("No installed SDL backend detected. Using " .. fallback .. ".")
+	return fallback
 end
 
 function check_ssl_support()
@@ -1657,7 +1639,11 @@ function build_eepp( build_name )
 
 	check_ssl_support()
 
-	select_backend()
+	if _OPTIONS["with-backend"] == "SDL3" then
+		add_sdl3()
+	else
+		add_sdl2()
+	end
 
 	if _OPTIONS["with-dynamic-freetype"] and os_findlib("freetype") then
 		table.insert( link_list, get_backend_link_name( "freetype" ) )
@@ -1698,7 +1684,16 @@ solution "eepp"
 
 	generate_os_links()
 	parse_args()
-	initialize_backends()
+	_OPTIONS["with-backend"] = select_backend()
+	backends = { _OPTIONS["with-backend"] }
+	if os.is_real("haiku") and table.contains(backends, "SDL3") then
+		local cflags = popen("pkg-config --cflags sdl3"):gsub("%s+$", "")
+		local libdir = popen("pkg-config --variable=libdir sdl3"):gsub("%s+$", "")
+		if libdir ~= "" then
+			buildoptions { cflags }
+			libdirs { libdir }
+		end
+	end
 
 	if os.is_real("bsd") then
 		-- The ports gcc searched /usr/local by default, clang (the default

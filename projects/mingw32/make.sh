@@ -82,9 +82,9 @@ PREMAKE5_ARGS="--file=../../premake5.lua --os=windows --cc=gcc --windows-mingw-b
 
 if command -v premake5 &> /dev/null
 then
-    premake5 $PREMAKE5_ARGS
+    premake5 $PREMAKE5_ARGS || exit 1
 elif [ -f ../../premake5 ]; then
-    ../../premake5 $PREMAKE5_ARGS
+    ../../premake5 $PREMAKE5_ARGS || exit 1
 else
     echo "premake5 is not available. Please install one."
     exit 1

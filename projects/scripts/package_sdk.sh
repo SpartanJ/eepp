@@ -357,7 +357,7 @@ bundle_sdl3() {
 			sdl_path=bin/SDL3.dll
 			;;
 		macos)
-			sdl_path="$(brew --prefix sdl3)/lib/libSDL3.0.dylib"
+			sdl_path="$(pkg-config --variable=libdir sdl3)/libSDL3.0.dylib"
 			;;
 		haiku)
 			# Haiku has no ldd; query its installed library locations instead.
@@ -417,7 +417,7 @@ fix_macos_ids() {
 						install_name_tool -change "$dep" "$sdl_dependency" "$binary"
 						;;
 				esac
-			done < <(otool -L "$binary" | tail -n +2 | awk '{print $1}')
+			done < <(otool -arch "$ARCH" -L "$binary" | tail -n +2 | sed -E 's/^[[:space:]]*//; s/ \(compatibility version.*$//')
 			for lib in "${SHARED_LIBS[@]}"; do
 				if [ "$(basename "$binary")" == "$lib" ]; then
 					install_name_tool -id "@loader_path/$lib" "$binary"

@@ -40,7 +40,7 @@ newoption { trigger = "disable-static-build", description = "Disables eepp stati
 newoption { trigger = "without-text-shaper", description = "Disables text-shaping capabilities." }
 newoption {
 	trigger = "with-backend",
-	description = "Select the backend to use for window and input handling.\n\t\t\tIf no backend is selected or if the selected is not installed the script will search for a backend present in the system, and will use it.",
+	description = "Select the backend to use for window and input handling.\n\t\t\tPremake detects installed backends and defaults to SDL3 when none are found.",
 	allowed = {
 		{ "SDL2",  "SDL2" },
 		{ "SDL3",  "SDL3" },
@@ -197,7 +197,6 @@ link_list = { }
 os_links = { }
 backends = { }
 static_backends = { }
-backend_selected = false
 remote_sdl2_version_number = "2.32.10"
 remote_sdl2_version = "SDL2-" .. remote_sdl2_version_number
 remote_sdl2_devel_src_url = "https://libsdl.org/release/" .. remote_sdl2_version .. ".zip"
@@ -209,7 +208,6 @@ remote_sdl3_version_number = "3.4.22"
 remote_sdl3_version = "SDL3-" .. remote_sdl3_version_number
 remote_sdl3_devel_src_url = "https://libsdl.org/release/" .. remote_sdl3_version .. ".zip"
 remote_sdl3_devel_vc_url = "https://www.libsdl.org/release/SDL3-devel-" .. remote_sdl3_version_number .. "-VC.zip"
-remote_sdl3_devel_vc_arm64_url = "https://github.com/mmozeiko/build-sdl3/releases/download/2026-11-22/SDL3-arm64-2026-11-22.zip"
 remote_sdl3_devel_mingw_url = "https://www.libsdl.org/release/SDL3-devel-" .. remote_sdl3_version_number .. "-mingw.zip"
 remote_sdl3_arm64_cross_tools_path = "/usr/local/cross-tools/aarch64-w64-mingw32"
 sdl_version_dir_override = nil
@@ -260,17 +258,9 @@ function get_sdl_arm64_cross_tools_path()
 	return remote_sdl2_arm64_cross_tools_path
 end
 
-function get_sdl_arm64_version_name()
-	if is_sdl3_backend() then
-		return "SDL3-arm64"
-	end
-	return "SDL2-arm64"
-end
-
 function get_sdl_devel_url(url_type)
 	if is_sdl3_backend() then
 		if url_type == "vc" then return remote_sdl3_devel_vc_url
-		elseif url_type == "vc_arm64" then return remote_sdl3_devel_vc_arm64_url
 		elseif url_type == "mingw" then return remote_sdl3_devel_mingw_url
 		elseif url_type == "src" then return remote_sdl3_devel_src_url
 		end
@@ -327,8 +317,9 @@ function copy_sdl()
 	local dll_name = get_sdl_dll_name()
 	local version_dir = get_sdl_version_dir()
 	if _OPTIONS["windows-vc-build"] and is_arm64_arch() then
-		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .."/bin/" .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/" .. dll_name )
-		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .."/bin/" .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/unit_tests/" .. dll_name )
+		local dll_dir = is_sdl3_backend() and "/lib/arm64/" or "/bin/"
+		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .. dll_dir .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/" .. dll_name )
+		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .. dll_dir .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/unit_tests/" .. dll_name )
 	elseif _OPTIONS["windows-vc-build"] then
 		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .."/lib/x64/" .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/" .. dll_name )
 		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .."/lib/x64/" .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/unit_tests/" .. dll_name )
@@ -357,11 +348,11 @@ end
 function download_and_extract_dependencies()
 	sdl_version_dir_override = nil
 
-	if _OPTIONS["windows-vc-build"] and is_arm64_arch() then
+	if _OPTIONS["windows-vc-build"] and is_arm64_arch() and not is_sdl3_backend() then
 		local url = get_sdl_devel_url("vc_arm64")
 		local archive = url:match("/([^/]+)%.zip$")
 		-- The archive's top-level directory does not include its release date.
-		sdl_version_dir_override = archive .. "/" .. get_sdl_arm64_version_name()
+		sdl_version_dir_override = archive .. "/SDL2-arm64"
 		if not os.isdir("src/thirdparty/" .. sdl_version_dir_override) then
 			local extract_dir = "src/thirdparty/" .. archive
 			os.mkdir(extract_dir)
@@ -373,16 +364,20 @@ function download_and_extract_dependencies()
 
 	local sdl_version_dir = get_sdl_version_dir()
 
-	if not os.isdir("src/thirdparty/" .. sdl_version_dir) then
-		if _OPTIONS["windows-vc-build"] then
+	local sdl_dir = "src/thirdparty/" .. sdl_version_dir
+	if _OPTIONS["windows-vc-build"] then
+		local vc_lib = is_arm64_arch() and "/lib/arm64/" or "/lib/x64/"
+		if not os.isfile(sdl_dir .. vc_lib .. get_sdl_dll_name()) then
 			download_and_extract_sdl(get_sdl_devel_url("vc"), sdl_version_dir)
-			copy_sdl()
-		elseif _OPTIONS["windows-mingw-build"] and not is_arm64_arch() then
+		end
+		copy_sdl()
+	elseif _OPTIONS["windows-mingw-build"] and not is_arm64_arch() then
+		if not os.isfile(sdl_dir .. "/x86_64-w64-mingw32/bin/" .. get_sdl_dll_name()) then
 			download_and_extract_sdl(get_sdl_devel_url("mingw"), sdl_version_dir)
-			copy_sdl()
-		elseif _OPTIONS["windows-mingw-build"] and is_arm64_arch() then
-			download_and_extract_sdl(get_sdl_devel_url("src"), sdl_version_dir)
-		elseif os.istarget("ios") then
+		end
+		copy_sdl()
+	elseif _OPTIONS["windows-mingw-build"] or os.istarget("ios") then
+		if not os.isfile(sdl_dir .. "/CMakeLists.txt") then
 			download_and_extract_sdl(get_sdl_devel_url("src"), sdl_version_dir)
 		end
 	end
@@ -657,10 +652,10 @@ function build_link_configuration( package_name, use_ee_icon, use_sdl_main )
 		end
 
 	filter { "options:windows-vc-build", "options:arch=arm64" }
-		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/lib" }
+		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .. (is_sdl3_backend() and "/lib/arm64" or "/lib") }
 
 	filter { "options:windows-vc-build", "options:arch=aarch64" }
-		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/lib" }
+		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .. (is_sdl3_backend() and "/lib/arm64" or "/lib") }
 
 	filter { "options:windows-vc-build", "system:windows", "platforms:x86" }
 		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/lib/x86" }
@@ -935,6 +930,11 @@ function set_apple_config()
 			if table.contains(backends, "SDL3") then
 				local sdl3flags = popen("pkg-config --cflags sdl3"):gsub("\n", "")
 				buildoptions { sdl3flags }
+				local sdl3lib = popen("pkg-config --variable=libdir sdl3"):gsub("\n", "")
+				if sdl3lib ~= "" then
+					libdirs { sdl3lib }
+					linkoptions { '-Wl,-rpath,"' .. sdl3lib .. '"' }
+				end
 			end
 		end
 	end
@@ -971,60 +971,40 @@ function set_ios_config()
 	end
 end
 
-function backend_is( name, libname )
-	if not _OPTIONS["with-backend"] then
-		_OPTIONS["with-backend"] = "SDL2"
+function backend_available( name )
+	if os_findlib( name, name ) then
+		return true
 	end
 
-	if next(backends) == nil then
-		backends = string.explode(_OPTIONS["with-backend"],",")
-	end
-
-	local backend_sel = table.contains( backends, name )
-
-	local ret_val = os_findlib( libname ) and backend_sel
-
-	-- Windows VC/MinGW builds download the selected SDL (download_and_extract_dependencies), so
-	-- it need not be installed: otherwise an installed SDL2 would replace a requested SDL3.
-	if os.istarget("mingw32") or os.istarget("emscripten") or _OPTIONS["windows-vc-build"] or
-		_OPTIONS["windows-mingw-build"] then
-		ret_val = backend_sel
-	end
-
-	if ret_val then
-		backend_selected = true
-	end
-
-	return ret_val
+	-- A custom SDL3 prefix or a cross sysroot may be visible only to pkg-config.
+	return name == "SDL3" and
+		(os.istarget("linux") or os.istarget("haiku") or
+			(os.istarget("macosx") and not is_xcode() and not _OPTIONS["use-frameworks"])) and
+		popen("pkg-config --exists sdl3 2>/dev/null && echo yes"):match("yes") ~= nil
 end
 
 function select_backend()
-	if backend_is("SDL2", "SDL2") then
-		print("Selected SDL2")
-		add_sdl2()
+	local requested = _OPTIONS["with-backend"]
+	if os.istarget("emscripten") then
+		return requested or "SDL2"
+	end
+	if os.istarget("mingw32") or os.istarget("ios") or
+		_OPTIONS["windows-vc-build"] or _OPTIONS["windows-mingw-build"] then
+		return requested or "SDL3"
 	end
 
-	if backend_is("SDL3", "SDL3") then
-		print("Selected SDL3")
-		add_sdl3()
+	local preferred = requested or "SDL2"
+	if backend_available( preferred ) then
+		return preferred
+	end
+	local alternate = preferred == "SDL2" and "SDL3" or "SDL2"
+	if backend_available( alternate ) then
+		return alternate
 	end
 
-	-- If the selected backend is not present, try to find one present
-	if not backend_selected then
-		if os_findlib("SDL3", "SDL3") then
-			add_sdl3()
-		elseif os_findlib("SDL2", "SDL2") then
-			add_sdl2()
-		else
-			if table.contains( backends, "SDL3" ) then
-				add_sdl3()
-				print("ERROR: Couldnt find any backend. Forced SDL3.")
-			else
-				add_sdl2()
-				print("ERROR: Couldnt find any backend. Forced SDL2.")
-			end
-		end
-	end
+	local fallback = requested or "SDL3"
+	print("No installed SDL backend detected. Using " .. fallback .. ".")
+	return fallback
 end
 
 function check_ssl_support()
@@ -1650,8 +1630,21 @@ workspace "eepp"
 	filter {}
 
 	rtti "On"
+	_OPTIONS["with-backend"] = select_backend()
 	download_and_extract_dependencies()
-	select_backend()
+	if _OPTIONS["with-backend"] == "SDL3" then
+		add_sdl3()
+	else
+		add_sdl2()
+	end
+	if os.istarget("haiku") and table.contains(backends, "SDL3") then
+		local cflags = popen("pkg-config --cflags sdl3"):gsub("%s+$", "")
+		local libdir = popen("pkg-config --variable=libdir sdl3"):gsub("%s+$", "")
+		if libdir ~= "" then
+			buildoptions { cflags }
+			libdirs { libdir }
+		end
+	end
 	generate_os_links()
 	parse_args()
 

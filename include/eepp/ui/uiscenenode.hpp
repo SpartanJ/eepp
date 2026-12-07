@@ -245,7 +245,7 @@ class EE_API UISceneNode : public SceneNode {
 
 	/** Includes pending style, layout and asynchronous resource work.
 	 * @see SceneNode::getNextUpdateTime() */
-	UpdateSchedule getNextUpdateTime() override;
+	virtual UpdateSchedule getNextUpdateTime();
 
 	/**
 	 * @brief Flushes dirty styles, style states, and layouts without running scene/node updates.

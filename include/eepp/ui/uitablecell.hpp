@@ -85,7 +85,7 @@ class EE_API UITableCell : public UIPushButton {
 
 	virtual void onModelIndexChange() {}
 
-	void onParentChange() override {
+	void onParentChange() {
 		UIPushButton::onParentChange();
 		notifyRowHeightChange();
 	}

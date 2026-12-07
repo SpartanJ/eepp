@@ -80,6 +80,16 @@ cp -R "$STAGING/assets" "$APPDIR/assets"
 LD_LIBRARY_PATH="$STAGING/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 	sh "$QUICK_SHARUN" "${DEPLOY_INPUTS[@]}"
 
+# On multilib systems quick-sharun may put x86-64 libraries in lib/64 and
+# leave i386 libraries in lib, where sharun looks first.
+if [ "$ARCH" = x86_64 ] && [ -f "$APPDIR/lib/64/ld-linux-x86-64.so.2" ]; then
+	for library in "$APPDIR/lib/64/"*; do
+		name=${library##*/}
+		[ ! -d "$library" ] && [ ! -d "$APPDIR/lib/$name" ] || continue
+		ln -sfn "64/$name" "$APPDIR/lib/$name"
+	done
+fi
+
 # Resource lookup also works when extracted or when uruntime's mount name differs
 # from the traditional .mount_* convention. Both executable layouts see assets.
 ln -s ../assets "$APPDIR/bin/assets"

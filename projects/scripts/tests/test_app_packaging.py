@@ -180,16 +180,16 @@ if [ "$1" = -u ]; then update_info=$2; shift 2; fi
         self.command(compiler.name, 'echo "${1#-print-file-name=}"')
         result = self.package("linux", "--arch", "aarch64", check=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Cannot resolve libSDL2-2.0.so.0", result.stdout)
+        self.assertIn("Cannot resolve libSDL3.so.0", result.stdout)
 
     def test_linux_cross_build_uses_target_pkg_config(self):
         self.command("uname", "echo x86_64")
-        runtime = Path(self.runtime.name) / "libSDL2-2.0.so.0"
-        runtime.write_text("ARM64 SDL2 runtime")
+        runtime = Path(self.runtime.name) / "libSDL3.so.0"
+        runtime.write_text("ARM64 SDL3 runtime")
         self.command("aarch64-linux-gnu-g++", f'''
 case "$1" in
     -print-multiarch) echo aarch64-linux-gnu ;;
-    -print-file-name=libSDL2-2.0.so.0) echo "{runtime}" ;;
+    -print-file-name=libSDL3.so.0) echo "{runtime}" ;;
     *) exit 1 ;;
 esac
 ''')
@@ -230,6 +230,8 @@ if [ "$1" = --make-appimage ]; then
     [ -f "$APPDIR/shared/bin/assets/ui/theme.css" ]
     [ "$(cat "$APPDIR/shared/bin/sample.bin")" = patched ]
     [ -f "$APPDIR/.DirIcon" ]
+    [ "$(cat "$APPDIR/lib/ld-linux-x86-64.so.2")" = 'x86-64 loader' ]
+    [ "$(cat "$APPDIR/lib/libc.so.6")" = 'x86-64 libc' ]
     cat "$APPDIR/selected-sdl" > "$OUTPATH/$OUTNAME"
     printf '%s\\n' "$UPINFO" > "$OUTPATH/$OUTNAME.zsync"
 else
@@ -258,6 +260,10 @@ else
     [ "$(cat "$selected_dbus")" = 'glibc dbus' ]
     [ "$(cat "$selected_pipewire")" = 'PipeWire client' ]
     mkdir -p "$APPDIR/bin" "$APPDIR/shared/bin"
+    mkdir -p "$APPDIR/lib/64"
+    echo 'x86-64 loader' > "$APPDIR/lib/64/ld-linux-x86-64.so.2"
+    echo 'x86-64 libc' > "$APPDIR/lib/64/libc.so.6"
+    echo 'i386 libc' > "$APPDIR/lib/libc.so.6"
     cp "$selected_sdl" "$APPDIR/selected-sdl"
     cp "$ICON" "$APPDIR/.DirIcon"
     echo patched > "$APPDIR/shared/bin/sample.bin"
@@ -409,6 +415,18 @@ fi
         with tarfile.open(self.output / "sample-freebsd-1.2.3-x86_64.tar.gz") as package:
             self.assertNotIn("sample/stale", package.getnames())
             self.assertIn("sample/sample", package.getnames())
+
+    def test_haiku_packages_selected_sdl3_runtime(self):
+        system_runtime = Path(self.runtime.name) / "libSDL3.so.0"
+        prefix = self.root / "sdl3/lib"
+        prefix.mkdir(parents=True)
+        runtime = prefix / system_runtime.name
+        runtime.write_text("selected SDL3")
+        self.command("pkg-config", f'echo "{prefix}"')
+        self.command("findpaths", f'echo "{system_runtime}"')
+        self.package("haiku")
+        with tarfile.open(self.output / "sample-haiku-1.2.3-x86_64.tar.gz") as package:
+            self.assertEqual(package.extractfile("sample/lib/libSDL3.so.0").read(), b"selected SDL3")
 
     def test_native_sdl_lookup_drains_ldd_output(self):
         finished = self.root / "ldd-finished"
@@ -698,7 +716,7 @@ printf complete > "$image"
         vendor = self.root / "sdl3"
         (vendor / "lib").mkdir(parents=True)
         shutil.copy2(os.environ["EEPP_TEST_SDL3_DYLIB"], vendor / "lib/libSDL3.0.dylib")
-        self.command("brew", f'echo "{vendor}"')
+        self.command("pkg-config", f'echo "{vendor}/lib"')
         (self.root / "include").mkdir()
         (self.root / "docs/articles").mkdir(parents=True)
         (self.root / "libs/macosx").mkdir(parents=True)

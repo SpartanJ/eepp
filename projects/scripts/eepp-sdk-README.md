@@ -94,9 +94,10 @@ See `docs/articles/application_packaging.md` for standalone application packagin
 
 ## Building an SDK snapshot
 
-Select SDL3 explicitly when building SDK artifacts; the repository also supports
-SDL2 builds for applications that have not migrated yet. Clean the affected build
-configuration when switching backends because object directories are shared.
+The desktop application packagers default to SDL3. Select SDL3 explicitly when
+building SDK artifacts directly with Premake. CI builds use the upstream release
+pinned in `premake5.lua`. Clean the affected build configuration when switching
+backends because object directories are shared.
 
 ```sh
 # Linux: install the pinned SDL3 release, then build release binaries.
@@ -109,19 +110,30 @@ bash projects/scripts/package_sdk.sh linux x86_64 --strip
 bash projects/mingw32/make.sh --backend=sdl3 config=release_x86_64 -j$(nproc)
 bash projects/scripts/package_sdk.sh windows x86_64 --strip
 
-# macOS: install SDL3 with Homebrew and use the supported build script.
-brew install sdl3 premake
+# macOS: build and use the pinned SDL3 dylib.
+brew install cmake pkg-config premake
+sdl_prefix="$(mktemp -d)"
+bash projects/scripts/build-sdl3.sh "$sdl_prefix/build" --install \
+  -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib
+export PKG_CONFIG_PATH="$sdl_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 bash projects/macos/make_no_fw.sh --backend=SDL3 config=release_arm64
 bash projects/scripts/package_sdk.sh macos arm64
 
 # FreeBSD: native x86_64 build (libraries are stored under libs/bsd/).
-pkg install -y bash git sdl3 premake5 gmake pkgconf libxcb libxkbcommon dbus
+pkg install -y bash git curl premake5 gmake cmake pkgconf dbus libxkbcommon libxcb \
+  mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst \
+  wayland wayland-protocols libepoll-shim libudev-devd libinotify
+bash projects/scripts/build-sdl3.sh "$(mktemp -d)" --install -DCMAKE_INSTALL_PREFIX=/usr/local
 premake5 --disable-static-build --with-backend=SDL3 gmake
 gmake -C make/bsd -j$(sysctl -n hw.ncpu) config=release_x86_64 all
 bash projects/scripts/package_sdk.sh freebsd x86_64 --strip
 
 # Haiku: native x86_64 build.
-pkgman install -y libsdl3 libsdl3_devel git gcc premake5
+pkgman install -y cmake curl unzip pkgconfig mesa_devel git gcc premake5
+sdl_prefix="$HOME/config/non-packaged"
+bash projects/scripts/build-sdl3.sh "$(mktemp -d)" --install \
+  -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib
+export PKG_CONFIG_PATH="$sdl_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 premake5 --disable-static-build --with-backend=SDL3 gmake
 make -C make/haiku -j$(nproc) config=release_x86_64 all
 bash projects/scripts/package_sdk.sh haiku x86_64 --strip

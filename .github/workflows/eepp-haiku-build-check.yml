@@ -44,11 +44,15 @@ jobs:
         envs: SDK_VERSION CCACHE_DIR CCACHE_BASEDIR CCACHE_COMPILERCHECK CCACHE_MAXSIZE CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_NOHARDLINK CCACHE_NOFILECLONE
         prepare: |
           set -eu
-          pkgman install -y libsdl3 libsdl3_devel git gcc premake5 ccache
+          pkgman install -y cmake curl unzip pkgconfig mesa_devel git gcc premake5 ccache
         run: |
           set -eu
           mkdir -p build-logs
           bash -e -o pipefail <<'BUILD'
+          sdl_prefix="$HOME/config/non-packaged"
+          bash projects/scripts/build-sdl3.sh /tmp/eepp-sdl3-build --install \
+            -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib
+          export PKG_CONFIG_PATH="$sdl_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           source projects/scripts/ci/setup-ccache.sh
           mkdir -p .ci-metrics
           trap 'ccache --show-stats > .ci-metrics/ccache.txt; ccache --print-stats > .ci-metrics/ccache-stats.tsv' EXIT
