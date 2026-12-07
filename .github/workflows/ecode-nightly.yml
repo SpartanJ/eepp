@@ -600,7 +600,7 @@ jobs:
           disable-cache: true
           prepare: |
             pkg upgrade -y
-            pkg install -y bash pcre2 git curl premake5 gsed gmake cmake pkgconf dbus libxkbcommon libxcb mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst wayland wayland-protocols libepoll-shim libudev-devd libinotify ccache4
+            pkg install -y bash pcre2 git curl premake5 gsed gmake cmake pkgconf dbus libxkbcommon libxcb libglvnd mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst wayland wayland-protocols libepoll-shim libudev-devd libinotify ccache4
           run: |
             set -eu
             bash -e -o pipefail <<'BUILD'

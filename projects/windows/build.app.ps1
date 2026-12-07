@@ -81,8 +81,10 @@ try {
   if (Test-Path $Staging) { Remove-Item -Recurse -Force $Staging }
   New-Item -ItemType Directory -Force -Path $Staging | Out-Null
   & "$PSScriptRoot/../scripts/copy_app_assets.ps1" -App $App -SourceDir $SourceDir -DestDir $Staging
-  $eeppDll = Join-Path $SourceDir "eepp.dll"
-  if (-not (Test-Path $eeppDll)) { $eeppDll = "libs/windows/$archSuffix/eepp.dll" }
+  # bin can still contain the DLL from an earlier build for another architecture.
+  $eeppDll = "libs/windows/$archSuffix/eepp.dll"
+  $stagedEeppDll = Join-Path $SourceDir "eepp.dll"
+  if ($SkipBuild -and (Test-Path -LiteralPath $stagedEeppDll)) { $eeppDll = $stagedEeppDll }
   Copy-Item -LiteralPath "$SourceDir/$sdlDll", $eeppDll, "$SourceDir/$App.exe" -Destination $Staging
   if ($App -eq "eterm") {
     Copy-Item -LiteralPath "$SourceDir/eterm-session.exe" -Destination $Staging

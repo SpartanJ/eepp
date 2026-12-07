@@ -952,14 +952,20 @@ static void SDL_TARGETING("sse") calculate_distance_attenuation_and_angle_sse(co
 #endif
 
 #if defined(SDL_NEON_INTRINSICS)
+static float32x4_t MOJOAL_TARGETING_NEON yzxw_neon(const float32x4_t v)
+{
+    const float32x4_t rotated = vextq_f32(v, v, 1);
+    const float32x4_t yzx = vsetq_lane_f32(vgetq_lane_f32(v, 0), rotated, 2);
+    return vsetq_lane_f32(vgetq_lane_f32(v, 3), yzx, 3);
+}
+
 static float32x4_t MOJOAL_TARGETING_NEON xyzzy_neon(const float32x4_t a, const float32x4_t b)
 {
-    const float32x4_t shuf_a = { a[1], a[2], a[0], a[3] };
-    const float32x4_t shuf_b = { b[1], b[2], b[0], b[3] };
+    const float32x4_t shuf_a = yzxw_neon(a);
+    const float32x4_t shuf_b = yzxw_neon(b);
     const float32x4_t v = vsubq_f32(vmulq_f32(a, shuf_b), vmulq_f32(b, shuf_a));
-    const float32x4_t retval = { v[1], v[2], v[0], v[3] };
     FIXME("need a better permute");
-    return retval;
+    return yzxw_neon(v);
 }
 
 static ALfloat MOJOAL_TARGETING_NEON dotproduct_neon(const float32x4_t a, const float32x4_t b)
@@ -967,7 +973,7 @@ static ALfloat MOJOAL_TARGETING_NEON dotproduct_neon(const float32x4_t a, const 
     const float32x4_t prod = vmulq_f32(a, b);
     const float32x4_t sum1 = vaddq_f32(prod, vrev64q_f32(prod));
     const float32x4_t sum2 = vaddq_f32(sum1, vcombine_f32(vget_high_f32(sum1), vget_low_f32(sum1)));
-    return sum2[3];
+    return vgetq_lane_f32(sum2, 3);
 }
 
 static ALfloat MOJOAL_TARGETING_NEON magnitude_neon(const float32x4_t v)
@@ -1470,7 +1476,8 @@ static void MOJOAL_TARGETING_NEON mix_float32_mono_to_stereo_neon(const ALfloat 
             stream[1] += samp;
         }
     } else {
-        const float32x4_t vleftright = { left, right, left, right };
+        const float32x2_t gains = vld1_f32(panning);
+        const float32x4_t vleftright = vcombine_f32(gains, gains);
         for (ALsizei i = 0; i < unrolled; i++, data += 8, stream += 16) {
             const float32x4_t vdataload1 = vld1q_f32(data);
             const float32x4_t vdataload2 = vld1q_f32(data+4);
@@ -1528,7 +1535,8 @@ static void MOJOAL_TARGETING_NEON mix_float32_stereo_to_stereo_neon(const ALfloa
             stream[1] += data[1];
         }
     } else {
-        const float32x4_t vleftright = { left, right, left, right };
+        const float32x2_t gains = vld1_f32(panning);
+        const float32x4_t vleftright = vcombine_f32(gains, gains);
         for (ALsizei i = 0; i < unrolled; i++, data += 16, stream += 16) {
             const float32x4_t vdata1 = vld1q_f32(data);
             const float32x4_t vdata2 = vld1q_f32(data+4);
