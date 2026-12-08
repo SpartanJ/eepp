@@ -34,8 +34,10 @@ std::atomic<bool> incompleteUpload{ false };
 std::atomic<bool> errorAfterPublish{ false };
 std::atomic<bool> errorAfterDelete{ false };
 std::atomic<bool> disconnectAfterBackup{ false };
+std::atomic<bool> addUploadConflict{ false };
 std::atomic<bool> connected{ true };
 std::atomic<int> releases{ 0 };
+std::atomic<int> subdirectoryListings{ 0 };
 int sessionsOpened = 0;
 Uint32 nextObject = 1;
 bool hasError = false;
@@ -78,8 +80,10 @@ void eepp_mtp_test_reset() {
 	errorAfterPublish = false;
 	errorAfterDelete = false;
 	disconnectAfterBackup = false;
+	addUploadConflict = false;
 	connected = true;
 	releases = 0;
+	subdirectoryListings = 0;
 	sessionsOpened = 0;
 	nextObject = 1;
 	hasError = false;
@@ -114,8 +118,14 @@ void eepp_mtp_test_disconnect_after_backup() {
 void eepp_mtp_test_reconnect() {
 	connected = true;
 }
+void eepp_mtp_test_add_upload_conflict() {
+	addUploadConflict = true;
+}
 int eepp_mtp_test_releases() {
 	return releases;
+}
+int eepp_mtp_test_subdirectory_listings() {
+	return subdirectoryListings;
 }
 
 void* udev_new() {
@@ -218,6 +228,8 @@ int LIBMTP_Get_Storage( MTPDevice*, int ) {
 MTPFile* LIBMTP_Get_Files_And_Folders( MTPDevice*, Uint32 id, Uint32 parent ) {
 	if ( id != storage.id )
 		return nullptr;
+	if ( parent != StorageRoot )
+		++subdirectoryListings;
 	MTPFile* list = nullptr;
 	auto** tail = &list;
 	for ( const auto& [id, object] : objects ) {
@@ -270,6 +282,9 @@ int LIBMTP_Send_File_From_Handler( MTPDevice*, ReadSource read, void* source, MT
 	}
 	if ( incompleteUpload.exchange( false ) )
 		object.bytes.clear();
+	if ( addUploadConflict.exchange( false ) )
+		objects.emplace( nextObject++,
+						 Object{ file->parent, "destination.bin", { 'x' }, Unknown } );
 	return 0;
 }
 int LIBMTP_Set_File_Name( MTPDevice*, MTPFile* file, const char* name ) {

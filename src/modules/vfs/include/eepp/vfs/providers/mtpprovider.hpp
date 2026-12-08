@@ -6,6 +6,7 @@
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 #include <eepp/vfs/provider.hpp>
 #include <functional>
+#include <optional>
 
 namespace EE { namespace System {
 class ThreadPool;
@@ -14,6 +15,16 @@ class ThreadPool;
 namespace EE { namespace VFS {
 
 class TransferEngine;
+
+namespace detail {
+struct MTPUploadTarget {
+	std::optional<VFSFileInfo> existing;
+	std::string temporaryName;
+	std::shared_ptr<const Uint64> sessionId;
+	Uint32 storageId{};
+	Uint32 parentId{};
+};
+} // namespace detail
 
 /** Linux USB Media Transfer Protocol. Both native libraries are loaded on demand. */
 class EE_VFS_API MTPProvider final : public VFSProvider {
@@ -49,11 +60,12 @@ class EE_VFS_API MTPProvider final : public VFSProvider {
 
 	struct AttachedDevice;
 	VFSTask<std::shared_ptr<AttachedDevice>> holdDevice( const URI&, CancellationToken );
+	VFSTask<detail::MTPUploadTarget> prepareUpload( const URI&, CancellationToken );
 
 	/** Transfers the known-size object directly from a VFS handle on the USB worker.
 	 * MTP source handles are staged before calling this, so their reads never wait on USB. */
 	VFSTask<void> upload( const URI& uri, FileHandle& source, Uint64 size, FileRevision revision,
-						  bool overwrite, CancellationToken token,
+						  bool overwrite, detail::MTPUploadTarget& target, CancellationToken token,
 						  std::function<void( Uint64 )> progress );
 	VFSTask<FileHandle> openRead( const URI&, CancellationToken, bool stage );
 

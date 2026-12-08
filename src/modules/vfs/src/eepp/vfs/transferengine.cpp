@@ -402,9 +402,34 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 
 	bool overwrite = ( !mOnConflict && mOptions.overwrite == OverwritePolicy::Overwrite ) ||
 					 ( depth == 0 && mRootConflictResolved );
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	auto* mtpDestination = dynamic_cast<MTPProvider*>( mDstProvider );
+#endif
 	for ( ;; ) {
-		auto existing = await( mDstProvider->stat( destination, StatOptions{}, mToken ) );
-		if ( existing ) {
+		detail::MTPUploadTarget* uploadTarget = nullptr;
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+		std::optional<detail::MTPUploadTarget> prepared;
+#endif
+		auto inspected = [&]() -> VFSResult<std::optional<VFSFileInfo>> {
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+			if ( mtpDestination ) {
+				auto target = await( mtpDestination->prepareUpload( destination, mToken ) );
+				if ( !target )
+					return Err( std::move( target ).error() );
+				uploadTarget = &prepared.emplace( std::move( target ).value() );
+				return Ok( std::move( uploadTarget->existing ) );
+			}
+#endif
+			auto existing = await( mDstProvider->stat( destination, StatOptions{}, mToken ) );
+			if ( existing )
+				return Ok( std::optional<VFSFileInfo>( std::move( existing ).value() ) );
+			if ( existing.error().is( VFSErrorCode::NotFound ) )
+				return Ok( std::optional<VFSFileInfo>{} );
+			return Err( std::move( existing ).error() );
+		}();
+		if ( !inspected )
+			return Err( std::move( inspected ).error() );
+		if ( const auto& existing = inspected.value() ) {
 			if ( mOnConflict && !( depth == 0 && mRootConflictResolved ) ) {
 				auto resolved = resolveConflict( info, existing.value(), source, destination );
 				if ( !resolved )
@@ -446,8 +471,6 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 			}
 			if ( existing.value().isDirectory() )
 				return Err( VFSError( VFSErrorCode::IsDirectory, destination ) );
-		} else if ( !existing.error().is( VFSErrorCode::NotFound ) ) {
-			return Err( std::move( existing ).error() );
 		}
 
 		if ( mMove ) {
@@ -470,7 +493,7 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 					return Err( std::move( renamed ).error() );
 			}
 		}
-		auto copied = copyFile( info, source, destination, overwrite, extraction );
+		auto copied = copyFile( info, source, destination, overwrite, extraction, uploadTarget );
 		// The forward decoder has passed this payload: a retry opens it by path.
 		extraction = nullptr;
 		if ( !copied ) {
@@ -823,7 +846,8 @@ VFSResult<URI> TransferEngine::renamedDestination( const URI& destination, const
 
 VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& source,
 										  const URI& destination, bool overwrite,
-										  const ArchiveExtraction* extraction ) {
+										  const ArchiveExtraction* extraction,
+										  detail::MTPUploadTarget* uploadTarget ) {
 	bool openingArchiveEntry = mArchiveSource != nullptr;
 	mState->updateProgress(
 		[&]( TransferProgress& p ) {
@@ -834,12 +858,17 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 		openingArchiveEntry ? std::optional<TransferActivity>( { 0, TransferPhase::OpeningSource } )
 							: std::nullopt );
 
-	auto target = FileWriter::resolveTarget( *mDstProvider, destination, mToken );
-	if ( !target )
-		return Err( std::move( target ).error() );
+	// MTP does not expose symlinks, and prepareUpload already looked up the destination.
+	std::optional<URI> resolvedTarget;
+	if ( !uploadTarget ) {
+		auto target = FileWriter::resolveTarget( *mDstProvider, destination, mToken );
+		if ( !target )
+			return Err( std::move( target ).error() );
+		resolvedTarget = std::move( target ).value();
+	}
 
 #if EE_PLATFORM == EE_PLATFORM_LINUX
-	auto* mtpDestination = dynamic_cast<MTPProvider*>( mDstProvider );
+	auto* mtpDestination = uploadTarget ? static_cast<MTPProvider*>( mDstProvider ) : nullptr;
 	auto* mtpSource = mtpDestination ? dynamic_cast<MTPProvider*>( mSrcProvider ) : nullptr;
 #endif
 	auto srcOpened = await(
@@ -879,8 +908,8 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 
 		Uint64 uploaded = 0;
 		auto copied =
-			await( mtpDestination->upload( target.value(), src, *size, openedInfo.value().revision,
-										   overwrite, mToken, [&]( Uint64 bytes ) {
+			await( mtpDestination->upload( destination, src, *size, openedInfo.value().revision,
+										   overwrite, *uploadTarget, mToken, [&]( Uint64 bytes ) {
 											   if ( bytes <= uploaded )
 												   return;
 											   mState->updateProgress( [&]( TransferProgress& p ) {
@@ -904,7 +933,7 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 	std::vector<Uint8> buffer( mOptions.chunkSize );
 	Uint64 offset = 0;
 	auto copied = FileWriter::replace(
-		*mDstProvider, target.value(), replace, mToken,
+		*mDstProvider, *resolvedTarget, replace, mToken,
 		[&]( FileHandle& dst ) -> VFSResult<void> {
 			while ( true ) {
 				if ( auto c = checkCancelled( source ); !c )

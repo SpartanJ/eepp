@@ -48,6 +48,55 @@ bool hasMTPFixture() {
 
 } // namespace
 
+UTEST( VFSMTP, listsUploadDirectoryThreeTimesPerNewFile ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	auto listings = fixture.control<int ( * )()>( "eepp_mtp_test_subdirectory_listings" );
+	ASSERT_TRUE( listings != nullptr );
+
+	TempDir temp;
+	constexpr int fileCount = 1000;
+	for ( int i = 0; i < fileCount; ++i ) {
+		const auto file = temp.uri().withAppendedSegment( std::to_string( i ) + ".bin" );
+		ASSERT_TRUE( FileSystem::fileWrite( file.getFSPath(), "payload" ) );
+	}
+	const auto destination = fixture.storage.withAppendedSegment( "shader-cache" );
+	CopyOptions options;
+	options.recursive = true;
+	const auto result =
+		waitFor( fixture.vfs.copy( temp.uri(), destination, options ).completion() );
+	ASSERT_TRUE( result.hasValue() );
+	EXPECT_EQ( static_cast<Uint64>( fileCount ), result.value().filesTransferred );
+	EXPECT_EQ( fileCount * 3, listings() );
+	auto entries = waitFor( fixture.vfs.listAll( destination ) );
+	ASSERT_TRUE( entries.hasValue() );
+	EXPECT_EQ( static_cast<size_t>( fileCount ), entries.value().size() );
+}
+
+UTEST( VFSMTP, preservesDestinationCreatedDuringUpload ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	auto addConflict = fixture.control<void ( * )()>( "eepp_mtp_test_add_upload_conflict" );
+	ASSERT_TRUE( addConflict != nullptr );
+
+	TempDir temp;
+	const auto source = temp.uri().withAppendedSegment( "source.bin" );
+	const auto destination = fixture.storage.withAppendedSegment( "destination.bin" );
+	ASSERT_TRUE( writeString( fixture.vfs, source, "payload" ) );
+	addConflict();
+	const auto result = waitFor( fixture.vfs.copy( source, destination ).completion() );
+	EXPECT_EQ( VFSErrorCode::AlreadyExists, codeOf( result ) );
+	auto entries = waitFor( fixture.vfs.listAll( fixture.storage ) );
+	ASSERT_TRUE( entries.hasValue() );
+	ASSERT_EQ( 1u, entries.value().size() );
+	EXPECT_STDSTREQ( "destination.bin", entries.value().front().name );
+	EXPECT_STDSTREQ( "x", readString( fixture.vfs, destination ) );
+}
+
 UTEST( VFSMTP, rejectsModifiedUploadAndDoesNotPublishTemporaryObject ) {
 	if ( !hasMTPFixture() )
 		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );

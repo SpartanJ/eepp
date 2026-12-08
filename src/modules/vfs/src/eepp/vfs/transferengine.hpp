@@ -18,6 +18,7 @@ class ArchiveProvider;
 namespace detail {
 class TransferState;
 struct ArchiveExtraction;
+struct MTPUploadTarget;
 } // namespace detail
 
 /** Recursive copy or move of one entry, across providers when necessary. A move within one
@@ -93,7 +94,8 @@ class TransferEngine {
 									   bool directory );
 
 	VFSResult<void> copyFile( const VFSFileInfo& info, const URI& source, const URI& destination,
-							  bool overwrite, const detail::ArchiveExtraction* extraction );
+							  bool overwrite, const detail::ArchiveExtraction* extraction,
+							  detail::MTPUploadTarget* uploadTarget );
 
 	VirtualFileSystem& mVfs;
 	std::shared_ptr<detail::TransferState> mState;
