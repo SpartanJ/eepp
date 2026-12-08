@@ -17,7 +17,9 @@ namespace EE { namespace VFS {
 
 using detail::ArchiveExtraction;
 using detail::ArchiveIndexProgressCallback;
+using detail::ArchiveInput;
 using detail::ArchiveLocation;
+using detail::ArchiveVolume;
 using detail::LibArchive;
 using detail::LibArchiveReader;
 
@@ -27,9 +29,136 @@ constexpr ProviderCapabilities ArchiveCapabilities =
 constexpr size_t MaxEntries = 262144;
 constexpr size_t MaxMetadata = 64 * 1024 * 1024;
 constexpr Uint64 NoEntry = std::numeric_limits<Uint64>::max();
+constexpr size_t MaxVolumes = 65536;
 
 VFSError readOnly( const URI& uri ) {
 	return VFSError( VFSErrorCode::ReadOnly, uri, "Archives are read-only" );
+}
+
+VFSResult<bool> hasZipEnd( std::span<const ArchiveVolume> volumes, const URI& uri,
+						   const CancellationToken& token ) {
+	// The final record of a byte-split ZIP can itself cross a part boundary.
+	auto tail = std::make_unique_for_overwrite<Uint8[]>( ArchiveInput::ZipTailSize );
+	std::span<Uint8> remaining( tail.get(), ArchiveInput::ZipTailSize );
+	for ( size_t i = volumes.size(); i > 0 && !remaining.empty(); --i ) {
+		if ( token.isCancellationRequested() )
+			return Err( cancelledError( uri ) );
+		ArchiveInput input( volumes[i - 1].path );
+		const auto count = input.readTail( remaining );
+		if ( !input.isOpen() || ( input.size() > 0 && count == 0 ) )
+			return Err( VFSError( VFSErrorCode::IO, URI::fromFSPath( volumes[i - 1].path ),
+								  "Could not read ZIP volume" ) );
+		remaining = remaining.first( remaining.size() - count );
+	}
+	const std::span<const Uint8> bytes( tail.get() + remaining.size(),
+										ArchiveInput::ZipTailSize - remaining.size() );
+	return Ok( ArchiveInput::zipLastDisk( bytes ) == 0 );
+}
+
+VFSResult<std::vector<ArchiveVolume>> findVolumes( const std::string& path,
+												   const VFSFileInfo& metadata, const URI& uri,
+												   CancellationToken token ) {
+	std::vector<ArchiveVolume> volumes;
+	const std::string_view name( path );
+	const auto extension = name.substr( name.find_last_of( '.' ) + 1 );
+	const bool nativeZip = String::iequals( extension, "zip" );
+	const bool numberedZip =
+		name.size() >= 8 && String::iequals( name.substr( name.size() - 8 ), ".zip.001" );
+	const bool numbered7z =
+		name.size() >= 7 && String::iequals( name.substr( name.size() - 7 ), ".7z.001" );
+	const bool rar = String::iequals( extension, "rar" );
+	if ( name.size() < 4 || ( !nativeZip && !numberedZip && !numbered7z && !rar ) )
+		return Ok( std::move( volumes ) );
+
+	std::string_view prefix, suffix;
+	size_t width = nativeZip ? 2 : 3;
+	if ( rar ) {
+		const size_t end = name.size() - 4;
+		const size_t digits = name.find_last_not_of( "0123456789", end - 1 ) + 1;
+		if ( digits < 5 || digits == end || name[end - 1] != '1' ||
+			 name.find_first_not_of( '0', digits ) != end - 1 ||
+			 !String::iequals( name.substr( digits - 5, 5 ), ".part" ) )
+			return Ok( std::move( volumes ) );
+		prefix = name.substr( 0, digits );
+		suffix = name.substr( end );
+		width = end - digits;
+	} else {
+		prefix = name.substr( 0, name.size() - 3 );
+	}
+	ArchiveInput first( path );
+	const auto format = rar ? first.rarVolume() : ArchiveInput::Rar::None;
+	const auto lastDisk = nativeZip ? first.zipLastDisk().value_or( 0 ) : 0;
+	if ( ( rar && format == ArchiveInput::Rar::None ) || ( nativeZip && lastDisk == 0 ) )
+		return Ok( std::move( volumes ) );
+	if ( lastDisk >= MaxVolumes )
+		return Err( VFSError( VFSErrorCode::Unsupported, uri, "Archive volume limit exceeded" ) );
+
+	const auto sevenZipSize = numbered7z ? first.sevenZipSize() : std::nullopt;
+	Uint64 size = metadata.size().value_or( 0 );
+	if ( !nativeZip )
+		volumes.push_back( { path, metadata.revision } );
+	for ( size_t number = nativeZip ? 1 : 2; number <= ( nativeZip ? lastDisk : MaxVolumes );
+		  ++number ) {
+		if ( token.isCancellationRequested() )
+			return Err( cancelledError( uri ) );
+		const auto index = std::to_string( number );
+		std::string next( prefix );
+		if ( nativeZip )
+			next += name[name.size() - 3]; // Match the case of the final .zip extension.
+		if ( width > index.size() )
+			next.append( width - index.size(), '0' );
+		next += index;
+		next += suffix;
+		auto backing = URI::fromFSPath( next );
+		auto info = LocalProvider::statSync( backing, next, true );
+		if ( nativeZip && !info && info.error().is( VFSErrorCode::NotFound ) ) {
+			// The final ZIP may have been renamed without changing the case of its siblings.
+			next[prefix.size()] = next[prefix.size()] == 'z' ? 'Z' : 'z';
+			auto alternative = URI::fromFSPath( next );
+			auto alternateInfo = LocalProvider::statSync( alternative, next, true );
+			if ( alternateInfo || !alternateInfo.error().is( VFSErrorCode::NotFound ) ) {
+				backing = std::move( alternative );
+				info = std::move( alternateInfo );
+			}
+		}
+		if ( !info ) {
+			if ( !info.error().is( VFSErrorCode::NotFound ) )
+				return Err( std::move( info ).error() );
+			if ( nativeZip )
+				return Err( VFSError( VFSErrorCode::NotFound, backing, "Missing ZIP volume" ) );
+			if ( numberedZip ) {
+				auto complete = hasZipEnd( volumes, uri, token );
+				if ( !complete )
+					return Err( std::move( complete ).error() );
+				if ( !complete.value() )
+					return Err( VFSError( VFSErrorCode::NotFound, backing, "Missing ZIP volume" ) );
+			}
+			if ( sevenZipSize && size < *sevenZipSize )
+				return Err( VFSError( VFSErrorCode::NotFound, backing, "Missing 7z volume" ) );
+			if ( rar && ( volumes.size() == 1
+							  ? first.rarContinues( format )
+							  : ArchiveInput( volumes.back().path ).rarContinues( format ) ) )
+				return Err( VFSError( VFSErrorCode::NotFound, backing, "Missing RAR volume" ) );
+			if ( volumes.size() == 1 )
+				volumes.clear();
+			return Ok( std::move( volumes ) );
+		}
+		if ( !info.value().isRegularFile() )
+			return Err( VFSError( VFSErrorCode::InvalidOperation, backing,
+								  "Archive volume is not a regular file" ) );
+		if ( numbered7z ) {
+			const auto bytes = info.value().size().value_or( 0 );
+			if ( bytes > std::numeric_limits<Uint64>::max() - size )
+				return Err(
+					VFSError( VFSErrorCode::Unsupported, uri, "Archive volume size overflow" ) );
+			size += bytes;
+		}
+		volumes.push_back( { std::move( next ), info.value().revision } );
+	}
+	if ( !nativeZip )
+		return Err( VFSError( VFSErrorCode::Unsupported, uri, "Archive volume limit exceeded" ) );
+	volumes.push_back( { path, metadata.revision } );
+	return Ok( std::move( volumes ) );
 }
 
 struct ArchiveNode {
@@ -38,6 +167,26 @@ struct ArchiveNode {
 	std::string hardLink;
 	Uint64 entry = NoEntry;
 };
+
+// Key each component by its parent. A deep shared prefix is stored once in the tree.
+template <typename Name> struct ArchiveChildKey {
+	Name name;
+	Uint32 parent;
+
+	template <typename Other> bool operator==( const ArchiveChildKey<Other>& other ) const {
+		return parent == other.parent && name == other.name;
+	}
+};
+
+struct ArchiveChildHash {
+	using is_transparent = void;
+	template <typename Name> size_t operator()( const ArchiveChildKey<Name>& key ) const {
+		return hashCombine( std::hash<std::string_view>{}( key.name ), key.parent );
+	}
+};
+
+using ArchiveChild = ArchiveChildKey<std::string>;
+using ArchiveChildView = ArchiveChildKey<std::string_view>;
 
 /** Where a closed member's reader waits, positioned after its entry, for an open of a later one. */
 class ArchiveReaderSlot {
@@ -85,8 +234,9 @@ class ArchiveReaderSlot {
 /** Immutable index; readers are independent and retain the library and revision they opened. */
 struct ArchiveIndex {
 	std::string path;
+	std::vector<ArchiveVolume> volumes;
 	std::vector<ArchiveNode> nodes;
-	UnorderedMap<std::string, size_t> paths;
+	UnorderedMap<ArchiveChild, Uint32, ArchiveChildHash, std::equal_to<>> childrenByName;
 	std::shared_ptr<LibArchive> library;
 	FileRevision revision;
 	LocalIOScheduler::Route route;
@@ -100,15 +250,18 @@ struct ArchiveIndex {
 		// the member root; no target is ever passed to a native filesystem API.
 		for ( size_t links = 0; links <= 40; ++links ) {
 			size_t start = 0;
+			Uint32 child = 0;
 			bool redirected = false;
 			while ( start < member.size() ) {
 				size_t end = member.find( '/', start );
 				if ( end == std::string::npos )
 					end = member.size();
-				auto found = paths.find( member.substr( 0, end ) );
-				if ( found == paths.end() )
+				auto found = childrenByName.find( ArchiveChildView{
+					std::string_view( member ).substr( start, end - start ), child } );
+				if ( found == childrenByName.end() )
 					return Err( VFSError( VFSErrorCode::NotFound, uri ) );
-				const auto& node = nodes[found->second];
+				child = found->second;
+				const auto& node = nodes[child];
 				if ( ( node.info.isSymlink() && ( follow || end < member.size() ) ) ||
 					 !node.hardLink.empty() ) {
 					const std::string& target =
@@ -138,26 +291,31 @@ struct ArchiveIndex {
 			}
 			if ( redirected )
 				continue;
-			auto found = paths.find( member );
-			if ( found == paths.end() )
-				return Err( VFSError( VFSErrorCode::NotFound, uri ) );
-			if ( uri.getPath().ends_with( '/' ) && !nodes[found->second].info.isDirectory() )
+			if ( uri.getPath().ends_with( '/' ) && !nodes[child].info.isDirectory() )
 				return Err( VFSError( VFSErrorCode::NotDirectory, uri ) );
 			if ( resolved )
 				*resolved = std::move( member );
-			return Ok( found->second );
+			return Ok( static_cast<size_t>( child ) );
 		}
 		return Err( VFSError( VFSErrorCode::TooManySymlinks, uri ) );
 	}
 
 	VFSResult<void> index( LibArchiveReader& reader, const URI& uri, CancellationToken token,
 						   ArchiveIndexProgressCallback& onProgress ) {
+		const auto hashRevision = []( const FileRevision& value ) {
+			return std::hash<std::string_view>{}(
+				{ reinterpret_cast<const char*>( value.data() ), value.size() } );
+		};
+		size_t stamp = hashRevision( revision );
+		for ( const auto& volume : volumes )
+			stamp = hashCombine( stamp, hashRevision( volume.revision ) );
+		const auto directoryRevision =
+			volumes.empty() ? revision : FileRevision::fromValues( { stamp } );
 		VFSFileInfo root;
 		root.name = "/";
 		root.type = FileType::Directory;
-		root.revision = revision;
+		root.revision = directoryRevision;
 		nodes.push_back( { std::move( root ), {}, {}, NoEntry } );
-		paths.emplace( "", 0 );
 		size_t budget = MaxMetadata;
 		System::Clock progressClock;
 		for ( Uint64 ordinal = 0;; ++ordinal ) {
@@ -196,31 +354,35 @@ struct ArchiveIndex {
 				 ( hardLink && std::char_traits<char>::length( hardLink ) > 4096 ) )
 				return Err(
 					VFSError( VFSErrorCode::InvalidOperation, uri, "Archive link is too long" ) );
-			size_t start = 0, parent = 0;
+			size_t start = 0;
+			Uint32 parent = 0;
 			while ( start < name.size() ) {
 				size_t end = name.find( '/', start );
 				if ( end == std::string_view::npos )
 					end = name.size();
 				bool last = end == name.size();
 				bool folder = !last || metadata.isDirectory();
-				std::string key( name.substr( 0, end ) );
-				auto found = paths.find( key );
-				size_t node;
-				if ( found == paths.end() ) {
-					const size_t cost =
-						2 * ( sizeof( ArchiveNode ) + key.size() + end - start + 128 );
+				const auto component = name.substr( start, end - start );
+				auto found = childrenByName.find( ArchiveChildView{ component, parent } );
+				Uint32 node;
+				if ( found == childrenByName.end() ) {
+					// Include both name copies, hash table and child list overhead, and growth
+					// slack.
+					const size_t cost = 2 * ( sizeof( ArchiveNode ) + sizeof( ArchiveChild ) + 32 +
+											  2 * component.size() );
 					if ( nodes.size() >= MaxEntries || cost > budget )
 						return Err( VFSError( VFSErrorCode::InvalidOperation, uri,
 											  "Archive metadata budget exceeded" ) );
 					budget -= cost;
-					node = nodes.size();
-					paths.emplace( std::move( key ), node );
+					node = static_cast<Uint32>( nodes.size() );
+					childrenByName.emplace( ArchiveChild{ std::string( component ), parent },
+											node );
 					nodes[parent].children.push_back( node );
 					VFSFileInfo info;
-					info.name = std::string( name.substr( start, end - start ) );
+					info.name = component;
 					info.type = folder ? FileType::Directory : FileType::Unknown;
 					info.hidden = info.name.starts_with( '.' );
-					info.revision = revision;
+					info.revision = directoryRevision;
 					nodes.push_back( { std::move( info ), {}, {}, NoEntry } );
 				} else {
 					node = found->second;
@@ -231,7 +393,7 @@ struct ArchiveIndex {
 					directory.name = std::move( value.info.name );
 					directory.hidden = value.info.hidden;
 					directory.type = FileType::Directory;
-					directory.revision = revision;
+					directory.revision = directoryRevision;
 					value.info = std::move( directory );
 					value.entry = NoEntry;
 					value.hardLink.clear();
@@ -247,10 +409,7 @@ struct ArchiveIndex {
 					budget -= cost;
 					metadata.name = std::move( value.info.name );
 					metadata.hidden = metadata.name.starts_with( '.' );
-					metadata.revision = FileRevision::fromValues(
-						{ std::hash<std::string_view>{}( std::string_view(
-							  reinterpret_cast<const char*>( revision.data() ), revision.size() ) ),
-						  ordinal } );
+					metadata.revision = FileRevision::fromValues( { stamp, ordinal } );
 					value.info = std::move( metadata );
 					value.entry = ordinal;
 					if ( hardLink )
@@ -304,7 +463,7 @@ struct ArchiveIndex {
 			if ( !resumed )
 				return Err( std::move( resumed ).error() );
 		} else {
-			reader = std::make_unique<LibArchiveReader>( library, path, uri );
+			reader = std::make_unique<LibArchiveReader>( library, path, volumes, uri );
 			auto opened = reader->open( token );
 			if ( !opened )
 				return Err( std::move( opened ).error() );
@@ -482,11 +641,13 @@ class ArchiveExtractionReader {
 	~ArchiveExtractionReader() {
 		// Native teardown can touch the backing file: run it where the archive's calls run.
 		if ( auto reader = slot->release() ) {
-			scheduler->submit<void>( index->route,
-									 [reader = std::move( reader )]() mutable -> VFSResult<void> {
-										 reader.reset();
-										 return Ok();
-									 } );
+			scheduler->submit<void>(
+				index->route,
+				[index = index, reader = std::move( reader )]() mutable -> VFSResult<void> {
+					reader.reset();
+					index.reset();
+					return Ok();
+				} );
 		}
 	}
 
@@ -569,11 +730,15 @@ class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderI
 			return Err( VFSError( VFSErrorCode::InvalidOperation, uri,
 								  "Archive backing file is not a regular file" ) );
 		const auto revision = before.value().revision;
+		auto volumes = findVolumes( path, before.value(), uri, token );
+		if ( !volumes )
+			return Err( std::move( volumes ).error() );
 		{
 			std::lock_guard<std::mutex> lock( mMutex );
 			for ( auto& cached : mCache ) {
 				if ( cached.index && cached.index->path == path &&
-					 cached.index->revision == revision ) {
+					 cached.index->revision == revision &&
+					 cached.index->volumes == volumes.value() ) {
 					cached.used = ++mUsed;
 					return Ok( cached.index );
 				}
@@ -583,10 +748,11 @@ class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderI
 			onProgress( 0 );
 		auto index = std::make_shared<ArchiveIndex>();
 		index->path = path;
+		index->volumes = std::move( volumes ).value();
 		index->revision = revision;
 		index->library = std::move( loaded ).value();
 		index->route = scheduler->resolvedRouteFor( path, true );
-		LibArchiveReader reader( index->library, path, uri );
+		LibArchiveReader reader( index->library, index->path, index->volumes, uri );
 		auto opened = reader.open( token );
 		if ( !opened )
 			return Err( std::move( opened ).error() );
@@ -594,7 +760,9 @@ class ArchiveProviderImpl : public std::enable_shared_from_this<ArchiveProviderI
 		if ( !indexed )
 			return Err( std::move( indexed ).error() );
 		auto after = LocalProvider::statSync( backing, path, true );
-		if ( !after || after.value().revision != revision )
+		if ( !after || after.value().revision != revision ||
+			 !std::all_of( index->volumes.begin(), index->volumes.end(),
+						   []( const ArchiveVolume& volume ) { return volume.isCurrent(); } ) )
 			return Err( VFSError( VFSErrorCode::ChangedExternally, uri,
 								  "Archive changed while indexing" ) );
 		std::shared_ptr<ArchiveIndex> retired;

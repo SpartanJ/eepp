@@ -565,6 +565,132 @@ UTEST( ArchiveProvider, runtimeFiltersAndSevenZip ) {
 	}
 }
 
+UTEST( ArchiveProvider, extractsNumberedRarVolumes ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	if ( !available( utest_result, vfs ) )
+		return;
+	auto provider = std::dynamic_pointer_cast<ArchiveProvider>( vfs.provider( "archive" ) );
+	auto support = waitFor( provider->support() );
+	ASSERT_TRUE( support );
+	if ( std::find( support.value().formats.begin(), support.value().formats.end(), "rar" ) ==
+		 support.value().formats.end() )
+		UTEST_SKIP( "RAR reader not available" );
+	// Stored RAR4 fixture verified with UnRAR. split.txt spans both volumes; later.txt is only
+	// in the second volume. The first volume's end header marks the second as required.
+	std::string first, second;
+	Base64::decode( "UmFyIRoHAFpucxEBDQAAAAAAAAAjYnQCgCkACgAAABMAAAAD3y4/kAAAIVgUMAkApIEAAH"
+					"NwbGl0LnR4dG11bHRpcGFydCCkHXsJQAkAAAA=",
+					first );
+	Base64::decode( "UmFyIRoHABl6cxEADQAAAAAAAAAST3QBgCkACQAAABMAAAADaSUNmAAAIVgUMAkApIEAAH"
+					"NwbGl0LnR4dGNvbnRlbnRzCtBcdACAKQAGAAAABgAAAAMV/Ds9AAAhWBQwCQCkgQAAbGF0"
+					"ZXIudHh0bGF0ZXIKQP97CEAJAAEA",
+					second );
+	const auto next = temp.uri().withAppendedSegment( "Sample Set.part02.rar" );
+	ASSERT_TRUE( FileSystem::fileWrite( temp.path + "Sample Set.part01.rar", first ) );
+	const auto root =
+		eefm::Location::archiveRoot( temp.uri().withAppendedSegment( "Sample Set.part01.rar" ) );
+	auto missing = waitFor( vfs.listAll( root ) );
+	ASSERT_TRUE( missing.hasError() );
+	EXPECT_EQ( VFSErrorCode::NotFound, missing.error().code );
+	EXPECT_TRUE( next == missing.error().uri );
+
+	ASSERT_TRUE( FileSystem::fileWrite( temp.path + "Sample Set.part02.rar", second ) );
+	auto listing = waitFor( vfs.listAll( root ) );
+	ASSERT_TRUE( listing );
+	EXPECT_EQ( 2u, listing.value().size() );
+	EXPECT_STDSTREQ( "multipart contents\n",
+					 readString( vfs, root.withAppendedSegment( "split.txt" ) ) );
+	const auto destination = temp.uri().withAppendedSegment( "extracted" );
+	auto copied = waitFor( vfs.copy( root, destination ).completion() );
+	ASSERT_TRUE( copied );
+	EXPECT_EQ( 2u, copied.value().filesTransferred );
+	EXPECT_STDSTREQ( "multipart contents\n",
+					 readString( vfs, destination.withAppendedSegment( "split.txt" ) ) );
+	EXPECT_STDSTREQ( "later\n", readString( vfs, destination.withAppendedSegment( "later.txt" ) ) );
+
+	ASSERT_TRUE( waitFor( vfs.remove( next ) ) );
+	EXPECT_EQ( VFSErrorCode::NotFound, codeOf( waitFor( vfs.listAll( root ) ) ) );
+}
+
+UTEST( ArchiveProvider, extractsSplitSevenZipAndZip ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	if ( !available( utest_result, vfs ) )
+		return;
+	auto provider = std::dynamic_pointer_cast<ArchiveProvider>( vfs.provider( "archive" ) );
+	auto support = waitFor( provider->support() );
+	ASSERT_TRUE( support );
+	struct Fixture {
+		const char* format;
+		const char* opened;
+		const char* other;
+		const char* openedBytes;
+		const char* otherBytes;
+	};
+	// The numbered ZIP's end record and the native ZIP's first payload each cross a boundary.
+	const Fixture fixtures[] = {
+		{ "7zip", "numbered.7z.001", "numbered.7z.002",
+		  "N3q8ryccAAP0BzRLBwAAAAAAAAA0AAAAAAAAAF5/nFVwYXk=",
+		  "bG9hZAEEBgABCQcABwsBAAEBAAwHAAgKARVqLEIAAAUBEQsAZgBpAGwAZQAAABUGAQAhgACAAAA=" },
+		{ "zip", "numbered.zip.001", "numbered.zip.002",
+		  "UEsDBBQAAAAAAAAAIVCIE3FXFQAAABUAAAAIAAAAc3Bhbi50eHRjcm9zcy12b2x1bWUgY29udGVudHNQSwME"
+		  "FAAAAAAAAAAhUIWPLbgKAAAACgAAAAkAAABsYXRlci50eHRsYXRlciBmaWxlUEsBAhQDFAAAAAAAAAAhUIgT"
+		  "cVcVAAAAFQAAAAgAAAAAAAAAAAAAAIABAAAAAHNwYW4udHh0UEsBAhQDFAAAAAAAAAAhUIWPLbgKAAAACgAA"
+		  "AAkAAAAAAAAAAAAAAIABOwAAAGxhdGVyLnR4dFBLBQYAAAA=",
+		  "AAIAAgBtAAAAbAAAAAAA" },
+		{ "zip", "native.zip", "native.z01",
+		  "cy12b2x1bWUgY29udGVudHNQSwMEFAAAAAAAAAAhUIWPLbgKAAAACgAAAAkAAABsYXRlci50eHRsYXRlciBm"
+		  "aWxlUEsBAhQDFAAAAAAAAAAhUIgTcVcVAAAAFQAAAAgAAAAAAAAAAAAAAIABBAAAAHNwYW4udHh0UEsBAhQD"
+		  "FAAAAAAAAAAhUIWPLbgKAAAACgAAAAkAAAAAAAEAAAAAAIABEQAAAGxhdGVyLnR4dFBLBQYBAAEAAgACAG0A"
+		  "AABCAAAAAAA=",
+		  "UEsHCFBLAwQUAAAAAAAAACFQiBNxVxUAAAAVAAAACAAAAHNwYW4udHh0Y3Jvcw==" } };
+	for ( const auto& fixture : fixtures ) {
+		if ( std::find( support.value().formats.begin(), support.value().formats.end(),
+						fixture.format ) == support.value().formats.end() )
+			continue;
+		std::string first, second;
+		Base64::decode( fixture.openedBytes, first );
+		Base64::decode( fixture.otherBytes, second );
+		ASSERT_TRUE( FileSystem::fileWrite( temp.path + fixture.opened, first ) );
+		const URI file = temp.uri().withAppendedSegment( fixture.opened );
+		const URI root = eefm::Location::archiveRoot( file );
+		ASSERT_FALSE( root.empty() );
+		auto missing = waitFor( vfs.listAll( root ) );
+		ASSERT_TRUE( missing.hasError() );
+		EXPECT_EQ( VFSErrorCode::NotFound, missing.error().code );
+		EXPECT_TRUE( temp.uri().withAppendedSegment( fixture.other ) == missing.error().uri );
+
+		ASSERT_TRUE( FileSystem::fileWrite( temp.path + fixture.other, second ) );
+		const bool sevenZip = std::string_view( fixture.format ) == "7zip";
+		const auto member = sevenZip ? "file" : "span.txt";
+		const auto payload = sevenZip ? "payload" : "cross-volume contents";
+		EXPECT_STDSTREQ( payload, readString( vfs, root.withAppendedSegment( member ) ) );
+		const auto destination =
+			temp.uri().withAppendedSegment( std::string( fixture.opened ) + ".out" );
+		auto copied = waitFor( vfs.copy( root, destination ).completion() );
+		ASSERT_TRUE( copied );
+		EXPECT_EQ( sevenZip ? 1u : 2u, copied.value().filesTransferred );
+		EXPECT_STDSTREQ( payload, readString( vfs, destination.withAppendedSegment( member ) ) );
+		if ( !sevenZip )
+			EXPECT_STDSTREQ( "later file",
+							 readString( vfs, destination.withAppendedSegment( "later.txt" ) ) );
+		if ( sevenZip ) {
+			const auto entry = root.withAppendedSegment( member );
+			auto before = waitFor( vfs.stat( entry ) );
+			ASSERT_TRUE( before );
+			ASSERT_TRUE( waitFor( vfs.rename( temp.uri().withAppendedSegment( fixture.other ),
+											  temp.uri().withAppendedSegment( "old.7z.002" ) ) ) );
+			ASSERT_TRUE( FileSystem::fileWrite( temp.path + fixture.other, second ) );
+			auto after = waitFor( vfs.stat( entry ) );
+			ASSERT_TRUE( after );
+			EXPECT_TRUE( before.value().revision != after.value().revision );
+		}
+	}
+	EXPECT_STDSTREQ( "numbered", eefm::Location::archiveFolderName(
+									 temp.uri().withAppendedSegment( "numbered.7z.001" ) ) );
+}
+
 UTEST( ArchiveProvider, recognizedFormatCanHaveAnUnavailableCodec ) {
 	TempDir temp;
 	VirtualFileSystem vfs;
@@ -602,7 +728,7 @@ UTEST( ArchiveProvider, aggregateMetadataIsBounded ) {
 	std::string nested;
 	for ( int i = 0; i < 100; ++i )
 		nested += "directory-name-long-enough-for-budget/";
-	for ( int i = 0; i < 512; ++i ) {
+	for ( int i = 0; i < 1024; ++i ) {
 		fixture.entry( "././@LongLink", std::to_string( i ) + "/" + nested + "file" + '\0', 'L' );
 		fixture.entry( "file", "" );
 	}
@@ -611,6 +737,29 @@ UTEST( ArchiveProvider, aggregateMetadataIsBounded ) {
 	EXPECT_EQ(
 		VFSErrorCode::InvalidOperation,
 		codeOf( waitFor( vfs.listAll( ArchiveProvider::makeURI( URI::fromFSPath( path ) ) ) ) ) );
+}
+
+UTEST( ArchiveProvider, indexesManyMembersWithSharedPathPrefixes ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	if ( !available( utest_result, vfs ) )
+		return;
+	TarFixture fixture;
+	std::string prefix;
+	for ( size_t i = 0; i < 35; ++i )
+		prefix += "directory-name-that-all-files-share/";
+	constexpr size_t Count = 22000;
+	for ( size_t i = 0; i < Count; ++i ) {
+		fixture.entry( "././@LongLink", prefix + "file-" + std::to_string( i ) + '\0', 'L' );
+		fixture.entry( "file", "contents" );
+	}
+	const std::string path = temp.path + "large-index.tar";
+	ASSERT_TRUE( fixture.write( path ) );
+	const URI root = ArchiveProvider::makeURI( URI::fromFSPath( path ), prefix );
+	auto entries = waitFor( vfs.listAll( root ) );
+	ASSERT_TRUE( entries );
+	EXPECT_EQ( Count, entries.value().size() );
+	EXPECT_STDSTREQ( "contents", readString( vfs, root.withAppendedSegment( "file-21999" ) ) );
 }
 
 UTEST( ArchiveProvider, unsafePathsLinksAndCollisionsStayInsideArchive ) {

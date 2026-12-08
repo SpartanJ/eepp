@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <eepp/core/containers.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/system/zip.hpp>
+#include <eepp/vfs/archive/archiveinput.hpp>
 #include <eepp/vfs/detail/archivelocation.hpp>
 #include <eepp/vfs/detail/memoryhandles.hpp>
 #include <eepp/vfs/path.hpp>
+#include <eepp/vfs/providers/archiveprovider.hpp>
 #include <eepp/vfs/providers/localprovider.hpp>
 #include <limits>
 #include <mutex>
@@ -296,10 +299,10 @@ class ZipFileImpl : public FileHandleImpl, public std::enable_shared_from_this<Z
 class ZipProviderImpl : public std::enable_shared_from_this<ZipProviderImpl> {
   public:
 	explicit ZipProviderImpl( std::shared_ptr<LocalIOScheduler> scheduler ) :
-		scheduler( std::move( scheduler ) ) {}
+		scheduler( scheduler ), splitProvider( std::move( scheduler ) ) {}
 
-	template <typename T, typename F>
-	VFSTask<T> run( const URI& uri, CancellationToken token, F&& fn ) {
+	template <typename T, typename F, typename Split>
+	VFSTask<T> run( const URI& uri, CancellationToken token, F&& fn, Split&& split ) {
 		if ( token.isCancellationRequested() )
 			return readyError<T>( cancelledError( uri ) );
 		auto address = detail::ArchiveLocation::parse( uri, "zip" );
@@ -314,10 +317,10 @@ class ZipProviderImpl : public std::enable_shared_from_this<ZipProviderImpl> {
 		while ( !member.empty() && member.back() == '/' )
 			member.pop_back();
 		std::string path = std::move( native ).value();
-		return scheduler->submitResolved<T>(
+		auto result = scheduler->submitResolved<T>(
 			path, true,
-			[self = shared_from_this(), uri, path, member = std::move( member ),
-			 token = std::move( token ), fn = std::forward<F>( fn )]() mutable -> VFSResult<T> {
+			[self = shared_from_this(), uri, path, member = std::move( member ), token,
+			 fn = std::forward<F>( fn )]() mutable -> VFSResult<T> {
 				if ( token.isCancellationRequested() )
 					return Err( cancelledError( uri ) );
 				auto archive = self->load( path, uri, token );
@@ -325,9 +328,58 @@ class ZipProviderImpl : public std::enable_shared_from_this<ZipProviderImpl> {
 					return Err( std::move( archive ).error() );
 				return fn( std::move( archive ).value(), member, uri );
 			} );
+		if ( FileSystem::fileExtension( path ) != "zip" )
+			return result;
+		return std::move( result ).then(
+			[self = shared_from_this(), uri, token = std::move( token ),
+			 split = std::forward<Split>( split )]( VFSResult<T>&& result ) mutable -> VFSTask<T> {
+				if ( result || ( !result.error().is( VFSErrorCode::Unsupported ) &&
+								 !result.error().is( VFSErrorCode::InvalidOperation ) ) )
+					return makeReadyTask<VFSResult<T>>( std::move( result ) );
+				return self->splitArchiveURI( uri, token )
+					.then( [self, token = std::move( token ), split = std::move( split ),
+							error = std::move( result ).error()](
+							   VFSResult<URI>&& archive ) mutable -> VFSTask<T> {
+						if ( !archive )
+							return readyError<T>( std::move( archive ).error() );
+						if ( archive.value().empty() )
+							return readyError<T>( std::move( error ) );
+						return split( self->splitProvider, archive.value(), token );
+					} );
+			} );
+	}
+
+	VFSTask<URI> splitArchiveURI( const URI& uri, CancellationToken token ) {
+		if ( token.isCancellationRequested() )
+			return readyError<URI>( cancelledError( uri ) );
+		auto address = detail::ArchiveLocation::parse( uri, "zip" );
+		if ( !address )
+			return readyError<URI>( std::move( address ).error() );
+		auto native = LocalProvider::toNativePath( address.value().archive );
+		if ( !native )
+			return readyError<URI>( std::move( native ).error() );
+		if ( FileSystem::fileExtension( native.value() ) != "zip" )
+			return readyValue<URI>();
+		std::string path = std::move( native ).value();
+		return scheduler->submitResolved<URI>(
+			path, true,
+			[uri, path, token, address = std::move( address ).value()]() -> VFSResult<URI> {
+				if ( token.isCancellationRequested() )
+					return Err( cancelledError( uri ) );
+				auto info = LocalProvider::statSync( address.archive, path, true );
+				if ( !info )
+					return Err( std::move( info ).error() );
+				if ( !info.value().isRegularFile() )
+					return Ok( URI{} );
+				detail::ArchiveInput input( path );
+				if ( input.zipLastDisk().value_or( 0 ) == 0 )
+					return Ok( URI{} );
+				return Ok( ArchiveProvider::makeURI( address.archive, address.member ) );
+			} );
 	}
 
 	std::shared_ptr<LocalIOScheduler> scheduler;
+	ArchiveProvider splitProvider;
 
   private:
 	struct Cached {
@@ -433,20 +485,28 @@ ProviderCapabilities ZipProvider::capabilities( const URI& ) const {
 	return ZipCapabilities;
 }
 
-VFSTask<VFSFileInfo> ZipProvider::stat( const URI& uri, const StatOptions&,
-										CancellationToken token ) {
-	return mImpl->run<VFSFileInfo>( uri, std::move( token ),
-									[]( const std::shared_ptr<ZipArchive>& archive,
-										const std::string& member,
-										const URI& uri ) -> VFSResult<VFSFileInfo> {
-										auto node = archive->find( member, uri );
-										if ( !node )
-											return Err( std::move( node ).error() );
-										return Ok( archive->nodes[node.value()].info );
-									} );
+VFSTask<URI> ZipProvider::splitArchiveURI( const URI& uri, CancellationToken token ) {
+	return mImpl->splitArchiveURI( uri, std::move( token ) );
 }
 
-VFSTask<DirectoryHandle> ZipProvider::openDirectory( const URI& uri, const DirectoryOpenOptions&,
+VFSTask<VFSFileInfo> ZipProvider::stat( const URI& uri, const StatOptions& options,
+										CancellationToken token ) {
+	return mImpl->run<VFSFileInfo>(
+		uri, std::move( token ),
+		[]( const std::shared_ptr<ZipArchive>& archive, const std::string& member,
+			const URI& uri ) -> VFSResult<VFSFileInfo> {
+			auto node = archive->find( member, uri );
+			if ( !node )
+				return Err( std::move( node ).error() );
+			return Ok( archive->nodes[node.value()].info );
+		},
+		[options]( ArchiveProvider& provider, const URI& uri, CancellationToken token ) {
+			return provider.stat( uri, options, std::move( token ) );
+		} );
+}
+
+VFSTask<DirectoryHandle> ZipProvider::openDirectory( const URI& uri,
+													 const DirectoryOpenOptions& options,
 													 CancellationToken token ) {
 	return mImpl->run<DirectoryHandle>(
 		uri, std::move( token ),
@@ -464,6 +524,9 @@ VFSTask<DirectoryHandle> ZipProvider::openDirectory( const URI& uri, const Direc
 				entries.push_back( archive->nodes[child].info );
 			return Ok( DirectoryHandle(
 				uri, std::make_shared<detail::VectorDirectoryImpl>( std::move( entries ) ) ) );
+		},
+		[options]( ArchiveProvider& provider, const URI& uri, CancellationToken token ) {
+			return provider.openDirectory( uri, options, std::move( token ) );
 		} );
 }
 
@@ -498,6 +561,9 @@ VFSTask<FileHandle> ZipProvider::open( const URI& uri, const OpenOptions& option
 			return Ok( FileHandle( uri, std::make_shared<ZipFileImpl>(
 											scheduler, std::move( archive ), std::move( reader ),
 											std::move( stream ), uri, node.value() ) ) );
+		},
+		[options]( ArchiveProvider& provider, const URI& uri, CancellationToken token ) {
+			return provider.open( uri, options, std::move( token ) );
 		} );
 }
 
@@ -515,16 +581,29 @@ VFSTask<void> ZipProvider::rename( const URI& from, const URI&, const RenameOpti
 }
 
 VFSTask<URI> ZipProvider::canonicalize( const URI& uri, CancellationToken token ) {
-	return mImpl->run<URI>( uri, std::move( token ),
-							[]( const std::shared_ptr<ZipArchive>& archive,
-								const std::string& member, const URI& uri ) -> VFSResult<URI> {
-								auto found = archive->find( member, uri );
-								if ( !found )
-									return Err( std::move( found ).error() );
-								auto backing = ZipProvider::archiveURI( uri );
-								URI normalized = ZipProvider::makeURI( backing.value(), member );
-								return Ok( std::move( normalized ) );
-							} );
+	return mImpl->run<URI>(
+		uri, std::move( token ),
+		[]( const std::shared_ptr<ZipArchive>& archive, const std::string& member,
+			const URI& uri ) -> VFSResult<URI> {
+			auto found = archive->find( member, uri );
+			if ( !found )
+				return Err( std::move( found ).error() );
+			auto backing = ZipProvider::archiveURI( uri );
+			URI normalized = ZipProvider::makeURI( backing.value(), member );
+			return Ok( std::move( normalized ) );
+		},
+		[]( ArchiveProvider& provider, const URI& uri, CancellationToken token ) {
+			return provider.canonicalize( uri, std::move( token ) )
+				.then( []( VFSResult<URI>&& result ) -> VFSResult<URI> {
+					if ( !result )
+						return result;
+					auto address = detail::ArchiveLocation::parse( result.value(), "archive" );
+					if ( !address )
+						return Err( std::move( address ).error() );
+					return Ok(
+						ZipProvider::makeURI( address.value().archive, address.value().member ) );
+				} );
+		} );
 }
 
 VFSTask<bool> ZipProvider::sameFileSystem( const URI& from, const URI& to,

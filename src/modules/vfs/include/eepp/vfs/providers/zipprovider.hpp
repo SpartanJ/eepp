@@ -33,6 +33,9 @@ class EE_VFS_API ZipProvider : public VFSProvider {
 	/** Validates a ZIP location and returns its normalized path within the archive. */
 	static VFSResult<std::string> memberPath( const URI& uri );
 
+	/** Returns the archive:// equivalent for a native split ZIP, or an empty URI. */
+	VFSTask<URI> splitArchiveURI( const URI& uri, CancellationToken token = {} );
+
 	std::string_view scheme() const override { return "zip"; }
 
 	/** Follows a renamed backing archive or its containing directory, preserving the member. */

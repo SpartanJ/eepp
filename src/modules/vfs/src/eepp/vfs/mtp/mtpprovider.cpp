@@ -6,6 +6,8 @@
 #include "mtpapi.hpp"
 #include "mtpdiscovery.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -15,6 +17,7 @@
 #include <eepp/core/string.hpp>
 #include <eepp/system/monotonicclock.hpp>
 #include <eepp/system/threadpool.hpp>
+#include <eepp/system/uuid.hpp>
 #include <eepp/vfs/detail/await.hpp>
 #include <eepp/vfs/detail/memoryhandles.hpp>
 #include <eepp/vfs/path.hpp>
@@ -88,6 +91,21 @@ struct MTPObject {
 	Uint32 id{};
 	Uint16 access{};
 };
+
+VFSFileInfo objectInfo( const MTP::MTPFile& file, std::string name, Uint64 sessionId ) {
+	VFSFileInfo info;
+	info.name = std::move( name );
+	info.type = file.type == MTP::Folder ? FileType::Directory : FileType::Regular;
+	info.hidden = info.name.front() == '.';
+	if ( info.isRegularFile() )
+		info.setSize( file.size );
+	if ( file.modified )
+		info.setModifiedTime( file.modified );
+	info.setIdentity( { sessionId, file.id }, false );
+	info.revision = FileRevision::fromValues(
+		{ sessionId, file.id, file.size, static_cast<Uint64>( file.modified ) } );
+	return info;
+}
 
 struct DestroyMTPFiles {
 	void operator()( MTP::MTPFile* entry ) const {
@@ -509,7 +527,8 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 
 	static VFSResult<std::vector<MTPObject>> children( AttachedDevice& device,
 													   const MTPObject& parent, const URI& uri,
-													   const CancellationToken& token ) {
+													   const CancellationToken& token,
+													   bool verifyAll = false ) {
 		if ( token.isCancellationRequested() )
 			return Err( cancelledError( uri ) );
 		if ( !device.attached )
@@ -526,23 +545,17 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		std::vector<MTPObject> result;
 		UnorderedSet<Uint32> seen;
 		for ( const auto* file = files.get(); file; file = file->next ) {
-			if ( !file->id || !file->name || !VFSPath::validName( file->name, uri ) )
+			if ( !file->id || !file->name || !VFSPath::validName( file->name, uri ) ) {
+				if ( verifyAll )
+					return Err( VFSError( VFSErrorCode::ChangedExternally, uri,
+										  "The staged MTP folder contains an invalid entry" ) );
 				continue;
+			}
 			// Android can repeat a handle in a listing while its rename events are pending.
 			if ( !seen.insert( file->id ).second )
 				continue;
-			VFSFileInfo info;
-			info.name = file->name;
-			info.type = file->type == MTP::Folder ? FileType::Directory : FileType::Regular;
-			info.hidden = info.name.front() == '.';
-			if ( info.isRegularFile() )
-				info.setSize( file->size );
-			if ( file->modified )
-				info.setModifiedTime( file->modified );
-			info.setIdentity( { *device.sessionId, file->id }, false );
-			info.revision = FileRevision::fromValues( { *device.sessionId, file->id, file->size,
-														static_cast<Uint64>( file->modified ) } );
-			result.push_back( { std::move( info ), parent.storage, file->id, parent.access } );
+			result.push_back( { objectInfo( *file, file->name, *device.sessionId ), parent.storage,
+								file->id, parent.access } );
 		}
 		if ( token.isCancellationRequested() )
 			return Err( cancelledError( uri ) );
@@ -607,6 +620,136 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		if ( !entries )
 			return Err( std::move( entries ).error() );
 		return lookup( std::move( entries ).value(), name, uri );
+	}
+
+	struct ChildNameLookup {
+		std::string_view name;
+		Uint32 id{};
+		bool ambiguous{};
+		bool ignoreCase{};
+		bool exact{};
+
+		void match( std::string_view childName, Uint32 childId ) {
+			const bool same = name == childName;
+			if ( !same && ( exact || !ignoreCase || String::icompare( name, childName ) != 0 ) )
+				return;
+			if ( same && !exact ) {
+				id = 0;
+				ambiguous = false;
+				exact = true;
+			}
+			if ( id == childId )
+				return;
+			ambiguous = id != 0;
+			id = childId;
+		}
+
+		VFSResult<Uint32> uniqueId( const URI& uri ) const {
+			if ( ambiguous )
+				return Err( VFSError( VFSErrorCode::InvalidOperation, uri,
+									  "Multiple MTP objects have the same name" ) );
+			return Ok( id );
+		}
+	};
+
+	static bool tryChildNames( AttachedDevice& device, const MTPObject& parent,
+							   const CancellationToken& token,
+							   std::span<ChildNameLookup> lookups ) {
+		// On some devices libmtp's full listing queries supported properties and the
+		// file size for every sibling. Upload conflict checks only need names and handles.
+		const auto& api = MTP::MTPAPI::get();
+		if ( !api.getChildren || !api.getString || !parent.info.isDirectory() || !device.attached ||
+			 token.isCancellationRequested() )
+			return false;
+		auto* session = device.session.get();
+		api.clearErrors( session );
+		Uint32* raw = nullptr;
+		const int count = api.getChildren( session, parent.storage, parent.id, &raw );
+		std::unique_ptr<Uint32, decltype( &std::free )> handles( raw, std::free );
+		if ( count < 0 || ( count > 0 && !raw ) || api.errors( session ) )
+			return false;
+		if ( count == 0 )
+			return !token.isCancellationRequested() && device.attached;
+
+		// A device can report the same handle more than once while rename events are pending.
+		std::sort( raw, raw + count );
+		const auto* end = std::unique( raw, raw + count );
+		for ( const auto* it = raw; it != end; ++it ) {
+			if ( token.isCancellationRequested() || !device.attached )
+				return false;
+			if ( *it == 0 )
+				continue;
+			std::unique_ptr<char, decltype( &std::free )> childName(
+				api.getString( session, *it, MTP::ObjectFileName ), std::free );
+			if ( !childName || !*childName.get() )
+				return false;
+			const std::string_view name( childName.get() );
+			for ( auto& lookup : lookups )
+				lookup.match( name, *it );
+		}
+		return !api.errors( session ) && !token.isCancellationRequested() && device.attached;
+	}
+
+	static VFSResult<void> lookupChildNames( AttachedDevice& device, const MTPObject& parent,
+											 const URI& uri, const CancellationToken& token,
+											 std::span<ChildNameLookup> lookups ) {
+		if ( tryChildNames( device, parent, token, lookups ) )
+			return Ok();
+		// Older libmtp versions and some devices cannot return names separately. A query
+		// can also fail if an object disappeared, so replace any partial results.
+		auto entries = children( device, parent, uri.getParent(), token );
+		if ( !entries )
+			return Err( std::move( entries ).error() );
+		for ( auto& lookup : lookups ) {
+			lookup = ChildNameLookup{ .name = lookup.name, .ignoreCase = lookup.ignoreCase };
+			for ( const auto& entry : entries.value() )
+				lookup.match( entry.info.name, entry.id );
+		}
+		return Ok();
+	}
+
+	static VFSResult<Uint32> findChildId( AttachedDevice& device, const MTPObject& parent,
+										  std::string_view name, const URI& uri,
+										  const CancellationToken& token,
+										  bool ignoreCase = false ) {
+		ChildNameLookup lookup{ .name = name, .ignoreCase = ignoreCase };
+		if ( auto found = lookupChildNames( device, parent, uri, token, { &lookup, 1 } ); !found )
+			return Err( std::move( found ).error() );
+		return lookup.uniqueId( uri );
+	}
+
+	static VFSResult<MTPObject> stagedParent( AttachedDevice& device,
+											  const detail::MTPStagedDirectory& staged,
+											  const URI& uri ) {
+		if ( !staged.sessionId || staged.sessionId != device.sessionId )
+			return Err( disconnected( uri ) );
+		VFSFileInfo info;
+		info.type = FileType::Directory;
+		return Ok( MTPObject{ std::move( info ), staged.storageId, staged.id } );
+	}
+
+	static VFSResult<detail::MTPStagedDirectory>
+	createStagedDirectory( AttachedDevice& device, const MTPObject& parent, std::string name,
+						   const URI& uri, const CancellationToken& token ) {
+		if ( token.isCancellationRequested() )
+			return Err( cancelledError( uri ) );
+		const auto& api = MTP::MTPAPI::get();
+		auto* session = device.session.get();
+		api.clearErrors( session );
+		const auto id = api.createFolder( session, name.data(), parent.id, parent.storage );
+		if ( !id )
+			return Err(
+				failure( device, uri, token, "Could not create staged MTP folder " + name ) );
+		MTPFiles directory( api.getFile( session, id ) );
+		if ( !directory || directory->id != id || directory->type != MTP::Folder ||
+			 !directory->name || directory->name != name || directory->storage != parent.storage ||
+			 ( directory->parent != parent.id &&
+			   !( parent.id == MTP::StorageRoot && directory->parent == 0 ) ) ||
+			 api.errors( session ) )
+			return Err(
+				failure( device, uri, token, "Could not confirm staged MTP folder " + name ) );
+		return Ok( detail::MTPStagedDirectory{ device.sessionId, std::move( name ), parent.storage,
+											   parent.id, id } );
 	}
 
 	static bool renameObject( MTP::MTPDevice* session, Uint32 id, const std::string& name ) {
@@ -695,38 +838,49 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		}
 	};
 
-	static std::string unusedSiblingName( std::span<const MTPObject> entries,
-										  std::string_view prefix, std::string_view suffix,
-										  std::string_view target ) {
-		static std::atomic<Uint64> sequence{ 0 };
-		for ( ;; ) {
-			auto name = std::string( prefix ) + std::to_string( getpid() ) + "-" +
-						std::to_string( sequence.fetch_add( 1, std::memory_order_relaxed ) );
-			name += suffix;
-			if ( name != target &&
-				 std::none_of( entries.begin(), entries.end(),
-							   [&]( const auto& entry ) { return entry.info.name == name; } ) )
-				return name;
-		}
-	}
-
 	struct UploadDestination {
 		std::optional<MTPObject> existing;
 		std::string temporaryName;
 	};
 
-	static VFSResult<UploadDestination> inspectUpload( AttachedDevice& device,
-													   const MTPObject& parent,
-													   const std::string& name, const URI& uri,
-													   const CancellationToken& token ) {
-		auto entries = children( device, parent, uri.getParent(), token );
-		if ( !entries )
-			return Err( std::move( entries ).error() );
-		auto temporary = unusedSiblingName( entries.value(), "eefm-upload-", ".part", name );
-		auto existing = lookup( std::move( entries ).value(), name, uri );
-		if ( !existing )
-			return Err( std::move( existing ).error() );
-		return Ok( UploadDestination{ std::move( existing ).value(), std::move( temporary ) } );
+	static VFSResult<UploadDestination>
+	inspectUpload( AttachedDevice& device, const MTPObject& parent, const std::string& name,
+				   const URI& uri, const CancellationToken& token,
+				   std::string_view prefix = "eefm-upload-", std::string_view suffix = ".part" ) {
+		static std::atomic<Uint64> sequence{ 0 };
+		for ( ;; ) {
+			auto temporary = std::string( prefix ) + std::to_string( getpid() ) + "-" +
+							 std::to_string( sequence.fetch_add( 1, std::memory_order_relaxed ) );
+			temporary += suffix;
+			if ( temporary == name )
+				continue;
+			// Some MTP storage aliases names that differ only by case. Check the requested
+			// name and the temporary name before sending data to either one.
+			std::array names{ ChildNameLookup{ .name = name, .ignoreCase = true },
+							  ChildNameLookup{ .name = temporary, .ignoreCase = true } };
+			if ( auto listed = lookupChildNames( device, parent, uri, token, names ); !listed )
+				return Err( std::move( listed ).error() );
+			auto target = names[0].uniqueId( uri );
+			if ( !target )
+				return Err( std::move( target ).error() );
+			if ( names[1].id )
+				continue;
+
+			UploadDestination destination{ std::nullopt, std::move( temporary ) };
+			if ( target.value() ) {
+				const auto& api = MTP::MTPAPI::get();
+				MTPFiles file( api.getFile( device.session.get(), target.value() ) );
+				if ( !file || !file->name || file->id != target.value() ||
+					 String::icompare( file->name, name ) != 0 ||
+					 api.errors( device.session.get() ) )
+					return Err(
+						failure( device, uri, token, "Could not read MTP destination metadata" ) );
+				destination.existing =
+					MTPObject{ objectInfo( *file, file->name, *device.sessionId ), parent.storage,
+							   file->id, parent.access };
+			}
+			return Ok( std::move( destination ) );
+		}
 	}
 
 	static VFSResult<void> publishUpload( Upload& transfer, const MTPObject& parent,
@@ -742,10 +896,16 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 								   "Could not publish the completed MTP upload" );
 		// Check the device's reply against its listing. A rename may have taken effect
 		// before an error came back, and some devices may change the requested name.
-		auto published = findChild( device, parent, name, uri, {} );
-		if ( published && published.value() && published.value()->id == uploadId &&
-			 published.value()->info.size() == transfer.size )
-			return Ok();
+		auto published = findChildId( device, parent, name, uri, {} );
+		if ( published && published.value() == uploadId ) {
+			MTPFiles file( api.getFile( session, uploadId ) );
+			if ( file && file->id == uploadId && file->type != MTP::Folder &&
+				 file->size == transfer.size && !api.errors( session ) )
+				return Ok();
+			if ( api.errors( session ) && !renameError )
+				return Err(
+					failure( device, uri, {}, "Could not confirm the completed MTP upload" ) );
+		}
 		if ( renameError )
 			return Err( std::move( *renameError ) );
 		if ( !published )
@@ -761,14 +921,12 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		const auto& token = transfer.token;
 		const auto& name = previous.info.name;
 		const auto previousId = previous.id;
-		auto entries = children( device, parent, uri.getParent(), token );
-		if ( !entries )
-			return Err( std::move( entries ).error() );
-		const auto backup = unusedSiblingName( entries.value(), "eefm-backup-", ".bak", name );
-		auto current = lookup( std::move( entries ).value(), name, uri );
-		if ( !current )
-			return Err( std::move( current ).error() );
-		if ( !current.value() || !previous.info.revision.matches( current.value()->info.revision ) )
+		auto inspected = inspectUpload( device, parent, name, uri, token, "eefm-backup-", ".bak" );
+		if ( !inspected )
+			return Err( std::move( inspected ).error() );
+		const auto& current = inspected.value().existing;
+		const auto& backup = inspected.value().temporaryName;
+		if ( !current || !previous.info.revision.matches( current->info.revision ) )
 			return Err( VFSError( VFSErrorCode::ChangedExternally, uri,
 								  "MTP destination changed during upload" ) );
 		if ( !checkAttachment( device ) || transfer.cancelled() )
@@ -777,7 +935,7 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		const auto& api = MTP::MTPAPI::get();
 		auto* session = device.session.get();
 		auto entryAt = [&]( const std::string& child ) {
-			return findChild( device, parent, child, uri, {} );
+			return findChildId( device, parent, child, uri, {} );
 		};
 		auto recovery = [&]( VFSError cause ) {
 			if ( !checkAttachment( device ) )
@@ -793,14 +951,14 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 			if ( !checkAttachment( device ) )
 				return recovery( std::move( cause ) );
 			auto target = entryAt( name );
-			if ( target && target.value() && target.value()->id == previousId )
+			if ( target && target.value() == previousId )
 				return Err( std::move( cause ) ); // The original already has its old name.
 			if ( target && !target.value() ) {
 				auto saved = entryAt( backup );
-				if ( saved && saved.value() && saved.value()->id == previousId &&
+				if ( saved && saved.value() == previousId &&
 					 renameObject( session, previousId, name ) ) {
 					auto restored = entryAt( name );
-					if ( restored && restored.value() && restored.value()->id == previousId )
+					if ( restored && restored.value() == previousId )
 						return Err( std::move( cause ) );
 				}
 			}
@@ -813,10 +971,10 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 			return restore( failure( device, uri, token, "Could not save the previous MTP file" ) );
 		if ( !checkAttachment( device ) || transfer.cancelled() )
 			return restore( device.attached ? cancelledError( uri ) : disconnected( uri ) );
-		auto saved = entryAt( backup );
-		auto target = entryAt( name );
-		if ( !saved || !saved.value() || saved.value()->id != previousId || !target ||
-			 target.value() )
+		std::array names{ ChildNameLookup{ backup },
+						  ChildNameLookup{ .name = name, .ignoreCase = true } };
+		auto listed = lookupChildNames( device, parent, uri, {}, names );
+		if ( !listed || names[0].ambiguous || names[0].id != previousId || names[1].id )
 			return restore(
 				VFSError( VFSErrorCode::ChangedExternally, uri,
 						  "Could not confirm the MTP destination was ready to replace" ) );
@@ -824,8 +982,8 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 			return restore( device.attached ? cancelledError( uri ) : disconnected( uri ) );
 		if ( auto published = publishUpload( transfer, parent, name, uploadId ); !published )
 			return restore( std::move( published ).error() );
-		saved = entryAt( backup );
-		if ( !saved || !saved.value() || saved.value()->id != previousId )
+		auto saved = entryAt( backup );
+		if ( !saved || saved.value() != previousId )
 			return recovery(
 				VFSError( VFSErrorCode::IO, uri,
 						  "MTP replacement saved. Could not confirm the backup for cleanup" ) );
@@ -845,17 +1003,21 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		auto& device = transfer.device;
 		const auto& uri = transfer.uri;
 		const auto& token = transfer.token;
-		auto parent = writableParent( device, path, uri, token );
+		const auto* staging = prepared ? prepared->stagedParent : nullptr;
+		auto parent = staging ? stagedParent( device, *staging, uri )
+							  : writableParent( device, path, uri, token );
 		if ( !parent )
 			return Err( std::move( parent ).error() );
 		const auto& name = path.back();
 		UploadDestination destination;
 		// A prepared upload selected a temporary name for an absent destination. The
 		// destination is checked again after streaming, before publishing the file.
-		if ( prepared && !prepared->temporaryName.empty() &&
-			 prepared->sessionId == device.sessionId &&
-			 prepared->storageId == parent.value().storage &&
-			 prepared->parentId == parent.value().id ) {
+		if ( staging ) {
+			destination.temporaryName = name;
+		} else if ( prepared && !prepared->temporaryName.empty() &&
+					prepared->sessionId == device.sessionId &&
+					prepared->storageId == parent.value().storage &&
+					prepared->parentId == parent.value().id ) {
 			destination.temporaryName = std::move( prepared->temporaryName );
 		} else {
 			auto inspected = inspectUpload( device, parent.value(), name, uri, token );
@@ -886,7 +1048,8 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		checkAttachment( device );
 
 		auto discard = [&] {
-			if ( !device.attached )
+			// Keep interrupted staged trees available for recovery, including the current object.
+			if ( staging || !device.attached )
 				return;
 			if ( !object.id ) {
 				// Older libmtp versions only return the handle on success. The temporary name
@@ -908,9 +1071,13 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 			return Err( std::move( cause ) );
 		}
 		{
+			api.clearErrors( session );
 			MTPFiles staged( api.getFile( session, object.id ) );
 			if ( !staged || !staged->name || staged->name != temporary ||
-				 staged->type == MTP::Folder || staged->size != transfer.size ) {
+				 staged->type == MTP::Folder || staged->size != transfer.size ||
+				 ( staging &&
+				   ( staged->id != object.id || staged->parent != staging->id ||
+					 staged->storage != staging->storageId || api.errors( session ) ) ) ) {
 				auto cause = failure( device, uri, token,
 									  "The MTP device did not store the complete upload" );
 				if ( staged && staged->name && staged->name == temporary &&
@@ -927,11 +1094,18 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 			discard();
 			return Err( device.attached ? cancelledError( uri ) : disconnected( uri ) );
 		}
+		if ( staging ) {
+			prepared->stagedId = object.id;
+			prepared->stagedSize = transfer.size;
+			if ( transfer.progress )
+				transfer.progress( transfer.size );
+			return Ok();
+		}
 		VFSResult<void> published = Ok();
 		if ( destination.existing ) {
 			published = replaceUpload( transfer, parent.value(), *destination.existing, object.id );
 		} else {
-			auto target = findChild( device, parent.value(), name, uri, token );
+			auto target = findChildId( device, parent.value(), name, uri, token, true );
 			if ( !target )
 				published = Err( std::move( target ).error() );
 			else if ( target.value() )
@@ -944,8 +1118,8 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		if ( !published ) {
 			// If the rename went through before the device returned an error, the ID may
 			// already be the published file. Only discard a confirmed temporary object.
-			auto partial = findChild( device, parent.value(), temporary, uri, {} );
-			if ( partial && partial.value() && partial.value()->id == object.id )
+			auto partial = findChildId( device, parent.value(), temporary, uri, {} );
+			if ( partial && partial.value() == object.id )
 				discard();
 			return published;
 		}
@@ -1327,6 +1501,152 @@ VFSTask<void> MTPProvider::upload( const URI& uri, FileHandle& source, Uint64 si
 		} );
 }
 
+VFSTask<std::optional<detail::MTPStagedDirectory>>
+MTPProvider::stageDirectory( const URI& uri, CancellationToken token ) {
+	using Stage = std::optional<detail::MTPStagedDirectory>;
+	if ( token.isCancellationRequested() )
+		return readyError<Stage>( cancelledError( uri ) );
+	if ( validURI( uri ) && pathSegments( uri ).size() < 3 )
+		return readyValue<Stage>();
+	return mImpl->run<Stage>(
+		uri, std::move( token ),
+		[]( auto& device, auto path, const URI& uri,
+			const CancellationToken& token ) -> VFSResult<Stage> {
+			// Resolve without requiring write access here. The normal conflict path may skip
+			// an existing destination even on read-only storage.
+			auto parent = Impl::resolve( device, std::span( path ).first( path.size() - 1 ),
+										 uri.getParent(), token );
+			if ( !parent )
+				return Err( std::move( parent ).error() );
+			const auto& finalName = path.back();
+			if ( !VFSPath::validName( finalName, uri ) )
+				return Err(
+					VFSError( VFSErrorCode::InvalidOperation, uri, "Invalid MTP folder name" ) );
+			for ( ;; ) {
+				auto name = "eefm-folder-" + System::UUID().toString() + ".part";
+				if ( name == finalName )
+					continue;
+				std::array names{ Impl::ChildNameLookup{ .name = finalName, .ignoreCase = true },
+								  Impl::ChildNameLookup{ .name = name, .ignoreCase = true } };
+				if ( auto listed =
+						 Impl::lookupChildNames( device, parent.value(), uri, token, names );
+					 !listed )
+					return Err( std::move( listed ).error() );
+				auto final = names[0].uniqueId( uri );
+				if ( !final )
+					return Err( std::move( final ).error() );
+				if ( final.value() || parent.value().access != 0 )
+					return Ok( Stage{} );
+				if ( names[1].id )
+					continue;
+				auto staged = Impl::createStagedDirectory( device, parent.value(),
+														   std::move( name ), uri, token );
+				if ( !staged )
+					return Err( std::move( staged ).error() );
+				return Ok( Stage( std::move( staged ).value() ) );
+			}
+		} );
+}
+
+VFSTask<detail::MTPStagedDirectory>
+MTPProvider::stageChildDirectory( const URI& uri, const detail::MTPStagedDirectory& staged,
+								  CancellationToken token ) {
+	return mImpl->run<detail::MTPStagedDirectory>(
+		uri, std::move( token ),
+		[&staged]( auto& device, auto path, const URI& uri,
+				   const CancellationToken& token ) -> VFSResult<detail::MTPStagedDirectory> {
+			auto parent = Impl::stagedParent( device, staged, uri );
+			if ( !parent )
+				return Err( std::move( parent ).error() );
+			return Impl::createStagedDirectory( device, parent.value(), std::move( path.back() ),
+												uri, token );
+		} );
+}
+
+VFSTask<void> MTPProvider::verifyStagedDirectory( const URI& uri,
+												  const detail::MTPStagedDirectory& staged,
+												  std::span<const detail::MTPStagedChild> expected,
+												  CancellationToken token ) {
+	return mImpl->run<void>(
+		uri, std::move( token ),
+		[&staged, expected]( auto& device, const auto&, const URI& uri,
+							 const CancellationToken& token ) -> VFSResult<void> {
+			auto parent = Impl::stagedParent( device, staged, uri );
+			if ( !parent )
+				return Err( std::move( parent ).error() );
+			auto entries = Impl::children( device, parent.value(), uri, token, true );
+			if ( !entries )
+				return Err( std::move( entries ).error() );
+			if ( entries.value().size() != expected.size() )
+				return Err( VFSError(
+					VFSErrorCode::ChangedExternally, uri,
+					"The staged MTP folder contains " + std::to_string( entries.value().size() ) +
+						" entries. Expected " + std::to_string( expected.size() ) ) );
+			std::ranges::sort( entries.value(), {}, &MTPObject::id );
+			for ( const auto& child : expected ) {
+				const auto it =
+					std::ranges::lower_bound( entries.value(), child.id, {}, &MTPObject::id );
+				if ( it == entries.value().end() || it->id != child.id ||
+					 it->info.name != child.name || it->info.isDirectory() != child.directory ||
+					 ( !child.directory && it->info.size() != child.size ) )
+					return Err( VFSError( VFSErrorCode::ChangedExternally, uri,
+										  "Could not verify staged MTP entry " +
+											  std::string( child.name ) ) );
+			}
+			return Ok();
+		} );
+}
+
+VFSTask<void> MTPProvider::publishStagedDirectory( const URI& uri,
+												   const detail::MTPStagedDirectory& staged,
+												   CancellationToken token ) {
+	return mImpl->run<void>(
+		uri, std::move( token ),
+		[&staged]( auto& device, auto path, const URI& uri,
+				   const CancellationToken& token ) -> VFSResult<void> {
+			if ( auto stage = Impl::stagedParent( device, staged, uri ); !stage )
+				return Err( std::move( stage ).error() );
+			auto parent = Impl::writableParent( device, path, uri, token );
+			if ( !parent )
+				return Err( std::move( parent ).error() );
+			if ( parent.value().storage != staged.storageId ||
+				 parent.value().id != staged.parentId )
+				return Err( VFSError( VFSErrorCode::ChangedExternally, uri,
+									  "MTP destination folder changed during the copy" ) );
+			std::array names{ Impl::ChildNameLookup{ .name = path.back(), .ignoreCase = true },
+							  Impl::ChildNameLookup{ staged.name } };
+			if ( auto listed = Impl::lookupChildNames( device, parent.value(), uri, token, names );
+				 !listed )
+				return Err( std::move( listed ).error() );
+			if ( names[0].id )
+				return Err( VFSError( VFSErrorCode::AlreadyExists, uri,
+									  "MTP destination appeared while copying the folder" ) );
+			if ( names[1].ambiguous || names[1].id != staged.id )
+				return Err( VFSError( VFSErrorCode::ChangedExternally, uri,
+									  "The staged MTP folder moved or changed names" ) );
+			if ( !device.attached )
+				return Err( Impl::disconnected( uri ) );
+			if ( token.isCancellationRequested() )
+				return Err( cancelledError( uri ) );
+			const auto& api = MTP::MTPAPI::get();
+			auto* session = device.session.get();
+			api.clearErrors( session );
+			std::optional<VFSError> renameError;
+			if ( !Impl::renameObject( session, staged.id, path.back() ) )
+				renameError =
+					Impl::failure( device, uri, {}, "Could not publish the staged MTP folder" );
+			auto published = Impl::findChildId( device, parent.value(), path.back(), uri, {} );
+			if ( published && published.value() == staged.id )
+				return Ok();
+			if ( renameError )
+				return Err( std::move( *renameError ) );
+			if ( !published )
+				return Err( std::move( published ).error() );
+			return Err(
+				VFSError( VFSErrorCode::IO, uri, "Could not confirm the published MTP folder" ) );
+		} );
+}
+
 VFSTask<void> MTPProvider::mkdir( const URI& uri, const MkDirOptions&, CancellationToken token ) {
 	return mImpl->run<void>(
 		uri, std::move( token ),
@@ -1335,7 +1655,7 @@ VFSTask<void> MTPProvider::mkdir( const URI& uri, const MkDirOptions&, Cancellat
 			auto parent = Impl::writableParent( device, path, uri, token );
 			if ( !parent )
 				return Err( std::move( parent ).error() );
-			auto found = Impl::findChild( device, parent.value(), path.back(), uri, token );
+			auto found = Impl::findChildId( device, parent.value(), path.back(), uri, token, true );
 			if ( !found )
 				return Err( std::move( found ).error() );
 			if ( found.value() )
@@ -1417,7 +1737,7 @@ VFSTask<void> MTPProvider::rename( const URI& from, const URI& to, const RenameO
 						return Err( VFSError( VFSErrorCode::InvalidOperation, uri,
 											  "Multiple MTP objects have the same name" ) );
 					source = entry.id;
-				} else if ( entry.info.name == name ) {
+				} else if ( String::icompare( entry.info.name, name ) == 0 ) {
 					return Err( VFSError( options.overwrite ? VFSErrorCode::Unsupported
 															: VFSErrorCode::AlreadyExists,
 										  to ) );

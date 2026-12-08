@@ -48,13 +48,15 @@ bool hasMTPFixture() {
 
 } // namespace
 
-UTEST( VFSMTP, listsUploadDirectoryThreeTimesPerNewFile ) {
+UTEST( VFSMTP, checksUploadNamesWithoutReadingSiblingMetadata ) {
 	if ( !hasMTPFixture() )
 		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
 	MTPFixture fixture;
 	ASSERT_FALSE( fixture.storage.empty() );
-	auto listings = fixture.control<int ( * )()>( "eepp_mtp_test_subdirectory_listings" );
-	ASSERT_TRUE( listings != nullptr );
+	auto fullListings = fixture.control<int ( * )()>( "eepp_mtp_test_subdirectory_listings" );
+	auto handleListings = fixture.control<int ( * )()>( "eepp_mtp_test_handle_listings" );
+	auto metadataReads = fixture.control<int ( * )()>( "eepp_mtp_test_file_metadata_reads" );
+	ASSERT_TRUE( fullListings && handleListings && metadataReads );
 
 	TempDir temp;
 	constexpr int fileCount = 1000;
@@ -63,16 +65,210 @@ UTEST( VFSMTP, listsUploadDirectoryThreeTimesPerNewFile ) {
 		ASSERT_TRUE( FileSystem::fileWrite( file.getFSPath(), "payload" ) );
 	}
 	const auto destination = fixture.storage.withAppendedSegment( "shader-cache" );
+	ASSERT_TRUE( waitFor( fixture.vfs.makeDir( destination ) ).hasValue() );
+	CopyOptions options;
+	options.recursive = true;
+	options.overwrite = OverwritePolicy::MergeDirectories;
+	const auto result =
+		waitFor( fixture.vfs.copy( temp.uri(), destination, options ).completion() );
+	ASSERT_TRUE( result.hasValue() );
+	EXPECT_EQ( static_cast<Uint64>( fileCount ), result.value().filesTransferred );
+	EXPECT_EQ( 0, fullListings() );
+	EXPECT_EQ( fileCount * 3, handleListings() );
+	EXPECT_EQ( 1 + fileCount * 3, metadataReads() ); // Include the destination folder itself.
+	auto entries = waitFor( fixture.vfs.listAll( destination ) );
+	ASSERT_TRUE( entries.hasValue() );
+	EXPECT_EQ( static_cast<size_t>( fileCount ), entries.value().size() );
+}
+
+UTEST( VFSMTP, stagesFreshFoldersWithOneListingPerDirectory ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	auto fullListings = fixture.control<int ( * )()>( "eepp_mtp_test_subdirectory_listings" );
+	auto handleListings = fixture.control<int ( * )()>( "eepp_mtp_test_handle_listings" );
+	ASSERT_TRUE( fullListings && handleListings );
+
+	TempDir temp;
+	const auto nested = temp.uri().withAppendedSegment( "nested" );
+	const auto empty = nested.withAppendedSegment( "empty" );
+	ASSERT_TRUE( waitFor( fixture.vfs.makeDirs( empty ) ).hasValue() );
+	constexpr int fileCount = 1000;
+	for ( int i = 0; i < fileCount; ++i ) {
+		const auto file = nested.withAppendedSegment( std::to_string( i ) + ".bin" );
+		ASSERT_TRUE( FileSystem::fileWrite( file.getFSPath(), "payload" ) );
+	}
+	const auto destination = fixture.storage.withAppendedSegment( "destination" );
 	CopyOptions options;
 	options.recursive = true;
 	const auto result =
 		waitFor( fixture.vfs.copy( temp.uri(), destination, options ).completion() );
 	ASSERT_TRUE( result.hasValue() );
 	EXPECT_EQ( static_cast<Uint64>( fileCount ), result.value().filesTransferred );
-	EXPECT_EQ( fileCount * 3, listings() );
-	auto entries = waitFor( fixture.vfs.listAll( destination ) );
+	EXPECT_EQ( 3u, result.value().directoriesCreated );
+	EXPECT_EQ( 3, fullListings() );
+	EXPECT_EQ( 0, handleListings() );
+	const auto root = waitFor( fixture.vfs.listAll( fixture.storage ) );
+	ASSERT_TRUE( root.hasValue() );
+	ASSERT_EQ( 1u, root.value().size() );
+	EXPECT_STDSTREQ( "destination", root.value().front().name );
+	const auto copied = destination.withAppendedSegment( "nested" );
+	EXPECT_STDSTREQ( "payload",
+					 readString( fixture.vfs, copied.withAppendedSegment( "999.bin" ) ) );
+	auto emptyContents = waitFor( fixture.vfs.listAll( copied.withAppendedSegment( "empty" ) ) );
+	ASSERT_TRUE( emptyContents.hasValue() );
+	EXPECT_TRUE( emptyContents.value().empty() );
+}
+
+UTEST( VFSMTP, keepsStagedFolderIfDestinationAppearsDuringCopy ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	auto conflict = fixture.control<void ( * )()>( "eepp_mtp_test_add_folder_conflict" );
+	ASSERT_TRUE( conflict != nullptr );
+	conflict();
+
+	TempDir temp;
+	const auto source = temp.uri().withAppendedSegment( "payload.bin" );
+	const auto destination = fixture.storage.withAppendedSegment( "destination" );
+	ASSERT_TRUE( writeString( fixture.vfs, source, "keep me" ) );
+	CopyOptions options;
+	options.recursive = true;
+	const auto result =
+		waitFor( fixture.vfs.copy( temp.uri(), destination, options ).completion() );
+	ASSERT_EQ( VFSErrorCode::AlreadyExists, codeOf( result ) );
+	const auto entries = waitFor( fixture.vfs.listAll( fixture.storage ) );
 	ASSERT_TRUE( entries.hasValue() );
-	EXPECT_EQ( static_cast<size_t>( fileCount ), entries.value().size() );
+	ASSERT_EQ( 2u, entries.value().size() );
+	const auto stage =
+		std::find_if( entries.value().begin(), entries.value().end(), []( const auto& entry ) {
+			return entry.name.starts_with( "eefm-folder-" );
+		} );
+	ASSERT_TRUE( stage != entries.value().end() );
+	EXPECT_TRUE( result.error().message.find( stage->name ) != std::string::npos );
+	EXPECT_STDSTREQ( "x",
+					 readString( fixture.vfs, destination.withAppendedSegment( "existing.bin" ) ) );
+	const auto saved =
+		fixture.storage.withAppendedSegment( stage->name ).withAppendedSegment( "payload.bin" );
+	EXPECT_STDSTREQ( "keep me", readString( fixture.vfs, saved ) );
+}
+
+UTEST( VFSMTP, keepsFilesWhoseNamesDifferOnlyByCase ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	TempDir temp;
+	const auto upper = temp.uri().withAppendedSegment( "README.txt" );
+	const auto mixed = temp.uri().withAppendedSegment( "Readme.txt" );
+	ASSERT_TRUE( writeString( fixture.vfs, upper, "upper data" ) );
+	ASSERT_TRUE( writeString( fixture.vfs, mixed, "mixed data is different" ) );
+	const auto destination = fixture.storage.withAppendedSegment( "destination" );
+	CopyOptions options;
+	options.recursive = true;
+	std::atomic<int> conflicts{ 0 };
+	auto transfer = fixture.vfs.copy( temp.uri(), destination, options,
+									  [&]( TransferConflict, CancellationToken ) {
+										  ++conflicts;
+										  return readyValue<ConflictResolution>(
+											  ConflictResolution{ {}, ConflictAction::Rename } );
+									  } );
+	const auto result = waitFor( transfer.completion() );
+	ASSERT_TRUE( result.hasValue() );
+	EXPECT_EQ( 1, conflicts.load() );
+	EXPECT_EQ( 2u, result.value().filesTransferred );
+	auto files = waitFor( fixture.vfs.listAll( destination ) );
+	ASSERT_TRUE( files.hasValue() );
+	ASSERT_EQ( 2u, files.value().size() );
+	for ( const auto& file : files.value() ) {
+		const auto contents =
+			readString( fixture.vfs, destination.withAppendedSegment( file.name ) );
+		if ( file.name.starts_with( "README" ) ) {
+			EXPECT_STDSTREQ( "upper data", contents );
+		} else {
+			EXPECT_TRUE( file.name.starts_with( "Readme" ) );
+			EXPECT_STDSTREQ( "mixed data is different", contents );
+		}
+	}
+}
+
+UTEST( VFSMTP, leavesTheStagedFolderUnpublishedWhenCancelled ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	auto pause = fixture.control<void ( * )( bool )>( "eepp_mtp_test_pause_upload" );
+	auto paused = fixture.control<bool ( * )()>( "eepp_mtp_test_upload_paused" );
+	ASSERT_TRUE( pause && paused );
+	TempDir temp;
+	ASSERT_TRUE(
+		writeString( fixture.vfs, temp.uri().withAppendedSegment( "payload.bin" ), "payload" ) );
+	const auto destination = fixture.storage.withAppendedSegment( "destination" );
+	CopyOptions options;
+	options.recursive = true;
+	pause( true );
+	auto transfer = fixture.vfs.copy( temp.uri(), destination, options );
+	const bool started = TestLoop().runUntil( paused );
+	transfer.cancel();
+	pause( false );
+	const auto result = waitFor( transfer.completion() );
+	ASSERT_TRUE( started );
+	EXPECT_EQ( VFSErrorCode::Cancelled, codeOf( result ) );
+	const auto entries = waitFor( fixture.vfs.listAll( fixture.storage ) );
+	ASSERT_TRUE( entries.hasValue() );
+	ASSERT_EQ( 1u, entries.value().size() );
+	EXPECT_TRUE( entries.value().front().name.starts_with( "eefm-folder-" ) );
+}
+
+UTEST( VFSMTP, fallsBackToDirectoryMetadataWhenFilenamePropertiesAreUnavailable ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	auto rejectNameQueries = fixture.control<void ( * )()>( "eepp_mtp_test_reject_name_queries" );
+	auto fullListings = fixture.control<int ( * )()>( "eepp_mtp_test_subdirectory_listings" );
+	ASSERT_TRUE( rejectNameQueries && fullListings );
+	rejectNameQueries();
+
+	TempDir temp;
+	const auto source = temp.uri().withAppendedSegment( "source.bin" );
+	const auto folder = fixture.storage.withAppendedSegment( "destination" );
+	const auto first = folder.withAppendedSegment( "first.bin" );
+	const auto second = folder.withAppendedSegment( "second.bin" );
+	ASSERT_TRUE( writeString( fixture.vfs, source, "data" ) );
+	ASSERT_TRUE( waitFor( fixture.vfs.makeDir( folder ) ).hasValue() );
+	ASSERT_TRUE( waitFor( fixture.vfs.copy( source, first ).completion() ).hasValue() );
+	const auto before = fullListings();
+	ASSERT_TRUE( waitFor( fixture.vfs.copy( source, second ).completion() ).hasValue() );
+	EXPECT_EQ( before + 3, fullListings() );
+	EXPECT_EQ( VFSErrorCode::AlreadyExists,
+			   codeOf( waitFor( fixture.vfs.copy( source, second ).completion() ) ) );
+	EXPECT_STDSTREQ( "data", readString( fixture.vfs, first ) );
+	EXPECT_STDSTREQ( "data", readString( fixture.vfs, second ) );
+}
+
+UTEST( VFSMTP, rejectsDuplicateFinalNamesAfterPublish ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	auto duplicateName = fixture.control<void ( * )()>( "eepp_mtp_test_duplicate_published_name" );
+	ASSERT_TRUE( duplicateName != nullptr );
+
+	TempDir temp;
+	const auto source = temp.uri().withAppendedSegment( "source.bin" );
+	const auto destination = fixture.storage.withAppendedSegment( "destination.bin" );
+	ASSERT_TRUE( writeString( fixture.vfs, source, "payload" ) );
+	duplicateName();
+	const auto result = waitFor( fixture.vfs.copy( source, destination ).completion() );
+	EXPECT_EQ( VFSErrorCode::InvalidOperation, codeOf( result ) );
+	auto entries = waitFor( fixture.vfs.listAll( fixture.storage ) );
+	ASSERT_TRUE( entries.hasValue() );
+	ASSERT_EQ( 2u, entries.value().size() );
+	EXPECT_STDSTREQ( "destination.bin", entries.value()[0].name );
+	EXPECT_STDSTREQ( "destination.bin", entries.value()[1].name );
 }
 
 UTEST( VFSMTP, preservesDestinationCreatedDuringUpload ) {

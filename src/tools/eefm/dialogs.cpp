@@ -1,6 +1,7 @@
 #include "dialogs.hpp"
 #include "location.hpp"
 #include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uiflowlayout.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uimessagebox.hpp>
 #include <eepp/ui/uipushbutton.hpp>
@@ -82,6 +83,11 @@ UIMessageBox* Dialogs::transferConflict( UISceneNode* ui, const TransferConflict
 		conflict.sourceInfo.isDirectory() == conflict.destinationInfo.isDirectory();
 	const bool keepBoth = sameType && !folders && conflict.destination.getScheme() == "mtp";
 	const auto name = conflict.destination.getLastPathSegment();
+	const auto existingName =
+		conflict.destinationInfo.name.empty() ? name : conflict.destinationInfo.name;
+	const auto existingPath =
+		existingName == name ? conflict.destination
+							 : conflict.destination.getParent().withAppendedSegment( existingName );
 	const auto instruction =
 		folders ? ui->i18n(
 					  "eefm_conflict_merge",
@@ -99,11 +105,9 @@ UIMessageBox* Dialogs::transferConflict( UISceneNode* ui, const TransferConflict
 		String::format( ui->i18n( "eefm_conflict_details",
 								  "\"%s\" already exists.\n\nSource: %s\nDestination: %s\n\n%s" )
 							.toUtf8(),
-						name, Location::clipboardText( conflict.source ),
-						Location::clipboardText( conflict.destination ), instruction.toUtf8() );
+						existingName, Location::clipboardText( conflict.source ),
+						Location::clipboardText( existingPath ), instruction.toUtf8() );
 	auto* box = UIMessageBox::New( UIMessageBox::INPUT, message );
-	box->getTextBox()->setMaxWidthEq( "70vw" );
-	box->getTextBox()->setWordWrap( true );
 	box->setId( "transfer_conflict" );
 	box->setTitle( ui->i18n( "eefm_file_exists", "File Already Exists" ) );
 	auto* input = box->getTextInput();
@@ -147,13 +151,23 @@ UIMessageBox* Dialogs::transferConflict( UISceneNode* ui, const TransferConflict
 	auto* cancel = box->getButtonCancel();
 	cancel->setId( "conflict_cancel" );
 	cancel->setText( ui->i18n( "eefm_cancel", "Cancel" ) );
-	auto addButton = [box]( const char* id, const String& text ) {
+	auto* originalRow = overwrite->getParent();
+	auto* actions = UIFlowLayout::New();
+	actions->setHorizontalAlignment( UIHorizontalAlignment::End );
+	actions->setLayoutSizePolicy( SizePolicy::WrapContent, SizePolicy::WrapContent );
+	actions->setLayoutGravity( UI_HALIGN_RIGHT | UI_VALIGN_CENTER );
+	actions->setLayoutMargin( Rectf( 0, 4, 0, 0 ) );
+	actions->setParent( originalRow->getParent() );
+	overwrite->setLayoutMargin( Rectf( 0, 4, 0, 0 ) )->setParent( actions );
+	cancel->setLayoutMargin( Rectf( 8, 4, 0, 0 ) )->setParent( actions );
+	originalRow->close();
+	auto addButton = [actions]( const char* id, const String& text ) {
 		auto* button = UIPushButton::New();
 		button->setId( id );
 		button->setText( text );
 		button->setLayoutSizePolicy( SizePolicy::WrapContent, SizePolicy::WrapContent );
-		button->setLayoutMargin( Rectf( 8, 0, 0, 0 ) );
-		button->setParent( box->getButtonOK()->getParent() );
+		button->setLayoutMargin( Rectf( 8, 4, 0, 0 ) );
+		button->setParent( actions );
 		return button;
 	};
 	auto* skip = addButton( "conflict_skip", ui->i18n( "eefm_conflict_skip", "Skip" ) );

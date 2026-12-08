@@ -45,6 +45,12 @@ const char* Layout = R"xml(
 		--pane-inactive-back: #f7f7f7;
 	}
 }
+.message-box-text, #transfer_conflict flowlayout {
+	max-width: min(640dp, 85vw);
+}
+.message-box-text {
+	word-wrap: true;
+}
 #toolbar {
 	padding: 3dp 4dp;
 	background-color: var(--back);
@@ -1153,8 +1159,6 @@ void App::quit() {
 				   "Are you sure you want to exit?" ) );
 	mQuitDialog->setId( "quit_confirmation" );
 	mQuitDialog->setTitle( mUI->i18n( "eefm_operations_in_progress", "Operations in Progress" ) );
-	mQuitDialog->getTextBox()->setMaxWidthEq( "70vw" );
-	mQuitDialog->getTextBox()->setWordWrap( true );
 	mQuitDialog->getButtonOK()->setId( "quit_confirm" );
 	mQuitDialog->getButtonOK()->setText( mUI->i18n( "eefm_exit_anyway", "Exit Anyway" ) );
 	mQuitDialog->getButtonCancel()->setId( "quit_cancel" );

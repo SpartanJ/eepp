@@ -14,11 +14,13 @@ namespace EE { namespace VFS {
 class VirtualFileSystem;
 class VFSProvider;
 class ArchiveProvider;
+class MTPProvider;
 
 namespace detail {
 class TransferState;
 struct ArchiveExtraction;
 struct MTPUploadTarget;
+struct MTPStagedDirectory;
 } // namespace detail
 
 /** Recursive copy or move of one entry, across providers when necessary. A move within one
@@ -42,6 +44,7 @@ class TransferEngine {
 	struct Node {
 		VFSFileInfo info;
 		std::vector<Node> children;
+		bool mtpNameConflict{};
 	};
 
 	static constexpr int MaxDepth = 256;
@@ -66,10 +69,14 @@ class TransferEngine {
 	 * @param extraction When set, the first attempt reads the payload from its forward decoder.
 	 * @return True if the entry was copied. */
 	VFSResult<bool> copyEntry( const VFSFileInfo& info, const URI& source, URI destination,
-							   int depth, const detail::ArchiveExtraction* extraction = nullptr );
+							   int depth, const detail::ArchiveExtraction* extraction = nullptr,
+							   detail::MTPUploadTarget* stagedUpload = nullptr );
 
 	VFSResult<bool> copyDirectory( const Node& node, const URI& source, URI destination,
 								   int depth );
+	VFSResult<bool> copyStagedDirectory( MTPProvider&, const Node&, const URI& source,
+										 const URI& destination, int depth,
+										 const detail::MTPStagedDirectory& );
 
 	/** Resolves a conflict at destination and creates the directory when it is missing.
 	 * @return Where the directory's content goes (renamed, perhaps), or nullopt when skipped. */
@@ -92,6 +99,8 @@ class TransferEngine {
 
 	VFSResult<URI> renamedDestination( const URI& destination, const std::string& name,
 									   bool directory );
+	VFSResult<std::optional<VFSFileInfo>> inspectDestination( const URI&, const StatOptions&,
+															  detail::MTPUploadTarget* = nullptr );
 
 	VFSResult<void> copyFile( const VFSFileInfo& info, const URI& source, const URI& destination,
 							  bool overwrite, const detail::ArchiveExtraction* extraction,

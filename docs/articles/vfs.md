@@ -515,6 +515,15 @@ previous version as `eefm-backup-*.bak` until eefm confirms the new file at its 
 If the device disconnects during this switch and the final name is missing after reconnecting,
 rename the backup back to the original name. An interrupted upload may also leave an
 `eefm-upload-*.part` object in the destination folder.
+
+When copying a folder to a new MTP path, eefm copies and verifies the tree inside an
+`eefm-folder-*.part` directory next to the requested destination. It publishes the tree with a
+single folder rename after checking that the final name is available. An interruption or a
+destination that appears during the copy can leave the staged folder in place for recovery.
+An interrupted tree may contain an incomplete file.
+Source folders with names that differ only by ASCII case use per-entry conflict handling along
+the affected branch. Devices can map those names to the same file, so choosing **Keep Both**
+gives the incoming file a distinct name. Other new subfolders can still use folder staging.
 MTP exposes recursive folder deletion. To move a folder from MTP to another filesystem, copy
 it and then explicitly delete the source folder after verifying the copy.
 
@@ -733,6 +742,14 @@ or build-time link dependency. Missing libraries, unsupported ABI versions and m
 symbols return `Unsupported`; the rest of the VFS, including bundled ZIP support, remains available.
 Emscripten and iOS have no runtime backend.
 
+Open the first volume of a numbered RAR set (for example, `archive.part01.rar`). Keep the
+remaining parts in the same directory. The provider supplies the volumes in numeric order for
+both browsing and extraction.
+
+For byte-split 7z and ZIP archives, open `archive.7z.001` or `archive.zip.001`. For native split
+ZIP archives (`archive.z01`, `archive.z02`, …), open the final `archive.zip`. `zip://` detects
+these ZIP volumes and reads them through the runtime archive backend.
+
 ```cpp
 URI backing = URI::fromFSPath( "/home/me/downloads/source.tar.gz" );
 URI root = ArchiveProvider::makeURI( backing );
@@ -798,7 +815,7 @@ archive on Windows. Data is not cached as extracted files.
 Symbolic and hard links resolve only inside the archive, with a 40-link limit; native filesystem
 targets are never followed. Device nodes and FIFOs can be listed but cannot be opened as files.
 Unsafe member names are excluded using the same checks as ZIP. Indexes have a 262,144-entry limit
-and a conservative 64 MiB metadata budget, including implicit directories and stored paths, with
+and a conservative 64 MiB metadata budget, including implicit directories and indexed path components, with
 at most eight cached indexes. These limits cover the provider's index, not libarchive's own decoder
 working memory. Open handles can retain older indexes.
 

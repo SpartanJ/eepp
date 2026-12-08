@@ -49,6 +49,7 @@ UIMessageBox::UIMessageBox( const Type& type, const String& message, const Uint3
 		->setParent( mLayoutCont );
 
 	mTextBox = UITextView::New();
+	mTextBox->addClass( "message-box-text" );
 	mTextBox->setText( message )
 		->setLayoutSizePolicy( SizePolicy::WrapContent, SizePolicy::WrapContent )
 		->setParent( vlay );

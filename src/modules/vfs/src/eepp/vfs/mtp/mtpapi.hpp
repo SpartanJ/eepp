@@ -47,6 +47,7 @@ struct MTPRawDevice {
 
 enum MTPFileType : unsigned { Folder = 0, Unknown = 44 };
 enum MTPErrorCode : unsigned { Success = 0, NoDevice = 5, StorageFull = 6, Cancelled = 8 };
+enum MTPProperty : unsigned { ObjectFileName = 6 };
 
 struct MTPFile {
 	Uint32 id;
@@ -92,6 +93,8 @@ class MTPAPI : NonCopyable {
 	void ( *clearErrors )( MTPDevice* ){};
 	int ( *hasCapability )( MTPDevice*, unsigned ){};
 	int ( *getPartial )( MTPDevice*, Uint32, std::uint64_t, Uint32, unsigned char**, unsigned* ){};
+	int ( *getChildren )( MTPDevice*, Uint32, Uint32, Uint32** ){};
+	char* ( *getString )(MTPDevice*, Uint32, MTPProperty){};
 
   private:
 	MTPAPI();

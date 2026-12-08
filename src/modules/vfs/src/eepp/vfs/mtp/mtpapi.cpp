@@ -43,6 +43,8 @@ MTPAPI::MTPAPI() : mLibrary( Sys::loadObject( "libmtp.so.9", false ) ) {
 
 	load( hasCapability, "LIBMTP_Check_Capability" );
 	load( getPartial, "LIBMTP_GetPartialObject" );
+	load( getChildren, "LIBMTP_Get_Children" );
+	load( getString, "LIBMTP_Get_String_From_Object" );
 	init();
 }
 

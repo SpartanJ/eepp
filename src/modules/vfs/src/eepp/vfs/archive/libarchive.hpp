@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <ctime>
 #include <eepp/vfs/providers/archiveprovider.hpp>
+#include <optional>
 #if EE_PLATFORM != EE_PLATFORM_WIN
 #include <sys/types.h>
 #endif
@@ -14,6 +15,14 @@ struct archive;
 struct archive_entry;
 
 namespace EE { namespace VFS { namespace detail {
+
+struct ArchiveVolume {
+	std::string path;
+	FileRevision revision;
+
+	bool operator==( const ArchiveVolume& ) const = default;
+	bool isCurrent() const;
+};
 
 /** Private subset of libarchive 3.x's C ABI. No struct layout is imported. Reader callbacks use
  * eepp's UTF-8 file I/O and cancellation; all native resources die before the loader reference. */
@@ -56,6 +65,8 @@ class EE_VFS_API LibArchive {
 	int ( *readOpen )( archive*, void*, int ( * )( archive*, void* ), Read, Skip,
 					   int ( * )( archive*, void* ) ) = nullptr;
 	int ( *setSeek )( archive*, Seek ) = nullptr;
+	int ( *setCallbackData )( archive*, void* ) = nullptr;
+	int ( *appendCallbackData )( archive*, void* ) = nullptr;
 	int ( *nextHeader )( archive*, archive_entry** ) = nullptr;
 	Count ( *readData )( archive*, void*, size_t ) = nullptr;
 	const char* ( *errorString )( archive* ) = nullptr;
@@ -85,7 +96,9 @@ class EE_VFS_API LibArchive {
 
 class EE_VFS_API LibArchiveReader {
   public:
-	LibArchiveReader( std::shared_ptr<LibArchive> library, const std::string& path, URI uri );
+	/** The archive index owns path and volumes for the lifetime of the reader. */
+	LibArchiveReader( std::shared_ptr<LibArchive> library, const std::string& path,
+					  std::span<const ArchiveVolume> volumes, URI uri );
 
 	~LibArchiveReader();
 
@@ -107,7 +120,7 @@ class EE_VFS_API LibArchiveReader {
 	/** Only retain the bounded decoders for plain/gzip TAR after a file closes. */
 	bool canReuse() const;
 
-	bool suspend() { return mFile.suspend(); }
+	bool suspend() { return mFile && mFile->suspend(); }
 
 	VFSResult<void> resume( CancellationToken token );
 
@@ -118,6 +131,13 @@ class EE_VFS_API LibArchiveReader {
 	VFSResult<VFSFileInfo> info() const;
 
   private:
+	struct Input {
+		LibArchiveReader& reader;
+		const std::string& path;
+		const ArchiveVolume* volume = nullptr;
+	};
+	static int openCallback( archive*, void* context );
+	static int closeCallback( archive*, void* context );
 	static LibArchive::Count readCallback( archive*, void* self, const void** buffer );
 
 	static LibArchive::Offset skipCallback( archive*, void* self, LibArchive::Offset amount );
@@ -128,12 +148,17 @@ class EE_VFS_API LibArchiveReader {
 	VFSError error() const;
 
 	std::shared_ptr<LibArchive> mLibrary;
-	ArchiveInput mFile;
+	Input mFirst;
+	std::vector<Input> mVolumes;
+	std::optional<ArchiveInput> mFile;
+	const Input* mActive = nullptr;
+	const Input* mFailed = nullptr;
 	URI mUri;
 	CancellationToken mToken;
 	archive* mReader = nullptr;
 	archive_entry* mEntry = nullptr;
 	std::array<char, 16384> mBuffer;
+	bool mVolumeChanged = false;
 };
 
 }}} // namespace EE::VFS::detail

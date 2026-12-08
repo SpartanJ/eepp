@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cerrno>
 #include <eepp/system/sys.hpp>
+#include <eepp/vfs/providers/localprovider.hpp>
 #include <limits>
 
 namespace EE { namespace VFS { namespace detail {
@@ -14,6 +15,11 @@ constexpr std::array<const char*, 11> Filters = { "none", "gzip", "bzip2",	  "xz
 												  "zstd", "lz4",  "compress", "rpm", "uu" };
 std::atomic<Uint64> DecodersOpened{ 0 };
 } // namespace
+
+bool ArchiveVolume::isCurrent() const {
+	auto info = LocalProvider::statSync( URI::fromFSPath( path ), path, true );
+	return info && info.value().isRegularFile() && info.value().revision == revision;
+}
 
 VFSResult<std::shared_ptr<LibArchive>> LibArchive::load( const std::string& path, const URI& uri ) {
 #if EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN || EE_PLATFORM == EE_PLATFORM_IOS
@@ -88,6 +94,8 @@ bool LibArchive::bind() {
 	EE_ARCHIVE_BIND( entryTime, "archive_entry_mtime" );
 	EE_ARCHIVE_BIND( entryTimeSet, "archive_entry_mtime_is_set" );
 #undef EE_ARCHIVE_BIND
+	bind( setCallbackData, "archive_read_set_callback_data" );
+	bind( appendCallbackData, "archive_read_append_callback_data" );
 	// Probe each decoder on its own disposable reader. A WARN can register an external-command
 	// fallback, so that reader must never be used to open untrusted input.
 	auto probe = [&]( auto& functions, const auto& names, const char* prefix ) {
@@ -146,8 +154,17 @@ VFSError LibArchive::error( archive* reader, const URI& uri ) const {
 }
 
 LibArchiveReader::LibArchiveReader( std::shared_ptr<LibArchive> library, const std::string& path,
-									URI uri ) :
-	mLibrary( std::move( library ) ), mFile( path ), mUri( std::move( uri ) ) {}
+									std::span<const ArchiveVolume> volumes, URI uri ) :
+	mLibrary( std::move( library ) ),
+	mFirst{ *this, volumes.empty() ? path : volumes.front().path,
+			volumes.empty() ? nullptr : &volumes.front() },
+	mUri( std::move( uri ) ) {
+	if ( !volumes.empty() )
+		volumes = volumes.subspan( 1 );
+	mVolumes.reserve( volumes.size() );
+	for ( const auto& volume : volumes )
+		mVolumes.push_back( { *this, volume.path, &volume } );
+}
 
 LibArchiveReader::~LibArchiveReader() {
 	if ( mReader )
@@ -158,15 +175,26 @@ VFSResult<void> LibArchiveReader::open( CancellationToken token ) {
 	mToken = std::move( token );
 	if ( mToken.isCancellationRequested() )
 		return Err( cancelledError( mUri ) );
-	if ( !mFile.isOpen() )
-		return Err( VFSError( VFSErrorCode::IO, mUri, "Could not open archive backing file" ) );
 	mReader = mLibrary->readNew();
 	DecodersOpened.fetch_add( 1, std::memory_order_relaxed );
 	auto configured = mLibrary->configure( mReader, mUri );
 	if ( !configured )
 		return configured;
+	if ( !mVolumes.empty() ) {
+		if ( !mLibrary->setCallbackData || !mLibrary->appendCallbackData )
+			return Err( VFSError( VFSErrorCode::Unsupported, mUri,
+								  "The installed libarchive cannot open multiple volumes" ) );
+		if ( mLibrary->setCallbackData( mReader, &mFirst ) != 0 )
+			return Err( error() );
+		for ( auto& input : mVolumes ) {
+			if ( mLibrary->appendCallbackData( mReader, &input ) != 0 )
+				return Err( error() );
+		}
+	}
 	if ( mLibrary->setSeek( mReader, &seekCallback ) != 0 ||
-		 mLibrary->readOpen( mReader, this, nullptr, &readCallback, &skipCallback, nullptr ) != 0 )
+		 mLibrary->readOpen( mReader, &mFirst, &openCallback, &readCallback, &skipCallback,
+							 &closeCallback ) != 0 ||
+		 mFailed )
 		return Err( error() );
 	return Ok();
 }
@@ -180,6 +208,8 @@ VFSResult<bool> LibArchiveReader::next( CancellationToken token ) {
 	if ( mToken.isCancellationRequested() )
 		return Err( cancelledError( mUri ) );
 	int status = mLibrary->nextHeader( mReader, &mEntry );
+	if ( mFailed )
+		return Err( error() );
 	if ( status == 1 )
 		return Ok( false );
 	// WARN can mean an entry was only partially decoded. Never silently publish that index.
@@ -193,13 +223,13 @@ VFSResult<size_t> LibArchiveReader::read( std::span<Uint8> data, CancellationTok
 	if ( mToken.isCancellationRequested() )
 		return Err( cancelledError( mUri ) );
 	auto size = mLibrary->readData( mReader, data.data(), data.size() );
-	if ( size < 0 )
+	if ( size < 0 || mFailed )
 		return Err( error() );
 	return Ok( static_cast<size_t>( size ) );
 }
 
 bool LibArchiveReader::canReuse() const {
-	if ( ( mLibrary->formatCode( mReader ) & 0xff0000 ) != 0x30000 )
+	if ( !mVolumes.empty() || ( mLibrary->formatCode( mReader ) & 0xff0000 ) != 0x30000 )
 		return false;
 	for ( int i = 0; i < mLibrary->filterCount( mReader ); ++i ) {
 		const int code = mLibrary->filterCode( mReader, i );
@@ -213,7 +243,7 @@ VFSResult<void> LibArchiveReader::resume( CancellationToken token ) {
 	mToken = std::move( token );
 	if ( mToken.isCancellationRequested() )
 		return Err( cancelledError( mUri ) );
-	if ( !mFile.resume() )
+	if ( !mFile || !mFile->resume() )
 		return Err( VFSError( VFSErrorCode::IO, mUri, "Could not reopen archive input" ) );
 	return Ok();
 }
@@ -258,43 +288,73 @@ VFSResult<VFSFileInfo> LibArchiveReader::info() const {
 }
 
 VFSError LibArchiveReader::error() const {
-	return mToken.isCancellationRequested() ? cancelledError( mUri )
-											: mLibrary->error( mReader, mUri );
+	if ( mToken.isCancellationRequested() )
+		return cancelledError( mUri );
+	if ( mFailed )
+		return VFSError(
+			mVolumeChanged ? VFSErrorCode::ChangedExternally : VFSErrorCode::IO, mUri,
+			( mVolumeChanged ? "Archive volume changed: " : "Could not open archive volume: " ) +
+				mFailed->path );
+	return mLibrary->error( mReader, mUri );
+}
+
+int LibArchiveReader::openCallback( archive*, void* context ) {
+	auto& input = *static_cast<Input*>( context );
+	auto& self = input.reader;
+	if ( self.mToken.isCancellationRequested() )
+		return -30;
+	self.mFile.emplace( input.path );
+	self.mActive = &input;
+	if ( input.volume && !input.volume->isCurrent() )
+		self.mVolumeChanged = true;
+	if ( self.mFile->isOpen() && !self.mVolumeChanged )
+		return 0;
+	self.mFailed = &input;
+	return -30;
+}
+
+int LibArchiveReader::closeCallback( archive*, void* context ) {
+	auto& input = *static_cast<Input*>( context );
+	if ( input.reader.mActive == &input ) {
+		input.reader.mFile.reset();
+		input.reader.mActive = nullptr;
+	}
+	return 0;
 }
 
 LibArchive::Count LibArchiveReader::readCallback( archive*, void* context, const void** buffer ) {
-	auto& self = *static_cast<LibArchiveReader*>( context );
-	if ( self.mToken.isCancellationRequested() )
+	auto& self = static_cast<Input*>( context )->reader;
+	if ( self.mToken.isCancellationRequested() || !self.mFile || !self.mFile->isOpen() )
 		return -1;
 	*buffer = self.mBuffer.data();
-	return self.mFile.read( self.mBuffer.data(), self.mBuffer.size() );
+	return self.mFile->read( self.mBuffer.data(), self.mBuffer.size() );
 }
 
 LibArchive::Offset LibArchiveReader::skipCallback( archive*, void* context,
 												   LibArchive::Offset amount ) {
-	auto& self = *static_cast<LibArchiveReader*>( context );
-	if ( self.mToken.isCancellationRequested() || amount <= 0 )
+	auto& self = static_cast<Input*>( context )->reader;
+	if ( self.mToken.isCancellationRequested() || !self.mFile || amount <= 0 )
 		return 0;
-	const auto position = self.mFile.tell();
-	const auto size = self.mFile.size();
+	const auto position = self.mFile->tell();
+	const auto size = self.mFile->size();
 	if ( position < 0 || size < position )
 		return 0;
 	const auto skip = std::min<Int64>( amount, size - position );
-	return self.mFile.seek( position + skip ) == position + skip ? skip : 0;
+	return self.mFile->seek( position + skip ) == position + skip ? skip : 0;
 }
 
 LibArchive::Offset LibArchiveReader::seekCallback( archive*, void* context,
 												   LibArchive::Offset offset, int whence ) {
-	auto& self = *static_cast<LibArchiveReader*>( context );
-	if ( self.mToken.isCancellationRequested() )
+	auto& self = static_cast<Input*>( context )->reader;
+	if ( self.mToken.isCancellationRequested() || !self.mFile )
 		return -30;
 	Int64 base = whence == SEEK_SET	  ? 0
-				 : whence == SEEK_CUR ? self.mFile.tell()
-									  : self.mFile.size();
+				 : whence == SEEK_CUR ? self.mFile->tell()
+									  : self.mFile->size();
 	if ( base < 0 || ( offset < 0 && offset < -base ) ||
 		 ( offset > 0 && offset > std::numeric_limits<Int64>::max() - base ) )
 		return -25;
-	return self.mFile.seek( base + offset );
+	return self.mFile->seek( base + offset );
 }
 
 }}} // namespace EE::VFS::detail

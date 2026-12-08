@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <eepp/vfs/config.hpp>
+#include <optional>
+#include <span>
 #include <string>
 
 namespace EE { namespace VFS { namespace detail {
@@ -13,6 +15,8 @@ namespace EE { namespace VFS { namespace detail {
  * libarchive. */
 class EE_VFS_API ArchiveInput {
   public:
+	enum class Rar { None, Rar4, Rar5 };
+
 	explicit ArchiveInput( const std::string& path );
 
 	~ArchiveInput();
@@ -34,6 +38,22 @@ class EE_VFS_API ArchiveInput {
 	bool suspend();
 
 	bool resume();
+
+	Rar rarVolume();
+
+	bool rarContinues( Rar format );
+
+	std::optional<Uint64> sevenZipSize();
+
+	/** The largest ZIP comment plus the end record and ZIP64 locator. */
+	static constexpr size_t ZipTailSize = 65535 + 22 + 20;
+
+	/** Reads up to buffer.size() bytes into the end of buffer, returning the number read. */
+	size_t readTail( std::span<Uint8> buffer );
+
+	std::optional<Uint32> zipLastDisk();
+
+	static std::optional<Uint32> zipLastDisk( std::span<const Uint8> tail );
 
   private:
 	bool openFile();

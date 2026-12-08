@@ -1794,6 +1794,7 @@ void FileOperations::renameMultiline( FileTab* tab, const VFSFileInfo& entry ) {
 	box->setCloseShortcut( { KEY_ESCAPE, KEYMOD_NONE } );
 	auto* editor = box->getTextEdit();
 	editor->setWordWrap( true );
+	editor->setMaxWidthEq( "85vw" );
 	editor->setSize( 480, 100 );
 	const String name( entry.name );
 	editor->setText( name );

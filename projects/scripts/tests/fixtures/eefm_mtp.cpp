@@ -35,9 +35,14 @@ std::atomic<bool> errorAfterPublish{ false };
 std::atomic<bool> errorAfterDelete{ false };
 std::atomic<bool> disconnectAfterBackup{ false };
 std::atomic<bool> addUploadConflict{ false };
+std::atomic<bool> addFolderConflict{ false };
+std::atomic<bool> rejectNameQueries{ false };
+std::atomic<bool> duplicatePublishedName{ false };
 std::atomic<bool> connected{ true };
 std::atomic<int> releases{ 0 };
 std::atomic<int> subdirectoryListings{ 0 };
+std::atomic<int> handleListings{ 0 };
+std::atomic<int> fileMetadataReads{ 0 };
 int sessionsOpened = 0;
 Uint32 nextObject = 1;
 bool hasError = false;
@@ -81,9 +86,14 @@ void eepp_mtp_test_reset() {
 	errorAfterDelete = false;
 	disconnectAfterBackup = false;
 	addUploadConflict = false;
+	addFolderConflict = false;
+	rejectNameQueries = false;
+	duplicatePublishedName = false;
 	connected = true;
 	releases = 0;
 	subdirectoryListings = 0;
+	handleListings = 0;
+	fileMetadataReads = 0;
 	sessionsOpened = 0;
 	nextObject = 1;
 	hasError = false;
@@ -121,11 +131,26 @@ void eepp_mtp_test_reconnect() {
 void eepp_mtp_test_add_upload_conflict() {
 	addUploadConflict = true;
 }
+void eepp_mtp_test_add_folder_conflict() {
+	addFolderConflict = true;
+}
+void eepp_mtp_test_reject_name_queries() {
+	rejectNameQueries = true;
+}
+void eepp_mtp_test_duplicate_published_name() {
+	duplicatePublishedName = true;
+}
 int eepp_mtp_test_releases() {
 	return releases;
 }
 int eepp_mtp_test_subdirectory_listings() {
 	return subdirectoryListings;
+}
+int eepp_mtp_test_handle_listings() {
+	return handleListings;
+}
+int eepp_mtp_test_file_metadata_reads() {
+	return fileMetadataReads;
 }
 
 void* udev_new() {
@@ -245,8 +270,37 @@ MTPFile* LIBMTP_Get_Files_And_Folders( MTPDevice*, Uint32 id, Uint32 parent ) {
 	return list;
 }
 MTPFile* LIBMTP_Get_Filemetadata( MTPDevice*, Uint32 id ) {
+	++fileMetadataReads;
 	auto found = objects.find( id );
 	return found != objects.end() ? metadata( id, found->second ) : nullptr;
+}
+int LIBMTP_Get_Children( MTPDevice*, Uint32 id, Uint32 parent, Uint32** out ) {
+	if ( id != storage.id )
+		return -1;
+	if ( parent != StorageRoot )
+		++handleListings;
+	std::vector<Uint32> handles;
+	for ( const auto& [id, object] : objects ) {
+		if ( object.parent != parent )
+			continue;
+		handles.push_back( id );
+		if ( repeatHandles )
+			handles.push_back( id );
+	}
+	if ( handles.empty() )
+		return 0;
+	const auto bytes = handles.size() * sizeof( Uint32 );
+	*out = static_cast<Uint32*>( std::malloc( bytes ) );
+	if ( !*out )
+		return -1;
+	std::memcpy( *out, handles.data(), bytes );
+	return static_cast<int>( handles.size() );
+}
+char* LIBMTP_Get_String_From_Object( MTPDevice*, Uint32 id, MTPProperty property ) {
+	if ( rejectNameQueries || property != ObjectFileName )
+		return nullptr;
+	auto found = objects.find( id );
+	return found != objects.end() ? strdup( found->second.name.c_str() ) : nullptr;
 }
 void LIBMTP_destroy_file_t( MTPFile* file ) {
 	std::free( file->name );
@@ -285,6 +339,12 @@ int LIBMTP_Send_File_From_Handler( MTPDevice*, ReadSource read, void* source, MT
 	if ( addUploadConflict.exchange( false ) )
 		objects.emplace( nextObject++,
 						 Object{ file->parent, "destination.bin", { 'x' }, Unknown } );
+	if ( addFolderConflict.exchange( false ) ) {
+		const auto final = nextObject++;
+		objects.emplace( final,
+						 Object{ objects.at( file->parent ).parent, "destination", {}, Folder } );
+		objects.emplace( nextObject++, Object{ final, "existing.bin", { 'x' }, Unknown } );
+	}
 	return 0;
 }
 int LIBMTP_Set_File_Name( MTPDevice*, MTPFile* file, const char* name ) {
@@ -297,6 +357,8 @@ int LIBMTP_Set_File_Name( MTPDevice*, MTPFile* file, const char* name ) {
 	current = name;
 	std::free( file->name );
 	file->name = strdup( name );
+	if ( publishing && duplicatePublishedName.exchange( false ) )
+		objects.emplace( nextObject++, Object{ file->parent, name, { 'x' }, Unknown } );
 	if ( current.starts_with( "eefm-backup-" ) && disconnectAfterBackup.exchange( false ) )
 		connected = false;
 	return publishing && errorAfterPublish.exchange( false ) ? -1 : 0;

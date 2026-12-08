@@ -10,6 +10,7 @@
 #include <eepp/vfs/path.hpp>
 #include <eepp/vfs/providers/archiveprovider.hpp>
 #include <eepp/vfs/providers/mtpprovider.hpp>
+#include <eepp/vfs/providers/zipprovider.hpp>
 #include <eepp/vfs/virtualfilesystem.hpp>
 
 using namespace EE::System;
@@ -73,15 +74,27 @@ VFSResult<TransferResult> TransferEngine::run() {
 		return Err( VFSError( VFSErrorCode::Unsupported, mSource, "Unknown scheme" ) );
 	if ( !dstProvider )
 		return Err( VFSError( VFSErrorCode::Unsupported, mDestination, "Unknown scheme" ) );
+	if ( mSource == mDestination )
+		return Err( VFSError( VFSErrorCode::InvalidOperation, mSource,
+							  "Source and destination are the same" ) );
+	if ( !mMove ) {
+		if ( auto* zip = dynamic_cast<ZipProvider*>( srcProvider.get() ) ) {
+			if ( auto archive = mVfs.provider( "archive" );
+				 archive && typeid( *archive ) == typeid( ArchiveProvider ) ) {
+				auto split = await( zip->splitArchiveURI( mSource, mToken ) );
+				if ( !split )
+					return Err( std::move( split ).error() );
+				if ( !split.value().empty() ) {
+					mSource = std::move( split ).value();
+					srcProvider = std::move( archive );
+				}
+			}
+		}
+	}
 	mSrcProvider = srcProvider.get();
 	mDstProvider = dstProvider.get();
 	if ( typeid( *mSrcProvider ) == typeid( ArchiveProvider ) )
 		mArchiveSource = static_cast<ArchiveProvider*>( mSrcProvider );
-
-	if ( mSource == mDestination ) {
-		return Err( VFSError( VFSErrorCode::InvalidOperation, mSource,
-							  "Source and destination are the same" ) );
-	}
 
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	// Keep both attachments alive across USB requests, including time spent
@@ -364,8 +377,24 @@ VFSResult<void> TransferEngine::scan( Node& node, const URI& uri, const URI& des
 			 !scanned ) {
 			return scanned;
 		}
+		node.mtpNameConflict |= child.mtpNameConflict;
 		node.children.push_back( std::move( child ) );
 	}
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	if ( !mMove && !node.mtpNameConflict && node.children.size() > 1 &&
+		 mDstProvider->scheme() == "mtp" ) {
+		// Direct uploads inside a new staged tree assume that sibling names are distinct.
+		// Keep per-entry conflict decisions when the device may alias two source names.
+		std::vector<std::string_view> names;
+		names.reserve( node.children.size() );
+		for ( const auto& child : node.children )
+			names.push_back( child.info.name );
+		std::ranges::sort( names, []( auto a, auto b ) { return String::icompare( a, b ) < 0; } );
+		node.mtpNameConflict = std::ranges::adjacent_find( names, []( auto a, auto b ) {
+								   return String::icompare( a, b ) == 0;
+							   } ) != names.end();
+	}
+#endif
 	return Ok();
 }
 
@@ -380,7 +409,8 @@ VFSResult<bool> TransferEngine::copyNode( const Node& node, const URI& source, U
 
 VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& source,
 										   URI destination, int depth,
-										   const ArchiveExtraction* extraction ) {
+										   const ArchiveExtraction* extraction,
+										   detail::MTPUploadTarget* stagedUpload ) {
 	if ( auto c = checkCancelled( source ); !c )
 		return Err( std::move( c ).error() );
 
@@ -399,6 +429,14 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 		advanceFiles( info );
 		return Ok( false );
 	}
+	if ( stagedUpload ) {
+		auto copied = copyFile( info, source, destination, false, extraction, stagedUpload );
+		if ( !copied )
+			return Err( std::move( copied ).error() );
+		++mResult.filesTransferred;
+		advanceFiles( info, false );
+		return Ok( true );
+	}
 
 	bool overwrite = ( !mOnConflict && mOptions.overwrite == OverwritePolicy::Overwrite ) ||
 					 ( depth == 0 && mRootConflictResolved );
@@ -408,25 +446,11 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 	for ( ;; ) {
 		detail::MTPUploadTarget* uploadTarget = nullptr;
 #if EE_PLATFORM == EE_PLATFORM_LINUX
-		std::optional<detail::MTPUploadTarget> prepared;
+		detail::MTPUploadTarget prepared;
+		if ( mtpDestination )
+			uploadTarget = &prepared;
 #endif
-		auto inspected = [&]() -> VFSResult<std::optional<VFSFileInfo>> {
-#if EE_PLATFORM == EE_PLATFORM_LINUX
-			if ( mtpDestination ) {
-				auto target = await( mtpDestination->prepareUpload( destination, mToken ) );
-				if ( !target )
-					return Err( std::move( target ).error() );
-				uploadTarget = &prepared.emplace( std::move( target ).value() );
-				return Ok( std::move( uploadTarget->existing ) );
-			}
-#endif
-			auto existing = await( mDstProvider->stat( destination, StatOptions{}, mToken ) );
-			if ( existing )
-				return Ok( std::optional<VFSFileInfo>( std::move( existing ).value() ) );
-			if ( existing.error().is( VFSErrorCode::NotFound ) )
-				return Ok( std::optional<VFSFileInfo>{} );
-			return Err( std::move( existing ).error() );
-		}();
+		auto inspected = inspectDestination( destination, {}, uploadTarget );
 		if ( !inspected )
 			return Err( std::move( inspected ).error() );
 		if ( const auto& existing = inspected.value() ) {
@@ -462,7 +486,11 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 				}
 			}
 			if ( mSameFileSystem ) {
-				auto same = isSameFile( source, destination );
+				const auto actual =
+					uploadTarget && existing->name != destination.getLastPathSegment()
+						? destination.getParent().withAppendedSegment( existing->name )
+						: destination;
+				auto same = isSameFile( source, actual );
 				if ( !same )
 					return Err( std::move( same ).error() );
 				if ( same.value() )
@@ -529,6 +557,32 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 
 VFSResult<bool> TransferEngine::copyDirectory( const Node& node, const URI& source, URI destination,
 											   int depth ) {
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	if ( !mMove && !node.mtpNameConflict ) {
+		if ( auto* mtp = dynamic_cast<MTPProvider*>( mDstProvider ) ) {
+			auto result = await( mtp->stageDirectory( destination, mToken ) );
+			if ( !result )
+				return Err( std::move( result ).error() );
+			if ( const auto& staged = result.value() ) {
+				auto copied =
+					copyStagedDirectory( *mtp, node, source, destination, depth, *staged );
+				if ( copied ) {
+					auto published =
+						await( mtp->publishStagedDirectory( destination, *staged, mToken ) );
+					if ( published ) {
+						++mResult.directoriesCreated;
+						return copied;
+					}
+					copied = Err( std::move( published ).error() );
+				}
+				auto error = std::move( copied ).error();
+				error.message +=
+					". Check " + staged->name + " in the destination folder for the staged copy.";
+				return Err( std::move( error ) );
+			}
+		}
+	}
+#endif
 	auto prepared = prepareDirectory( node.info, source, std::move( destination ), depth );
 	if ( !prepared )
 		return Err( std::move( prepared ).error() );
@@ -562,6 +616,47 @@ VFSResult<bool> TransferEngine::copyDirectory( const Node& node, const URI& sour
 	return Ok( complete );
 }
 
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+VFSResult<bool> TransferEngine::copyStagedDirectory( MTPProvider& mtp, const Node& node,
+													 const URI& source, const URI& destination,
+													 int depth,
+													 const detail::MTPStagedDirectory& staged ) {
+	std::vector<detail::MTPStagedChild> children;
+	children.reserve( node.children.size() );
+	bool complete = true;
+	for ( const auto& child : node.children ) {
+		const auto& name = child.info.name;
+		const auto from = source.withAppendedSegment( name );
+		const auto to = destination.withAppendedSegment( name );
+		if ( child.info.isDirectory() && !child.info.isSymlink() ) {
+			auto subdir = await( mtp.stageChildDirectory( to, staged, mToken ) );
+			if ( !subdir )
+				return Err( std::move( subdir ).error() );
+			auto copied = copyStagedDirectory( mtp, child, from, to, depth + 1, subdir.value() );
+			if ( !copied )
+				return copied;
+			++mResult.directoriesCreated;
+			children.push_back( { name, 0, subdir.value().id, true } );
+			complete = complete && copied.value();
+			continue;
+		}
+
+		detail::MTPUploadTarget upload{ .stagedParent = &staged };
+		auto copied = copyEntry( child.info, from, to, depth + 1, nullptr, &upload );
+		if ( !copied )
+			return copied;
+		if ( copied.value() )
+			children.push_back( { name, upload.stagedSize, upload.stagedId, false } );
+		complete = complete && copied.value();
+	}
+	if ( auto verified =
+			 await( mtp.verifyStagedDirectory( destination, staged, children, mToken ) );
+		 !verified )
+		return Err( std::move( verified ).error() );
+	return Ok( complete );
+}
+#endif
+
 VFSResult<std::optional<URI>> TransferEngine::prepareDirectory( const VFSFileInfo& info,
 																const URI& source, URI destination,
 																int depth ) {
@@ -570,8 +665,10 @@ VFSResult<std::optional<URI>> TransferEngine::prepareDirectory( const VFSFileInf
 			return Err( std::move( checked ).error() );
 	}
 	for ( ;; ) {
-		auto existing = await( mDstProvider->stat( destination, StatOptions{}, mToken ) );
-		if ( existing ) {
+		auto inspected = inspectDestination( destination, {} );
+		if ( !inspected )
+			return Err( std::move( inspected ).error() );
+		if ( const auto& existing = inspected.value() ) {
 			if ( mOnConflict && !( depth == 0 && mRootConflictResolved ) &&
 				 ( mOptions.overwrite != OverwritePolicy::MergeDirectories ||
 				   !existing.value().isDirectory() ) ) {
@@ -598,8 +695,9 @@ VFSResult<std::optional<URI>> TransferEngine::prepareDirectory( const VFSFileInf
 			}
 			if ( !existing.value().isDirectory() )
 				return Err( VFSError( VFSErrorCode::NotDirectory, destination ) );
-		} else if ( !existing.error().is( VFSErrorCode::NotFound ) ) {
-			return Err( std::move( existing ).error() );
+			if ( mDstProvider->scheme() == "mtp" &&
+				 existing->name != destination.getLastPathSegment() )
+				destination = destination.getParent().withAppendedSegment( existing->name );
 		} else {
 			MkDirOptions mkdir;
 			if ( mOptions.preservePermissions &&
@@ -836,12 +934,39 @@ VFSResult<URI> TransferEngine::renamedDestination( const URI& destination, const
 			return Err( std::move( cancelled ).error() );
 		URI candidate = destination.getParent().withAppendedSegment(
 			parts.first + " (" + String::toString( number ) + ")" + parts.second );
-		auto existing = await( mDstProvider->stat( candidate, StatOptions{ false }, mToken ) );
-		if ( !existing && existing.error().is( VFSErrorCode::NotFound ) )
-			return validate( std::move( candidate ) );
+		auto existing = inspectDestination( candidate, StatOptions{ false } );
 		if ( !existing )
 			return Err( std::move( existing ).error() );
+		if ( !existing.value() )
+			return validate( std::move( candidate ) );
 	}
+}
+
+VFSResult<std::optional<VFSFileInfo>>
+TransferEngine::inspectDestination( const URI& destination, const StatOptions& options,
+									detail::MTPUploadTarget* uploadTarget ) {
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	if ( auto* mtp = dynamic_cast<MTPProvider*>( mDstProvider ) ) {
+		auto target = await( mtp->prepareUpload( destination, mToken ) );
+		if ( !target ) {
+			if ( target.error().is( VFSErrorCode::NotFound ) )
+				return Ok( std::optional<VFSFileInfo>{} );
+			return Err( std::move( target ).error() );
+		}
+		auto existing = std::move( target.value().existing );
+		if ( uploadTarget )
+			*uploadTarget = std::move( target ).value();
+		return Ok( std::move( existing ) );
+	}
+#else
+	(void)uploadTarget;
+#endif
+	auto existing = await( mDstProvider->stat( destination, options, mToken ) );
+	if ( existing )
+		return Ok( std::optional<VFSFileInfo>( std::move( existing ).value() ) );
+	if ( existing.error().is( VFSErrorCode::NotFound ) )
+		return Ok( std::optional<VFSFileInfo>{} );
+	return Err( std::move( existing ).error() );
 }
 
 VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& source,

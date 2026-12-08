@@ -47,6 +47,8 @@ URI Location::archiveRoot( const URI& file, ArchiveOpen mode ) {
 		 extension == "lzh" || extension == "rpm" || extension == "udeb" || extension == "zipx" )
 		return ArchiveProvider::makeURI( file );
 	const std::string name = String::toLower( file.getLastPathSegment() );
+	if ( name.ends_with( ".7z.001" ) || name.ends_with( ".zip.001" ) )
+		return ArchiveProvider::makeURI( file );
 	for ( const auto suffix : TarSuffixes ) {
 		if ( name.ends_with( suffix ) )
 			return ArchiveProvider::makeURI( file );
@@ -58,6 +60,8 @@ std::string Location::archiveFolderName( const URI& file ) {
 	std::string name = file.getLastPathSegment();
 	const std::string lower = String::toLower( name );
 	size_t suffix = name.find_last_of( '.' );
+	if ( lower.ends_with( ".7z.001" ) || lower.ends_with( ".zip.001" ) )
+		suffix = name.find_last_of( '.', suffix - 1 );
 	for ( const auto tarSuffix : TarSuffixes ) {
 		if ( lower.ends_with( tarSuffix ) ) {
 			suffix = name.size() - tarSuffix.size();
