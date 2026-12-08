@@ -3,6 +3,9 @@
 # Packages the eepp SDK for Linux, macOS, FreeBSD, Haiku and MinGW (cross).
 #
 # Usage: ./package_sdk.sh <platform> <arch> [--strip] [--version <version>]
+# For an isolated Windows build, pass --build-dir DIR and --toolchain VARIANT.
+# --output-dir DIR selects the archive directory. --stage-dir DIR selects the
+# parent for a fresh staging tree. --strip-tool PROGRAM overrides the strip tool.
 # Examples:
 #   ./package_sdk.sh linux x86_64 --strip
 #   ./package_sdk.sh macos arm64
@@ -30,10 +33,33 @@ PLATFORM="$1"
 ARCH="$2"
 STRIP_BINARIES=false
 SDK_VERSION="nightly"
+TOOLCHAIN=
+BUILD_DIR=
+OUTPUT_DIR=
+STAGE_DIR=
+STRIP_CMD=
+CALLER_DIR="$PWD"
 while [ $# -gt 2 ]; do
 	case "$3" in
 		--strip)
 			STRIP_BINARIES=true
+			;;
+		--toolchain | --build-dir | --output-dir | --stage-dir | --strip-tool)
+			if [[ -z "${4:-}" || "$4" == --* ]]; then
+				echo "Error: $3 requires a value" >&2
+				exit 1
+			fi
+			case "$3" in
+				--toolchain) TOOLCHAIN="$4" ;;
+				--build-dir) BUILD_DIR="$4" ;;
+				--output-dir) OUTPUT_DIR="$4" ;;
+				--stage-dir) STAGE_DIR="$4" ;;
+				--strip-tool)
+					STRIP_CMD=$(type -P "$4") || { echo "Strip tool not found: $4" >&2; exit 1; }
+					[[ "$STRIP_CMD" == /* ]] || STRIP_CMD="$CALLER_DIR/$STRIP_CMD"
+					;;
+			esac
+			shift
 			;;
 		--version)
 			SDK_VERSION="${4:-}"
@@ -57,7 +83,46 @@ cd "$DIRPATH/../.." || exit 1
 ROOT="$PWD"
 
 SDK_DIRNAME="eepp-sdk"
-STAGING="projects/$PLATFORM/sdk/$SDK_DIRNAME"
+ARCHIVE_VARIANT=mingw
+case "$TOOLCHAIN" in
+	"" | gcc-msvcrt) ;;
+	gcc-ucrt64 | llvm-mingw-ucrt) ARCHIVE_VARIANT="$TOOLCHAIN" ;;
+	*) echo "Unknown Windows SDK toolchain: $TOOLCHAIN" >&2; exit 1 ;;
+esac
+
+resolve_path() {
+	case "$1" in
+		/*) realpath -m -- "$1" ;;
+		*) realpath -m -- "$CALLER_DIR/$1" ;;
+	esac
+}
+
+if [[ -n "$TOOLCHAIN" || -n "$BUILD_DIR" ]]; then
+	if [[ "$PLATFORM" != windows || "$ARCH" != x86_64 || -z "$BUILD_DIR" || -z "$TOOLCHAIN" ]]; then
+		echo "An isolated Windows x86_64 SDK requires --toolchain and --build-dir" >&2
+		exit 1
+	fi
+	BUILD_DIR=$(resolve_path "$BUILD_DIR")
+	exec 9<"$BUILD_DIR/.build.lock"
+	flock -s 9
+	BUILD_INFO="$BUILD_DIR/sdk-build.json"
+	BUILD_STRIP=$(python3 projects/scripts/windows-sdk.py strip-tool "$BUILD_INFO" "$TOOLCHAIN")
+	STRIP_CMD="${STRIP_CMD:-$BUILD_STRIP}"
+else
+	BUILD_DIR="$ROOT"
+fi
+BIN_SRC="$BUILD_DIR/bin"
+
+# Preserve the conventional unpacked SDK directory for existing callers.
+if [[ -z "$TOOLCHAIN$OUTPUT_DIR$STAGE_DIR" ]]; then
+	OUTPUT_DIR="$ROOT/projects/$PLATFORM/sdk"
+	STAGING="$OUTPUT_DIR/$SDK_DIRNAME"
+else
+	DEFAULT_OUTPUT="$BUILD_DIR/sdk"
+	[[ -n "$TOOLCHAIN" ]] || DEFAULT_OUTPUT="$ROOT/projects/$PLATFORM/sdk"
+	OUTPUT_DIR=$(resolve_path "${OUTPUT_DIR:-$DEFAULT_OUTPUT}")
+	STAGE_DIR=$(resolve_path "${STAGE_DIR:-$OUTPUT_DIR}")
+fi
 
 # Repository layout name used for libs/<platform>/<arch>/ (premake's os.target()).
 LIBS_PLATFORM="$PLATFORM"
@@ -88,17 +153,25 @@ esac
 
 # Strip tool: the MinGW cross build needs the binutils of the target
 # toolchain; a native strip cannot handle PE binaries.
-if [ "$PLATFORM" == "windows" ]; then
+if [[ -z "$STRIP_CMD" && "$PLATFORM" == windows ]]; then
 	STRIP_CMD="x86_64-w64-mingw32-strip"
 	if ! command -v "$STRIP_CMD" > /dev/null 2>&1; then
 		echo "Warning: $STRIP_CMD not found, binaries will not be stripped" >&2
 		STRIP_CMD=""
 	fi
-else
+elif [[ -z "$STRIP_CMD" ]]; then
 	STRIP_CMD="strip"
 fi
 
-rm -rf "projects/$PLATFORM/sdk"
+if [[ -n "$STAGE_DIR" ]]; then
+	mkdir -p "$STAGE_DIR"
+	TEMP_STAGE=$(mktemp -d "$STAGE_DIR/.eepp-sdk.XXXXXX")
+	trap 'rm -rf -- "$TEMP_STAGE"' EXIT
+	STAGING="$TEMP_STAGE/$SDK_DIRNAME"
+else
+	rm -rf -- "$OUTPUT_DIR"
+fi
+mkdir -p "$OUTPUT_DIR"
 mkdir -p "$STAGING/bin" "$STAGING/libs/$LIBS_PLATFORM/$ARCH" "$STAGING/docs"
 
 # ---------------------------------------------------------------------------
@@ -191,7 +264,7 @@ copy_binary() {
 	fi
 }
 
-for entry in bin/eepp-*; do
+for entry in "$BIN_SRC"/eepp-*; do
 	[ -e "$entry" ] || continue
 	case "${entry##*/}" in
 		*-debug | *-debug.exe | eepp-native-dnd-tests* | eepp-globalshortcuts-*-tests* | eepp-systray-tests* | eepp-dbus-tests* | *.dll | *.so | *.dylib | *.a | *.data | *.html | *.js | *.wasm)
@@ -207,9 +280,9 @@ for manifest in src/tools/*/assets.list; do
 	suffix=
 	[ "$PLATFORM" != windows ] || suffix=.exe
 	if [ "$PLATFORM" = macos ] && [ ! -f "bin/$app" ] && [ -f "bin/$app.app/Contents/MacOS/$app" ]; then
-		copy_binary "bin/$app.app/Contents/MacOS/$app"
+		copy_binary "$BIN_SRC/$app.app/Contents/MacOS/$app"
 	else
-		copy_binary "bin/$app$suffix"
+		copy_binary "$BIN_SRC/$app$suffix"
 	fi
 done
 
@@ -218,9 +291,10 @@ done
 # useful for linking. Release configurations only ("*-debug*" is skipped).
 # ---------------------------------------------------------------------------
 
-LIBS_SRC="libs/$LIBS_PLATFORM/$ARCH"
-if [ ! -d "$LIBS_SRC" ]; then
-	LIBS_SRC="libs/$LIBS_PLATFORM"
+LIBS_SRC="$BUILD_DIR/libs/$LIBS_PLATFORM/$ARCH"
+MINGW_GNU_ARCHIVES=false
+if [[ -z "$TOOLCHAIN" && ! -d "$LIBS_SRC" ]]; then
+	LIBS_SRC="$BUILD_DIR/libs/$LIBS_PLATFORM"
 fi
 
 if [ "$PLATFORM" == "macos" ]; then
@@ -254,9 +328,7 @@ elif [ "$PLATFORM" == "windows" ]; then
 	)
 	# Premake 4 uses GNU-style names. Choose the matching archive family together.
 	if [ ! -f "$LIBS_SRC/eepp.lib" ] && [ -f "$LIBS_SRC/libeepp.a" ]; then
-		for index in "${!STATIC_LIBS[@]}"; do
-			STATIC_LIBS[index]="lib${STATIC_LIBS[index]%.lib}.a"
-		done
+		MINGW_GNU_ARCHIVES=true
 	fi
 else
 	SHARED_LIBS=(libeepp.so libeepp-eterm.so libeepp-vfs.so libeepp-maps.so libeepp-physics.so libeepp-globalshortcuts.so libeepp-systray.so)
@@ -280,15 +352,14 @@ fi
 copy_lib() {
 	local src="$1"
 	local dest_dir="$2"
-	local name
-	name="$(basename "$src")"
+	local name="${3:-${src##*/}}"
 
 	if [ ! -f "$src" ]; then
 		echo "Warning: library not found, skipping: $src" >&2
 		return 0
 	fi
 
-	cp -L "$src" "$dest_dir/"
+	cp -L "$src" "$dest_dir/$name"
 	if [ "$STRIP_BINARIES" = true ]; then
 		case "$name" in
 			*.a | *.lib)
@@ -324,14 +395,25 @@ copy_lib() {
 	fi
 }
 
-for target in "$STAGING/bin" "$STAGING/libs/$LIBS_PLATFORM/$ARCH"; do
-	for lib in "${SHARED_LIBS[@]}"; do
-		copy_lib "$LIBS_SRC/$lib" "$target"
-	done
+for lib in "${SHARED_LIBS[@]}"; do
+	copy_lib "$LIBS_SRC/$lib" "$STAGING/libs/$LIBS_PLATFORM/$ARCH"
+	if [[ -n "$TOOLCHAIN" ]]; then
+		# Use the same stripped PE in both locations. GNU strip can write a
+		# different timestamp when it processes the same input twice.
+		cp "$STAGING/libs/$LIBS_PLATFORM/$ARCH/$lib" "$STAGING/bin/"
+	else
+		copy_lib "$LIBS_SRC/$lib" "$STAGING/bin"
+	fi
 done
 
 for lib in "${STATIC_LIBS[@]}"; do
-	copy_lib "$LIBS_SRC/$lib" "$STAGING/libs/$LIBS_PLATFORM/$ARCH"
+	src="$lib"
+	if [[ "$MINGW_GNU_ARCHIVES" == true ]]; then
+		src="lib${lib%.lib}.a"
+		# Isolated SDKs use a common layout for both Premake generators.
+		[[ -n "$TOOLCHAIN" ]] || lib="$src"
+	fi
+	copy_lib "$LIBS_SRC/$src" "$STAGING/libs/$LIBS_PLATFORM/$ARCH" "$lib"
 done
 
 # ---------------------------------------------------------------------------
@@ -354,7 +436,7 @@ bundle_sdl3() {
 	local sdl_path
 	case "$PLATFORM" in
 		windows)
-			sdl_path=bin/SDL3.dll
+			sdl_path="$BIN_SRC/SDL3.dll"
 			;;
 		macos)
 			sdl_path="$(pkg-config --variable=libdir sdl3)/libSDL3.0.dylib"
@@ -430,6 +512,9 @@ fix_macos_ids() {
 }
 
 bundle_sdl3
+if [[ -n "$TOOLCHAIN" ]]; then
+	python3 projects/scripts/windows-sdk.py stage "$BUILD_INFO" "$STAGING"
+fi
 fix_macos_ids
 
 # Build standalone app/DMG packages from the already relocated SDK binaries.
@@ -444,10 +529,10 @@ if [ "$PLATFORM" = macos ]; then
 	done
 	if [ ${#APPS[@]} -gt 0 ]; then
 		bash projects/macos/build.and.create.dmg.sh "${APPS[@]}" --skip-build --arch "$ARCH" \
-			--source-dir "$ROOT/$STAGING/bin" --output-dir "$ROOT/projects/macos/sdk" \
+			--source-dir "$STAGING/bin" --output-dir "$OUTPUT_DIR" \
 			--version "$ARCHIVE_SUFFIX"
 		for app in "${APPS[@]}"; do
-			mv "projects/macos/sdk/$app.app" "$STAGING/Applications/"
+			mv "$OUTPUT_DIR/$app.app" "$STAGING/Applications/"
 		done
 	fi
 fi
@@ -459,15 +544,15 @@ fi
 
 ARCHIVE_BASE="eepp-sdk-$PLATFORM-$ARCH"
 if [ "$PLATFORM" == "windows" ]; then
-	ARCHIVE_NAME="$ARCHIVE_BASE-mingw-$ARCHIVE_SUFFIX.zip"
-	cd "projects/$PLATFORM/sdk"
-	zip -qr "$ARCHIVE_NAME" "$SDK_DIRNAME"
-	cd "$ROOT"
+	ARCHIVE_NAME="$ARCHIVE_BASE-$ARCHIVE_VARIANT-$ARCHIVE_SUFFIX.zip"
+	# Create a fresh archive so a removed file cannot survive a second packaging run.
+	ARCHIVE_TMP=$(mktemp -d "$OUTPUT_DIR/.archive.XXXXXX")
+	trap 'rm -rf -- "$ARCHIVE_TMP" "${TEMP_STAGE:-}"' EXIT
+	(cd "$(dirname "$STAGING")" && zip -qr "$ARCHIVE_TMP/$ARCHIVE_NAME" "$SDK_DIRNAME")
+	mv -f -- "$ARCHIVE_TMP/$ARCHIVE_NAME" "$OUTPUT_DIR/"
 else
 	ARCHIVE_NAME="$ARCHIVE_BASE-$ARCHIVE_SUFFIX.tar.gz"
-	cd "projects/$PLATFORM/sdk"
-	tar -czf "$ARCHIVE_NAME" "$SDK_DIRNAME"
-	cd "$ROOT"
+	tar -czf "$OUTPUT_DIR/$ARCHIVE_NAME" -C "$(dirname "$STAGING")" "$SDK_DIRNAME"
 fi
 
-echo "Generated projects/$PLATFORM/sdk/$ARCHIVE_NAME"
+echo "Generated $OUTPUT_DIR/$ARCHIVE_NAME"

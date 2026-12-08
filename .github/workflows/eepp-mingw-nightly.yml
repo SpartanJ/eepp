@@ -9,12 +9,37 @@ on:
 
   workflow_dispatch:
 
-permissions: write-all
+permissions:
+  actions: write
+  contents: read
 
 jobs:
   build_windows_mingw:
-    name: Windows x86_64 MinGW SDK
+    name: Windows x86_64 SDK (${{ matrix.variant }})
     runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - variant: gcc-msvcrt
+          archive-variant: mingw
+          artifact: windows-eepp-sdk-x86_64-mingw
+          toolchain-version: ubuntu-24.04-gcc-posix
+        - variant: gcc-ucrt64
+          archive-variant: gcc-ucrt64
+          artifact: windows-eepp-sdk-x86_64-gcc-ucrt64
+          toolchain-version: debian-13-gcc-14.2.0-19+27+b1
+        - variant: llvm-mingw-ucrt
+          archive-variant: llvm-mingw-ucrt
+          artifact: windows-eepp-sdk-x86_64-llvm-mingw-ucrt
+          toolchain-version: llvm-mingw-20250826-ucrt
+    env:
+      SDK_VARIANT: ${{ matrix.variant }}
+      SDK_ARCHIVE_VARIANT: ${{ matrix.archive-variant }}
+      EEPP_SDK_TOOLCHAIN_VERSION: ${{ matrix.toolchain-version }}
     steps:
     - name: Configure Git
       run: |
@@ -22,7 +47,6 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v6
       with:
-        ref: ${{ github.ref }}
         fetch-depth: 2
         submodules: 'recursive'
     - name: Install dependencies
@@ -30,9 +54,28 @@ jobs:
         sudo add-apt-repository -y universe
         sudo add-apt-repository -y multiverse
         sudo apt update
-        sudo apt install -y mingw-w64 gcc-12 g++-12 zip wget
+        sudo apt install -y binutils zip unzip wget curl
+        if [[ "$SDK_VARIANT" == gcc-msvcrt ]]; then
+          sudo apt install -y mingw-w64 gcc-12 g++-12
+        elif [[ "$SDK_VARIANT" == gcc-ucrt64 ]]; then
+          sudo apt install -y libgmp10 libisl23 libmpc3 libmpfr6 libzstd1 zlib1g
+        fi
         wget https://cdn.ensoft.dev/eepp-assets/premake-5.0.0-beta6-linux.tar.gz
-        tar xvzf premake-5.0.0-beta6-linux.tar.gz
+        tar xzf premake-5.0.0-beta6-linux.tar.gz
+    - name: Select build and toolchain directories
+      run: |
+        build="$RUNNER_TEMP/windows-sdk-x86_64-sdl3-$SDK_VARIANT-$EEPP_SDK_TOOLCHAIN_VERSION"
+        echo "SDK_BUILD_DIR=$build" >> "$GITHUB_ENV"
+        if [[ "$SDK_VARIANT" != gcc-msvcrt ]]; then
+          tools="$build-toolchain"
+          bash projects/mingw32/install-sdk-toolchain.sh "$SDK_VARIANT" "$tools"
+          if [[ "$SDK_VARIANT" == gcc-ucrt64 ]]; then
+            echo "$tools/usr/bin" >> "$GITHUB_PATH"
+          else
+            echo "$tools/bin" >> "$GITHUB_PATH"
+          fi
+          echo "EEPP_SDK_RUNTIME_NOTICES=$tools/notices" >> "$GITHUB_ENV"
+        fi
     - name: Set SDK version
       id: sdk_version
       run: |
@@ -44,21 +87,53 @@ jobs:
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
-        key: linux-mingw-x86_64-sdl3-sdk
+        key: linux-x86_64-sdl3-sdk-${{ matrix.variant }}-${{ matrix.toolchain-version }}
         max-size: 300M
     - name: Build
       run: |
-        bash projects/scripts/ci/time.sh Build bash projects/mingw32/make.sh --backend=sdl3 -e config=release_x86_64 -j"$(nproc)"
+        bash projects/scripts/ci/time.sh Build bash projects/mingw32/make.sh \
+          --toolchain="$SDK_VARIANT" --build-dir="$SDK_BUILD_DIR" --backend=sdl3 config=release_x86_64 -j"$(nproc)"
+    - name: Check legacy SDK packaging
+      if: matrix.variant == 'gcc-msvcrt'
+      run: python3 -m unittest discover -s projects/scripts/tests -p test_app_packaging.py -k mingw
     - name: Package eepp SDK
+      id: package
+      shell: bash
+      env:
+        SDK_VERSION: ${{ steps.sdk_version.outputs.version }}
       run: |
-        bash projects/scripts/ci/time.sh "Package SDK" bash projects/scripts/package_sdk.sh windows x86_64 --strip --version ${{ steps.sdk_version.outputs.version }}
+        bash projects/scripts/ci/time.sh "Package SDK" bash projects/scripts/package_sdk.sh windows x86_64 \
+          --toolchain "$SDK_VARIANT" --build-dir "$SDK_BUILD_DIR" --strip --version "$SDK_VERSION" 2>&1 | tee sdk-package.log
+        cd "$SDK_BUILD_DIR/sdk"
+        sdk="eepp-sdk-windows-x86_64-$SDK_ARCHIVE_VARIANT-${SDK_VERSION#eepp-}.zip"
+        sha256sum "$sdk" | tee "$sdk.sha256" >> "$GITHUB_STEP_SUMMARY"
+        unzip -Z1 "$sdk" > "$sdk.inventory.txt"
+        echo "archive=$SDK_BUILD_DIR/sdk/$sdk" >> "$GITHUB_OUTPUT"
     - name: Upload SDK package
       uses: actions/upload-artifact@v4
       with:
-        name: windows-eepp-sdk-x86_64-mingw
-        path: projects/windows/sdk/eepp-sdk-*.zip
+        name: ${{ matrix.artifact }}
+        path: ${{ steps.package.outputs.archive }}*
+        if-no-files-found: error
+    - name: Upload Windows test binaries
+      if: matrix.variant != 'gcc-msvcrt'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ matrix.artifact }}-tests
+        path: |
+          ${{ env.SDK_BUILD_DIR }}/bin/unit_tests/eepp-unit_tests.exe
+          ${{ env.SDK_BUILD_DIR }}/bin/unit_tests/eepp-windows-accessibility-tests.exe
+        if-no-files-found: error
+    - name: Upload packaging diagnostics
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ matrix.artifact }}-package-log
+        path: sdk-package.log
+        if-no-files-found: ignore
     - name: Publish package
-      if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      # The UCRT variants are CI artifacts during rollout.
+      if: matrix.variant == 'gcc-msvcrt' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.sdk_version.outputs.version }}
@@ -66,8 +141,7 @@ jobs:
         prerelease: ${{ steps.sdk_version.outputs.version == 'nightly' }}
         generate_release_notes: false
         fail_on_unmatched_files: true
-        files: |
-          projects/windows/sdk/eepp-sdk-windows-x86_64-mingw-*.zip
+        files: ${{ steps.package.outputs.archive }}
 
     - name: Save compiler cache
       continue-on-error: true
@@ -75,3 +149,135 @@ jobs:
     - name: Report build metrics
       if: always()
       uses: ./.github/actions/report-build-metrics
+
+  verify_windows_sdk:
+    name: Native Windows consumer (${{ matrix.variant }})
+    needs: build_windows_mingw
+    # Each available ZIP is validated even when another matrix build fails.
+    if: always() && !cancelled()
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [gcc-ucrt64, llvm-mingw-ucrt]
+    env:
+      SDK_VARIANT: ${{ matrix.variant }}
+    steps:
+    - uses: actions/checkout@v6
+    - name: Download SDK and inventory
+      uses: actions/download-artifact@v4
+      with:
+        name: windows-eepp-sdk-x86_64-${{ matrix.variant }}
+        path: sdk-download
+    - name: Set up MSYS2 UCRT64
+      if: matrix.variant == 'gcc-ucrt64'
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: UCRT64
+        update: true
+        install: >-
+          mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-crt
+          mingw-w64-ucrt-x86_64-headers mingw-w64-ucrt-x86_64-gmp mingw-w64-ucrt-x86_64-isl
+          mingw-w64-ucrt-x86_64-mpc mingw-w64-ucrt-x86_64-mpfr mingw-w64-ucrt-x86_64-zlib
+          mingw-w64-ucrt-x86_64-zstd mingw-w64-ucrt-x86_64-winpthreads
+          mingw-w64-ucrt-x86_64-windows-default-manifest
+    - name: Install pinned UCRT64 GCC consumer
+      if: matrix.variant == 'gcc-ucrt64'
+      shell: msys2 {0}
+      run: |
+        set -euo pipefail
+        cd "$(mktemp -d)"
+        gcc=mingw-w64-ucrt-x86_64-gcc-14.2.0-3-any.pkg.tar.zst
+        libs=mingw-w64-ucrt-x86_64-gcc-libs-14.2.0-3-any.pkg.tar.zst
+        curl -fsSLO --retry 3 "https://repo.msys2.org/mingw/ucrt64/$gcc"
+        curl -fsSLO --retry 3 "https://repo.msys2.org/mingw/ucrt64/$libs"
+        echo "22da208f59aff9625e2dc98aee9ba3944bf53c10f368efe39953f3ab4aa008fa  $gcc" | sha256sum -c
+        echo "63ac05c9acf900b59bc2394e6f75434054b01a2fc4f0030c8fd1ec95e510d3c9  $libs" | sha256sum -c
+        pacman -U --noconfirm "$gcc" "$libs"
+        pacman -Q | grep mingw-w64-ucrt-x86_64 | tee -a "$GITHUB_STEP_SUMMARY"
+        {
+          echo "SDK_COMPILER=$(cygpath -am /ucrt64/bin/g++.exe)"
+          echo "SDK_OBJDUMP=$(cygpath -am /ucrt64/bin/objdump.exe)"
+          echo "SDK_COMPILER_VERSION=14.2.0"
+        } >> "$GITHUB_ENV"
+    - name: Install pinned llvm-mingw consumer
+      if: matrix.variant == 'llvm-mingw-ucrt'
+      shell: pwsh
+      run: |
+        $archive = "llvm-mingw-20250826-ucrt-x86_64.zip"
+        $zip = Join-Path $env:RUNNER_TEMP $archive
+        Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/20250826/$archive" -OutFile $zip
+        if ((Get-FileHash $zip).Hash -ne "51c347bf5dead6c4383ff16fa9baee362dacceb70ecda9448d2289c8e158af61") {
+          throw "Unexpected llvm-mingw ZIP hash"
+        }
+        Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+        $tools = Join-Path $env:RUNNER_TEMP "llvm-mingw-20250826-ucrt-x86_64/bin"
+        "SDK_COMPILER=$tools/x86_64-w64-mingw32-clang++.exe" >> $env:GITHUB_ENV
+        "SDK_OBJDUMP=$tools/llvm-objdump.exe" >> $env:GITHUB_ENV
+        "SDK_COMPILER_VERSION=21.1.0" >> $env:GITHUB_ENV
+    - name: Audit archive and run the C++ SDK consumer
+      shell: pwsh
+      run: |
+        $archive = (Get-Item sdk-download/*.zip).FullName
+        $sha = ((Get-Content "$archive.sha256") -split '\s+')[0]
+        python -u projects/scripts/windows-sdk.py verify $archive --variant $env:SDK_VARIANT `
+          --compiler $env:SDK_COMPILER --objdump $env:SDK_OBJDUMP `
+          --compiler-version $env:SDK_COMPILER_VERSION --commit $env:GITHUB_SHA --sha256 $sha 2>&1 |
+          Tee-Object -FilePath sdk-consumer.log
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    - name: Download tests from the SDK build job
+      uses: actions/download-artifact@v4
+      with:
+        name: windows-eepp-sdk-x86_64-${{ matrix.variant }}-tests
+        path: sdk-test-download
+    - name: Prepare native Windows tests
+      shell: pwsh
+      run: |
+        $testDir = Join-Path $env:RUNNER_TEMP "sdk-tests"
+        Expand-Archive -LiteralPath (Get-Item sdk-download/*.zip).FullName -DestinationPath $testDir
+        $bin = Join-Path $testDir "eepp-sdk/bin"
+        $unitTests = (New-Item -ItemType Directory -Path "$bin/unit_tests").FullName
+        Copy-Item "$bin/*.dll", "sdk-test-download/*.exe" -Destination $unitTests
+        Copy-Item bin/unit_tests/assets -Recurse -Destination "$unitTests/assets"
+        "SDK_TEST_BIN=$bin" >> $env:GITHUB_ENV
+    - name: Install Mesa for software rendering
+      uses: f3d-app/install-mesa-windows-action@v1
+      with:
+        path: ${{ env.SDK_TEST_BIN }}/unit_tests
+    - name: Run Windows accessibility tests
+      shell: pwsh
+      env:
+        GALLIUM_DRIVER: llvmpipe
+        SDL_AUDIODRIVER: dummy
+        SDL_AUDIO_DRIVER: dummy
+        ALSOFT_DRIVERS: "null"
+      run: |
+        Set-Location $env:SDK_TEST_BIN
+        $logs = Join-Path $env:GITHUB_WORKSPACE "sdk-windows-tests.log"
+        $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+        ./unit_tests/eepp-unit_tests.exe --filter="Accessibility.*" 2>&1 | Tee-Object -FilePath $logs
+        $unitExit = $LASTEXITCODE
+        ./unit_tests/eepp-windows-accessibility-tests.exe ./eepp-ui-accessibility.exe 2>&1 |
+          Tee-Object -FilePath $logs -Append
+        if ($unitExit -or $LASTEXITCODE) { exit 1 }
+    - name: Report Windows consumer results
+      if: always()
+      shell: pwsh
+      run: |
+        foreach ($log in ("sdk-consumer.log", "sdk-windows-tests.log")) {
+          if (Test-Path $log) {
+            "### $log" >> $env:GITHUB_STEP_SUMMARY
+            '~~~text' >> $env:GITHUB_STEP_SUMMARY
+            Get-Content $log >> $env:GITHUB_STEP_SUMMARY
+            '~~~' >> $env:GITHUB_STEP_SUMMARY
+          }
+        }
+    - name: Upload Windows consumer logs
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: windows-eepp-sdk-x86_64-${{ matrix.variant }}-consumer
+        path: |
+          sdk-consumer.log
+          sdk-windows-tests.log
+        if-no-files-found: ignore

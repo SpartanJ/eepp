@@ -28,14 +28,18 @@ if [[ -f "$UIA_SYSTEM_LIBRARY" ]]; then
   exit 0
 fi
 
-UIA_OUTPUT="../../libs/windows/$UIA_ARCH/thirdparty/libuiautomationcore.a"
+UIA_OUTPUT="${3:-../../libs/windows/$UIA_ARCH/thirdparty}/libuiautomationcore.a"
 if [[ -f "$UIA_OUTPUT" && "$UIA_OUTPUT" -nt "$UIA_DEFINITION" &&
       "$UIA_OUTPUT" -nt build_uiautomation.sh ]]; then
   exit 0
 fi
 
-mkdir -p "../../libs/windows/$UIA_ARCH/thirdparty"
-UIA_DLLTOOL=$("$UIA_COMPILER" -print-prog-name=dlltool)
-UIA_ASSEMBLER=$("$UIA_COMPILER" -print-prog-name=as)
-"$UIA_DLLTOOL" --machine "$UIA_MACHINE" --as "$UIA_ASSEMBLER" --as-flags "$UIA_AS_FLAGS" --kill-at \
-  --input-def "$UIA_DEFINITION" --output-lib "$UIA_OUTPUT"
+mkdir -p "$(dirname "$UIA_OUTPUT")"
+UIA_DLLTOOL=${DLLTOOL:-$("$UIA_COMPILER" -print-prog-name=dlltool)}
+UIA_TOOL_FLAGS=(-k)
+if [[ "${4:-gcc}" == gcc ]]; then
+  UIA_ASSEMBLER=${AS:-$("$UIA_COMPILER" -print-prog-name=as)}
+  UIA_TOOL_FLAGS+=(--as "$UIA_ASSEMBLER" --as-flags "$UIA_AS_FLAGS")
+fi
+"$UIA_DLLTOOL" -m "$UIA_MACHINE" "${UIA_TOOL_FLAGS[@]}" \
+  -d "$UIA_DEFINITION" -l "$UIA_OUTPUT"

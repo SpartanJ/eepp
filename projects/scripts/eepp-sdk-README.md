@@ -70,6 +70,16 @@ For MSVC applications, include `<SDL3/SDL_main.h>` in exactly one source file an
 SDL3 supplies the console/GUI startup wrappers through that header; there is no `SDL3main.lib`.
 The repository's Premake 4 and Premake 5 projects add this startup code automatically.
 
+On Windows, choose the SDK that matches your compiler and C++ runtime. The legacy
+`mingw` archive uses GCC, libstdc++ and MSVCRT. The `gcc-ucrt64` archive targets
+MSYS2 UCRT64 GCC with libstdc++. The `llvm-mingw-ucrt` archive targets upstream
+llvm-mingw with libc++. The `msvc` archive uses the Visual Studio toolchain.
+
+The UCRT archives include `sdk-manifest.json` and list the runtime DLLs shipped
+in `bin/`. Deploy the eepp DLLs you use, `SDL3.dll`, and the listed runtime DLLs
+beside your application's executable. See the compiler versions, link command
+and native Windows validation steps in [Windows SDKs](docs/articles/windows_sdk.md).
+
 Start with the documentation in `docs/articles/` and the sources of the shipped
 examples (available in the repository under `src/examples/`) to learn the API.
 

@@ -1,8 +1,12 @@
 #!/bin/bash
+CALLER_DIR="$PWD"
 cd "$(dirname "$0")" || exit
 
 ARCH=32
 BACKEND=sdl2
+TOOLCHAIN=
+BUILD_DIR=
+PREMAKE=5
 MAKE_ARGS=()
 for i in "$@"; do
   case $i in
@@ -13,12 +17,41 @@ for i in "$@"; do
     --backend=*)
       BACKEND="${i#*=}"
       ;;
+    --toolchain=*)
+      TOOLCHAIN="${i#*=}"
+      if [[ -z "$TOOLCHAIN" ]]; then
+        echo "--toolchain requires a variant" >&2
+        exit 1
+      fi
+      ;;
+    --build-dir=*)
+      BUILD_DIR="${i#*=}"
+      if [[ -z "$BUILD_DIR" ]]; then
+        echo "--build-dir requires a directory" >&2
+        exit 1
+      fi
+      [[ "$BUILD_DIR" == /* ]] || BUILD_DIR="$CALLER_DIR/$BUILD_DIR"
+      ;;
+    --premake=4 | --premake=5)
+      PREMAKE="${i#*=}"
+      ;;
+    --premake=*)
+      echo "--premake requires 4 or 5" >&2
+      exit 1
+      ;;
     *)
       MAKE_ARGS+=("$i")
       ;;
   esac
 done
 set -- "${MAKE_ARGS[@]}"
+
+if [[ -n "$TOOLCHAIN" ]]; then
+  exec bash ./build-sdk.sh "$TOOLCHAIN" "$BUILD_DIR" "${BACKEND,,}" "${CONFIG:-}" "$PREMAKE" "$@"
+elif [[ -n "$BUILD_DIR" || "$PREMAKE" == 4 ]]; then
+  echo "--build-dir and --premake=4 require --toolchain" >&2
+  exit 1
+fi
 
 PREMAKE5_ARCH=
 if [[ "$CONFIG" == *"x86_64"* ]]; then

@@ -31,6 +31,8 @@ newoption { trigger = "without-mojoal", description = "Compile without mojoAL as
 newoption { trigger = "use-frameworks", description = "In macOS it will try to link the external libraries from its frameworks. For example, instead of linking against SDL2 it will link against SDL2.framework." }
 newoption { trigger = "windows-vc-build", description = "This is used to build the framework in Visual Studio downloading its external dependencies and making them available to the VS project without having to install them manually." }
 newoption { trigger = "windows-mingw-build", description = "This is used to build the framework with mingw downloading its external dependencies." }
+newoption { trigger = "mingw-sdk-build-dir", value = "PATH", description = "Use private build outputs and SDL dependencies for a MinGW SDK." }
+newoption { trigger = "mingw-sdk-dynamic-runtime", description = "Use the selected MinGW toolchain's dynamic C++ runtime." }
 newoption { trigger = "with-mold-linker", description = "Tries to use the mold linker instead of the default linker of the toolchain" }
 newoption { trigger = "with-debug-symbols", description = "Release builds are built with debug symbols." }
 newoption { trigger = "thread-sanitizer", description = "Compile with ThreadSanitizer." }
@@ -58,6 +60,16 @@ newoption { trigger = "without-systray-sni", description = "Builds the System Tr
 newoption { trigger = "without-systray-xembed", description = "Builds the System Tray module without the XEmbed backend." }
 newoption { trigger = "without-vfs-sftp", description = "Disables sftp:// support in the eepp-vfs module (otherwise the vendored libssh2 is built)." }
 newoption { trigger = "with-lto", description = "Enables Link-Time Optimization for release builds." }
+
+local mingw_sdk_dir = _OPTIONS["mingw-sdk-build-dir"]
+local build_output = mingw_sdk_dir and (path.getabsolute(mingw_sdk_dir) .. "/") or (_MAIN_SCRIPT_DIR .. "/")
+local sdl_dependency_dir = mingw_sdk_dir and (build_output .. "dependencies/") or "src/thirdparty/"
+
+if mingw_sdk_dir and premake.tools.gcc.libraryDirectories then
+	-- Premake adds /usr/lib64 to x86-64 link commands. Let the Windows cross
+	-- driver search its own sysroot (a host libpthread.a can mask winpthread).
+	premake.tools.gcc.libraryDirectories.architecture.x86_64 = nil
+end
 
 function is_arm64_arch()
 	local arch = _OPTIONS["arch"]
@@ -288,7 +300,8 @@ function popen( executable_path )
 end
 
 function download_and_extract_sdl(sdl_url, sdl_version_dir, extract_dir)
-	local dest_dir = "src/thirdparty/"
+	local dest_dir = sdl_dependency_dir
+	os.mkdir(dest_dir)
 	local local_file = dest_dir .. sdl_version_dir .. ".zip"
 	extract_dir = extract_dir or dest_dir
 	local urls = { sdl_url }
@@ -315,17 +328,18 @@ end
 
 function copy_sdl()
 	local dll_name = get_sdl_dll_name()
-	local version_dir = get_sdl_version_dir()
+	local dll_dir
 	if _OPTIONS["windows-vc-build"] and is_arm64_arch() then
-		local dll_dir = is_sdl3_backend() and "/lib/arm64/" or "/bin/"
-		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .. dll_dir .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/" .. dll_name )
-		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .. dll_dir .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/unit_tests/" .. dll_name )
+		dll_dir = is_sdl3_backend() and "/lib/arm64/" or "/bin/"
 	elseif _OPTIONS["windows-vc-build"] then
-		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .."/lib/x64/" .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/" .. dll_name )
-		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .."/lib/x64/" .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/unit_tests/" .. dll_name )
+		dll_dir = "/lib/x64/"
 	elseif _OPTIONS["windows-mingw-build"] and not is_arm64_arch() then
-		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .."/x86_64-w64-mingw32/bin/" .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/" .. dll_name )
-		os.copyfile( _MAIN_SCRIPT_DIR .. "/src/thirdparty/" .. version_dir .."/x86_64-w64-mingw32/bin/" .. dll_name, _MAIN_SCRIPT_DIR .. "/bin/unit_tests/" .. dll_name )
+		dll_dir = "/x86_64-w64-mingw32/bin/"
+	end
+	if dll_dir then
+		local source = path.getabsolute(sdl_dependency_dir .. get_sdl_version_dir()) .. dll_dir .. dll_name
+		os.copyfile( source, build_output .. "bin/" .. dll_name )
+		os.copyfile( source, build_output .. "bin/unit_tests/" .. dll_name )
 	end
 end
 
@@ -364,7 +378,7 @@ function download_and_extract_dependencies()
 
 	local sdl_version_dir = get_sdl_version_dir()
 
-	local sdl_dir = "src/thirdparty/" .. sdl_version_dir
+	local sdl_dir = sdl_dependency_dir .. sdl_version_dir
 	if _OPTIONS["windows-vc-build"] then
 		local vc_lib = is_arm64_arch() and "/lib/arm64/" or "/lib/x64/"
 		if not os.isfile(sdl_dir .. vc_lib .. get_sdl_dll_name()) then
@@ -491,6 +505,10 @@ end
 -- MinGW binaries embed the C++ runtime and winpthread: packages ship no MinGW runtime DLLs, and
 -- toolchains using the POSIX thread model cannot link libstdc++ without winpthread.
 function set_mingw_static_runtime()
+	filter {}
+	if _OPTIONS["mingw-sdk-dynamic-runtime"] then
+		return
+	end
 	filter { "system:windows", "action:not vs*" }
 		linkoptions { "-static-libgcc", "-static-libstdc++" }
 		linkoptions { "-Wl,-Bstatic", "-lstdc++", "-Wl,--whole-archive", "-lwinpthread", "-Wl,--no-whole-archive", "-Wl,-Bdynamic" }
@@ -558,7 +576,7 @@ function build_link_configuration( package_name, use_ee_icon, use_sdl_main )
 		defines { "EE_TEXT_SHAPER_ENABLED" }
 	end
 
-	if _OPTIONS["with-static-cpp"] then
+	if _OPTIONS["with-static-cpp"] and not _OPTIONS["mingw-sdk-dynamic-runtime"] then
 		linkoptions { "-static-libgcc -static-libstdc++" }
 	end
 
@@ -647,30 +665,33 @@ function build_link_configuration( package_name, use_ee_icon, use_sdl_main )
 			if package_name ~= "eepp" and package_name ~= "eepp-static" and use_sdl_main ~= false then
 				-- SDL3 provides main/WinMain through a header instead of SDL2main.lib.
 				files { "src/eepp/main/sdl3_main.cpp" }
-				incdirs { "src/thirdparty/" .. get_sdl_version_dir() .. "/include" }
+				incdirs { sdl_dependency_dir .. get_sdl_version_dir() .. "/include" }
 			end
 		end
 
 	filter { "options:windows-vc-build", "options:arch=arm64" }
-		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .. (is_sdl3_backend() and "/lib/arm64" or "/lib") }
+		syslibdirs { sdl_dependency_dir .. get_sdl_version_dir() .. (is_sdl3_backend() and "/lib/arm64" or "/lib") }
 
 	filter { "options:windows-vc-build", "options:arch=aarch64" }
-		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .. (is_sdl3_backend() and "/lib/arm64" or "/lib") }
+		syslibdirs { sdl_dependency_dir .. get_sdl_version_dir() .. (is_sdl3_backend() and "/lib/arm64" or "/lib") }
 
 	filter { "options:windows-vc-build", "system:windows", "platforms:x86" }
-		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/lib/x86" }
+		syslibdirs { sdl_dependency_dir .. get_sdl_version_dir() .."/lib/x86" }
 
 	filter { "options:windows-vc-build", "system:windows", "platforms:x86_64", "not options:arch=arm64", "not options:arch=aarch64" }
-		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/lib/x64" }
+		syslibdirs { sdl_dependency_dir .. get_sdl_version_dir() .."/lib/x64" }
 
 	filter { "options:windows-mingw-build", "architecture:x86" }
-		syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/i686-w64-mingw32/lib/", "/usr/i686-w64-mingw32/sys-root/mingw/lib/" }
+		syslibdirs { sdl_dependency_dir .. get_sdl_version_dir() .."/i686-w64-mingw32/lib/", "/usr/i686-w64-mingw32/sys-root/mingw/lib/" }
 		syslibdirs { "libs/windows/x86/thirdparty" }
 
 	filter { "options:windows-mingw-build", "architecture:x86_64" }
 		if not is_arm64_arch() then
-			syslibdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/x86_64-w64-mingw32/lib/", "/usr/x86_64-w64-mingw32/sys-root/mingw/lib/" }
-			syslibdirs { "libs/windows/x86_64/thirdparty" }
+			syslibdirs { sdl_dependency_dir .. get_sdl_version_dir() .. "/x86_64-w64-mingw32/lib/" }
+			if not mingw_sdk_dir then
+				syslibdirs { "/usr/x86_64-w64-mingw32/sys-root/mingw/lib/" }
+			end
+			syslibdirs { build_output .. "libs/windows/x86_64/thirdparty" }
 		end
 
 	filter { "options:windows-mingw-build", "options:arch=arm64" }
@@ -874,7 +895,7 @@ function can_add_static_backend()
 end
 
 function insert_static_backend( name )
-	table.insert( static_backends, _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/lib" .. name .. ".a" )
+	table.insert( static_backends, build_output .. "libs/" .. os.target() .. "/lib" .. name .. ".a" )
 end
 
 function add_sdl2()
@@ -967,7 +988,7 @@ function set_ios_config()
 		linkoptions { sysroot_ver }
 		libdirs { framework_libs_path }
 		linkoptions { " -F" .. framework_path .. " -L" .. framework_libs_path .. " -isysroot " .. sysroot_path }
-		incdirs { "src/thirdparty/" .. get_sdl_version_dir() .. "/include" }
+		incdirs { sdl_dependency_dir .. get_sdl_version_dir() .. "/include" }
 	end
 end
 
@@ -1543,15 +1564,15 @@ function build_eepp( build_name )
 		incdirs { "src/thirdparty/mojoAL" }
 
 	filter "options:windows-vc-build"
-		incdirs { "src/thirdparty/" .. get_sdl_version_dir() .. "/include" }
-		incdirs { "src/thirdparty/" .. get_sdl_version_dir() .. "/include/" .. get_sdl_include_sub() }
+		incdirs { sdl_dependency_dir .. get_sdl_version_dir() .. "/include" }
+		incdirs { sdl_dependency_dir .. get_sdl_version_dir() .. "/include/" .. get_sdl_include_sub() }
 
 	filter { "options:windows-mingw-build", "architecture:x86" }
-		incdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/i686-w64-mingw32/include/" }
+		incdirs { sdl_dependency_dir .. get_sdl_version_dir() .."/i686-w64-mingw32/include/" }
 
 	filter { "options:windows-mingw-build", "architecture:x86_64" }
 		if not is_arm64_arch() then
-			incdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/x86_64-w64-mingw32/include/" }
+			incdirs { sdl_dependency_dir .. get_sdl_version_dir() .."/x86_64-w64-mingw32/include/" }
 		end
 
 	filter { "options:windows-mingw-build", "options:arch=arm64" }
@@ -1571,17 +1592,17 @@ end
 
 function target_dir_lib(path)
 	filter "architecture:wasm32"
-		targetdir("libs/" .. os.target() .. "/wasm32/" .. path .. "/")
+		targetdir(build_output .. "libs/" .. os.target() .. "/wasm32/" .. path .. "/")
 	filter "architecture:x86"
-		targetdir("libs/" .. os.target() .. "/x86/" .. path .. "/")
+		targetdir(build_output .. "libs/" .. os.target() .. "/x86/" .. path .. "/")
 	filter "architecture:x86_64"
-		targetdir("libs/" .. os.target() .. "/x86_64/" .. path .. "/")
+		targetdir(build_output .. "libs/" .. os.target() .. "/x86_64/" .. path .. "/")
 	filter "architecture:ARM"
-		targetdir("libs/" .. os.target() .. "/arm/" .. path .. "/")
+		targetdir(build_output .. "libs/" .. os.target() .. "/arm/" .. path .. "/")
 	filter "architecture:ARM64 or AARCH64"
-		targetdir("libs/" .. os.target() .. "/arm64/" .. path .. "/")
+		targetdir(build_output .. "libs/" .. os.target() .. "/arm64/" .. path .. "/")
 	filter "architecture:universal"
-		targetdir("libs/" .. os.target() .. "/universal/" .. path .. "/")
+		targetdir(build_output .. "libs/" .. os.target() .. "/universal/" .. path .. "/")
 	filter {}
 end
 
@@ -1590,28 +1611,31 @@ function target_dir_thirdparty()
 end
 
 function postsymlinklib_arch(name)
-	postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/x86/", _MAIN_SCRIPT_DIR .. "/bin/", name, "architecture:x86" )
-	postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/x86_64/", _MAIN_SCRIPT_DIR .. "/bin/", name, "architecture:x86_64" )
-	postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/arm/", _MAIN_SCRIPT_DIR .. "/bin/", name, "architecture:ARM" )
-	postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/arm64/", _MAIN_SCRIPT_DIR .. "/bin/", name, "architecture:AARCH64" )
-	postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/arm64/", _MAIN_SCRIPT_DIR .. "/bin/", name, "options:arch=arm64" )
-	postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/arm64/", _MAIN_SCRIPT_DIR .. "/bin/", name, "options:arch=aarch64" )
-	postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/universal/", _MAIN_SCRIPT_DIR .. "/bin/", name, "architecture:universal" )
+	postsymlinklib( build_output .. "libs/" .. os.target() .. "/x86/", build_output .. "bin/", name, "architecture:x86" )
+	postsymlinklib( build_output .. "libs/" .. os.target() .. "/x86_64/", build_output .. "bin/", name, "architecture:x86_64" )
+	postsymlinklib( build_output .. "libs/" .. os.target() .. "/arm/", build_output .. "bin/", name, "architecture:ARM" )
+	postsymlinklib( build_output .. "libs/" .. os.target() .. "/arm64/", build_output .. "bin/", name, "architecture:AARCH64" )
+	postsymlinklib( build_output .. "libs/" .. os.target() .. "/arm64/", build_output .. "bin/", name, "options:arch=arm64" )
+	postsymlinklib( build_output .. "libs/" .. os.target() .. "/arm64/", build_output .. "bin/", name, "options:arch=aarch64" )
+	postsymlinklib( build_output .. "libs/" .. os.target() .. "/universal/", build_output .. "bin/", name, "architecture:universal" )
 	if name == "eepp" or name == "eepp-vfs" then
-		postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/x86/", _MAIN_SCRIPT_DIR .. "/bin/unit_tests/", name, "architecture:x86" )
-		postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/x86_64/", _MAIN_SCRIPT_DIR .. "/bin/unit_tests/", name, "architecture:x86_64" )
-		postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/arm/", _MAIN_SCRIPT_DIR .. "/bin/unit_tests/", name, "architecture:ARM" )
-		postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/arm64/", _MAIN_SCRIPT_DIR .. "/bin/unit_tests/", name, "architecture:AARCH64" )
-		postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/arm64/", _MAIN_SCRIPT_DIR .. "/bin/unit_tests/", name, "options:arch=arm64" )
-		postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/arm64/", _MAIN_SCRIPT_DIR .. "/bin/unit_tests/", name, "options:arch=aarch64" )
-		postsymlinklib( _MAIN_SCRIPT_DIR .. "/libs/" .. os.target() .. "/universal/", _MAIN_SCRIPT_DIR .. "/bin/unit_tests/", name, "architecture:universal" )
+		postsymlinklib( build_output .. "libs/" .. os.target() .. "/x86/", build_output .. "bin/unit_tests/", name, "architecture:x86" )
+		postsymlinklib( build_output .. "libs/" .. os.target() .. "/x86_64/", build_output .. "bin/unit_tests/", name, "architecture:x86_64" )
+		postsymlinklib( build_output .. "libs/" .. os.target() .. "/arm/", build_output .. "bin/unit_tests/", name, "architecture:ARM" )
+		postsymlinklib( build_output .. "libs/" .. os.target() .. "/arm64/", build_output .. "bin/unit_tests/", name, "architecture:AARCH64" )
+		postsymlinklib( build_output .. "libs/" .. os.target() .. "/arm64/", build_output .. "bin/unit_tests/", name, "options:arch=arm64" )
+		postsymlinklib( build_output .. "libs/" .. os.target() .. "/arm64/", build_output .. "bin/unit_tests/", name, "options:arch=aarch64" )
+		postsymlinklib( build_output .. "libs/" .. os.target() .. "/universal/", build_output .. "bin/unit_tests/", name, "architecture:universal" )
 	end
 end
 
 workspace "eepp"
-	targetdir(_MAIN_SCRIPT_DIR .. "/bin/")
+	targetdir(build_output .. "bin/")
 
-	if _ACTION == "ninja" then
+	if mingw_sdk_dir then
+		configurations { "release" }
+		platforms { "x86_64" }
+	elseif _ACTION == "ninja" then
 		configurations { "debug", "release" }
 		platforms { get_architecture() }
 	elseif os.istarget("emscripten") then
@@ -1648,9 +1672,14 @@ workspace "eepp"
 	generate_os_links()
 	parse_args()
 
-	location("./make/" .. os.target() .. "/")
+	location(build_output .. "make/" .. os.target() .. "/")
 	-- Instrumented objects can't be mixed with the others: keep both to not rebuild on each switch.
-	objdir("obj/" .. os.target() .. "/" .. ( _OPTIONS["address-sanitizer"] and "asan/" or "" ))
+	objdir(build_output .. "obj/" .. os.target() .. "/" .. ( _OPTIONS["address-sanitizer"] and "asan/" or "" ))
+
+	filter { "options:mingw-sdk-dynamic-runtime", "toolset:gcc" }
+		-- The POSIX libstdc++ headers use pthreads directly. Let the driver link
+		-- the matching shared winpthread library after the project archives.
+		linkoptions { "-pthread" }
 
 	filter "platforms:x86"
 		architecture "x86"
@@ -1987,13 +2016,13 @@ workspace "eepp"
 		build_base_cpp_configuration( "mojoal" )
 		target_dir_thirdparty()
 		filter "options:windows-vc-build"
-			incdirs { "src/thirdparty/" .. get_sdl_version_dir() .. "/include" }
-			incdirs { "src/thirdparty/" .. get_sdl_version_dir() .. "/include/" .. get_sdl_include_sub() }
+			incdirs { sdl_dependency_dir .. get_sdl_version_dir() .. "/include" }
+			incdirs { sdl_dependency_dir .. get_sdl_version_dir() .. "/include/" .. get_sdl_include_sub() }
 		filter { "options:windows-mingw-build", "architecture:x86" }
-				incdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/i686-w64-mingw32/include/" }
+				incdirs { sdl_dependency_dir .. get_sdl_version_dir() .."/i686-w64-mingw32/include/" }
 		filter { "options:windows-mingw-build", "architecture:x86_64" }
 			if not is_arm64_arch() then
-				incdirs { "src/thirdparty/" .. get_sdl_version_dir() .."/x86_64-w64-mingw32/include/" }
+				incdirs { sdl_dependency_dir .. get_sdl_version_dir() .."/x86_64-w64-mingw32/include/" }
 			end
 		filter { "options:windows-mingw-build", "options:arch=arm64" }
 			incdirs { get_sdl_arm64_cross_tools_path() .."/include/" }
@@ -2145,7 +2174,7 @@ workspace "eepp"
 			defines { "EE_PHYSICS_EXPORTS" }
 			build_base_cpp_configuration( "eepp-physics" )
 			set_mingw_static_runtime()
-			filter { "system:windows", "action:not vs*" }
+			filter { "system:windows", "action:not vs*", "not options:mingw-sdk-dynamic-runtime" }
 				-- Keep the embedded runtime private while preserving the existing Chipmunk exports.
 				linkoptions { "-Wl,--exclude-libs,libgcc.a:libgcc_eh.a:libstdc++.a:libwinpthread.a" }
 			filter {}
@@ -2185,7 +2214,7 @@ workspace "eepp"
 		kind "ConsoleApp"
 		language "C++"
 		cppdialect "C++20"
-		targetdir(_MAIN_SCRIPT_DIR .. "/bin")
+		targetdir(build_output .. "bin")
 		incdirs { "src/thirdparty/efsw/include", "src/thirdparty/efsw/src" }
 		files { "src/thirdparty/efsw/src/agent/*.cpp" }
 		links { "efsw-static" }
@@ -2255,7 +2284,7 @@ workspace "eepp"
 		project "eepp-globalshortcuts-macos-spike"
 			kind "ConsoleApp"
 			language "C++"
-			targetdir(_MAIN_SCRIPT_DIR .. "/bin/unit_tests")
+			targetdir(build_output .. "bin/unit_tests")
 			files { "src/tests/globalshortcuts/macos_spike.mm" }
 			links { "AppKit.framework", "Carbon.framework" }
 			build_base_cpp_configuration( "eepp-globalshortcuts-macos-spike" )
@@ -2806,7 +2835,7 @@ workspace "eepp"
 
 	project "eepp-benchmarks"
 		kind "ConsoleApp"
-		targetdir(_MAIN_SCRIPT_DIR .. "/bin/benchmarks")
+		targetdir(build_output .. "bin/benchmarks")
 		language "C++"
 		files { "src/benchmarks/*.cpp" }
 		incdirs { "src/thirdparty" }
@@ -2818,7 +2847,7 @@ workspace "eepp"
 	if os.istarget("macosx") or os.istarget("linux") then
 	project "eterm-vtbench"
 		kind "ConsoleApp"
-		targetdir(_MAIN_SCRIPT_DIR .. "/bin/benchmarks")
+		targetdir(build_output .. "bin/benchmarks")
 		language "C++"
 		files { "src/benchmarks/vtbench/main.cpp" }
 		eepp_module_eterm_add()
@@ -2827,7 +2856,7 @@ workspace "eepp"
 
 	project "eepp-unit_tests"
 		kind "ConsoleApp"
-		targetdir(_MAIN_SCRIPT_DIR .. "/bin/unit_tests")
+		targetdir(build_output .. "bin/unit_tests")
 		defines { "EE_UNIT_TESTS" }
 		eepp_module_globalshortcuts_add()
 		incdirs { "src/modules/globalshortcuts/src" }
@@ -2913,7 +2942,7 @@ workspace "eepp"
 	if os.istarget("windows") then
 		project "eepp-windows-accessibility-tests"
 			kind "ConsoleApp"
-			targetdir(_MAIN_SCRIPT_DIR .. "/bin/unit_tests")
+			targetdir(build_output .. "bin/unit_tests")
 			language "C++"
 			-- Compile the private providers into the harness for deterministic teardown and
 			-- cross-window identity tests without requiring the system's UIA client APIs.

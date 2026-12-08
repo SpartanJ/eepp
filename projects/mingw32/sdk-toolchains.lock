@@ -1,0 +1,9 @@
+# Debian 13 MinGW-w64 UCRT64 cross toolchain (GCC 14.2.0, POSIX threads).
+# SHA-256 and path under https://deb.debian.org/debian/
+fa4a66bc46bf875144fcdb37e14248d08770bf5f0074e82805dcd9f69308bcc0 pool/main/b/binutils-mingw-w64/binutils-mingw-w64-ucrt64_2.44-3+12+b1_amd64.deb
+2d37d54f3ab90a49201d3c78d5119edfe6c910aa9ca1eff98757034b4d773334 pool/main/g/gcc-mingw-w64/g++-mingw-w64-ucrt64_14.2.0-19+27+b1_amd64.deb
+8d2c64b886ab4a435a78ddc4cd3b510f149b65fbd6be8472e8f460627562718a pool/main/g/gcc-mingw-w64/gcc-mingw-w64-base_14.2.0-19+27+b1_amd64.deb
+7436f2166611b3c9f35dcf69ae88ccac1fd8520576d91be3aabae68bcd561752 pool/main/g/gcc-mingw-w64/gcc-mingw-w64-ucrt64_14.2.0-19+27+b1_amd64.deb
+c38d7fcfd2942537a236ea97715cc8fc14b19c93b066856b7c9e14e7579ab32d pool/main/g/gcc-mingw-w64/gcc-mingw-w64-ucrt64-runtime_14.2.0-19+27+b1_amd64.deb
+97dce5d0d8aff1cade4786ad4ef5078345477a598829afcac2e7f2fbc5399990 pool/main/m/mingw-w64/mingw-w64-common_12.0.0-5_all.deb
+9d48148746cbec4986ea7923b6ea69cc8e2767c64f1641f8c334021042c4dabd pool/main/m/mingw-w64/mingw-w64-ucrt64-dev_12.0.0-5_all.deb
