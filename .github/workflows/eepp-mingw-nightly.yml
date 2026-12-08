@@ -131,8 +131,7 @@ jobs:
         name: ${{ matrix.artifact }}-package-log
         path: sdk-package.log
         if-no-files-found: ignore
-    - name: Publish package
-      # The UCRT variants are CI artifacts during rollout.
+    - name: Publish legacy MinGW package
       if: matrix.variant == 'gcc-msvcrt' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       uses: softprops/action-gh-release@v3
       with:
@@ -193,11 +192,15 @@ jobs:
         curl -fsSLO --retry 3 "https://repo.msys2.org/mingw/ucrt64/$libs"
         echo "22da208f59aff9625e2dc98aee9ba3944bf53c10f368efe39953f3ab4aa008fa  $gcc" | sha256sum -c
         echo "63ac05c9acf900b59bc2394e6f75434054b01a2fc4f0030c8fd1ec95e510d3c9  $libs" | sha256sum -c
-        pacman -U --noconfirm "$gcc" "$libs"
+        # Keep the pinned compiler out of the live MSYS2 package database.
+        # Its older gcc-libs package overlaps the current split runtime packages.
+        cp -a /ucrt64 .
+        bsdtar -xf "$gcc" ucrt64
+        bsdtar -xf "$libs" ucrt64
         pacman -Q | grep mingw-w64-ucrt-x86_64 | tee -a "$GITHUB_STEP_SUMMARY"
         {
-          echo "SDK_COMPILER=$(cygpath -am /ucrt64/bin/g++.exe)"
-          echo "SDK_OBJDUMP=$(cygpath -am /ucrt64/bin/objdump.exe)"
+          echo "SDK_COMPILER=$(cygpath -am ./ucrt64/bin/g++.exe)"
+          echo "SDK_OBJDUMP=$(cygpath -am ./ucrt64/bin/objdump.exe)"
           echo "SDK_COMPILER_VERSION=14.2.0"
         } >> "$GITHUB_ENV"
     - name: Install pinned llvm-mingw consumer
@@ -281,3 +284,43 @@ jobs:
           sdk-consumer.log
           sdk-windows-tests.log
         if-no-files-found: ignore
+
+  publish_ucrt_nightly:
+    name: Publish validated UCRT nightlies
+    needs: verify_windows_sdk
+    if: github.ref == 'refs/heads/develop' && !cancelled() && needs.verify_windows_sdk.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+    - name: Download verified GCC UCRT64 SDK
+      uses: actions/download-artifact@v4
+      with:
+        name: windows-eepp-sdk-x86_64-gcc-ucrt64
+        path: sdk/gcc-ucrt64
+    - name: Download verified llvm-mingw UCRT SDK
+      uses: actions/download-artifact@v4
+      with:
+        name: windows-eepp-sdk-x86_64-llvm-mingw-ucrt
+        path: sdk/llvm-mingw-ucrt
+    - name: Check release ZIP hashes
+      shell: bash
+      run: |
+        for variant in gcc-ucrt64 llvm-mingw-ucrt; do
+          (
+            cd "sdk/$variant"
+            sha256sum --check --strict "eepp-sdk-windows-x86_64-$variant-nightly.zip.sha256"
+          )
+        done
+    - name: Attach UCRT SDKs to the nightly release
+      uses: softprops/action-gh-release@v3
+      with:
+        tag_name: nightly
+        draft: false
+        prerelease: true
+        generate_release_notes: false
+        fail_on_unmatched_files: true
+        files: |
+          sdk/gcc-ucrt64/eepp-sdk-windows-x86_64-gcc-ucrt64-nightly.zip
+          sdk/llvm-mingw-ucrt/eepp-sdk-windows-x86_64-llvm-mingw-ucrt-nightly.zip

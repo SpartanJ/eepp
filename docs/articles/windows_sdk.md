@@ -7,9 +7,10 @@
 | `llvm-mingw-ucrt` | Upstream llvm-mingw release 20250826 UCRT, Clang 21.1.0 | libc++ and UCRT |
 | `msvc` | Visual Studio 2022 MSVC | MSVC STL and UCRT |
 
-The UCRT MinGW variants are available as CI artifacts during rollout. The
-archive follows the existing `eepp-sdk-windows-x86_64-<variant>-<version>.zip`
-convention. The build uses Debian 13 GCC 14.2.0 with MinGW-w64 12.0.0 for GCC
+The `nightly` GitHub prerelease includes both UCRT MinGW SDK ZIPs after they
+pass native Windows validation. The archive follows the existing
+`eepp-sdk-windows-x86_64-<variant>-<version>.zip` convention.
+The build uses Debian 13 GCC 14.2.0 with MinGW-w64 12.0.0 for GCC
 and the matching upstream Linux release for llvm-mingw. The GCC and LLVM
 Windows consumers are installed independently.
 See the [MSYS2 environment definitions](https://www.msys2.org/docs/environments/)
