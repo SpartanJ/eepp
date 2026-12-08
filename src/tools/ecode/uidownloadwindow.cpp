@@ -52,8 +52,8 @@ UIDownloadWindow* UIDownloadWindow::startDownload( const std::string& url ) {
 			if ( App::instance() && !App::instance()->isDestroyingApp() ) {
 				App::instance()->getUISceneNode()->runOnMainThread( [path] {
 					if ( App::instance() && !App::instance()->isDestroyingApp() )
-						App::instance()->loadFileFromPath( path, true, nullptr, nullptr, false,
-														   true );
+						App::instance()->loadFileFromPath( path, true, nullptr, nullptr,
+														   FileOpenMode::DetectMimeType );
 				} );
 			}
 

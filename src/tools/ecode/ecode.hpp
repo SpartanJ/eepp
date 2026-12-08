@@ -134,7 +134,7 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 						   UICodeEditor* codeEditor = nullptr,
 						   std::function<void( UICodeEditor*, const std::string& )> onLoaded =
 							   std::function<void( UICodeEditor*, const std::string& )>(),
-						   bool openBinaryAsDocument = false, bool tryFindMimeType = false );
+						   FileOpenMode mode = FileOpenMode::Default ) override;
 
 	void hideGlobalSearchBar();
 
@@ -470,7 +470,8 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	loadFileFromPathOrFocus( const std::string& path, bool inNewTab = true,
 							 UICodeEditor* codeEditor = nullptr,
 							 std::function<void( UICodeEditor*, const std::string& )> onLoaded =
-								 std::function<void( UICodeEditor*, const std::string& )>() );
+								 std::function<void( UICodeEditor*, const std::string& )>(),
+							 FileOpenMode mode = FileOpenMode::Default );
 
 	void focusOrLoadFile( const std::string& path, const TextRange& range = {},
 						  bool searchInSameContext = true );

@@ -75,6 +75,7 @@ struct UIConfig {
 	bool openProjectInNewWindow{ false };
 	bool nativeFileDialogs{ false };
 	bool imagesQuickPreview{ false };
+	bool openSvgAsImage{ false };
 	bool editorFontInInputFields{ true };
 	bool smoothScroll{ false };
 	PanelPosition panelPosition{ PanelPosition::Left };

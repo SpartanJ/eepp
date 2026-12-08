@@ -521,7 +521,8 @@ void StatusBuildOutputController::createContainer() {
 							path, true, nullptr,
 							[this, lineNum, colNum]( UICodeEditor*, const std::string& ) {
 								onLoadDone( lineNum, colNum );
-							} );
+							},
+							FileOpenMode::SvgAsText );
 					} else {
 						removeRelativeSubPaths( path );
 						mContext->getDirTree()->asyncMatchTree(
@@ -546,7 +547,8 @@ void StatusBuildOutputController::createContainer() {
 														[lineNum, colNum]( auto* loaded ) {
 															loaded->onLoadDone( lineNum, colNum );
 														} );
-												} );
+												},
+												FileOpenMode::SvgAsText );
 										} else {
 											tab->getTabWidget()->setTabSelected( tab );
 											controller->onLoadDone( lineNum, colNum );

@@ -63,6 +63,8 @@ class UITreeViewFS;
 class StatusDebuggerController;
 class UIRightPanel;
 
+enum class FileOpenMode : Uint8 { Default, BinaryAsDocument, DetectMimeType, SvgAsText };
+
 class PluginContextProvider {
   public:
 	virtual UIStatusBar* getStatusBar() const = 0;
@@ -117,7 +119,7 @@ class PluginContextProvider {
 	loadFileFromPath( std::string path, bool inNewTab = true, UICodeEditor* codeEditor = nullptr,
 					  std::function<void( UICodeEditor*, const std::string& )> onLoaded =
 						  std::function<void( UICodeEditor*, const std::string& )>(),
-					  bool openBinaryAsDocument = false, bool tryFindMimeType = false ) = 0;
+					  FileOpenMode mode = FileOpenMode::Default ) = 0;
 
 	virtual ProjectDirectoryTree* getDirTree() const = 0;
 

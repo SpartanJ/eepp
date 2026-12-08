@@ -1175,6 +1175,9 @@ Restart ecode to see the changes.</string>
 	<string name="overlay">Overlay</string>
 	<string name="quick_preview_images">Quick Preview Images</string>
 	<string name="quick_preview_images_tooltip">Preview images without opening a permanent editor tab.</string>
+	<string name="open_svg_as_image">Open SVGs as Images</string>
+	<string name="open_svg_as_image_desc">Open SVG files in the image viewer by default.</string>
+	<string name="open_as_text">Open as Text</string>
 	<string name="restore_editor_selection_on_focus">Restore Editor Selection on Focus</string>
 	<string name="restore_editor_selection_on_focus_tooltip">Restore each editor split's last cursor and selection when focused.</string>
 	<string name="scrollbar_mode">Scrollbar Mode</string>

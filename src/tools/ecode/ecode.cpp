@@ -764,7 +764,7 @@ void App::initPluginManager() {
 		[this]( const std::string& path, const auto& cb ) {
 			UITab* tab = mSplitter->isDocumentOpen( path );
 			if ( !tab ) {
-				loadFileFromPath( path, true, nullptr, cb );
+				loadFileFromPath( path, true, nullptr, cb, FileOpenMode::SvgAsText );
 			} else {
 				tab->getTabWidget()->setTabSelected( tab );
 				cb( tab->getOwnedWidget()->asType<UICodeEditor>(), path );
@@ -1054,7 +1054,8 @@ void App::onFileDropped( std::string file, bool openBinaryAsDocument ) {
 		node = widget;
 
 	bool doesntNeedEmptyEditor =
-		( Image::isImageExtension( file ) && FileSystem::fileExtension( file ) != "svg" ) ||
+		( Image::isImageExtension( file ) &&
+		  ( mConfig.ui.openSvgAsImage || FileSystem::fileExtension( file ) != "svg" ) ) ||
 		SoundFileFactory::isKnownFileExtension( file );
 	// Only reuse document editors. Other code editors (a commit message box, a dialog input) must
 	// not receive the dropped file.
@@ -1096,7 +1097,7 @@ void App::onFileDropped( std::string file, bool openBinaryAsDocument ) {
 					tab->setTabSelected();
 			}
 		},
-		openBinaryAsDocument );
+		openBinaryAsDocument ? FileOpenMode::BinaryAsDocument : FileOpenMode::Default );
 }
 
 void App::onTextDropped( String text ) {
@@ -1512,10 +1513,10 @@ const std::string& App::getWindowTitle() const {
 
 void App::loadFileFromPathOrFocus(
 	const std::string& path, bool inNewTab, UICodeEditor* codeEditor,
-	std::function<void( UICodeEditor*, const std::string& )> onLoaded ) {
+	std::function<void( UICodeEditor*, const std::string& )> onLoaded, FileOpenMode mode ) {
 	UITab* tab = mSplitter->isDocumentOpen( path );
 	if ( !tab ) {
-		loadFileFromPath( path, inNewTab, codeEditor, onLoaded );
+		loadFileFromPath( path, inNewTab, codeEditor, std::move( onLoaded ), mode );
 	} else {
 		tab->getTabWidget()->setTabSelected( tab );
 	}
@@ -1526,13 +1527,17 @@ void App::focusOrLoadFile( const std::string& path, const TextRange& range,
 	UITab* tab = mSplitter->isDocumentOpen( path, searchInSameContext );
 	if ( !tab ) {
 		FileInfo fileInfo( path );
-		if ( fileInfo.exists() && fileInfo.isRegularFile() )
-			loadFileFromPath( path, true, nullptr, [this, range]( UICodeEditor* editor, auto ) {
-				if ( range.isValid() ) {
-					editor->goToLine( range.start() );
-					mSplitter->addEditorPositionToNavigationHistory( editor );
-				}
-			} );
+		if ( fileInfo.exists() && fileInfo.isRegularFile() ) {
+			loadFileFromPath(
+				path, true, nullptr,
+				[this, range]( UICodeEditor* editor, auto ) {
+					if ( range.isValid() ) {
+						editor->goToLine( range.start() );
+						mSplitter->addEditorPositionToNavigationHistory( editor );
+					}
+				},
+				range.isValid() ? FileOpenMode::SvgAsText : FileOpenMode::Default );
+		}
 	} else {
 		tab->getTabWidget()->setTabSelected( tab );
 		if ( range.isValid() ) {
@@ -2036,19 +2041,22 @@ void App::loadFileDelayed() {
 			}
 		}
 	} else {
-		loadFileFromPath( fileAndPos.first, true, nullptr,
-						  [this, fileAndPos, readOnly]( UICodeEditor* editor, const std::string& ) {
-							  editor->runOnMainThread( [this, editor, fileAndPos, readOnly] {
-								  if ( readOnly )
-									  editor->setLocked( true );
-								  editor->goToLine( fileAndPos.second );
-								  mSplitter->addEditorPositionToNavigationHistory( editor );
-								  UITab* tab = mSplitter->tabFromEditor( editor );
-								  if ( tab )
-									  tab->setTabSelected();
-								  updateEditorTabTitle( editor );
-							  } );
-						  } );
+		loadFileFromPath(
+			fileAndPos.first, true, nullptr,
+			[this, fileAndPos, readOnly]( UICodeEditor* editor, const std::string& ) {
+				editor->runOnMainThread( [this, editor, fileAndPos, readOnly] {
+					if ( readOnly )
+						editor->setLocked( true );
+					editor->goToLine( fileAndPos.second );
+					mSplitter->addEditorPositionToNavigationHistory( editor );
+					UITab* tab = mSplitter->tabFromEditor( editor );
+					if ( tab )
+						tab->setTabSelected();
+					updateEditorTabTitle( editor );
+				} );
+			},
+			readOnly || pathHasPosition( mFileToOpen ) ? FileOpenMode::SvgAsText
+													   : FileOpenMode::Default );
 	}
 
 	mFileToOpen.clear();
@@ -3003,35 +3011,38 @@ void App::openFileFromPath( const std::string& path ) {
 bool App::loadFileFromPath(
 	std::string path, bool inNewTab, UICodeEditor* codeEditor,
 	std::function<void( UICodeEditor* codeEditor, const std::string& path )> onLoaded,
-	bool openBinaryAsDocument, bool tryFindMimeType ) {
+	FileOpenMode mode ) {
 	std::string ext = FileSystem::fileExtension( path );
 
 	if ( ext == "lnk" ) {
 		auto target = Sys::getShortcutTarget( path );
 		if ( !target.empty() ) {
-			if ( FileSystem::fileExists( target ) )
-				path = target;
-			else
+			if ( !FileSystem::fileExists( target ) )
 				return false;
+			path = std::move( target );
+			ext = FileSystem::fileExtension( path );
 		} else if ( !FileSystem::fileExists( path ) )
 			return false;
 	}
 
-	if ( ( Image::isImageExtension( path ) || tryFindMimeType ) && Image::isImage( path ) &&
-		 ext != "svg" ) {
+	const bool tryFindMimeType = mode == FileOpenMode::DetectMimeType;
+	if ( ( ext != "svg" || ( mConfig.ui.openSvgAsImage && mode != FileOpenMode::SvgAsText &&
+							 FileSystem::fileExists( path ) ) ) &&
+		 ( Image::isImageExtension( path ) || tryFindMimeType ) && Image::isImage( path ) ) {
 		loadImageFromPath( path );
 	} else if ( ( SoundFileFactory::isKnownFileExtension( path ) || tryFindMimeType ) &&
 				SoundFileFactory::isValidAudioFile( path ) ) {
 		loadAudioFromPath( path );
-	} else if ( !openBinaryAsDocument && PathHelper::isOpenExternalExtension( ext ) ) {
+	} else if ( mode != FileOpenMode::BinaryAsDocument &&
+				PathHelper::isOpenExternalExtension( ext ) ) {
 		Engine::instance()->openURI( path );
 	} else if ( tryFindMimeType && TextDocument::fileMightBeBinary( path ) ) {
 		// Trigger the warning message box with the message "File looks like a binary file"
 		openFileFromPath( path );
 	} else {
 		UITab* tab = mSplitter->isDocumentOpen( path );
-		auto onLoadedRestoreState = [this, onLoaded]( UICodeEditor* codeEditor,
-													  const std::string& path ) {
+		auto onLoadedRestoreState = [this, onLoaded = std::move( onLoaded )](
+										UICodeEditor* codeEditor, const std::string& path ) {
 			restoreClosedDocumentState( codeEditor, path );
 			if ( onLoaded )
 				onLoaded( codeEditor, path );
@@ -3722,7 +3733,7 @@ void App::reopenClosedTab() {
 
 	mSettings->updatedReopenClosedFileState();
 
-	loadFileFromPath( prevTabPath );
+	loadFileFromPath( std::move( prevTabPath ), true, nullptr, nullptr, FileOpenMode::SvgAsText );
 }
 
 std::string App::closedDocumentStateKey( const std::string& path ) const {
@@ -4292,7 +4303,8 @@ void App::initProjectTreeView( std::vector<std::string>&& paths, bool openClean,
 					if ( mFileSystemListener )
 						mFileSystemListener->setFileSystemModel( mFileSystemModel );
 
-					auto forcePosition = getForcePositionFn( getInitialPosition( path ) );
+					auto initialPosition = getInitialPosition( path );
+					auto forcePosition = getForcePositionFn( initialPosition );
 					auto onLoaded = [this, forcePosition, readOnly]( UICodeEditor* codeEditor,
 																	 const std::string& path ) {
 						if ( readOnly )
@@ -4302,17 +4314,20 @@ void App::initProjectTreeView( std::vector<std::string>&& paths, bool openClean,
 						syncProjectTreeWithEditor( mSplitter->getCurEditor() );
 					};
 
-					if ( FileSystem::fileExists( rpath ) ) {
-						loadFileFromPath( rpath, false, nullptr, onLoaded );
-					} else if ( FileSystem::fileCanWrite( folderPath ) ) {
-						loadFileFromPath( rpath, false, nullptr, onLoaded );
+					if ( FileSystem::fileExists( rpath ) ||
+						 FileSystem::fileCanWrite( folderPath ) ) {
+						loadFileFromPath( rpath, false, nullptr, onLoaded,
+										  readOnly || initialPosition.isValid()
+											  ? FileOpenMode::SvgAsText
+											  : FileOpenMode::Default );
 					}
 
 					discardEmptyTab();
 
 					mSettings->updateProjectSettingsMenu();
 				} else {
-					auto forcePosition = getForcePositionFn( getInitialPosition( path ) );
+					auto initialPosition = getInitialPosition( path );
+					auto forcePosition = getForcePositionFn( initialPosition );
 					auto onLoaded = [this, forcePosition, readOnly]( UICodeEditor* codeEditor,
 																	 const std::string& path ) {
 						if ( readOnly )
@@ -4322,10 +4337,12 @@ void App::initProjectTreeView( std::vector<std::string>&& paths, bool openClean,
 						syncProjectTreeWithEditor( mSplitter->getCurEditor() );
 					};
 
-					if ( FileSystem::fileExists( rpath ) ) {
-						loadFileFromPath( rpath, inNewTab, nullptr, onLoaded );
-					} else if ( FileSystem::fileCanWrite( folderPath ) ) {
-						loadFileFromPath( rpath, inNewTab, nullptr, onLoaded );
+					if ( FileSystem::fileExists( rpath ) ||
+						 FileSystem::fileCanWrite( folderPath ) ) {
+						loadFileFromPath( rpath, inNewTab, nullptr, onLoaded,
+										  readOnly || initialPosition.isValid()
+											  ? FileOpenMode::SvgAsText
+											  : FileOpenMode::Default );
 					}
 				}
 			}
@@ -5398,7 +5415,9 @@ void App::init( InitParameters& params, LogFileFamily& logFileFamily ) {
 									auto forcePosition = getForcePositionFn( initialPosition );
 									if ( forcePosition )
 										forcePosition( editor, path );
-								} );
+								},
+								readOnly || initialPosition.isValid() ? FileOpenMode::SvgAsText
+																	  : FileOpenMode::Default );
 						} );
 				}
 			} );

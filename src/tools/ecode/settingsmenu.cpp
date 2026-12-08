@@ -1360,6 +1360,10 @@ void SettingsMenu::createProjectTreeMenu( const std::vector<FileInfo>& files ) {
 	} else if ( files.size() == 1 ) {
 		mProjectTreeMenu->add( i18n( "open_file", "Open File" ), findIcon( "document-open" ) )
 			->setId( "open_file" );
+		if ( mApp->getConfig().ui.openSvgAsImage && files[0].getExtension() == "svg" ) {
+			mProjectTreeMenu->add( i18n( "open_as_text", "Open as Text" ) )
+				->setId( "open_as_text" );
+		}
 		mProjectTreeMenu
 			->add( i18n( "open_containing_folder_in_fm", "Open Containing Folder in File Manager" ),
 				   findIcon( "folder-open" ) )
@@ -1444,6 +1448,9 @@ void SettingsMenu::createProjectTreeMenu( const std::vector<FileInfo>& files ) {
 			mApp->newFolder( file );
 		} else if ( "open_file" == id ) {
 			mApp->openFileFromPath( file.getFilepath() );
+		} else if ( "open_as_text" == id ) {
+			mApp->loadFileFromPathOrFocus( file.getFilepath(), true, nullptr, nullptr,
+										   FileOpenMode::SvgAsText );
 		} else if ( "open_files" == id ) {
 			for ( const auto& file : files )
 				mApp->openFileFromPath( file.getFilepath() );

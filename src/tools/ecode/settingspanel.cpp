@@ -332,6 +332,12 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 			   mApp->i18n( "quick_preview_images_tooltip",
 						   "Preview images without opening a permanent editor tab." ) },
 			 &mApp->getConfig().ui.imagesQuickPreview );
+	addBool( panel,
+			 { "openSvgAsImage", "general.behavior",
+			   mApp->i18n( "open_svg_as_image", "Open SVGs as Images" ),
+			   mApp->i18n( "open_svg_as_image_desc",
+						   "Open SVG files in the image viewer by default." ) },
+			 &mApp->getConfig().ui.openSvgAsImage );
 	addBool(
 		panel,
 		{ "smoothScroll", "general.behavior", mApp->i18n( "smooth_scroll", "Smooth Scrolling" ),

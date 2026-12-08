@@ -911,12 +911,14 @@ void GlobalSearchController::initGlobalSearchTree( UITreeViewGlobalSearch* searc
 											 ModelRole::Custom ) );
 				if ( !tab ) {
 					FileInfo fileInfo( path );
-					if ( fileInfo.exists() && fileInfo.isRegularFile() )
+					if ( fileInfo.exists() && fileInfo.isRegularFile() ) {
 						mApp->loadFileFromPath(
 							path, true, nullptr,
 							[this, lineNum, colNum]( UICodeEditor*, const std::string& ) {
 								onLoadDone( lineNum, colNum );
-							} );
+							},
+							FileOpenMode::SvgAsText );
+					}
 				} else {
 					tab->getTabWidget()->setTabSelected( tab );
 					onLoadDone( lineNum, colNum );

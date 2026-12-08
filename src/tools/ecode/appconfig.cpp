@@ -207,6 +207,7 @@ void AppConfig::load( const std::string& confPath, std::string& keybindingsPath,
 	ui.openProjectInNewWindow = ini.getValueB( "ui", "open_project_in_new_window", false );
 	ui.nativeFileDialogs = ini.getValueB( "ui", "native_file_dialogs", false );
 	ui.imagesQuickPreview = ini.getValueB( "ui", "images_quick_preview", false );
+	ui.openSvgAsImage = ini.getValueB( "ui", "open_svg_as_image", false );
 	ui.smoothScroll =
 		ini.getValueB( "ui", "smooth_scroll",
 					   ini.getValueB( "editor", "smooth_scroll",
@@ -438,6 +439,7 @@ void AppConfig::save( const std::vector<std::string>& recentFiles,
 	ini.setValueB( "ui", "open_project_in_new_window", ui.openProjectInNewWindow );
 	ini.setValueB( "ui", "native_file_dialogs", ui.nativeFileDialogs );
 	ini.setValueB( "ui", "images_quick_preview", ui.imagesQuickPreview );
+	ini.setValueB( "ui", "open_svg_as_image", ui.openSvgAsImage );
 	ini.setValueB( "ui", "smooth_scroll", ui.smoothScroll );
 	ini.deleteValue( "editor", "smooth_scroll" );
 	ini.deleteValue( "terminal", "smooth_scroll" );
