@@ -11,6 +11,7 @@ struct HarnessFailure: Error, CustomStringConvertible {
 struct RecordedNotification {
 	let element: AXUIElement
 	let name: String
+	let deliveredAt: TimeInterval
 }
 
 final class NotificationRecorder {
@@ -21,16 +22,31 @@ final class NotificationRecorder {
 	}
 
 	func count(_ name: CFString, target: AXUIElement, since index: Int) -> Int {
+		matchingEvents(name, target: target, since: index).count
+	}
+
+	func summary(_ name: CFString, target: AXUIElement, since index: Int) -> String {
+		let matches = matchingEvents(name, target: target, since: index)
+		let times = matches.map { String(format: "%.3f", $0.deliveredAt) }
+		return "\(matches.count) matching \(name) callbacks at uptime [\(times.joined(separator: ", "))]s"
+	}
+
+	private func matchingEvents(
+		_ name: CFString, target: AXUIElement, since index: Int
+	) -> [RecordedNotification] {
 		events.dropFirst(index).filter {
 			$0.name == name as String && CFEqual($0.element, target)
-		}.count
+		}
 	}
 }
 
 let notificationCallback: AXObserverCallback = { _, element, notification, context in
 	guard let context else { return }
 	let recorder = Unmanaged<NotificationRecorder>.fromOpaque(context).takeUnretainedValue()
-	recorder.events.append(RecordedNotification(element: element, name: notification as String))
+	recorder.events.append(
+		RecordedNotification(
+			element: element, name: notification as String,
+			deliveredAt: ProcessInfo.processInfo.systemUptime))
 }
 
 func progress(_ message: String) {
@@ -114,6 +130,11 @@ func rangeEquals(_ range: CFRange?, location: Int, length: Int) -> Bool {
 	range?.location == location && range?.length == length
 }
 
+func describeRange(_ range: CFRange?) -> String {
+	guard let range else { return "unavailable" }
+	return "(location \(range.location), length \(range.length))"
+}
+
 func parameterizedAttribute(
 	_ element: AXUIElement, _ attribute: CFString, _ parameter: CFTypeRef
 ) throws -> CFTypeRef {
@@ -139,16 +160,42 @@ func observe(
 
 func checkSingleNotification(
 	_ recorder: NotificationRecorder, _ notification: CFString, target: AXUIElement,
-	since index: Int
+	since index: Int, details: @autoclosure () -> String = ""
 ) throws {
-	let deadline = Date().addingTimeInterval(0.1)
+	let deadline = ProcessInfo.processInfo.systemUptime + 0.1
 	repeat {
 		CFRunLoopRunInMode(CFRunLoopMode.defaultMode, 0.01, true)
-	} while Date() < deadline
+	} while ProcessInfo.processInfo.systemUptime < deadline
 	let count = recorder.count(notification, target: target, since: index)
-	try check(
-		count == 1,
-		"expected one \(notification) notification for \(describe(target)), received \(count)")
+	guard count == 1 else {
+		try fail(
+			"expected one \(notification) notification for \(describe(target)), received \(count)"
+				+ details())
+	}
+}
+
+func drainNotifications(
+	_ recorder: NotificationRecorder, _ notification: CFString, target: AXUIElement,
+	since index: Int, deadline: TimeInterval, phase: String
+) throws {
+	let quietInterval: TimeInterval = 0.2
+	var observed = 0
+	var quietUntil = ProcessInfo.processInfo.systemUptime + quietInterval
+	while true {
+		let count = recorder.count(notification, target: target, since: index)
+		let now = ProcessInfo.processInfo.systemUptime
+		if count != observed {
+			observed = count
+			quietUntil = now + quietInterval
+		}
+		if quietUntil <= deadline && now >= quietUntil { return }
+		guard now < deadline else {
+			try fail(
+				"timed out waiting for \(quietInterval)s of notification quiet after \(phase); "
+					+ recorder.summary(notification, target: target, since: index))
+		}
+		CFRunLoopRunInMode(CFRunLoopMode.defaultMode, min(quietUntil, deadline) - now, true)
+	}
 }
 
 func descendants(_ root: AXUIElement, limit: Int = 4_096) -> [AXUIElement] {
@@ -192,7 +239,7 @@ func describe(_ element: AXUIElement?) -> String {
 }
 
 func waitFor<T>(
-	_ description: String, timeout: TimeInterval, operation: () -> T?
+	_ description: @autoclosure () -> String, timeout: TimeInterval, operation: () -> T?
 ) throws -> T {
 	let deadline = Date().addingTimeInterval(timeout)
 	repeat {
@@ -201,7 +248,7 @@ func waitFor<T>(
 		}
 		CFRunLoopRunInMode(CFRunLoopMode.defaultMode, 0.05, true)
 	} while Date() < deadline
-	try fail("timed out waiting for \(description)")
+	try fail("timed out waiting for \(description())")
 }
 
 func actionNames(_ element: AXUIElement) throws -> [String] {
@@ -450,29 +497,57 @@ func run() throws {
 	try check(
 		stringAttribute(projectName, kAXValueAttribute as CFString) == "eepp",
 		"text field value was incorrect")
-	try setAttribute(projectName, kAXValueAttribute as CFString, "A😀e\u{301}" as CFString)
+	let selectedTextChanged = kAXSelectedTextChangedNotification as CFString
+	let selectedTextRange = kAXSelectedTextRangeAttribute as CFString
+	let replacement = "A😀e\u{301}"
+	try observe(observer, projectName, selectedTextChanged, recorder)
+	let initialSelection = rangeAttribute(projectName, selectedTextRange)
+	let setupEventStart = recorder.events.count
+	let replacementStartedAt = ProcessInfo.processInfo.systemUptime
+	try setAttribute(projectName, kAXValueAttribute as CFString, replacement as CFString)
 	try check(
-		stringAttribute(projectName, kAXValueAttribute as CFString) == "A😀e\u{301}",
+		stringAttribute(projectName, kAXValueAttribute as CFString) == replacement,
 		"text field value did not update")
-	try observe(
-		observer, projectName, kAXSelectedTextChangedNotification as CFString, recorder)
-	let textSelectionEventStart = recorder.events.count
-	try setAttribute(
-		projectName, kAXSelectedTextRangeAttribute as CFString,
-		try rangeValue(location: 1, length: 4))
+	let setupSelection = rangeAttribute(projectName, selectedTextRange)
+	let setupPhase = "Project name value replacement at uptime \(replacementStartedAt)s, "
+		+ "range \(describeRange(initialSelection)) -> \(describeRange(setupSelection))"
+	// Text replacement resets the document and moves the caret to the end on insertion.
+	// Confirm that state and pump the run loop for any pending native selection callbacks.
+	// The quiet interval is restarted by matching callbacks without requiring a setup count.
 	try check(
-		rangeEquals(
-			rangeAttribute(projectName, kAXSelectedTextRangeAttribute as CFString), location: 1,
-			length: 4),
-		"Unicode text selection did not round-trip as UTF-16")
-	let _: Bool = try waitFor("text selection notification", timeout: arguments.timeout) {
-		recorder.contains(
-			kAXSelectedTextChangedNotification as CFString, target: projectName,
-			since: textSelectionEventStart) ? true : nil
+		rangeEquals(setupSelection, location: replacement.utf16.count, length: 0),
+		"expected a caret at UTF-16 offset \(replacement.utf16.count) after \(setupPhase)")
+	try drainNotifications(
+		recorder, selectedTextChanged, target: projectName, since: setupEventStart,
+		deadline: replacementStartedAt + arguments.timeout, phase: setupPhase)
+	let setupNotifications = recorder.summary(
+		selectedTextChanged, target: projectName, since: setupEventStart)
+
+	// The collapsed setup caret and the requested nonempty range are distinct selections.
+	let requestedSelection = try rangeValue(location: 1, length: 4)
+	let textSelectionEventStart = recorder.events.count
+	let selectionStartedAt = ProcessInfo.processInfo.systemUptime
+	try setAttribute(projectName, selectedTextRange, requestedSelection)
+	let selectedRange = rangeAttribute(projectName, selectedTextRange)
+	let selectionPhase = "Project name explicit selection at uptime \(selectionStartedAt)s, "
+		+ "range \(describeRange(setupSelection)) -> \(describeRange(selectedRange))"
+	try check(
+		rangeEquals(selectedRange, location: 1, length: 4),
+		"Unicode text selection did not round-trip as UTF-16 during \(selectionPhase)")
+	func selectionDiagnostics() -> String {
+		let selection = recorder.summary(
+			selectedTextChanged, target: projectName, since: textSelectionEventStart)
+		return "\(setupPhase) (\(setupNotifications)); \(selectionPhase) (\(selection))"
+	}
+	let _: Bool = try waitFor(
+		"text selection notification after \(selectionDiagnostics())", timeout: arguments.timeout
+	) {
+		recorder.contains(selectedTextChanged, target: projectName, since: textSelectionEventStart)
+			? true : nil
 	}
 	try checkSingleNotification(
-		recorder, kAXSelectedTextChangedNotification as CFString, target: projectName,
-		since: textSelectionEventStart)
+		recorder, selectedTextChanged, target: projectName, since: textSelectionEventStart,
+		details: "; \(selectionDiagnostics())")
 	try check(
 		numberAttribute(projectName, kAXNumberOfCharactersAttribute as CFString)?.intValue == 5,
 		"Unicode text field did not report its UTF-16 character count")
