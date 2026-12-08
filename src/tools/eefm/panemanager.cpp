@@ -8,6 +8,7 @@
 #include "terminalpanel.hpp"
 #include "thumbnails.hpp"
 #include <algorithm>
+#include <cerrno>
 #include <ctime>
 
 namespace eefm {
@@ -871,8 +872,15 @@ void PaneManager::updateStatus( Pane& pane ) {
 	if ( model.loadState() == VFSDirectoryModel::LoadState::Error ) {
 		const VFSError& error = *model.error();
 		std::string text = error.message.empty() ? error.toString() : error.message;
-		// A server that stopped answering may come back.
-		if ( error.is( VFSErrorCode::TimedOut ) || error.is( VFSErrorCode::ConnectionLost ) )
+		const bool mtpBusy = model.uri().getScheme() == "mtp" && error.is( VFSErrorCode::IO ) &&
+							 error.nativeCode == EBUSY;
+		if ( error.is( VFSErrorCode::ConnectionLost ) && model.uri().getScheme() == "mtp" )
+			text =
+				mUI->i18n( "eefm_mtp_disconnected",
+						   "MTP device disconnected. Reopen it from Devices after reconnecting." )
+					.toUtf8();
+		else if ( mtpBusy || error.is( VFSErrorCode::TimedOut ) ||
+				  error.is( VFSErrorCode::ConnectionLost ) )
 			text = String::format( mUI->i18n( "eefm_retry_status", "%s (F5 to retry)" ).toUtf8(),
 								   text );
 		status = String::fromUtf8( text );

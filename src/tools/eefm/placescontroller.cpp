@@ -3,6 +3,7 @@
 #include "fileoperations.hpp"
 #include "location.hpp"
 #include "panemanager.hpp"
+#include <eepp/vfs/providers/mtpprovider.hpp>
 
 namespace eefm {
 
@@ -61,7 +62,7 @@ void PlacesController::createPanel( UIWidget* parent ) {
 	// The timer only schedules work. Platform change checks and discovery both run on the
 	// pool, so the UI never depends on a backend check being nonblocking.
 	mPlacesPanel->setInterval( [this] { refreshDevices( false ); },
-#if EE_PLATFORM == EE_PLATFORM_MACOS
+#if EE_PLATFORM == EE_PLATFORM_MACOS || EE_PLATFORM == EE_PLATFORM_LINUX
 							   Seconds( 1 )
 #else
 							   Seconds( 3 )
@@ -124,17 +125,40 @@ void PlacesController::refreshDevices( bool force ) {
 		return;
 	}
 	mRefreshingDevices = true;
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	auto mtp = std::dynamic_pointer_cast<VFS::MTPProvider>( mApp.vfs()->provider( "mtp" ) );
+#endif
 	// Snapshot only the labels: the worker must not borrow the scene's translator during
 	// shutdown, when the application's shared pool may still be draining. The controller and
 	// monitor outlive that pool; stop() keeps resources used by in-flight checks alive.
 	mApp.pool()
 		->submit( [monitor = &mDeviceMonitor, force,
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+				   mtp = std::move( mtp ),
+#endif
 				   rootName = mUI->i18n( "eefm_root", "Root" ).toUtf8(),
 				   shareNameFormat = mUI->i18n( "eefm_share_on_server", "%s on %s" ).toUtf8(),
 				   token = mDeviceCancellation.token()]() -> std::optional<std::vector<Place>> {
-			if ( token.isCancellationRequested() || ( !force && !monitor->changed() ) )
+			if ( token.isCancellationRequested() )
+				return std::nullopt;
+			const bool mountsChanged = force || monitor->changed();
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+			auto phones = mtp ? mtp->devices( mountsChanged ) : std::nullopt;
+			if ( !mountsChanged && !phones )
+				return std::nullopt;
+			auto devices = Places::devices( rootName, shareNameFormat, token );
+			if ( phones ) {
+				for ( auto& phone : *phones ) {
+					devices.push_back( Place{ std::move( phone.name ), std::move( phone.uri ),
+											  "device-phone", PlaceSection::Devices, true } );
+				}
+			}
+			return devices;
+#else
+			if ( !mountsChanged )
 				return std::nullopt;
 			return Places::devices( rootName, shareNameFormat, token );
+#endif
 		} )
 		.thenDroppable( mApp.executor(), [this]( std::optional<std::vector<Place>>&& result ) {
 			mRefreshingDevices = false;
@@ -150,10 +174,29 @@ void PlacesController::refreshDevices( bool force ) {
 												   a.ejectable == b.ejectable;
 										} );
 				if ( !same ) {
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+					auto previous = std::move( mDevices );
+#endif
 					mDevices = std::move( devices );
 					++mDeviceGeneration;
 					refresh();
 					refreshDeviceUsage();
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+					for ( const auto& device : previous ) {
+						if ( device.uri.getScheme() != "mtp" ||
+							 std::any_of( mDevices.begin(), mDevices.end(),
+										  [&]( const Place& current ) {
+											  return current.uri == device.uri;
+										  } ) )
+							continue;
+						for ( const auto& pane : mApp.panes().all() ) {
+							for ( const auto& tab : pane->tabList ) {
+								if ( tab->model->uri().isSameOrChildOf( device.uri ) )
+									tab->model->setURI( tab->model->uri() );
+							}
+						}
+					}
+#endif
 				}
 			}
 			if ( mRefreshDevicesAgain ) {

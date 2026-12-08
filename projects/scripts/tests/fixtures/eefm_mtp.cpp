@@ -1,0 +1,324 @@
+// Private runtime fixture for vfs_mtp_tests.cpp. It exports the libudev and libmtp
+// symbols used by MTPProvider and keeps every object in memory.
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <eepp/vfs/mtp/mtpapi.hpp>
+#include <string>
+#include <thread>
+#include <unistd.h>
+#include <unordered_map>
+#include <vector>
+
+using namespace EE;
+using namespace EE::VFS::MTP;
+
+namespace {
+
+struct Object {
+	Uint32 parent;
+	std::string name;
+	std::vector<Uint8> bytes;
+	MTPFileType type;
+};
+
+std::unordered_map<Uint32, Object> objects;
+std::atomic<bool> pauseUpload{ false };
+std::atomic<bool> uploadPaused{ false };
+std::atomic<bool> failRead{ false };
+std::atomic<bool> failPublish{ false };
+std::atomic<bool> repeatHandles{ false };
+std::atomic<bool> incompleteUpload{ false };
+std::atomic<bool> errorAfterPublish{ false };
+std::atomic<bool> errorAfterDelete{ false };
+std::atomic<bool> disconnectAfterBackup{ false };
+std::atomic<bool> connected{ true };
+std::atomic<int> releases{ 0 };
+int sessionsOpened = 0;
+Uint32 nextObject = 1;
+bool hasError = false;
+MTPError lostSession{ NoDevice, nullptr, nullptr };
+char storageName[] = "Internal shared storage";
+MTPStorage storage{ 1, 0,			0,		 0,		  1024 * 1024, 1024 * 1024,
+					0, storageName, nullptr, nullptr, nullptr };
+int udevObject;
+
+MTPFile* metadata( Uint32 id, const Object& object ) {
+	return new MTPFile{
+		id, object.parent, storage.id, strdup( object.name.c_str() ), object.bytes.size(),
+		1,	object.type,   nullptr };
+}
+
+void deleteObject( Uint32 id ) {
+	for ( auto it = objects.begin(); it != objects.end(); ) {
+		if ( it->second.parent != id ) {
+			++it;
+			continue;
+		}
+		deleteObject( it->first );
+		it = objects.begin();
+	}
+	objects.erase( id );
+}
+
+} // namespace
+
+extern "C" {
+
+void eepp_mtp_test_reset() {
+	objects.clear();
+	pauseUpload = false;
+	uploadPaused = false;
+	failRead = false;
+	failPublish = false;
+	repeatHandles = false;
+	incompleteUpload = false;
+	errorAfterPublish = false;
+	errorAfterDelete = false;
+	disconnectAfterBackup = false;
+	connected = true;
+	releases = 0;
+	sessionsOpened = 0;
+	nextObject = 1;
+	hasError = false;
+}
+void eepp_mtp_test_pause_upload( bool pause ) {
+	pauseUpload = pause;
+}
+bool eepp_mtp_test_upload_paused() {
+	return uploadPaused;
+}
+void eepp_mtp_test_fail_read() {
+	failRead = true;
+}
+void eepp_mtp_test_fail_publish() {
+	failPublish = true;
+}
+void eepp_mtp_test_repeat_handles() {
+	repeatHandles = true;
+}
+void eepp_mtp_test_incomplete_upload() {
+	incompleteUpload = true;
+}
+void eepp_mtp_test_error_after_publish() {
+	errorAfterPublish = true;
+}
+void eepp_mtp_test_error_after_delete() {
+	errorAfterDelete = true;
+}
+void eepp_mtp_test_disconnect_after_backup() {
+	disconnectAfterBackup = true;
+}
+void eepp_mtp_test_reconnect() {
+	connected = true;
+}
+int eepp_mtp_test_releases() {
+	return releases;
+}
+
+void* udev_new() {
+	return &udevObject;
+}
+void* udev_unref( void* ) {
+	return nullptr;
+}
+void* udev_monitor_new_from_netlink( void*, const char* ) {
+	return nullptr;
+}
+void* udev_monitor_unref( void* ) {
+	return nullptr;
+}
+int udev_monitor_filter_add_match_subsystem_devtype( void*, const char*, const char* ) {
+	return 0;
+}
+int udev_monitor_enable_receiving( void* ) {
+	return 0;
+}
+int udev_monitor_get_fd( void* ) {
+	return -1;
+}
+void* udev_monitor_receive_device( void* ) {
+	return nullptr;
+}
+void* udev_enumerate_new( void* ) {
+	return &udevObject;
+}
+void* udev_enumerate_unref( void* ) {
+	return nullptr;
+}
+int udev_enumerate_add_match_subsystem( void*, const char* ) {
+	return 0;
+}
+int udev_enumerate_scan_devices( void* ) {
+	return 0;
+}
+void* udev_enumerate_get_list_entry( void* ) {
+	return connected ? &udevObject : nullptr;
+}
+void* udev_list_entry_get_next( void* ) {
+	return nullptr;
+}
+const char* udev_list_entry_get_name( void* ) {
+	return "/sys/eepp-mtp-fixture";
+}
+void* udev_device_new_from_syspath( void*, const char* ) {
+	return connected ? &udevObject : nullptr;
+}
+void* udev_device_unref( void* ) {
+	return nullptr;
+}
+const char* udev_device_get_action( void* ) {
+	return nullptr;
+}
+const char* udev_device_get_syspath( void* ) {
+	return "/sys/eepp-mtp-fixture";
+}
+const char* udev_device_get_devnode( void* ) {
+	return "/dev/null";
+}
+const char* udev_device_get_property_value( void*, const char* property ) {
+	if ( !std::strcmp( property, "ID_MTP_DEVICE" ) )
+		return "1";
+	if ( !std::strcmp( property, "BUSNUM" ) || !std::strcmp( property, "DEVNUM" ) )
+		return "001";
+	return nullptr;
+}
+const char* udev_device_get_sysattr_value( void*, const char* ) {
+	return "Fixture Android";
+}
+
+void LIBMTP_Init() {}
+MTPErrorCode LIBMTP_Detect_Raw_Devices( MTPRawDevice** result, int* count ) {
+	*result = static_cast<MTPRawDevice*>( std::calloc( 1, sizeof( MTPRawDevice ) ) );
+	( *result )->bus = 1;
+	( *result )->address = 1;
+	*count = 1;
+	return Success;
+}
+MTPDevice* LIBMTP_Open_Raw_Device_Uncached( MTPRawDevice* ) {
+	if ( ++sessionsOpened > 1 ) {
+		for ( auto& [id, object] : objects ) {
+			if ( object.name == "old.bin" ) {
+				object.name = "new.bin";
+				std::fill( object.bytes.begin(), object.bytes.end(), 'b' );
+			}
+		}
+	}
+	return new MTPDevice{ 32, nullptr, nullptr, &storage };
+}
+void LIBMTP_Release_Device( MTPDevice* device ) {
+	++releases;
+	delete device;
+}
+int LIBMTP_Get_Storage( MTPDevice*, int ) {
+	return 0;
+}
+MTPFile* LIBMTP_Get_Files_And_Folders( MTPDevice*, Uint32 id, Uint32 parent ) {
+	if ( id != storage.id )
+		return nullptr;
+	MTPFile* list = nullptr;
+	auto** tail = &list;
+	for ( const auto& [id, object] : objects ) {
+		if ( object.parent == parent ) {
+			*tail = metadata( id, object );
+			tail = &( *tail )->next;
+			if ( repeatHandles ) {
+				*tail = metadata( id, object );
+				tail = &( *tail )->next;
+			}
+		}
+	}
+	return list;
+}
+MTPFile* LIBMTP_Get_Filemetadata( MTPDevice*, Uint32 id ) {
+	auto found = objects.find( id );
+	return found != objects.end() ? metadata( id, found->second ) : nullptr;
+}
+void LIBMTP_destroy_file_t( MTPFile* file ) {
+	std::free( file->name );
+	delete file;
+}
+int LIBMTP_Get_File_To_File_Descriptor( MTPDevice*, Uint32 id, int fd, Progress, const void* ) {
+	const auto& bytes = objects.at( id ).bytes;
+	return write( fd, bytes.data(), bytes.size() ) == static_cast<ssize_t>( bytes.size() ) ? 0 : -1;
+}
+int LIBMTP_Send_File_From_Handler( MTPDevice*, ReadSource read, void* source, MTPFile* file,
+								   Progress progress, const void* context ) {
+	file->id = nextObject++;
+	auto& object = objects.emplace( file->id, Object{ file->parent, file->name, {}, file->type } )
+					   .first->second;
+	Uint8 buffer[1024];
+	while ( object.bytes.size() < file->size ) {
+		Uint32 count = 0;
+		auto want = std::min<std::uint64_t>( sizeof( buffer ), file->size - object.bytes.size() );
+		if ( read( nullptr, source, want, buffer, &count ) != 0 || count == 0 )
+			return -1;
+		object.bytes.insert( object.bytes.end(), buffer, buffer + count );
+		if ( pauseUpload ) {
+			uploadPaused = true;
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+			while ( pauseUpload && std::chrono::steady_clock::now() < deadline )
+				std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+			uploadPaused = false;
+			if ( pauseUpload )
+				return -1;
+		}
+		if ( progress( object.bytes.size(), file->size, context ) )
+			return -1;
+	}
+	if ( incompleteUpload.exchange( false ) )
+		object.bytes.clear();
+	return 0;
+}
+int LIBMTP_Set_File_Name( MTPDevice*, MTPFile* file, const char* name ) {
+	if ( !connected )
+		return -1;
+	auto& current = objects.at( file->id ).name;
+	const bool publishing = current.starts_with( "eefm-upload-" );
+	if ( publishing && failPublish.exchange( false ) )
+		return -1;
+	current = name;
+	std::free( file->name );
+	file->name = strdup( name );
+	if ( current.starts_with( "eefm-backup-" ) && disconnectAfterBackup.exchange( false ) )
+		connected = false;
+	return publishing && errorAfterPublish.exchange( false ) ? -1 : 0;
+}
+int LIBMTP_Delete_Object( MTPDevice*, Uint32 id ) {
+	if ( !connected )
+		return -1;
+	deleteObject( id );
+	return errorAfterDelete.exchange( false ) ? -1 : 0;
+}
+Uint32 LIBMTP_Create_Folder( MTPDevice*, char* name, Uint32 parent, Uint32 ) {
+	const auto id = nextObject++;
+	objects.emplace( id, Object{ parent, name, {}, Folder } );
+	return id;
+}
+MTPError* LIBMTP_Get_Errorstack( MTPDevice* ) {
+	return hasError ? &lostSession : nullptr;
+}
+void LIBMTP_Clear_Errorstack( MTPDevice* ) {
+	hasError = false;
+}
+int LIBMTP_Check_Capability( MTPDevice*, unsigned ) {
+	return 1;
+}
+int LIBMTP_GetPartialObject( MTPDevice*, Uint32 id, std::uint64_t offset, Uint32 count,
+							 unsigned char** out, unsigned* received ) {
+	if ( failRead.exchange( false ) ) {
+		hasError = true;
+		return -1;
+	}
+	const auto& bytes = objects.at( id ).bytes;
+	*received =
+		offset >= bytes.size() ? 0 : std::min<std::uint64_t>( count, bytes.size() - offset );
+	*out = static_cast<unsigned char*>( std::malloc( *received ) );
+	if ( *received )
+		std::memcpy( *out, bytes.data() + offset, *received );
+	return 0;
+}
+
+} // extern "C"

@@ -80,11 +80,15 @@ UIMessageBox* Dialogs::transferConflict( UISceneNode* ui, const TransferConflict
 		conflict.sourceInfo.isDirectory() && conflict.destinationInfo.isDirectory();
 	const bool sameType =
 		conflict.sourceInfo.isDirectory() == conflict.destinationInfo.isDirectory();
+	const bool keepBoth = sameType && !folders && conflict.destination.getScheme() == "mtp";
 	const auto name = conflict.destination.getLastPathSegment();
 	const auto instruction =
 		folders ? ui->i18n(
 					  "eefm_conflict_merge",
 					  "Write into the existing folder? Existing files will be handled separately." )
+		: keepBoth
+			? ui->i18n( "eefm_conflict_mtp_overwrite",
+						"Overwrite the destination, keep both files, or skip the incoming file?" )
 		: sameType
 			? ui->i18n( "eefm_conflict_overwrite_question",
 						"Overwrite the destination, rename the incoming file, or skip it?" )
@@ -124,11 +128,14 @@ UIMessageBox* Dialogs::transferConflict( UISceneNode* ui, const TransferConflict
 	once->fn = [done = std::move( done )]( Answer answer ) mutable {
 		done( std::move( answer.first ), answer.second );
 	};
-	auto finish = [box, input, applyAll, once]( ConflictAction action ) {
+	auto finish = [box, input, applyAll, once, keepBoth, name]( ConflictAction action ) {
 		ConflictResolution decision;
 		decision.action = action;
-		if ( action == ConflictAction::Rename && !applyAll->isChecked() )
-			decision.name = input->getText().toUtf8();
+		if ( action == ConflictAction::Rename && !applyAll->isChecked() ) {
+			auto text = input->getText().toUtf8();
+			if ( !keepBoth || text != name )
+				decision.name = std::move( text );
+		}
 		( *once )( { std::move( decision ), applyAll->isChecked() } );
 		if ( !box->isClosing() )
 			box->closeWindow();
@@ -168,15 +175,17 @@ UIMessageBox* Dialogs::transferConflict( UISceneNode* ui, const TransferConflict
 				finish( ConflictAction::OverwriteOlder );
 		} );
 	}
-	auto updateButtons = [ui, input, applyAll, overwrite, older, rename, name, sameType,
+	auto updateButtons = [ui, input, applyAll, overwrite, older, rename, name, sameType, keepBoth,
 						  parent = conflict.destination.getParent()]( const Event* ) {
 		const auto value = input->getText().toUtf8();
 		overwrite->setEnabled( sameType && value == name );
 		if ( older )
 			older->setEnabled( value == name );
-		rename->setText( applyAll->isChecked() ? ui->i18n( "eefm_auto_rename", "Auto Rename" )
-											   : ui->i18n( "eefm_conflict_rename", "Rename" ) );
-		rename->setEnabled( applyAll->isChecked() ||
+		rename->setText( keepBoth && ( applyAll->isChecked() || value == name )
+							 ? ui->i18n( "eefm_keep_both", "Keep Both" )
+						 : applyAll->isChecked() ? ui->i18n( "eefm_auto_rename", "Auto Rename" )
+												 : ui->i18n( "eefm_conflict_rename", "Rename" ) );
+		rename->setEnabled( applyAll->isChecked() || ( keepBoth && value == name ) ||
 							( value != name && VFSPath::validName( value, parent ) ) );
 	};
 	input->on( Event::OnTextChanged, updateButtons );

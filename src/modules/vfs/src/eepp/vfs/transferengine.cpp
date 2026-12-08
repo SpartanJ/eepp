@@ -9,6 +9,7 @@
 #include <eepp/vfs/detail/transferstate.hpp>
 #include <eepp/vfs/path.hpp>
 #include <eepp/vfs/providers/archiveprovider.hpp>
+#include <eepp/vfs/providers/mtpprovider.hpp>
 #include <eepp/vfs/virtualfilesystem.hpp>
 
 using namespace EE::System;
@@ -81,6 +82,24 @@ VFSResult<TransferResult> TransferEngine::run() {
 		return Err( VFSError( VFSErrorCode::InvalidOperation, mSource,
 							  "Source and destination are the same" ) );
 	}
+
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	// Keep both attachments alive across USB requests, including time spent
+	// waiting for a conflict decision or for a different filesystem.
+	auto holdMTP =
+		[&]( VFSProvider& provider,
+			 const URI& uri ) -> VFSResult<std::shared_ptr<MTPProvider::AttachedDevice>> {
+		if ( auto* mtp = dynamic_cast<MTPProvider*>( &provider ) )
+			return await( mtp->holdDevice( uri, mToken ) );
+		return Ok( std::shared_ptr<MTPProvider::AttachedDevice>{} );
+	};
+	auto sourceDevice = holdMTP( *mSrcProvider, mSource );
+	if ( !sourceDevice )
+		return Err( std::move( sourceDevice ).error() );
+	auto destinationDevice = holdMTP( *mDstProvider, mDestination );
+	if ( !destinationDevice )
+		return Err( std::move( destinationDevice ).error() );
+#endif
 
 	if ( mSrcProvider == mDstProvider ) {
 		auto same = await( mSrcProvider->sameFileSystem( mSource, mDestination, mToken ) );
@@ -190,6 +209,13 @@ VFSResult<TransferResult> TransferEngine::run() {
 		mState->updateActivity( {} );
 	if ( !rootInfo )
 		return Err( std::move( rootInfo ).error() );
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	// An MTP folder can only be deleted recursively. A copy-and-delete move must
+	// preserve any children added on the device after the host scanned it.
+	if ( mMove && rootInfo.value().isDirectory() && dynamic_cast<MTPProvider*>( mSrcProvider ) )
+		return Err( VFSError( VFSErrorCode::Unsupported, mSource,
+							  "Copy the MTP folder, then delete it explicitly" ) );
+#endif
 	if ( rootInfo.value().isSymlink() ) {
 		// Providers cannot create links, so a copy takes the link's content. A move cannot:
 		// removing what was copied would empty the link's target, not move the link.
@@ -812,12 +838,64 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 	if ( !target )
 		return Err( std::move( target ).error() );
 
-	auto srcOpened =
-		await( extraction ? mArchiveSource->openExtracted( source, *extraction, mToken )
-						  : mSrcProvider->open( source, OpenFlags::Read, mToken ) );
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	auto* mtpDestination = dynamic_cast<MTPProvider*>( mDstProvider );
+	auto* mtpSource = mtpDestination ? dynamic_cast<MTPProvider*>( mSrcProvider ) : nullptr;
+#endif
+	auto srcOpened = await(
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+		mtpSource ? mtpSource->openRead( source, mToken, true ) :
+#endif
+		extraction ? mArchiveSource->openExtracted( source, *extraction, mToken )
+				   : mSrcProvider->open( source, OpenFlags::Read, mToken ) );
 	if ( !srcOpened )
 		return Err( std::move( srcOpened ).error() );
 	FileHandle src( std::move( srcOpened ).value() );
+
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	if ( mtpDestination ) {
+		auto openedInfo = await( src.stat() );
+		if ( !openedInfo ) {
+			await( src.close() );
+			return Err( std::move( openedInfo ).error() );
+		}
+		auto size = openedInfo.value().size();
+		if ( ( info.size() && size && info.size() != size ) ||
+			 ( !info.revision.empty() && !openedInfo.value().revision.empty() &&
+			   !info.revision.matches( openedInfo.value().revision ) ) ) {
+			await( src.close() );
+			return Err( VFSError( VFSErrorCode::ChangedExternally, source,
+								  "Source changed before the MTP upload" ) );
+		}
+		if ( !size )
+			size = info.size();
+		if ( !size ) {
+			await( src.close() );
+			return Err( VFSError( VFSErrorCode::Unsupported, source,
+								  "MTP upload requires a known file size" ) );
+		}
+		if ( openingArchiveEntry )
+			mState->updateActivity( {} );
+
+		Uint64 uploaded = 0;
+		auto copied =
+			await( mtpDestination->upload( target.value(), src, *size, openedInfo.value().revision,
+										   overwrite, mToken, [&]( Uint64 bytes ) {
+											   if ( bytes <= uploaded )
+												   return;
+											   mState->updateProgress( [&]( TransferProgress& p ) {
+												   p.bytesDone += bytes - uploaded;
+											   } );
+											   uploaded = bytes;
+										   } ) );
+		await( src.close() );
+		if ( copied )
+			mResult.bytesTransferred += uploaded;
+		else if ( uploaded )
+			mState->updateProgress( [&]( TransferProgress& p ) { p.bytesDone -= uploaded; }, true );
+		return copied;
+	}
+#endif
 
 	FileWriter::ReplaceOptions replace;
 	if ( mOptions.preservePermissions && info.permissions() )

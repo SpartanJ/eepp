@@ -18,6 +18,7 @@
 #include <eepp/ui/uimenubar.hpp>
 #include <eepp/ui/uimenuitem.hpp>
 #include <eepp/ui/uimessagebox.hpp>
+#include <eepp/vfs/providers/mtpprovider.hpp>
 #include <eepp/window/runtime.hpp>
 
 #include <algorithm>
@@ -740,6 +741,9 @@ bool App::init( const std::vector<std::string>& locations, bool forceSplit ) {
 	mExecutor = std::make_unique<MainThreadExecutor>( mUI );
 	mThumbnails = std::make_unique<Thumbnails>( *this );
 	mVFS = &VirtualFileSystem::instance();
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	mVFS->registerProvider( std::make_shared<MTPProvider>( mVFS->ioPool() ) );
+#endif
 	mPaneManager = std::make_unique<PaneManager>( *this );
 	mPaneManager->loadState( mState );
 	mFileOperations = std::make_unique<FileOperations>( *this );
@@ -1128,6 +1132,8 @@ void App::quit() {
 	}
 	auto finish = [this] {
 		saveState();
+		// Keep the scene alive for teardown, but remove the window before joining device workers.
+		mApp->getWindow()->hide();
 		mApp->requestQuit();
 	};
 	if ( !mFileOperations->hasRunningOperations() && !mPlacesController->isEjecting() ) {

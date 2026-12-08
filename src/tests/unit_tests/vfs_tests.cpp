@@ -27,11 +27,16 @@
 #include <eepp/vfs.hpp>
 #include <eepp/vfs/providers/localioscheduler.hpp>
 #include <eepp/vfs/providers/localprovider.hpp>
+#include <eepp/vfs/providers/mtpprovider.hpp>
 #include <eepp/vfs/watchers/localwatchbackend.hpp>
 #include <eepp/vfs/watchers/pollingwatchbackend.hpp>
 #include <mutex>
 #include <optional>
 #include <thread>
+
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+#include <eepp/vfs/mtp/mtpdiscovery.hpp>
+#endif
 
 #if EE_PLATFORM != EE_PLATFORM_WIN
 #include <fcntl.h>
@@ -144,6 +149,50 @@ UTEST( VFSProvider, unknownSchemeIsUnsupported ) {
 	auto relative = waitFor( vfs.stat( URI( "relative/path" ) ) );
 	EXPECT_EQ( VFSErrorCode::InvalidURI, codeOf( relative ) );
 }
+
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+UTEST( VFSProvider, mtpBusyCheckIgnoresClaimedADBInterfaces ) {
+	TempDir tmp;
+	const auto device = tmp.path + "2-1";
+	const auto adb = device + "/2-1:1.0";
+	const auto mtp = device + "/2-1:1.1";
+	const auto usbfs = tmp.path + "usbfs";
+	ASSERT_TRUE( FileSystem::makeDir( adb, true ) );
+	ASSERT_TRUE( FileSystem::makeDir( mtp ) );
+	ASSERT_TRUE( FileSystem::makeDir( usbfs ) );
+	ASSERT_TRUE( FileSystem::fileWrite( adb + "/interface", "ADB\n" ) );
+	ASSERT_TRUE( FileSystem::fileWrite( mtp + "/bInterfaceClass", "06\n" ) );
+	ASSERT_TRUE( FileSystem::fileWrite( mtp + "/bInterfaceSubClass", "01\n" ) );
+	ASSERT_TRUE( FileSystem::fileWrite( mtp + "/bInterfaceProtocol", "01\n" ) );
+	ASSERT_EQ( 0, symlink( usbfs.c_str(), ( adb + "/driver" ).c_str() ) );
+	EXPECT_FALSE( MTPDiscovery::interfaceClaimed( device ) );
+	ASSERT_EQ( 0, symlink( usbfs.c_str(), ( mtp + "/driver" ).c_str() ) );
+	EXPECT_TRUE( MTPDiscovery::interfaceClaimed( device ) );
+	ASSERT_EQ( 0, unlink( ( mtp + "/driver" ).c_str() ) );
+	EXPECT_FALSE( MTPDiscovery::interfaceClaimed( device ) );
+}
+
+UTEST( VFSProvider, mtpRejectsStaleTargetsAndProtectsTheDeviceCatalog ) {
+	VirtualFileSystem vfs;
+	vfs.registerProvider( std::make_shared<MTPProvider>( vfs.ioPool() ) );
+	const URI root( "mtp:/" );
+	const auto catalog = waitFor( vfs.stat( root ) );
+	ASSERT_TRUE( catalog.hasValue() );
+	EXPECT_TRUE( catalog.value().isDirectory() );
+	EXPECT_FALSE( vfs.capabilities( root ).has( VFSCapability::Write ) );
+
+	const URI old( "mtp:/Disconnected%20test%20device/Internal%20shared%20storage/ROM.zip" );
+	const auto opened = waitFor( vfs.open( old, OpenFlags::Write | OpenFlags::Create ) );
+	EXPECT_TRUE( opened.hasError() );
+	const auto code = codeOf( opened );
+	EXPECT_TRUE( code == VFSErrorCode::ConnectionLost || code == VFSErrorCode::Unsupported );
+
+	CancellationSource cancel;
+	cancel.cancel();
+	EXPECT_EQ( VFSErrorCode::Cancelled,
+			   codeOf( waitFor( vfs.openDirectory( root, {}, cancel.token() ) ) ) );
+}
+#endif
 
 UTEST( VFSProvider, localMetadataAndRevisions ) {
 	TempDir tmp;

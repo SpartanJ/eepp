@@ -20,7 +20,7 @@ constexpr std::string_view TarSuffixes[] = { ".tar.gz", ".tar.bz2", ".tar.xz",	"
 URI Location::parse( const std::string& text ) {
 	std::string trimmed = String::trim( text );
 	if ( trimmed.find( "://" ) != std::string::npos || trimmed.starts_with( "zip:" ) ||
-		 trimmed.starts_with( "archive:" ) ) {
+		 trimmed.starts_with( "archive:" ) || trimmed.starts_with( "mtp:" ) ) {
 		URI uri( trimmed );
 		if ( uri.getPath().empty() )
 			uri.setRawPath( "/" );
@@ -104,7 +104,9 @@ String Location::displayName( const URI& uri ) {
 	if ( ( uri.getScheme() == "zip" || uri.getScheme() == "archive" ) && !name.empty() )
 		return String::fromUtf8( name );
 	if ( name.empty() || uri.getPath() == "/" )
-		name = uri.getScheme() == "file" ? std::string( "/" ) : uri.getHost();
+		name = uri.getScheme() == "file"  ? std::string( "/" )
+			   : uri.getScheme() == "mtp" ? std::string( "mtp:/" )
+										  : uri.getHost();
 	return String::fromUtf8( name );
 }
 

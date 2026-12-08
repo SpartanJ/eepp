@@ -12,6 +12,7 @@ for local files, packed resources and remote servers:
 | `archive://` | `ArchiveProvider` | Read-only local archives through optional runtime-loaded libarchive 3.x. |
 | `res://` | `ResourceProvider` | Read-only view of every open `Pack` (`System::PackFileIndex`). |
 | `sftp://` | `SFTPProvider` | Built by default (`--without-vfs-sftp` disables it), libssh2 based, honors `~/.ssh/config`. |
+| `mtp:/` | `MTPProvider` | USB devices on Linux. eefm registers the provider. The backend loads libmtp and libudev at runtime. |
 | `mem://` | `MemoryProvider` | In-memory filesystem, mainly for tests. |
 
 The module builds on the [async core](async_core.md), generic primitives that live in eepp core and
@@ -493,6 +494,33 @@ Applications customize the text with `setTypeProvider()`,
 `setCountDirectoryItems()`), directories are counted in the background and the Size column shows
 "N items". `setNameFilter( pattern, mode, caseSensitive )` filters rows by name with unanchored
 `PlainText`, `Glob` or `RegEx` patterns, like Dolphin's filter bar.
+
+## MTP
+
+On Linux, eefm lists Android devices in **Devices** when USB File Transfer is enabled.
+Selecting a device opens its storage through `mtp:/`. Browsing, copying in either direction,
+creating folders, renaming within a folder, and deleting use the VFS. Apps can register the
+provider explicitly by constructing an `MTPProvider` with their VFS I/O pool.
+
+The backend uses `libudev.so.1` for discovery and `libmtp.so.9` for access. The user needs USB
+permissions for the device, typically provided by the package that installs MTP udev rules.
+If another application holds the MTP USB interface, release that application's MTP session
+and refresh the tab in eefm.
+eefm releases an idle session a few seconds after its last MTP tab closes and any
+transfers finish. libmtp may reset some Android devices when releasing the session, so the
+device can briefly disappear from **Devices**. Uploads stream to a temporary object whose final
+name is published after eefm verifies the stored size and checks the source size and revision.
+If a filename already exists, eefm can overwrite it or keep both copies. Overwrite keeps the
+previous version as `eefm-backup-*.bak` until eefm confirms the new file at its final name.
+If the device disconnects during this switch and the final name is missing after reconnecting,
+rename the backup back to the original name. An interrupted upload may also leave an
+`eefm-upload-*.part` object in the destination folder.
+MTP exposes recursive folder deletion. To move a folder from MTP to another filesystem, copy
+it and then explicitly delete the source folder after verifying the copy.
+
+Run the Linux regression fixture after building unit tests with
+`python3 projects/scripts/tests/test_eefm_mtp_linux.py`. It simulates a device through the
+runtime library interfaces without accessing USB hardware.
 
 ## SFTP
 
