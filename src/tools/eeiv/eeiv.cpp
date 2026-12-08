@@ -1,5 +1,7 @@
 #include "eeiv.hpp"
+#include "../appprofileoptions.hpp"
 
+#include <args/args.hxx>
 #include <eepp/network/http.hpp>
 #include <eepp/ui/tools/fileassociationssettings.hpp>
 #include <eepp/ui/tools/keybindingsconfig.hpp>
@@ -11,6 +13,7 @@
 #include <eepp/ui/uiwindow.hpp>
 #include <eepp/window/platformhelper.hpp>
 #include <eepp/window/runtime.hpp>
+#include <iostream>
 
 using namespace EE::Network;
 using namespace EE::Window;
@@ -27,12 +30,12 @@ bool App::isHttpUrl( const std::string& path ) {
 	return String::startsWith( path, "http://" ) || String::startsWith( path, "https://" );
 }
 
-App::App( int argc, char* argv[] ) :
-	mStorePath( Sys::getConfigPath( "eeiv" ) + FileSystem::getOSSlash() ),
+App::App( std::string configPath, std::string initialPath ) :
+	mStorePath( std::move( configPath ) ),
 	mTmpPath( mStorePath + "tmp" + FileSystem::getOSSlash() ) {
 	Log::instance()->setKeepLog( true );
-	if ( argc > 1 ) {
-		mInitialPath = argv[1];
+	if ( !initialPath.empty() ) {
+		mInitialPath = std::move( initialPath );
 		if ( FileSystem::isRelativePath( mInitialPath ) && !isHttpUrl( mInitialPath ) ) {
 			std::string cwd( FileSystem::getCurrentWorkingDirectory() );
 			FileSystem::dirAddSlashAtEnd( cwd );
@@ -465,8 +468,6 @@ void App::loadConfig() {
 	mIni.loadFromFile( configPath );
 	if ( hasConfig )
 		mIni.readFile();
-	else
-		FileSystem::makeDir( mStorePath );
 
 	mConfig.Fade = mIni.getValueB( "viewer", "fade", true );
 	mConfig.LateLoading = mIni.getValueB( "viewer", "lateloading", true );
@@ -1186,7 +1187,28 @@ void App::process() {
 }
 
 EE_MAIN_FUNC int main( int argc, char* argv[] ) {
-	App app( argc, argv );
+	constexpr const char* ConfigEnvironment = "EEIV_CONFIG_PATH";
+	args::ArgumentParser parser( "eeiv", AppProfileOptions::help( ConfigEnvironment ) );
+	AppProfileOptions appProfile( parser, ConfigEnvironment, "config/eeiv" );
+	args::HelpFlag help( parser, "help", "Display this help menu", { 'h', "help" } );
+	args::PositionalList<std::string> paths( parser, "path",
+											 "Image path, directory, or URL to open" );
+	try {
+		AppProfileOptions::parse( parser, argc, argv );
+	} catch ( const args::Help& ) {
+		Sys::windowAttachConsole();
+		std::cout << parser;
+		return EXIT_SUCCESS;
+	} catch ( const args::Error& error ) {
+		Sys::windowAttachConsole();
+		std::cerr << error.what() << '\n' << parser;
+		return EXIT_FAILURE;
+	}
+	auto configPath = appProfile.configPath( "eeiv" );
+	if ( configPath.empty() )
+		return EXIT_FAILURE;
+	App app( std::move( configPath ),
+			 paths.Get().empty() ? std::string{} : std::move( paths.Get().front() ) );
 	app.process();
 	return EXIT_SUCCESS;
 }

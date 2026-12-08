@@ -30,8 +30,9 @@ respectively. macOS registers shortcuts on the main application event loop throu
 `Meta` is Command and `Alt` is Option in shortcut settings. macOS can reserve function keys
 for hardware controls, so a letter shortcut such as `Meta+Ctrl+Shift+J` is useful for testing.
 
-Both modes share the selected profile's `config.cfg`, keybindings, and color schemes. Use `--profile`
-or `ETERM_CONFIG_PATH` to select a profile. Quake mode keeps its own tab bar and session restore
+Both modes share the selected profile's `config.cfg`, keybindings, and color schemes. eterm uses
+the same [profile and portable options](environment_variables.md#application-profile-directories)
+in both modes. Quake mode keeps its own tab bar and session restore
 preferences in `[quake]`. Its `state.cfg` and `session.json` are saved in the profile's `quake`
 subdirectory.
 

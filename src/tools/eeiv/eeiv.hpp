@@ -43,7 +43,7 @@ class App {
 
 	static bool isHttpUrl( const std::string& path );
 
-	App( int argc, char* argv[] );
+	App( std::string configPath, std::string initialPath );
 
 	~App();
 

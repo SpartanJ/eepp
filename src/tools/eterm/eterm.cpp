@@ -1,4 +1,5 @@
 #include "eterm.hpp"
+#include "../appprofileoptions.hpp"
 #include "quakeinstance.hpp"
 #include "quakewindow.hpp"
 #include <eepp/system/scopedop.hpp>
@@ -850,68 +851,31 @@ bool App::closeWindow( EE::Window::Window* ) {
 	return false;
 }
 
-struct LaunchProfile {
-	std::string path;
-	bool quake{ false };
-};
-
-// The configuration provides the defaults of the other arguments, so its profile must be known
-// before the parser that needs those defaults exists.
-static LaunchProfile profileFromArguments( int argc, char* argv[] ) {
-	constexpr std::string_view Prefix = "--profile=";
-	LaunchProfile profile;
-	for ( int i = 1; i < argc; i++ ) {
-		std::string_view arg( argv[i] );
-		if ( arg == "--" )
-			break;
-		if ( arg == "--profile" && i + 1 < argc )
-			profile.path = argv[++i];
-		else if ( String::startsWith( arg, Prefix ) )
-			profile.path = arg.substr( Prefix.size() );
-		else if ( arg == "--quake" )
-			profile.quake = true;
-	}
-	return profile;
-}
-
 int App::run( int argc, char* argv[] ) {
 #ifdef EE_DEBUG
 	Log::instance()->setLogToStdOut( !Runtime::isOffscreen() );
 	Log::instance()->setLiveWrite( true );
 #endif
-	auto launchProfile = profileFromArguments( argc, argv );
-	auto& configPath = launchProfile.path;
-	if ( configPath.empty() )
-		configPath = Sys::getEnv( "ETERM_CONFIG_PATH" );
-	config = std::make_unique<eterm::AppConfig>(
-		configPath.empty() ? Sys::getConfigPath( "eterm" ) : configPath, launchProfile.quake );
-	config->load();
-	args::ArgumentParser parser(
-		"eterm", "Environment: set ETERM_CONFIG_PATH to use another configuration directory for "
-				 "preferences, window state, and keybindings. --profile takes precedence." );
+	constexpr const char* ConfigEnvironment = "ETERM_CONFIG_PATH";
+	args::ArgumentParser parser( "eterm", AppProfileOptions::help( ConfigEnvironment ) );
+	AppProfileOptions appProfile( parser, ConfigEnvironment, "config/eterm" );
 	args::HelpFlag help( parser, "help", "Display this help menu", { 'h', "help" } );
-	args::ValueFlag<std::string> profile( parser, "profile", "Start with profile at <path>",
-										  { "profile" }, "" );
 	args::Flag quake( parser, "quake", "Start or toggle the Quake drop-down terminal",
 					  { "quake" } );
 	args::ValueFlag<std::string> quakeShortcut(
 		parser, "shortcut", "Override the Quake toggle shortcut for this launch",
-		{ "quake-shortcut" }, config->quake.shortcut );
-	args::ValueFlag<std::string> shell( parser, "shell", "Shell name or path", { 's', "shell" },
-										config->terminal.shell );
+		{ "quake-shortcut" } );
+	args::ValueFlag<std::string> shell( parser, "shell", "Shell name or path", { 's', "shell" } );
 	args::ValueFlag<std::string> shellArgs( parser, "shell-args", "Shell command line arguments",
-											{ "shell-args" }, config->terminal.shellArguments );
+											{ "shell-args" } );
 	args::ValueFlag<size_t> historySize( parser, "scrollback", "Maximum history size (lines)",
-										 { 'l', "scrollback" }, config->terminal.historySize() );
+										 { 'l', "scrollback" } );
 	args::Flag fb( parser, "framebuffer", "Use frame buffer (more memory usage, less CPU usage)",
 				   { "fb", "framebuffer" } );
-	args::ValueFlag<std::string> fontPath( parser, "fontpath", "Font path", { 'f', "font" },
-										   config->font.path );
+	args::ValueFlag<std::string> fontPath( parser, "fontpath", "Font path", { 'f', "font" } );
 	args::ValueFlag<std::string> fallbackFontPath( parser, "fallback-fontpath",
-												   "Fallback Font path", { "fallback-font" },
-												   config->font.fallbackPath );
-	args::ValueFlag<Float> fontSize( parser, "fontsize", "Font size (in dp)", { "fontsize" },
-									 config->font.size );
+												   "Fallback Font path", { "fallback-font" } );
+	args::ValueFlag<Float> fontSize( parser, "fontsize", "Font size (in dp)", { "fontsize" } );
 	const std::unordered_map<std::string, FontHinting> fontHintingMap{
 		{ "none", FontHinting::None },
 		{ "slight", FontHinting::Slight },
@@ -919,7 +883,7 @@ int App::run( int argc, char* argv[] ) {
 	};
 	args::MapFlag<std::string, FontHinting> fontHinting(
 		parser, "font-hinting", "Font hinting mode (accepted values: none, slight, full)",
-		{ "font-hinting" }, fontHintingMap, config->font.hinting );
+		{ "font-hinting" }, fontHintingMap );
 	const std::unordered_map<std::string, FontAntialiasing> fontAntialiasingMap{
 		{ "none", FontAntialiasing::None },
 		{ "grayscale", FontAntialiasing::Grayscale },
@@ -928,11 +892,9 @@ int App::run( int argc, char* argv[] ) {
 	args::MapFlag<std::string, FontAntialiasing> fontAntialiasing(
 		parser, "font-antialiasing",
 		"Font antialiasing mode (accepted values: none, grayscale, subpixel)",
-		{ "font-antialiasing" }, fontAntialiasingMap, config->font.antialiasing );
-	args::ValueFlag<Float> width( parser, "winwidth", "Window width (in dp)", { "width" },
-								  config->windowState.size.getWidth() );
-	args::ValueFlag<Float> height( parser, "winheight", "Window height (in dp)", { "height" },
-								   config->windowState.size.getHeight() );
+		{ "font-antialiasing" }, fontAntialiasingMap );
+	args::ValueFlag<Float> width( parser, "winwidth", "Window width (in dp)", { "width" } );
+	args::ValueFlag<Float> height( parser, "winheight", "Window height (in dp)", { "height" } );
 	args::ValueFlag<Float> pixelDensity( parser, "pixel-density",
 										 "Set default application pixel density",
 										 { 'd', "pixel-density" } );
@@ -946,23 +908,21 @@ int App::run( int argc, char* argv[] ) {
 							"close the application when the executable exits",
 							{ "close", "close-on-exit" } );
 	args::ValueFlag<std::string> executeInShell( parser, "execute-in-shell",
-												 "execute program in shell", { 'e', "execute" },
-												 config->terminal.executeInShell );
+												 "execute program in shell", { 'e', "execute" } );
 	args::Flag vsync( parser, "vsync", "Enable vsync", { "vsync" } );
 	args::ValueFlag<std::string> colorScheme( parser, "color-scheme", "Load color scheme",
-											  { "color-scheme" }, config->theme.colorScheme );
+											  { "color-scheme" } );
 	args::Flag listColorSchemes( parser, "color-schemes", "Lists color schemes",
 								 { "list-color-schemes" } );
 	args::ValueFlag<Uint32> maxFPS( parser, "max-fps",
 									"Maximum rendering frames per second of the terminal. Default "
 									"value will be the refresh rate of the screen.",
-									{ "max-fps" }, config->window.maxFPS );
+									{ "max-fps" } );
 	args::MapFlag<std::string, TerminalCursorMode> cursorStyle(
 		parser, "cursor-style",
 		"Sets the cursor-style (accepted values: blinking_block, steady_block, blink_underline, "
 		"steady_underline, blink_bar, steady_bar)",
-		{ "cursor-style" }, TerminalCursorHelper::getTerminalCursorModeMap(),
-		config->terminal.cursorStyle );
+		{ "cursor-style" }, TerminalCursorHelper::getTerminalCursorModeMap() );
 	args::Flag benchmarkModeFlag(
 		parser, "benchmark-mode",
 		"Render as much as possible to measure the rendering performance.", { "benchmark-mode" } );
@@ -974,10 +934,10 @@ int App::run( int argc, char* argv[] ) {
 								 "Always show the tab bar, even with a single tab.",
 								 { "always-show-tab-bar" } );
 	args::ValueFlag<size_t> initialTabs( parser, "tabs", "Number of initial terminal tabs",
-										 { "tabs" }, config->terminal.initialTabs );
+										 { "tabs" } );
 
 	try {
-		parser.ParseCLI( argc, argv );
+		AppProfileOptions::parse( parser, argc, argv );
 	} catch ( const args::Help& ) {
 		std::cout << parser;
 		return EXIT_SUCCESS;
@@ -1012,21 +972,30 @@ int App::run( int argc, char* argv[] ) {
 				break;
 		}
 	}
-	if ( profile && !FileSystem::isDirectory( configPath ) &&
-		 !FileSystem::makeDir( configPath, true ) && !FileSystem::isDirectory( configPath ) ) {
-		std::cerr << "Could not create profile directory: " << configPath << std::endl;
+	auto configPath = appProfile.configPath( "eterm" );
+	if ( configPath.empty() )
 		return EXIT_FAILURE;
-	}
-	config->terminal.shell = shell.Get();
-	config->terminal.shellArguments = shellArgs.Get();
-	config->terminal.scrollback = historySize.Get();
-	config->font.path = fontPath.Get();
-	config->font.fallbackPath = fallbackFontPath.Get();
-	config->font.size = fontSize.Get();
-	config->font.hinting = fontHinting.Get();
-	config->font.antialiasing = fontAntialiasing.Get();
-	config->windowState.size = { static_cast<int>( width.Get() ),
-								 static_cast<int>( height.Get() ) };
+	config = std::make_unique<eterm::AppConfig>( std::move( configPath ), quake.Get() );
+	config->load();
+	if ( shell )
+		config->terminal.shell = std::move( shell.Get() );
+	if ( shellArgs )
+		config->terminal.shellArguments = std::move( shellArgs.Get() );
+	config->terminal.scrollback = historySize ? historySize.Get() : config->terminal.historySize();
+	if ( fontPath )
+		config->font.path = std::move( fontPath.Get() );
+	if ( fallbackFontPath )
+		config->font.fallbackPath = std::move( fallbackFontPath.Get() );
+	if ( fontSize )
+		config->font.size = fontSize.Get();
+	if ( fontHinting )
+		config->font.hinting = fontHinting.Get();
+	if ( fontAntialiasing )
+		config->font.antialiasing = fontAntialiasing.Get();
+	if ( width )
+		config->windowState.size.setWidth( static_cast<int>( width.Get() ) );
+	if ( height )
+		config->windowState.size.setHeight( static_cast<int>( height.Get() ) );
 	if ( pixelDensity )
 		config->window.pixelDensity = pixelDensity.Get();
 	if ( prefersColorScheme ) {
@@ -1037,10 +1006,14 @@ int App::run( int argc, char* argv[] ) {
 		}
 		config->theme.uiColorScheme = ColorSchemePreferences::fromStringExt( scheme );
 	}
-	config->theme.colorScheme = colorScheme.Get();
-	config->window.maxFPS = maxFPS.Get();
-	config->terminal.cursorStyle = cursorStyle.Get();
-	config->terminal.initialTabs = initialTabs.Get();
+	if ( colorScheme )
+		config->theme.colorScheme = std::move( colorScheme.Get() );
+	if ( maxFPS )
+		config->window.maxFPS = maxFPS.Get();
+	if ( cursorStyle )
+		config->terminal.cursorStyle = cursorStyle.Get();
+	if ( initialTabs )
+		config->terminal.initialTabs = initialTabs.Get();
 	config->terminal.useFrameBuffer |= fb.Get();
 	config->terminal.closeOnExit |= closeOnExit.Get();
 	config->window.vsync |= vsync.Get();
@@ -1221,7 +1194,8 @@ int App::run( int argc, char* argv[] ) {
 								   ? std::vector<std::string>{}
 								   : String::split( config->terminal.shellArguments );
 	terminalConfig.workingDirectory = launchFile.getDirectoryPath();
-	terminalConfig.executeInShell = executeInShell.Get();
+	terminalConfig.executeInShell =
+		executeInShell ? std::move( executeInShell.Get() ) : config->terminal.executeInShell;
 	terminalConfig.fontHinting = config->font.hinting;
 	terminalConfig.fontAntialiasing = config->font.antialiasing;
 	terminalConfig.closeOnExit = config->terminal.closeOnExit;
@@ -1344,7 +1318,7 @@ int App::run( int argc, char* argv[] ) {
 		dropDown =
 			&quakeWindow.emplace( *appWindow, *scene, *config, quakeGeometry, quakeExplicitSize,
 								  [this] { settingsActions->refreshQuakeShortcutLabels(); } );
-		dropDown->start( quakeShortcut.Get() );
+		dropDown->start( quakeShortcut ? quakeShortcut.Get() : config->quake.shortcut );
 		quakeInstance->windowReady();
 	}
 	auto& idleWaiter = app.getIdleWaiter();

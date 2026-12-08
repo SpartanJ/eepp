@@ -243,16 +243,21 @@ Readers: [terminal diagnostics](../../src/modules/eterm/src/eterm/terminal/termi
 
 ## Application profile directories
 
-These belong to the standalone applications; they are not framework-wide settings.
+The app uses `--profile <path>` first, then its environment variable from the table. If neither
+specifies a directory, `-p`, `--portable`, or a `portable_mode.txt` file beside the executable
+selects the portable directory. Otherwise, the app uses the platform's usual configuration
+directory.
 
-| Variable | Default | Effect |
+| App | Environment variable | Portable directory beside the executable |
 | --- | --- | --- |
-| `ECODE_CONFIG_PATH` | ecode's normal configuration/profile selection. | Selects an ecode profile directory and enables its profile/portable path handling. An explicit `--profile` takes precedence. |
-| `ETERM_CONFIG_PATH` | `Sys::getConfigPath("eterm")`. | Selects eterm preferences, window state, and keybindings directory. An explicit `--profile` takes precedence. |
+| ecode | `ECODE_CONFIG_PATH` | `config/` |
+| eterm | `ETERM_CONFIG_PATH` | `config/eterm/` |
+| eefm | `EEFM_CONFIG_PATH` | `config/eefm/` |
+| eproc | `EPROC_CONFIG_PATH` | `config/eproc/` |
+| eeiv | `EEIV_CONFIG_PATH` | `config/eeiv/` |
 
-Application-specific integrations, provider API keys, and session-relay bookkeeping are owned by
-those applications rather than eepp's runtime. Readers for profile selection:
-[ecode](../../src/tools/ecode/ecode.cpp), [eterm](../../src/tools/eterm/eterm.cpp).
+Applications can use [`EE::System::AppProfile`](../../include/eepp/system/appprofile.hpp) to
+resolve a custom directory and create it before loading settings.
 
 ## External driver controls
 

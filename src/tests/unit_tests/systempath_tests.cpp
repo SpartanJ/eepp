@@ -1,7 +1,9 @@
 #include "utest.hpp"
 
 #include <cstdlib>
+#include <eepp/system/appprofile.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/system/sys.hpp>
 #include <optional>
 
@@ -39,6 +41,46 @@ UTEST( SystemPath, processPathMatchesExecutablePath ) {
 	ASSERT_FALSE( executablePath.empty() );
 	EXPECT_TRUE( FileSystem::fileExists( executablePath ) );
 	EXPECT_STDSTREQ( FileSystem::fileRemoveFileName( executablePath ), Sys::getProcessPath() );
+}
+
+UTEST( SystemPath, appProfilePathPrecedence ) {
+	constexpr const char* ConfigEnvironment = "EEPP_TEST_APP_PROFILE_CONFIG_PATH";
+	const auto previous = Sys::getEnv( ConfigEnvironment );
+	const ScopedOp restoreEnvironment( nullptr, [&] {
+		if ( previous.empty() )
+			Sys::unsetEnv( ConfigEnvironment );
+		else
+			Sys::setEnv( ConfigEnvironment, previous.c_str() );
+	} );
+	ASSERT_TRUE( Sys::setEnv( ConfigEnvironment, "environment-profile" ) );
+	EXPECT_STDSTREQ( "explicit-profile", AppProfile::customPath( "custom-config", ConfigEnvironment,
+																 "explicit-profile", true ) );
+	EXPECT_STDSTREQ( "environment-profile",
+					 AppProfile::customPath( "custom-config", ConfigEnvironment, {}, true ) );
+
+	ASSERT_TRUE( Sys::unsetEnv( ConfigEnvironment ) );
+	const std::string executableDirectory = Sys::getProcessPath();
+	const std::string portablePath = executableDirectory + "custom-config";
+	EXPECT_STDSTREQ( portablePath,
+					 AppProfile::customPath( "custom-config", ConfigEnvironment, {}, true ) );
+	const bool portableMarker = FileSystem::fileExists( executableDirectory + "portable_mode.txt" );
+	EXPECT_STDSTREQ( portableMarker ? portablePath : std::string{},
+					 AppProfile::customPath( "custom-config", ConfigEnvironment, {}, false ) );
+}
+
+UTEST( SystemPath, appProfileCreatesRelativeDirectory ) {
+	TemporaryWorkingDirectory temp;
+	ASSERT_TRUE( temp.created );
+	ASSERT_TRUE( temp.changed );
+	std::string path = "profiles" + FileSystem::getOSSlash() + "profile-路径";
+	ASSERT_TRUE( AppProfile::ensureDirectory( path ) );
+	EXPECT_FALSE( FileSystem::isRelativePath( path ) );
+	ASSERT_TRUE( FileSystem::changeWorkingDirectory( temp.originalPath ) );
+	EXPECT_TRUE( FileSystem::isDirectory( path ) );
+
+	std::string file = path + "settings.cfg";
+	ASSERT_TRUE( FileSystem::fileWrite( file, std::string_view( "settings" ) ) );
+	EXPECT_FALSE( AppProfile::ensureDirectory( file ) );
 }
 
 // EEPP_TEST_RESOURCE_PATH lets the same test executable verify a staged .app/AppImage layout.

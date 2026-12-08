@@ -1,4 +1,5 @@
 #include "ecode.hpp"
+#include "../appprofileoptions.hpp"
 #include "colorschemetranslator.hpp"
 #include "customwidgets.hpp"
 #include "datetimecontroller.hpp"
@@ -805,20 +806,15 @@ void App::initPluginManager() {
 }
 
 std::pair<bool, std::string> App::generateConfigPath() {
-	if ( mPortableMode ) {
-		std::string path( mProfilePath.empty() ? ( Sys::getProcessPath() + "config" )
-											   : mProfilePath );
-		FileSystem::dirAddSlashAtEnd( path );
-		bool fileExists = FileSystem::fileExists( path );
-
-		if ( fileExists && !FileSystem::isDirectory( path ) )
+	if ( !mProfilePath.empty() ) {
+		std::string path = mProfilePath;
+		if ( FileSystem::fileExists( path ) && !FileSystem::isDirectory( path ) )
 			return { false, Sys::getConfigPath( "ecode" ) };
 
-		if ( !fileExists && !FileSystem::makeDir( path ) ) {
+		if ( !AppProfile::ensureDirectory( path ) ) {
 			path = Sys::getTempPath();
 			path += "ecode_portable";
-			path += FileSystem::getOSSlash();
-			if ( !FileSystem::fileExists( path ) && !FileSystem::makeDir( path ) )
+			if ( !AppProfile::ensureDirectory( path ) )
 				return { false, Sys::getConfigPath( "ecode" ) };
 		}
 
@@ -835,8 +831,6 @@ bool App::isAnyStatusBarSectionVisible() const {
 
 bool App::loadConfig( const LogLevel& logLevel, const Sizeu& displaySize, bool sync,
 					  bool stdOutLogs, bool disableFileLogs, LogFileFamily& logFileFamily ) {
-	if ( !mPortableMode )
-		mPortableMode = FileSystem::fileExists( Sys::getProcessPath() + "portable_mode.txt" );
 	auto [ok, configPath] = generateConfigPath();
 	mConfigPath = std::move( configPath );
 	mPortableModeFailed = !ok;
@@ -4739,8 +4733,7 @@ void App::init( InitParameters& params, LogFileFamily& logFileFamily ) {
 	}
 
 	mIncognito = params.incognito;
-	mProfilePath = params.profile.empty() ? Sys::getEnv( "ECODE_CONFIG_PATH" ) : params.profile;
-	mPortableMode = params.portable || !mProfilePath.empty();
+	mProfilePath = std::move( params.profile );
 	mDisplayDPI = currentDisplay->getDPI();
 	mUseFrameBuffer = params.frameBuffer;
 	mBenchmarkMode = params.benchmarkMode;
@@ -5603,9 +5596,8 @@ using namespace ecode;
 EE_MAIN_FUNC int main( int argc, char* argv[] ) {
 	if ( const auto result = eterm::Terminal::ProgramResume::dispatch( argc, argv ) )
 		return *result;
-	args::ArgumentParser parser(
-		"ecode", "Environment: set ECODE_CONFIG_PATH to use another configuration directory. "
-				 "--profile takes precedence." );
+	constexpr const char* ConfigEnvironment = "ECODE_CONFIG_PATH";
+	args::ArgumentParser parser( "ecode", AppProfileOptions::help( ConfigEnvironment ) );
 	args::HelpFlag help( parser, "help", "Display this help menu", { 'h', '?', "help" } );
 	args::PositionalList<std::string> fileOrFolderPos(
 		parser, "file_or_folder", "File or folder paths or file:// URIs to open" );
@@ -5640,10 +5632,7 @@ EE_MAIN_FUNC int main( int argc, char* argv[] ) {
 							  { "benchmark-mode" } );
 	args::Flag verbose( parser, "verbose", "Redirects all logs to stdout.", { 'v', "verbose" } );
 	args::Flag version( parser, "version", "Prints version information", { 'V', "version" } );
-	args::Flag portable(
-		parser, "portable",
-		"Portable Mode (it will save the configuration files within the ecode main folder)",
-		{ 'p', "portable" } );
+	AppProfileOptions appProfile( parser, ConfigEnvironment, "config" );
 	args::Flag incognito(
 		parser, "incognito",
 		"It will stop keeping track of the opened files or folders during the session",
@@ -5693,8 +5682,6 @@ EE_MAIN_FUNC int main( int argc, char* argv[] ) {
 		"Try to set the default language the editor will be loaded. The language must be supported "
 		"in order to this option do something.",
 		{ "language" }, "" );
-	args::ValueFlag<std::string> profile( parser, "profile", "Start with profile at <path>",
-										  { "profile" }, "" );
 	args::Flag disablePlugins( parser, "disable-plugins",
 							   "Disable all plugins. This option is not persisted and is effective "
 							   "only when the command opens a new window.",
@@ -5792,12 +5779,11 @@ EE_MAIN_FUNC int main( int argc, char* argv[] ) {
 	params.disableFileLogs = disableFileLogs.Get();
 	params.zenMode = zenMode.Get();
 	params.openClean = openClean.Get() || params.zenMode;
-	params.portable = portable.Get();
 	params.language = language.Get();
 	params.incognito = incognito.Get();
 	params.prematureExit = health || ( healthLang && !healthLang.Get().empty() ) ||
 						   ( exportLangPath && !exportLangPath.Get().empty() );
-	params.profile = profile.Get();
+	params.profile = appProfile.customPath();
 	params.disablePlugins = disablePlugins.Get();
 	params.redirectToFirstInstance = redirectToFirstInstance.Get() || params.zenMode;
 	params.diff = diff.Get();

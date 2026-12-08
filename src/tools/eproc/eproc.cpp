@@ -1,4 +1,5 @@
 #include "eproc.hpp"
+#include "../appprofileoptions.hpp"
 #include "performancelayout.hpp"
 #include "processactions.hpp"
 #include "processtablestate.hpp"
@@ -313,14 +314,7 @@ Color themeColor( UISceneNode* ui, const char* name, Color fallback ) {
 
 } // namespace
 
-App::App() {
-	mConfig = std::make_unique<AppConfig>( Sys::getConfigPath( "eproc" ) );
-	mConfig->load();
-	mFontHinting = mConfig->fontHinting;
-	mFontAntialiasing = mConfig->fontAntialiasing;
-	mColorScheme = mConfig->colorScheme;
-	mUpdateIntervalMs = mConfig->refreshIntervalMs;
-}
+App::App() = default;
 
 App::~App() {
 	// The worker may still publish a snapshot through mStagingMutex. Join it before member
@@ -333,7 +327,9 @@ App::~App() {
 }
 
 int App::run( int argc, char* argv[] ) {
-	args::ArgumentParser parser( "eproc" );
+	constexpr const char* ConfigEnvironment = "EPROC_CONFIG_PATH";
+	args::ArgumentParser parser( "eproc", AppProfileOptions::help( ConfigEnvironment ) );
+	AppProfileOptions appProfile( parser, ConfigEnvironment, "config/eproc" );
 	args::HelpFlag help( parser, "help", "Display this help menu", { 'h', "help" } );
 	args::ValueFlag<Float> pixelDensity( parser, "pixel-density",
 										 "Set default application pixel density",
@@ -344,7 +340,7 @@ int App::run( int argc, char* argv[] ) {
 		{ "full", FontHinting::Full } };
 	args::MapFlag<std::string, FontHinting> fontHinting(
 		parser, "font-hinting", "Font hinting mode (accepted values: none, slight, full)",
-		{ "font-hinting" }, fontHintingMap, mFontHinting );
+		{ "font-hinting" }, fontHintingMap );
 	const std::unordered_map<std::string, FontAntialiasing> fontAntialiasingMap{
 		{ "none", FontAntialiasing::None },
 		{ "grayscale", FontAntialiasing::Grayscale },
@@ -352,13 +348,13 @@ int App::run( int argc, char* argv[] ) {
 	args::MapFlag<std::string, FontAntialiasing> fontAntialiasing(
 		parser, "font-antialiasing",
 		"Font antialiasing mode (accepted values: none, grayscale, subpixel)",
-		{ "font-antialiasing" }, fontAntialiasingMap, mFontAntialiasing );
+		{ "font-antialiasing" }, fontAntialiasingMap );
 	args::ValueFlag<std::string> prefersColorScheme(
 		parser, "prefers-color-scheme",
 		"Set the preferred color scheme (\"light\", \"dark\" or \"system\")",
 		{ 'c', "prefers-color-scheme" } );
 	try {
-		parser.ParseCLI( argc, argv );
+		AppProfileOptions::parse( parser, argc, argv );
 	} catch ( const args::Help& ) {
 		std::cout << parser;
 		return EXIT_SUCCESS;
@@ -369,6 +365,16 @@ int App::run( int argc, char* argv[] ) {
 		std::cerr << error.what() << '\n' << parser;
 		return EXIT_FAILURE;
 	}
+	auto configPath = appProfile.configPath( "eproc" );
+	if ( configPath.empty() )
+		return EXIT_FAILURE;
+	mConfig = std::make_unique<AppConfig>( std::move( configPath ) );
+	mConfig->load();
+	mFontHinting = fontHinting ? fontHinting.Get() : mConfig->fontHinting;
+	mFontAntialiasing = fontAntialiasing ? fontAntialiasing.Get() : mConfig->fontAntialiasing;
+	mColorScheme = mConfig->colorScheme;
+	mUpdateIntervalMs = mConfig->refreshIntervalMs;
+
 	if ( pixelDensity ) {
 		if ( !std::isfinite( pixelDensity.Get() ) || pixelDensity.Get() <= 0 ) {
 			std::cerr << "Pixel density must be a positive finite number\n";
@@ -376,8 +382,6 @@ int App::run( int argc, char* argv[] ) {
 		}
 		mPixelDensity = pixelDensity.Get();
 	}
-	mFontHinting = fontHinting.Get();
-	mFontAntialiasing = fontAntialiasing.Get();
 	if ( prefersColorScheme ) {
 		const std::string& scheme = prefersColorScheme.Get();
 		if ( scheme != "light" && scheme != "dark" && scheme != "system" ) {

@@ -72,7 +72,6 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 		bool disableFileLogs{ false };
 		bool openClean{ false };
 		bool zenMode{ false };
-		bool portable{ false };
 		bool incognito{ false };
 		bool prematureExit{ false };
 		bool disablePlugins{ false };
@@ -746,7 +745,6 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	bool mFileToOpenReadOnly{ false };
 	bool mFirstInstance{ false };
 	bool mZenMode{ false };
-	bool mPortableMode{ false };
 	bool mPortableModeFailed{ false };
 	bool mClosing{ false };
 	bool mHiddenOnClose{ false };

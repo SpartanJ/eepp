@@ -1,4 +1,5 @@
 #include "eefm.hpp"
+#include "../appprofileoptions.hpp"
 #include "arkdrop.hpp"
 #include "fileoperations.hpp"
 #include "icons.hpp"
@@ -615,8 +616,11 @@ App::~App() {
 
 int App::run( int argc, char* argv[] ) {
 	const Translator translator;
+	constexpr const char* ConfigEnvironment = "EEFM_CONFIG_PATH";
 	args::ArgumentParser parser(
-		translator.getString( "eefm_cli_description", "eefm - file manager" ).toUtf8() );
+		translator.getString( "eefm_cli_description", "eefm - file manager" ).toUtf8(),
+		AppProfileOptions::help( ConfigEnvironment ) );
+	AppProfileOptions appProfile( parser, ConfigEnvironment, "config/eefm" );
 	args::HelpFlag help( parser, "help",
 						 translator.getString( "eefm_cli_help", "Display this help menu" ).toUtf8(),
 						 { 'h', "help" } );
@@ -631,7 +635,7 @@ int App::run( int argc, char* argv[] ) {
 						"Paths or URIs to open (one tab each, or one per side with --split)" )
 			.toUtf8() );
 	try {
-		parser.ParseCLI( argc, argv );
+		AppProfileOptions::parse( parser, argc, argv );
 	} catch ( const args::Help& ) {
 		std::cout << parser;
 		return EXIT_SUCCESS;
@@ -639,10 +643,9 @@ int App::run( int argc, char* argv[] ) {
 		std::cerr << error.what() << '\n' << parser;
 		return EXIT_FAILURE;
 	}
-	mConfigDir = Sys::getConfigPath( "eefm" );
-	FileSystem::dirAddSlashAtEnd( mConfigDir );
-	// Canonicalize the same existing directory on the first launch and subsequent launches.
-	FileSystem::makeDir( mConfigDir, true );
+	mConfigDir = appProfile.configPath( "eefm" );
+	if ( mConfigDir.empty() )
+		return EXIT_FAILURE;
 	mConfig = std::make_unique<AppConfig>( mConfigDir );
 	mConfig->load();
 	mIPCPrefix =
