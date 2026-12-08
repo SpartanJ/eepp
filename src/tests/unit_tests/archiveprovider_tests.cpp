@@ -628,11 +628,13 @@ UTEST( ArchiveProvider, extractsSplitSevenZipAndZip ) {
 		const char* openedBytes;
 		const char* otherBytes;
 	};
-	// The numbered ZIP's end record and the native ZIP's first payload each cross a boundary.
+	// The 7z fixture stores a regular file with mode 0644 for extraction with permissions
+	// preserved. The numbered ZIP's end record and the native ZIP's first payload each cross a
+	// boundary.
 	const Fixture fixtures[] = {
 		{ "7zip", "numbered.7z.001", "numbered.7z.002",
-		  "N3q8ryccAAP0BzRLBwAAAAAAAAA0AAAAAAAAAF5/nFVwYXk=",
-		  "bG9hZAEEBgABCQcABwsBAAEBAAwHAAgKARVqLEIAAAUBEQsAZgBpAGwAZQAAABUGAQAhgACAAAA=" },
+		  "N3q8ryccAASM8iwvBwAAAAAAAAA2AAAAAAAAALn2iUFwYXk=",
+		  "bG9hZAEEBgABCQcABwsBAAEBAAwHAAgKARVqLEIAAAUBEQsAZgBpAGwAZQAAABkAFQYBACCApIEAAA==" },
 		{ "zip", "numbered.zip.001", "numbered.zip.002",
 		  "UEsDBBQAAAAAAAAAIVCIE3FXFQAAABUAAAAIAAAAc3Bhbi50eHRjcm9zcy12b2x1bWUgY29udGVudHNQSwME"
 		  "FAAAAAAAAAAhUIWPLbgKAAAACgAAAAkAAABsYXRlci50eHRsYXRlciBmaWxlUEsBAhQDFAAAAAAAAAAhUIgT"
