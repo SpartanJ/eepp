@@ -2393,12 +2393,20 @@ UTEST( CSSInheritance, ReplacedStyleSheetDropsUndeclaredImageLayers ) {
 	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
 	EXPECT_TRUE( widget->getForeground()->layerExists( 0 ) );
 	EXPECT_FALSE( widget->getForeground()->layerExists( 1 ) );
+
+	// A stylesheet that declares no image at all, as Breeze for a widget Nocturne gives a
+	// gradient, leaves no layer behind.
+	ui->setStyleSheet( ".layers { background-color: red; }" );
+	ui->reloadStyle( true, true, true );
+	ui->update( Milliseconds( 16 ) );
+
+	EXPECT_FALSE( widget->getBackground()->layerExists( 0 ) );
+	EXPECT_FALSE( widget->getForeground()->layerExists( 0 ) );
 }
 
 // UIApplication::setUITheme follows ecode's theme rules for every application, whatever the working
-// directory is: it keeps the
-// application's own styles, including unmarked layout styles, and a theme that fixes its color
-// scheme overrides the user's preference only while it is applied.
+// directory is: it keeps the application's own styles, including unmarked layout styles, and a
+// theme that fixes its color scheme overrides the user's preference only while it is applied.
 UTEST( CSSInheritance, ApplicationThemeKeepsAppStylesAndFixedColorScheme ) {
 	UIApplication app(
 		WindowSettings( 320, 240, "eepp - application theme test", WindowStyle::Default,

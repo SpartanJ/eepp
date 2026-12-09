@@ -592,6 +592,8 @@ void UIStyle::onStateChange() {
 				if ( restorePropertyFallbacks( prop, prevDefinition ) ) {
 					continue;
 				}
+				// An image no longer declared, as after a stylesheet is replaced, means no image.
+				removeUndeclaredLayers( prop, 0 );
 				if ( def && def->isInherited() ) {
 					UIStyle* inheritedStyle = nullptr;
 					StyleSheetProperty* inheritedProp =
