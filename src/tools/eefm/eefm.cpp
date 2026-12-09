@@ -757,8 +757,9 @@ bool App::init( const std::vector<std::string>& locations, bool forceSplit ) {
 	mPaneManager->loadState( mState );
 	mFileOperations = std::make_unique<FileOperations>( *this );
 	mSettingsActions = std::make_unique<SettingsActions>( *this );
-	mUI->setColorSchemePreference( mConfig->theme.uiColorScheme );
-	mUI->updateWindowTitleBarColor();
+	mApp->setUserThemesPath( mConfigDir + "themes" );
+	mApp->setColorSchemePreference( mConfig->theme.uiColorScheme );
+	mApp->setUITheme( mConfig->theme.uiTheme );
 	if ( mConfig->font.uiSize > 0 )
 		mSettingsActions->applyUIFont( appSettings.baseFont, mConfig->font.uiSize );
 	mUI->setSmoothScrollEnabled( mConfig->files.smoothScroll );

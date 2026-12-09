@@ -158,24 +158,11 @@ UIWindow* App::createSettingsWindow() {
 			} );
 	}
 	panel->addCategory( "appearance.theme", "Appearance", "Theme" );
-	panel->addChoice(
-		{ "uiColorScheme", "appearance.theme", "UI Prefers Color Scheme",
-		  "Choose whether the interface follows the system, light, or dark appearance." },
-		{ "System", "Light", "Dark" },
-		[this] {
-			return mConfig.ColorScheme == ColorSchemeExtPreference::System	? size_t{ 0 }
-				   : mConfig.ColorScheme == ColorSchemeExtPreference::Light ? size_t{ 1 }
-																			: size_t{ 2 };
-		},
-		[this, scene]( size_t selected ) {
-			static constexpr ColorSchemeExtPreference values[] = { ColorSchemeExtPreference::System,
-																   ColorSchemeExtPreference::Light,
-																   ColorSchemeExtPreference::Dark };
-			mConfig.ColorScheme = values[std::min( selected, size_t{ 2 } )];
-			scene->setColorSchemePreference( mConfig.ColorScheme );
-			scene->updateWindowTitleBarColor();
-			saveConfig();
-		} );
+	panel->addUIThemeSettings( "appearance.theme", *mUIApplication, [this] {
+		mConfig.ColorScheme = mUIApplication->getColorSchemePreference();
+		mConfig.UITheme = mUIApplication->getUITheme();
+		saveConfig();
+	} );
 	panel->addCategory( "appearance.fonts", "Appearance", "Fonts & Scale" );
 	panel->addAction( { "uiFont", "appearance.fonts", "UI Font & Size...",
 						"Choose the proportional font used by the interface." },
@@ -504,6 +491,7 @@ void App::loadConfig() {
 		Font::fontAntialiasingFromString( mIni.getValue( "ui", "fontantialiasing", "grayscale" ) );
 	mConfig.ColorScheme =
 		ColorSchemePreferences::fromStringExt( mIni.getValue( "ui", "colorscheme", "system" ) );
+	mConfig.UITheme = mIni.getValue( "ui", "theme", "" );
 	mConfig.RendererVersion =
 		Renderer::glVersionFromString( mIni.getValue( "window", "glversion", "0" ) );
 	mConfig.Multisamples = mIni.getValueU( "window", "multisamples", 0 );
@@ -545,6 +533,7 @@ void App::saveConfig() {
 	mIni.setValue( "ui", "fontantialiasing",
 				   Font::fontAntialiasingToString( mConfig.Antialiasing ) );
 	mIni.setValue( "ui", "colorscheme", ColorSchemePreferences::toString( mConfig.ColorScheme ) );
+	mIni.setValue( "ui", "theme", mConfig.UITheme );
 	mIni.setValue( "window", "glversion",
 				   mConfig.RendererVersion == GLv_default
 					   ? "0"
@@ -619,8 +608,9 @@ bool App::init() {
 	if ( !getWindow() || !getWindow()->isOpen() )
 		return false;
 
-	mUIApplication->getUI()->setColorSchemePreference( mConfig.ColorScheme );
-	mUIApplication->getUI()->updateWindowTitleBarColor();
+	mUIApplication->setUserThemesPath( mStorePath + "themes" );
+	mUIApplication->setColorSchemePreference( mConfig.ColorScheme );
+	mUIApplication->setUITheme( mConfig.UITheme );
 	setUIFontSize( mConfig.AppFontSize );
 	if ( fallbackFont )
 		setFallbackFont( std::move( fallbackFont ) );

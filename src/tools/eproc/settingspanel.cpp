@@ -44,29 +44,12 @@ UIWindow* SettingsPanel::create( App& app ) {
 
 	panel->addCategory( "appearance.theme", scene->i18n( "appearance", "Appearance" ),
 						scene->i18n( "theme_and_language", "Theme & Language" ) );
-	panel->addChoice(
-		{ "uiColorScheme", "appearance.theme",
-		  scene->i18n( "ui_prefes_color_scheme", "UI Prefers Color Scheme" ),
-		  scene->i18n(
-			  "ui_prefers_color_scheme_desc",
-			  "Choose whether the interface follows the system, light, or dark appearance." ) },
-		{ scene->i18n( "system", "System" ), scene->i18n( "light", "Light" ),
-		  scene->i18n( "dark", "Dark" ) },
-		[&app] {
-			return app.mColorScheme == ColorSchemeExtPreference::System	 ? size_t{ 0 }
-				   : app.mColorScheme == ColorSchemeExtPreference::Light ? size_t{ 1 }
-																		 : size_t{ 2 };
-		},
-		[&app, scene]( size_t selected ) {
-			static constexpr ColorSchemeExtPreference values[] = { ColorSchemeExtPreference::System,
-																   ColorSchemeExtPreference::Light,
-																   ColorSchemeExtPreference::Dark };
-			app.mColorScheme = values[std::min( selected, size_t{ 2 } )];
-			app.mConfig->colorScheme = app.mColorScheme;
-			scene->setColorSchemePreference( app.mColorScheme );
-			scene->updateWindowTitleBarColor();
-			app.savePreferences();
-		} );
+	panel->addUIThemeSettings( "appearance.theme", *app.mApp, [&app] {
+		app.mColorScheme = app.mApp->getColorSchemePreference();
+		app.mConfig->colorScheme = app.mColorScheme;
+		app.mConfig->uiTheme = app.mApp->getUITheme();
+		app.savePreferences();
+	} );
 
 	panel->addCategory( "appearance.fonts", scene->i18n( "appearance", "Appearance" ),
 						scene->i18n( "fonts_and_scale", "Fonts & Scale" ) );

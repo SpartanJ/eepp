@@ -134,6 +134,7 @@ void AppConfig::load() {
 	theme.colorScheme = ini.getValue( "theme", "color_scheme", theme.colorScheme );
 	theme.uiColorScheme = ColorSchemePreferences::fromStringExt( ini.getValue(
 		"theme", "ui_color_scheme", ColorSchemePreferences::toString( theme.uiColorScheme ) ) );
+	theme.uiTheme = ini.getValue( "theme", "ui_theme", theme.uiTheme );
 
 	windowState.size.setWidth( mState.getValueI( "window", "width", windowState.size.getWidth() ) );
 	windowState.size.setHeight(
@@ -205,6 +206,7 @@ IniFile AppConfig::preferences() const {
 	ini.setValue( "theme", "color_scheme", theme.colorScheme );
 	ini.setValue( "theme", "ui_color_scheme",
 				  ColorSchemePreferences::toString( theme.uiColorScheme ) );
+	ini.setValue( "theme", "ui_theme", theme.uiTheme );
 	if ( mQuakeMode ) {
 		ini.setValue( "quake", "shortcut", quake.shortcut );
 		ini.setValue( "quake", "secondary_shortcut", quake.secondaryShortcut );

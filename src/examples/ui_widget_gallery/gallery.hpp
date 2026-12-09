@@ -53,7 +53,11 @@ class Gallery {
 	// A deque keeps entry addresses stable while categories are added.
 	std::deque<Entry> mPages;
 	UnorderedMap<std::string, Entry*> mPageByName;
-	std::vector<std::string> mThemePaths;
+	struct ThemeEntry {
+		std::string name;
+		ColorSchemePreference scheme;
+	};
+	std::vector<ThemeEntry> mThemes;
 	bool mWidgetsDisabled{ false };
 
 	void createShell();

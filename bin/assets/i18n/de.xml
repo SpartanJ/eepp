@@ -915,11 +915,11 @@ in der Baumansicht und in Öffen-/Schließdialogen aktivieren.</string>
 	<string name="ui_language">Sprache der Oberfläche</string>
 	<string name="ui_multisamples_level">Multisample-Antialiasing-Stufe</string>
 	<string name="ui_panel_font_size">Schriftgröße im Paneel der Oberfläche</string>
-	<string name="ui_prefes_color_scheme">Bevorzugte Oberflächenfarbe</string>
+	<string name="ui_prefers_color_scheme">Bevorzugte Oberflächenfarbe</string>
 	<string name="ui_renderer">Renderer</string>
 	<string name="ui_renderer_version">Renderer-Version</string>
 	<string name="ui_scale_factor">Oberflächenskalierung</string>
-	<string name="ui_thene">Thema der Oberfläche</string>
+	<string name="ui_theme">Thema der Oberfläche</string>
 	<string name="uicodeeditor_copy">Kopieren</string>
 	<string name="uicodeeditor_copy_containing_folder_path">Überordnerpfad kopieren</string>
 	<string name="uicodeeditor_copy_file_path">Dateipfad kopieren</string>

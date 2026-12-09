@@ -6,6 +6,7 @@
 #include <eepp/ui/colorschemepreferences.hpp>
 #include <eepp/ui/css/stylesheet.hpp>
 #include <optional>
+#include <span>
 #include <vector>
 #include <eepp/ui/uifontstyleconfig.hpp>
 #include <eepp/ui/uihelper.hpp>
@@ -64,11 +65,11 @@ class EE_API UITheme {
 
 	/** Names of the UI themes found in the directories: the .css file names without extension,
 	 * sorted, without duplicates. */
-	static std::vector<std::string> findThemes( const std::vector<std::string>& directories );
+	static std::vector<std::string> findThemes( std::span<const std::string> directories );
 
 	/** Path of the theme called name in the first directory that holds it, or an empty string. */
 	static std::string findThemePath( const std::string& name,
-									  const std::vector<std::string>& directories );
+									  std::span<const std::string> directories );
 
 	/** A theme whose :root declares --inherit-base-theme only overrides another theme: this adds
 	 * the base theme's rules and keyframes, and the base :root variables the theme leaves

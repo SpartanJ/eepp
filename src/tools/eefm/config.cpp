@@ -21,6 +21,7 @@ void AppConfig::load() {
 	mIni.loadFromFile( mPath );
 	theme.uiColorScheme = ColorSchemePreferences::fromStringExt( mIni.getValue(
 		"theme", "ui_color_scheme", ColorSchemePreferences::toString( theme.uiColorScheme ) ) );
+	theme.uiTheme = mIni.getValue( "theme", "ui_theme", theme.uiTheme );
 
 	font.uiPath = mIni.getValue( "font", "ui_path", font.uiPath );
 	font.uiSize = mIni.keyValueExists( "font", "ui_size" )
@@ -83,6 +84,7 @@ bool AppConfig::save() {
 	mIni.path( mPath );
 	mIni.setValue( "theme", "ui_color_scheme",
 				   ColorSchemePreferences::toString( theme.uiColorScheme ) );
+	mIni.setValue( "theme", "ui_theme", theme.uiTheme );
 
 	mIni.setValue( "font", "ui_path", font.uiPath );
 	mIni.setValueF( "font", "ui_size", font.uiSize );

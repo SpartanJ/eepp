@@ -694,11 +694,11 @@ file in the directory tree.</string>
 	<string name="ui_language">界面语言</string>
 	<string name="ui_multisamples_level">多重采样抗锯齿级别</string>
 	<string name="ui_panel_font_size">界面面板字体大小</string>
-	<string name="ui_prefes_color_scheme">界面偏好配色方案</string>
+	<string name="ui_prefers_color_scheme">界面偏好配色方案</string>
 	<string name="ui_renderer">渲染器</string>
 	<string name="ui_renderer_version">渲染器版本</string>
 	<string name="ui_scale_factor">界面缩放比例</string>
-	<string name="ui_thene">界面主题</string>
+	<string name="ui_theme">界面主题</string>
 	<string name="uicodeeditor_copy">复制</string>
 	<string name="uicodeeditor_copy_containing_folder_path">复制所在文件夹路径</string>
 	<string name="uicodeeditor_copy_file_path">复制文件路径</string>

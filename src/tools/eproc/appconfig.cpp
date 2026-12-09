@@ -66,6 +66,7 @@ void AppConfig::load() {
 	const auto savedScheme = mState.getValue( "appearance", "color_scheme", "system" );
 	if ( savedScheme == "system" || savedScheme == "light" || savedScheme == "dark" )
 		colorScheme = EE::UI::ColorSchemePreferences::fromStringExt( savedScheme );
+	uiTheme = mState.getValue( "appearance", "ui_theme", uiTheme );
 	vsync = mState.getValueB( "renderer", "vsync", vsync );
 	frameRateLimit = static_cast<Uint32>( std::clamp(
 		mState.getValueI( "renderer", "frame_rate_limit", static_cast<int>( frameRateLimit ) ), 0,
@@ -118,6 +119,7 @@ bool AppConfig::save() {
 	mState.setValueI( "appearance", "font_antialiasing", static_cast<int>( fontAntialiasing ) );
 	mState.setValue( "appearance", "color_scheme",
 					 EE::UI::ColorSchemePreferences::toString( colorScheme ) );
+	mState.setValue( "appearance", "ui_theme", uiTheme );
 	mState.setValueB( "renderer", "vsync", vsync );
 	mState.setValueI( "renderer", "frame_rate_limit", frameRateLimit );
 	mState.setValue( "renderer", "version",

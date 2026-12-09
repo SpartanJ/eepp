@@ -4,6 +4,7 @@
 #include <eepp/graphics/resourcescope.hpp>
 #include <eepp/scene/node.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/ui/css/stylesheet.hpp>
 #include <eepp/ui/css/stylesheetlength.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
@@ -2357,4 +2358,63 @@ UTEST( CSSInheritance, ReplacedStyleSheetDropsUndeclaredImageLayers ) {
 	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
 	EXPECT_TRUE( widget->getForeground()->layerExists( 0 ) );
 	EXPECT_FALSE( widget->getForeground()->layerExists( 1 ) );
+}
+
+// UIApplication::setUITheme follows ecode's theme rules for every application, whatever the working
+// directory is: it keeps the
+// application's own styles, including unmarked layout styles, and a theme that fixes its color
+// scheme overrides the user's preference only while it is applied.
+UTEST( CSSInheritance, ApplicationThemeKeepsAppStylesAndFixedColorScheme ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - application theme test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<style>#app_label { color: #123456; }</style>
+			<TextView id="app_label" text="Label" />
+		</vbox>
+	)xml" );
+	auto* label = ui->find<UITextView>( "app_label" );
+	ASSERT_TRUE( label != nullptr );
+	const auto rootVariable = [ui]( const std::string& name ) {
+		auto root = ui->getStyleSheet().getStyleFromSelector( ":root" );
+		return root ? root->getVariableByName( name ).getValue() : std::string();
+	};
+
+	// Applications may leave the resources directory after startup, as eterm does to follow the
+	// shell's working directory; the bundled themes must still be found.
+	const std::string resourcesDirectory = FileSystem::getCurrentWorkingDirectory();
+	ScopedOp restoreDirectory(
+		[] { FileSystem::changeWorkingDirectory( Sys::getTempPath() ); },
+		[&resourcesDirectory] { FileSystem::changeWorkingDirectory( resourcesDirectory ); } );
+
+	const auto themes = app.getUIThemes();
+	ASSERT_TRUE( std::find( themes.begin(), themes.end(), "Nocturne" ) != themes.end() );
+
+	app.setColorSchemePreference( ColorSchemeExtPreference::Dark );
+	EXPECT_TRUE( app.setUITheme( "Nocturne" ) );
+	EXPECT_STREQ( "Nocturne", app.getUITheme().c_str() );
+	EXPECT_FALSE( rootVariable( "--primary-fill-end" ).empty() );
+	EXPECT_TRUE( ui->getColorSchemePreference() == ColorSchemePreference::Dark );
+	EXPECT_TRUE( label->getFontColor() == Color( "#123456" ) );
+
+	app.setColorSchemePreference( ColorSchemeExtPreference::Light );
+	EXPECT_TRUE( ui->getColorSchemePreference() == ColorSchemePreference::Light );
+
+	// Catppuccin Latte inherits Breeze and fixes the light scheme.
+	app.setColorSchemePreference( ColorSchemeExtPreference::Dark );
+	EXPECT_TRUE( app.setUITheme( "Catppuccin Latte" ) );
+	EXPECT_TRUE( ui->getColorSchemePreference() == ColorSchemePreference::Light );
+	// Inherited from Breeze: Latte leaves it undefined.
+	EXPECT_FALSE( rootVariable( "--check-disabled-border" ).empty() );
+	EXPECT_TRUE( label->getFontColor() == Color( "#123456" ) );
+
+	// An unknown theme falls back to the default one and to the user's preference.
+	EXPECT_FALSE( app.setUITheme( "No Such Theme" ) );
+	EXPECT_TRUE( app.getUITheme().empty() );
+	EXPECT_TRUE( rootVariable( "--primary-fill-end" ).empty() );
+	EXPECT_TRUE( ui->getColorSchemePreference() == ColorSchemePreference::Dark );
+	EXPECT_TRUE( label->getFontColor() == Color( "#123456" ) );
 }

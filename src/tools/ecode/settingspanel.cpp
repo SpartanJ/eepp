@@ -887,7 +887,7 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 	addChoice(
 		panel,
 		{ "uiColorScheme", "appearance.theme",
-		  mApp->i18n( "ui_prefes_color_scheme", "UI Prefers Color Scheme" ),
+		  mApp->i18n( "ui_prefers_color_scheme", "UI Prefers Color Scheme" ),
 		  mApp->i18n(
 			  "ui_prefers_color_scheme_desc",
 			  "Choose whether the interface follows the system, light, or dark appearance." ) },
@@ -931,7 +931,7 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 										  : static_cast<size_t>( selectedTheme - themeIds.begin() );
 	addChoice(
 		panel,
-		{ "uiTheme", "appearance.theme", mApp->i18n( "ui_thene", "UI Theme" ),
+		{ "uiTheme", "appearance.theme", mApp->i18n( "ui_theme", "UI Theme" ),
 		  mApp->i18n( "ui_theme_desc",
 					  "Choose the stylesheet used by the application interface." ) },
 		themeNames, [selectedThemeIndex] { return selectedThemeIndex; },

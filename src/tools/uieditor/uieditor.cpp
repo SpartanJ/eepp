@@ -1055,7 +1055,7 @@ void App::createAppMenu() {
 	} );
 
 	UIPopUpMenu* viewMenu = UIPopUpMenu::New();
-	viewMenu->addSubMenu( i18n( "ui_prefes_color_scheme", "UI Prefers Color Scheme" ),
+	viewMenu->addSubMenu( i18n( "ui_prefers_color_scheme", "UI Prefers Color Scheme" ),
 						  findIcon( "color-scheme" ), colorsMenu );
 	viewMenu->addSeparator();
 	viewMenu->addCheckBox( "Use app theme (Breeze)", mUseDefaultTheme )->setId( "use-app-theme" );

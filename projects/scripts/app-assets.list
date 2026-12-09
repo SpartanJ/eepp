@@ -1,4 +1,4 @@
-# Shared base fonts and UI theme. Paths are relative to the source bin directory.
+# Shared base fonts and UI themes. Paths are relative to the source bin directory.
 assets/shell-integration
 assets/fonts/DejaVuSansMono.ttf
 assets/fonts/DejaVuSansMono-Bold.ttf
@@ -16,3 +16,4 @@ assets/fonts/NotoEmoji-Regular.ttf
 assets/fonts/NotoColorEmoji.ttf
 assets/fonts/DroidSansFallbackFull.ttf
 assets/ui/breeze.css
+assets/ui/themes

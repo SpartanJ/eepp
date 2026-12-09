@@ -27,6 +27,10 @@ enum class PixelDensityMode : Uint8;
 
 } // namespace EE::Window
 
+namespace EE::UI {
+class UIApplication;
+}
+
 namespace EE::UI::Tools {
 
 using EE::Window::DisplayDensityOverrides;
@@ -190,6 +194,12 @@ class EE_API UISettingsPanel : public UILinearLayout {
 	void addUIScaleSettings( const std::string& category, EE::Window::Window* window,
 							 Float& density, PixelDensityMode& mode, std::function<void()> save,
 							 DisplayDensityOverrides* overrides = nullptr );
+
+	/** Add the application's UI Prefers Color Scheme and UI Theme choices. The application must
+	 * outlive the panel. The save callback runs after a change is applied, to persist
+	 * UIApplication::getColorSchemePreference() and UIApplication::getUITheme(). */
+	void addUIThemeSettings( const std::string& category, UIApplication& app,
+							 std::function<void()> save );
 
 	bool addAction( SettingDescriptor descriptor, String buttonText, std::function<void()> action );
 

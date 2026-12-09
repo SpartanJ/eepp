@@ -17,7 +17,7 @@
 
 namespace EE { namespace UI {
 
-std::vector<std::string> UITheme::findThemes( const std::vector<std::string>& directories ) {
+std::vector<std::string> UITheme::findThemes( std::span<const std::string> directories ) {
 	std::vector<std::string> themes;
 	for ( const auto& directory : directories ) {
 		if ( directory.empty() || !FileSystem::isDirectory( directory ) )
@@ -33,14 +33,19 @@ std::vector<std::string> UITheme::findThemes( const std::vector<std::string>& di
 }
 
 std::string UITheme::findThemePath( const std::string& name,
-									const std::vector<std::string>& directories ) {
+									std::span<const std::string> directories ) {
 	if ( name.empty() )
 		return {};
-	for ( auto directory : directories ) {
+	static constexpr std::string_view extension = ".css";
+	std::string path;
+	for ( const auto& directory : directories ) {
 		if ( directory.empty() )
 			continue;
-		FileSystem::dirAddSlashAtEnd( directory );
-		auto path( directory + name + ".css" );
+		// One buffer for every candidate: the slash, name and extension fit the reserved size.
+		path.reserve( directory.size() + 1 + name.size() + extension.size() );
+		path.assign( directory );
+		FileSystem::dirAddSlashAtEnd( path );
+		path.append( name ).append( extension );
 		if ( FileSystem::fileExists( path ) )
 			return path;
 	}

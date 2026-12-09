@@ -33,6 +33,7 @@ class App {
 		FontHinting Hinting{ FontHinting::Full };
 		FontAntialiasing Antialiasing{ FontAntialiasing::Grayscale };
 		ColorSchemeExtPreference ColorScheme{ ColorSchemeExtPreference::System };
+		std::string UITheme;
 		GraphicsLibraryVersion RendererVersion{ GLv_default };
 		Uint32 Multisamples{ 0 };
 		float DefaultImageZoom{ 1 };

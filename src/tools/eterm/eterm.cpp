@@ -1100,8 +1100,9 @@ int App::run( int argc, char* argv[] ) {
 	fileWatcher = std::make_unique<efsw::FileWatcher>();
 	fileWatcher->addWatch( config->getConfigPath(), this );
 	fileWatcher->watch();
-	scene->setColorSchemePreference( config->theme.uiColorScheme );
-	scene->updateWindowTitleBarColor();
+	app.setUserThemesPath( config->getConfigPath() + "themes" );
+	app.setColorSchemePreference( config->theme.uiColorScheme );
+	app.setUITheme( config->theme.uiTheme );
 	if ( config->font.uiSize > 0 )
 		settingsActions->applyUIFont( nullptr, config->font.uiSize );
 	FileSystem::changeWorkingDirectory( initialWorkingDirectory );

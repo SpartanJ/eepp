@@ -4,11 +4,15 @@
 #include <eepp/graphics/font.hpp>
 #include <eepp/system/clock.hpp>
 #include <eepp/ui/accessibility/accessibility.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
+#include <eepp/ui/uitheme.hpp>
 #include <eepp/window/idlewaiter.hpp>
 #include <eepp/window/window.hpp>
 
+#include <array>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 using namespace EE::Window;
@@ -208,6 +212,32 @@ class EE_API UIApplication {
 
 	String::HashType getStyleSheetDefaultMarker() const { return mStyleSheetMarker; }
 
+	/** Directory of the user's UI themes. It is searched before the bundled themes
+	 * (UITheme::BundledThemesPath), so a user theme replaces a bundled one with the same name. */
+	void setUserThemesPath( const std::string& path );
+
+	const std::string& getUserThemesPath() const { return mThemeDirectories[0]; }
+
+	/** Names of the available UI themes, user and bundled, sorted. The default theme, the base
+	 * stylesheet the application started with, is not listed. */
+	std::vector<std::string> getUIThemes() const;
+
+	/** Applies the UI theme called name to every window. A theme that declares
+	 * --inherit-base-theme is completed with the default theme, and a theme that fixes
+	 * --color-scheme overrides the color scheme preference while it is applied. Only the theme's
+	 * own styles are replaced: application styles stay. An empty name applies the default theme,
+	 * and so does an unknown one, for which this returns false. */
+	bool setUITheme( const std::string& name );
+
+	/** Name of the applied UI theme; empty for the default theme. */
+	const std::string& getUITheme() const { return mUITheme; }
+
+	/** Sets the user's color scheme preference for every window. A theme that fixes its color
+	 * scheme overrides it while applied. */
+	void setColorSchemePreference( ColorSchemeExtPreference preference );
+
+	ColorSchemeExtPreference getColorSchemePreference() const { return mColorSchemePreference; }
+
   protected:
 	/** Associates an application-owned native window with its UI scene and deferred-destruction
 	 * state. */
@@ -222,6 +252,12 @@ class EE_API UIApplication {
 	/** Shared primary/secondary window creation implementation. */
 	WindowEntry* createWindowInternal( const WindowSettings& windowSettings,
 									   const ContextSettings& contextSettings, bool primary );
+
+	/** Replaces the theme styles of a scene, keeping the application's own. */
+	void applyUITheme( UISceneNode* ui, const UIThemePtr& theme );
+
+	/** Applies the theme's fixed color scheme, or else the user's preference. */
+	void applyColorScheme( UISceneNode* ui );
 
 	/** Applies application-level resources and rendering policies to a newly created UI scene. */
 	void configureUIScene( UISceneNode* ui );
@@ -243,6 +279,13 @@ class EE_API UIApplication {
 	UISceneNode* mUISceneNode{ nullptr };
 	EE::Window::Window* mWindow{ nullptr };
 	String::HashType mStyleSheetMarker{ 0 };
+	/** Where UI themes are searched, in order: the user's themes, then the bundled ones. */
+	std::array<std::string, 2> mThemeDirectories;
+	std::string mBaseThemePath;
+	std::string mUIThemePath;
+	std::string mUITheme;
+	ColorSchemeExtPreference mColorSchemePreference{ ColorSchemeExtPreference::System };
+	std::optional<ColorSchemePreference> mFixedColorScheme;
 	bool mDidRun{ false };
 	bool mShowMemoryManagerResult{ false };
 	bool mRunning{ false };

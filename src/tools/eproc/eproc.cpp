@@ -444,8 +444,9 @@ bool App::init() {
 	auto* ui = mApp->getUI();
 	if ( !ui )
 		return false;
-	ui->setColorSchemePreference( mColorScheme );
-	ui->updateWindowTitleBarColor();
+	mApp->setUserThemesPath( mConfig->getConfigPath() + "themes" );
+	mApp->setColorSchemePreference( mColorScheme );
+	mApp->setUITheme( mConfig->uiTheme );
 	if ( mConfig->uiFontSize > 0 )
 		ui->applyDefaultFont( nullptr, PixelDensity::dpToPx( mConfig->uiFontSize ) );
 	if ( !mConfig->fallbackFontPath.empty() ) {

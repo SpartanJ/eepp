@@ -842,7 +842,9 @@ bool App::loadConfig( const LogLevel& logLevel, const Sizeu& displaySize, bool s
 	FileSystem::dirAddSlashAtEnd( mConfigPath );
 	mPluginsPath = mConfigPath + "plugins";
 	mLanguagesPath = mConfigPath + "languages";
-	mThemesPath = mConfigPath + "themes";
+	auto& themesPath = mUIThemeDirectories[0];
+	themesPath = mConfigPath + "themes";
+	mUIThemeDirectories[1] = mResPath + "ui/themes/";
 	mScriptsPath = mConfigPath + "scripts";
 	mPlaygroundPath = mConfigPath + "playground";
 	mProfileId = MD5::fromString( FileSystem::getRealPath( mConfigPath ) ).toHexString();
@@ -862,9 +864,9 @@ bool App::loadConfig( const LogLevel& logLevel, const Sizeu& displaySize, bool s
 		FileSystem::makeDir( mLanguagesPath );
 	FileSystem::dirAddSlashAtEnd( mLanguagesPath );
 
-	if ( !FileSystem::fileExists( mThemesPath ) )
-		FileSystem::makeDir( mThemesPath );
-	FileSystem::dirAddSlashAtEnd( mThemesPath );
+	if ( !FileSystem::fileExists( themesPath ) )
+		FileSystem::makeDir( themesPath );
+	FileSystem::dirAddSlashAtEnd( themesPath );
 
 	if ( !FileSystem::fileExists( mScriptsPath ) )
 		FileSystem::makeDir( mScriptsPath );
@@ -1409,13 +1411,9 @@ void App::updateUIColorScheme( const std::string& theme ) {
 			return;
 		}
 	}
-	if ( auto root = mUISceneNode->getStyleSheet().getStyleFromSelector( ":root" ) ) {
-		const auto preference = root->getVariableByName( "--color-scheme" ).getValue();
-		if ( preference == "light" || preference == "dark" ) {
-			mUISceneNode->setColorSchemePreference(
-				ColorSchemePreferences::fromString( preference ) );
-			return;
-		}
+	if ( auto fixed = UITheme::getFixedColorScheme( mUISceneNode->getStyleSheet() ) ) {
+		mUISceneNode->setColorSchemePreference( *fixed );
+		return;
 	}
 	mUISceneNode->setColorSchemePreference( mUIColorScheme );
 }
@@ -2064,22 +2062,11 @@ void App::loadFileDelayed() {
 }
 
 const std::string& App::getThemesPath() const {
-	return mThemesPath;
+	return mUIThemeDirectories[0];
 }
 
 std::vector<std::string> App::getUIThemes() const {
-	std::vector<std::string> themes;
-	const auto appendThemes = [&themes]( const std::string& path ) {
-		for ( const auto& file : FileSystem::filesInfoGetInPath( path, true, true, true ) ) {
-			if ( file.getExtension() == "css" )
-				themes.emplace_back( FileSystem::fileRemoveExtension( file.getFileName() ) );
-		}
-	};
-	appendThemes( mResPath + "ui/themes/" );
-	appendThemes( mThemesPath );
-	std::sort( themes.begin(), themes.end() );
-	themes.erase( std::unique( themes.begin(), themes.end() ), themes.end() );
-	return themes;
+	return UITheme::findThemes( mUIThemeDirectories );
 }
 
 const std::string& App::geti18nPath() const {
@@ -2097,12 +2084,8 @@ std::string App::getThemePath( const std::string& theme ) const {
 	if ( "syntax_color_scheme" == theme )
 		return theme;
 
-	auto themePath( mThemesPath + theme + ".css" );
-	if ( FileSystem::fileExists( themePath ) )
-		return themePath;
-
-	themePath = mResPath + "ui/themes/" + theme + ".css";
-	return FileSystem::fileExists( themePath ) ? themePath : getDefaultThemePath();
+	auto themePath( UITheme::findThemePath( theme, mUIThemeDirectories ) );
+	return themePath.empty() ? getDefaultThemePath() : themePath;
 }
 
 std::string App::getDefaultThemePath() const {
@@ -2143,32 +2126,8 @@ void App::setTheme( const std::string& path ) {
 	theme->setDefaultFontSize( mConfig.ui.fontSize.asPixels( 0, Sizef(), mDisplayDPI ),
 							   mUISceneNode->getPixelDensity() );
 
-	if ( path != getDefaultThemePath() ) {
-		auto style = theme->getStyleSheet().getStyleFromSelector( ":root" );
-		if ( style ) {
-			auto inheritsBaseTheme = style->getVariableByName( "--inherit-base-theme" );
-			if ( !inheritsBaseTheme.isEmpty() ) {
-				theme->getStyleSheet().updateMediaLists( mUISceneNode->getMediaFeatures() );
-				StyleSheetParser parser;
-				parser.loadFromFile( getDefaultThemePath() );
-				for ( auto& tstyle : parser.getStyleSheet().getStyles() ) {
-					if ( tstyle->getSelector().getName() != ":root" ) {
-						theme->getStyleSheet().addStyle( tstyle );
-					} else {
-						// Add root variables that arent defined in the custom theme
-						auto root = theme->getStyleSheet().getStyleFromSelector( ":root", true );
-						if ( root ) {
-							for ( const auto& var : tstyle->getVariables() ) {
-								if ( !root->hasVariable( var.second.getName() ) )
-									root->setVariable( var.second );
-							}
-						}
-					}
-				}
-				theme->getStyleSheet().addKeyframes( parser.getStyleSheet().getKeyframes() );
-			}
-		}
-	}
+	if ( path != getDefaultThemePath() )
+		UITheme::inheritBaseTheme( *theme, getDefaultThemePath(), mUISceneNode->getMediaFeatures() );
 
 	theme->getStyleSheet().invalidateCache();
 

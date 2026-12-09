@@ -170,29 +170,11 @@ void SettingsActions::showSettings() {
 	// Appearance
 	panel->addCategory( "appearance.theme", mUI->i18n( "eefm_appearance", "Appearance" ),
 						mUI->i18n( "eefm_theme", "Theme" ) );
-	panel->addChoice(
-		{ "uiColorScheme", "appearance.theme",
-		  mUI->i18n( "eefm_ui_color_scheme", "UI Prefers Color Scheme" ),
-		  mUI->i18n( "eefm_ui_color_scheme_desc",
-					 "Follow the system, or always use the light or dark appearance." ) },
-		{ mUI->i18n( "eefm_system", "System" ), mUI->i18n( "eefm_light", "Light" ),
-		  mUI->i18n( "eefm_dark", "Dark" ) },
-		[this] {
-			return mApp.config().theme.uiColorScheme == ColorSchemeExtPreference::System
-					   ? size_t{ 0 }
-				   : mApp.config().theme.uiColorScheme == ColorSchemeExtPreference::Light
-					   ? size_t{ 1 }
-					   : size_t{ 2 };
-		},
-		[this]( size_t selected ) {
-			static constexpr ColorSchemeExtPreference values[] = { ColorSchemeExtPreference::System,
-																   ColorSchemeExtPreference::Light,
-																   ColorSchemeExtPreference::Dark };
-			mApp.config().theme.uiColorScheme = values[std::min( selected, size_t{ 2 } )];
-			mUI->setColorSchemePreference( mApp.config().theme.uiColorScheme );
-			mUI->updateWindowTitleBarColor();
-			savePreferences();
-		} );
+	panel->addUIThemeSettings( "appearance.theme", mApp.application(), [this] {
+		mApp.config().theme.uiColorScheme = mApp.application().getColorSchemePreference();
+		mApp.config().theme.uiTheme = mApp.application().getUITheme();
+		savePreferences();
+	} );
 
 #if EE_PLATFORM != EE_PLATFORM_MACOS
 	panel->addBool(

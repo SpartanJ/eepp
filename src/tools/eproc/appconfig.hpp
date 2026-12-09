@@ -57,6 +57,7 @@ class AppConfig {
 	FontHinting fontHinting{ FontHinting::Full };
 	FontAntialiasing fontAntialiasing{ FontAntialiasing::Grayscale };
 	EE::UI::ColorSchemeExtPreference colorScheme{ EE::UI::ColorSchemeExtPreference::System };
+	std::string uiTheme;
 	Uint32 frameRateLimit{ ContextSettings::FrameRateLimitScreenRefreshRate };
 	GraphicsLibraryVersion rendererVersion{ GLv_default };
 	Uint32 multisamples{ 0 };

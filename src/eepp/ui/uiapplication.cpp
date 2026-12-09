@@ -180,9 +180,17 @@ UIApplication::UIApplication( const WindowSettings& windowSettings, const Settin
 	mUISceneNode->getRoot()->addClass( "appbackground" );
 	mUISceneNode->getUIThemeManager()->setDefaultEffectsEnabled( true )->setDefaultFont( font );
 
-	UIThemePtr theme = UITheme::load(
-		"uitheme", "uitheme", "", font,
-		appSettings.baseStyleSheetPath ? *appSettings.baseStyleSheetPath : "assets/ui/breeze.css" );
+	// Applications may change the working directory later (eterm follows the shell's), so the
+	// theme paths are kept absolute.
+	std::string resourcesPath( FileSystem::getCurrentWorkingDirectory() );
+	FileSystem::dirAddSlashAtEnd( resourcesPath );
+	mThemeDirectories[1] = resourcesPath + UITheme::BundledThemesPath;
+	mBaseThemePath =
+		appSettings.baseStyleSheetPath ? *appSettings.baseStyleSheetPath : UITheme::DefaultThemePath;
+	if ( FileSystem::isRelativePath( mBaseThemePath ) )
+		mBaseThemePath.insert( 0, resourcesPath );
+	mUIThemePath = mBaseThemePath;
+	UIThemePtr theme = UITheme::load( "uitheme", "uitheme", "", font, mBaseThemePath );
 
 	mStyleSheetMarker = String::hash( "uitheme" );
 	mUISceneNode->setStyleSheet( theme->getStyleSheet() );
@@ -555,6 +563,83 @@ void UIApplication::setSystemFontsEnabledByDefault( bool enabled ) {
 
 bool UIApplication::systemFontsEnabledByDefault() {
 	return sSystemFontsEnabledByDefault.load( std::memory_order_acquire );
+}
+
+void UIApplication::setUserThemesPath( const std::string& path ) {
+	mThemeDirectories[0] = path;
+	if ( !path.empty() )
+		FileSystem::dirAddSlashAtEnd( mThemeDirectories[0] );
+}
+
+std::vector<std::string> UIApplication::getUIThemes() const {
+	return UITheme::findThemes( mThemeDirectories );
+}
+
+bool UIApplication::setUITheme( const std::string& name ) {
+	if ( !mUISceneNode )
+		return false;
+
+	std::string path = UITheme::findThemePath( name, mThemeDirectories );
+	const bool found = name.empty() || !path.empty();
+	if ( path.empty() )
+		path = mBaseThemePath;
+	const bool isBaseTheme = path == mBaseThemePath;
+	if ( path == mUIThemePath ) {
+		mUITheme = isBaseTheme ? std::string() : name;
+		return found;
+	}
+
+	UIThemePtr theme = UITheme::load( "uitheme", "uitheme", "",
+									  mUISceneNode->getUIThemeManager()->getDefaultFont(), path );
+	// The applied theme, and so its name, stay unchanged when the new one cannot be loaded.
+	if ( !theme )
+		return false;
+	mUITheme = isBaseTheme ? std::string() : name;
+	if ( !isBaseTheme )
+		UITheme::inheritBaseTheme( *theme, mBaseThemePath, mUISceneNode->getMediaFeatures() );
+	theme->getStyleSheet().setMarker( mStyleSheetMarker );
+	theme->getStyleSheet().invalidateCache();
+
+	mUIThemePath = path;
+	mFixedColorScheme = UITheme::getFixedColorScheme( theme->getStyleSheet() );
+	for ( auto& entry : mWindows ) {
+		if ( entry.ui && !entry.pendingDestroy )
+			applyUITheme( entry.ui, theme );
+	}
+	return found;
+}
+
+void UIApplication::applyUITheme( UISceneNode* ui, const UIThemePtr& theme ) {
+	// Styles from layouts carry no marker, so keep everything but the previous theme.
+	CSS::StyleSheet kept( ui->getStyleSheet() );
+	kept.removeAllWithMarker( mStyleSheetMarker );
+	kept.invalidateCache();
+
+	ui->setStyleSheet( theme->getStyleSheet(), false );
+	ui->getStyleSheet().combineStyleSheet( kept );
+	applyColorScheme( ui );
+	ui->getStyleSheet().updateMediaLists( ui->getMediaFeatures() );
+	ui->getUIThemeManager()->setDefaultTheme( theme );
+	ui->setTheme( theme.get() );
+	ui->reloadStyle( true, true, true );
+	ui->updateWindowTitleBarColor();
+}
+
+void UIApplication::setColorSchemePreference( ColorSchemeExtPreference preference ) {
+	mColorSchemePreference = preference;
+	for ( auto& entry : mWindows ) {
+		if ( entry.ui && !entry.pendingDestroy ) {
+			applyColorScheme( entry.ui );
+			entry.ui->updateWindowTitleBarColor();
+		}
+	}
+}
+
+void UIApplication::applyColorScheme( UISceneNode* ui ) {
+	if ( mFixedColorScheme )
+		ui->setColorSchemePreference( *mFixedColorScheme );
+	else
+		ui->setColorSchemePreference( mColorSchemePreference );
 }
 
 }} // namespace EE::UI

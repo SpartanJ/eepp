@@ -24,6 +24,7 @@
 #include <eepp/ui/uinodelink.hpp>
 #include <efsw/efsw.hpp>
 #include <eterm/ui/uiterminal.hpp>
+#include <array>
 #include <stack>
 
 using namespace eterm::UI;
@@ -722,7 +723,8 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	std::string mKeybindingsError;
 	std::string mResPath;
 	std::string mLanguagesPath;
-	std::string mThemesPath;
+	/** Where UI themes are searched, in order: the user's themes, then the bundled ones. */
+	std::array<std::string, 2> mUIThemeDirectories;
 	std::string mLogsPath;
 	std::string mi18nPath;
 	std::string mScriptsPath;

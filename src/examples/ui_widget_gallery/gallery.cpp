@@ -1,12 +1,11 @@
 #include "gallery.hpp"
 #include <algorithm>
+#include <array>
 
 namespace {
 
 // Styles with a marker survive a theme switch, so the gallery's own CSS carries one.
 constexpr Uint32 GalleryStyleMarker = String::hash( "widget_gallery" );
-constexpr const char* BaseThemePath = "assets/ui/breeze.css";
-constexpr const char* NocturneThemePath = "assets/ui/themes/Nocturne.css";
 constexpr size_t MaxLogLines = 500;
 
 // Page layouts are indented raw literals; show them as a reader would write them in a file.
@@ -163,21 +162,30 @@ void Gallery::createShell() {
 }
 
 void Gallery::createThemeSelector() {
-	// Breeze and Nocturne are complete themes, listed with each color scheme. The bundled themes
-	// declare --inherit-base-theme, so they are completed with Breeze's rules when loaded.
-	std::vector<String> names{ "Breeze Dark", "Breeze Light", "Nocturne Dark", "Nocturne Light" };
-	mThemePaths = { BaseThemePath, BaseThemePath, NocturneThemePath, NocturneThemePath };
-	const std::string themesPath( "assets/ui/themes/" );
-	std::vector<std::pair<std::string, std::string>> themes;
-	for ( const auto& file : FileSystem::filesInfoGetInPath( themesPath, true ) )
-		// Nocturne supports both schemes, so it is listed above once for each.
-		if ( file.getExtension() == "css" && file.getFilepath() != NocturneThemePath )
-			themes.emplace_back( FileSystem::fileRemoveExtension( file.getFileName() ),
-								 file.getFilepath() );
-	std::sort( themes.begin(), themes.end() );
-	for ( auto& [name, path] : themes ) {
-		names.emplace_back( name );
-		mThemePaths.emplace_back( std::move( path ) );
+	// Each theme is listed once per color scheme it supports: themes that fix --color-scheme
+	// support only that one. The default theme (Breeze) supports both.
+	const auto addEntry = [this]( const std::string& theme, const std::string& title,
+								  ColorSchemePreference scheme ) {
+		mThemes.push_back( { theme, scheme } );
+		return String::fromUtf8( title +
+								 ( scheme == ColorSchemePreference::Dark ? " Dark" : " Light" ) );
+	};
+	std::vector<String> names;
+	names.emplace_back( addEntry( "", "Breeze", ColorSchemePreference::Dark ) );
+	names.emplace_back( addEntry( "", "Breeze", ColorSchemePreference::Light ) );
+	const std::array<std::string, 1> bundledThemes{ UITheme::BundledThemesPath };
+	for ( const auto& theme : mApp.getUIThemes() ) {
+		CSS::StyleSheetParser parser;
+		std::optional<ColorSchemePreference> fixed;
+		if ( parser.loadFromFile( UITheme::findThemePath( theme, bundledThemes ) ) )
+			fixed = UITheme::getFixedColorScheme( parser.getStyleSheet() );
+		if ( fixed ) {
+			mThemes.push_back( { theme, *fixed } );
+			names.emplace_back( String::fromUtf8( theme ) );
+			continue;
+		}
+		names.emplace_back( addEntry( theme, theme, ColorSchemePreference::Dark ) );
+		names.emplace_back( addEntry( theme, theme, ColorSchemePreference::Light ) );
 	}
 
 	auto* theme = mUI->find<UIDropDownList>( "gallery_theme" );
@@ -203,56 +211,12 @@ void Gallery::createDensitySelector() {
 	} );
 }
 
-// Mirrors ecode's App::setTheme: the theme replaces the scene stylesheet, and only the styles
-// that widgets and the gallery registered with a marker are carried over.
 void Gallery::setTheme( size_t index ) {
-	const std::string& path = mThemePaths[index];
-	UIThemeManager* themeManager = mUI->getUIThemeManager();
-	UIThemePtr theme =
-		UITheme::load( "uitheme", "uitheme", "", themeManager->getDefaultFont(), path );
-	CSS::StyleSheet& themeStyle = theme->getStyleSheet();
-
-	std::string colorScheme( index == 1 || index == 3 ? "light" : "dark" );
-	if ( auto root = themeStyle.getStyleFromSelector( ":root" ) ) {
-		const auto preference = root->getVariableByName( "--color-scheme" ).getValue();
-		if ( preference == "light" || preference == "dark" )
-			colorScheme = preference;
-
-		if ( path != BaseThemePath &&
-			 !root->getVariableByName( "--inherit-base-theme" ).isEmpty() ) {
-			themeStyle.updateMediaLists( mUI->getMediaFeatures() );
-			CSS::StyleSheetParser parser;
-			parser.loadFromFile( BaseThemePath );
-			for ( auto& style : parser.getStyleSheet().getStyles() ) {
-				if ( style->getSelector().getName() != ":root" ) {
-					themeStyle.addStyle( style );
-				} else if ( auto themeRoot = themeStyle.getStyleFromSelector( ":root", true ) ) {
-					// Base variables the theme leaves undefined.
-					for ( const auto& var : style->getVariables() )
-						if ( !themeRoot->hasVariable( var.second.getName() ) )
-							themeRoot->setVariable( var.second );
-				}
-			}
-			themeStyle.addKeyframes( parser.getStyleSheet().getKeyframes() );
-		}
-	}
-
-	const Uint32 themeMarker = mApp.getStyleSheetDefaultMarker();
-	themeStyle.setMarker( themeMarker );
-	themeStyle.invalidateCache();
-
-	CSS::StyleSheet kept = mUI->getStyleSheet().getAllWithMarkers();
-	kept.removeAllWithMarker( themeMarker );
-	kept.invalidateCache();
-
-	mUI->setStyleSheet( themeStyle, false );
-	mUI->getStyleSheet().combineStyleSheet( kept );
-	mUI->setColorSchemePreference( ColorSchemePreferences::fromString( colorScheme ) );
-	mUI->getStyleSheet().updateMediaLists( mUI->getMediaFeatures() );
-
-	themeManager->setDefaultTheme( theme );
-	mUI->setTheme( theme.get() );
-	mUI->reloadStyle( true, true, true );
+	const auto& entry = mThemes[std::min( index, mThemes.size() - 1 )];
+	mApp.setColorSchemePreference( entry.scheme == ColorSchemePreference::Light
+									   ? ColorSchemeExtPreference::Light
+									   : ColorSchemeExtPreference::Dark );
+	mApp.setUITheme( entry.name );
 }
 
 void Gallery::openPage( Entry& entry ) {

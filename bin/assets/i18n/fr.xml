@@ -894,11 +894,11 @@ dans l'arborescence de répertoires ainsi que dans les boites de dialogues de s�
 	<string name="ui_language">Interface utilisateur : langue</string>
 	<string name="ui_multisamples_level">Interface utilisateur : niveau d'anti-aliasing multiéchantillon</string>
 	<string name="ui_panel_font_size">Interface utilisateur : taille de police des panneaux</string>
-	<string name="ui_prefes_color_scheme">Interface utilisateur : Schéma de couleur préféré</string>
+	<string name="ui_prefers_color_scheme">Interface utilisateur : Schéma de couleur préféré</string>
 	<string name="ui_renderer">Interface utilisateur : moteur de rendu</string>
 	<string name="ui_renderer_version">Interface utilisateur : version du moteur de rendu</string>
 	<string name="ui_scale_factor">Interface utilisateur : facteur d'échelle</string>
-	<string name="ui_thene">Interface utilisateur : thème</string>
+	<string name="ui_theme">Interface utilisateur : thème</string>
 	<string name="uicodeeditor_copy">Copier</string>
 	<string name="uicodeeditor_copy_containing_folder_path">Copier le chemin du dossier parent</string>
 	<string name="uicodeeditor_copy_file_path">Copier le chemin du fichier</string>

@@ -98,6 +98,7 @@ struct WindowConfig {
 struct ThemeConfig {
 	std::string colorScheme;
 	ColorSchemeExtPreference uiColorScheme{ ColorSchemeExtPreference::System };
+	std::string uiTheme;
 };
 
 struct WindowStateConfig {

@@ -7,7 +7,7 @@
 
 namespace EE::UI {
 
-enum class ColorSchemePreference { Light, Dark };
+enum class ColorSchemePreference : Uint8 { Light, Dark };
 
 enum class ColorSchemeExtPreference : std::underlying_type_t<ColorSchemePreference> {
 	Light =

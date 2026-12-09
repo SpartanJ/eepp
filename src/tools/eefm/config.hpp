@@ -24,6 +24,7 @@ using namespace eterm::Terminal;
 
 struct ThemeConfig {
 	ColorSchemeExtPreference uiColorScheme{ ColorSchemeExtPreference::System };
+	std::string uiTheme;
 };
 
 struct FontConfig {

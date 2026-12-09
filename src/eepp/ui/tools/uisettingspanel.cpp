@@ -8,6 +8,7 @@
 #include <eepp/ui/databinding/uidatabind.hpp>
 #include <eepp/ui/models/itemlistmodel.hpp>
 #include <eepp/ui/tools/uisettingspanel.hpp>
+#include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/uicombobox.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
@@ -628,6 +629,72 @@ bool UISettingsPanel::addFloat( SettingDescriptor descriptor, double min, double
 		   mImpl->model.addSetting(
 			   { std::move( descriptor ),
 				 FloatSetting{ min, max, step, std::move( get ), std::move( set ) } } );
+}
+
+void UISettingsPanel::addUIThemeSettings( const std::string& category, UIApplication& app,
+										  std::function<void()> save ) {
+	auto* scene = getUISceneNode();
+	static constexpr ColorSchemeExtPreference schemes[] = { ColorSchemeExtPreference::System,
+															ColorSchemeExtPreference::Light,
+															ColorSchemeExtPreference::Dark };
+	addChoice(
+		{ "uiColorScheme", category,
+		  scene->i18n( "ui_prefers_color_scheme", "UI Prefers Color Scheme" ),
+		  scene->i18n(
+			  "ui_prefers_color_scheme_desc",
+			  "Choose whether the interface follows the system, light, or dark appearance." ) },
+		{ scene->i18n( "system", "System" ), scene->i18n( "light", "Light" ),
+		  scene->i18n( "dark", "Dark" ) },
+		[&app] {
+			const auto current = app.getColorSchemePreference();
+			return static_cast<size_t>( std::find( std::begin( schemes ), std::end( schemes ),
+												   current ) -
+										std::begin( schemes ) ) %
+				   std::size( schemes );
+		},
+		// Copied: the theme choice below takes the original.
+		[&app, save]( size_t selected ) {
+			app.setColorSchemePreference( schemes[std::min( selected, std::size( schemes ) - 1 )] );
+			if ( save )
+				save();
+		},
+		{ scene->i18n(
+			  "prefers_color_scheme_system_tooltip",
+			  "System options will try to pick the system-wide currently preferred color scheme." ),
+		  scene->i18n( "prefers_color_scheme_light_tooltip",
+					   "Always use the light interface color scheme." ),
+		  scene->i18n( "prefers_color_scheme_dark_tooltip",
+					   "Always use the dark interface color scheme." ) } );
+
+	// The first entry is the default theme, stored as an empty name.
+	auto themes = app.getUIThemes();
+	std::vector<std::string> themeIds;
+	std::vector<String> themeNames;
+	themeIds.reserve( themes.size() + 1 );
+	themeNames.reserve( themes.size() + 1 );
+	themeIds.emplace_back();
+	themeNames.emplace_back( scene->i18n( "default_theme", "Default Theme" ) );
+	for ( auto& name : themes ) {
+		themeNames.emplace_back( String::fromUtf8( name ) );
+		themeIds.emplace_back( std::move( name ) );
+	}
+	// The getter and setter both need the ids. Build them before the call, whose argument
+	// evaluation order is unspecified, so the setter can take the list and save by move.
+	auto getTheme = [&app, themeIds] {
+		auto found = std::find( themeIds.begin(), themeIds.end(), app.getUITheme() );
+		return found == themeIds.end() ? size_t{ 0 }
+									   : static_cast<size_t>( found - themeIds.begin() );
+	};
+	auto setTheme = [&app, themeIds = std::move( themeIds ),
+					 save = std::move( save )]( size_t selected ) {
+		app.setUITheme( themeIds[std::min( selected, themeIds.size() - 1 )] );
+		if ( save )
+			save();
+	};
+	addChoice( { "uiTheme", category, scene->i18n( "ui_theme", "UI Theme" ),
+				 scene->i18n( "ui_theme_desc",
+							  "Choose the stylesheet used by the application interface." ) },
+			   std::move( themeNames ), std::move( getTheme ), std::move( setTheme ) );
 }
 
 void UISettingsPanel::addUIScaleSettings( const std::string& category, EE::Window::Window* window,
