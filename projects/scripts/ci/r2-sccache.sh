@@ -1,0 +1,103 @@
+#!/bin/bash
+set -euo pipefail
+
+tools_dir="$RUNNER_TEMP/eepp-sccache"
+binary="$tools_dir/sccache"
+export SCCACHE_SERVER_UDS="$tools_dir/server.sock"
+export SCCACHE_CONF="$tools_dir/config"
+export SCCACHE_DIR="$tools_dir/disk"
+
+install_sccache() {
+	local version=0.18.0
+	local checksum=45f1447fbe231e3037bde351ef70677dd212216c8d62ae7ca409fecc4d6acc89
+	local release="sccache-v$version-x86_64-unknown-linux-musl"
+	[[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && $(uname -m) == x86_64 ]] || return 1
+	mkdir -p "$tools_dir"
+	local archive="$tools_dir/$release.tar.gz"
+	curl --fail --silent --show-error --location --max-time 60 \
+		"https://github.com/mozilla/sccache/releases/download/v$version/$release.tar.gz" -o "$archive"
+	printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check --status
+	tar -xzf "$archive" -C "$tools_dir" --strip-components=1 "$release/sccache"
+	: > "$SCCACHE_CONF"
+	"$binary" --version
+	echo "installed=true" >> "$GITHUB_OUTPUT"
+}
+
+start_sccache() {
+	local namespace=${1:-}
+	if [[ -z ${SCCACHE_BUCKET:-} || -z ${AWS_ACCESS_KEY_ID:-} || -z ${AWS_SECRET_ACCESS_KEY:-} ||
+		! ${SCCACHE_ENDPOINT:-} =~ ^https://[0-9a-f]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com/?$ ]]; then
+		echo '::warning::R2 compiler cache configuration is missing or invalid. Falling back to ccache.'
+		return 1
+	fi
+	export SCCACHE_S3_KEY_PREFIX=eepp/v1/sccache/
+	if [[ -n "$namespace" ]]; then
+		if [[ ! "$namespace" =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]]; then
+			echo '::warning::Invalid R2 benchmark namespace. Falling back to ccache.'
+			return 1
+		fi
+		export SCCACHE_S3_KEY_PREFIX="eepp/v1/benchmarks/$namespace/sccache/"
+	fi
+	export SCCACHE_REGION=auto SCCACHE_S3_USE_SSL=true SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE=false
+	export SCCACHE_IDLE_TIMEOUT=0
+	unset SCCACHE_GHA_ENABLED SCCACHE_GHA_VERSION SCCACHE_MULTILEVEL_CHAIN
+
+	# Start the daemon with credentials, then keep them out of compiler invocations.
+	if ! timeout 15s "$binary" --start-server >/dev/null 2>&1; then
+		timeout 5s "$binary" --stop-server >/dev/null 2>&1 || true
+		echo '::warning::Could not start the R2 compiler cache daemon.'
+		return 1
+	fi
+	unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+	if ! timeout 25s bash "$0" probe >/dev/null 2>&1 ||
+		! timeout 5s "$binary" --zero-stats >/dev/null 2>&1; then
+		timeout 5s "$binary" --stop-server >/dev/null 2>&1 || true
+		echo '::warning::R2 compiler cache read/write probe failed. Falling back to ccache.'
+		return 1
+	fi
+	{
+		printf 'SCCACHE_SERVER_UDS=%s\n' "$SCCACHE_SERVER_UDS"
+		printf 'SCCACHE_CONF=%s\n' "$SCCACHE_CONF"
+		printf 'SCCACHE_DIR=%s\n' "$SCCACHE_DIR"
+		printf 'EEPP_COMPILER_CACHE=sccache-r2\n'
+	} >> "$GITHUB_ENV"
+	echo 'ready=true' >> "$GITHUB_OUTPUT"
+}
+
+probe_sccache() {
+	# Vary the input to require a real write, then read the resulting object.
+	printf 'const char eepp_cache_probe[] = "%s";\n' "$(cat /proc/sys/kernel/random/uuid)" > "$tools_dir/probe.c"
+	"$binary" gcc -c "$tools_dir/probe.c" -o "$tools_dir/probe.o"
+	until "$binary" --show-stats --stats-format json | jq -e '.stats.cache_writes == 1' >/dev/null; do
+		sleep 1
+	done
+	rm -f "$tools_dir/probe.o"
+	"$binary" gcc -c "$tools_dir/probe.c" -o "$tools_dir/probe.o"
+	"$binary" --show-stats --stats-format json | jq -e '
+		(.cache_location | startswith("s3,")) and ([.stats.cache_hits.counts[]] | add == 1)
+	' >/dev/null
+}
+
+report_sccache() {
+	mkdir -p .ci-metrics
+	# A restarted daemon can fall back to disk. Preserve that evidence and flag it in the job.
+	if [[ -S "$SCCACHE_SERVER_UDS" ]] &&
+		timeout 5s "$binary" --show-stats --stats-format json > .ci-metrics/sccache.json &&
+		timeout 5s "$binary" --stop-server > .ci-metrics/sccache.txt; then
+		if ! jq -e '.cache_location | startswith("s3,")' .ci-metrics/sccache.json >/dev/null; then
+			echo '::warning::The compiler cache daemon stopped using R2 during the build.'
+		elif jq -e '.stats | .cache_read_errors + .cache_write_errors + .cache_timeouts > 0' .ci-metrics/sccache.json >/dev/null; then
+			echo '::warning::R2 compiler cache reported errors or timeouts. See the build metrics.'
+		fi
+	else
+		echo '::warning::Could not collect R2 compiler cache statistics.'
+	fi
+}
+
+case "${1:-}" in
+	install) install_sccache ;;
+	start) start_sccache "${2:-}" ;;
+	probe) probe_sccache ;;
+	report) report_sccache ;;
+	*) echo 'Usage: r2-sccache.sh {install|start [benchmark-namespace]|report}' >&2; exit 2 ;;
+esac

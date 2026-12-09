@@ -1,6 +1,17 @@
 name: Linux
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      use_r2_cache:
+        description: Use R2 when the repository feature flag is enabled
+        type: boolean
+        default: true
+      benchmark_namespace:
+        description: Optional benchmark namespace for paired cold and warm runs
+        type: string
 
 permissions:
   actions: write
@@ -8,12 +19,18 @@ permissions:
 
 jobs:
   Linux:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
+    env:
+      EEPP_TRY_R2: >-
+        ${{ vars.CI_R2_CACHE_ENABLED == 'true' && github.repository == 'SpartanJ/eepp' &&
+            github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' &&
+            github.ref_protected && inputs.use_r2_cache }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v6
       with:
-        ref: ${{ github.ref }}
+        ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.ref }}
         fetch-depth: 2
     - name: Checkout submodules
       run: |
@@ -27,10 +44,34 @@ jobs:
           weston xdotool imagemagick \
           python3-gi gir1.2-atspi-2.0 at-spi2-core dbus-x11 \
           openssh-server openssh-client netcat-openbsd
-        bash projects/linux/scripts/install_sdl3.sh --keep-build
+        bash projects/scripts/ci/time.sh "Build and install SDL3" bash projects/linux/scripts/install_sdl3.sh --keep-build
         wget https://cdn.ensoft.dev/eepp-assets/premake-5.0.0-beta6-linux.tar.gz
         tar xvzf premake-5.0.0-beta6-linux.tar.gz
+        gcc --version | sed -n '1p'
+        g++ --version | sed -n '1p'
+        pkg-config --modversion sdl3
+    - name: Install sccache
+      id: sccache
+      if: env.EEPP_TRY_R2 == 'true'
+      run: |
+        if ! bash projects/scripts/ci/time.sh "Install sccache" bash projects/scripts/ci/r2-sccache.sh install; then
+          echo '::warning::Could not install the pinned sccache release. Falling back to ccache.'
+        fi
+    - name: Start R2 compiler cache
+      id: r2
+      if: steps.sccache.outputs.installed == 'true'
+      env:
+        SCCACHE_BUCKET: ${{ vars.R2_BUCKET }}
+        SCCACHE_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+        AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        R2_BENCHMARK_NAMESPACE: ${{ inputs.benchmark_namespace }}
+      run: |
+        if ! bash projects/scripts/ci/time.sh "Start and probe R2" bash projects/scripts/ci/r2-sccache.sh start "$R2_BENCHMARK_NAMESPACE"; then
+          echo '::warning::R2 setup did not complete. Using the GitHub ccache path for this build.'
+        fi
     - name: Set up compiler cache
+      if: steps.r2.outputs.ready != 'true'
       uses: ./.github/actions/setup-compiler-cache
       with:
         key: linux-gcc13-x86_64-sdl3-sdk
@@ -40,7 +81,15 @@ jobs:
       run: |
         ./premake5 --disable-static-build --with-debug-symbols --with-backend=SDL3 gmake
         cd make/linux
-        bash ../../projects/scripts/ci/time.sh Build make all -j"$(nproc)" -e config=release_x86_64
+        compiler=()
+        if [[ "${EEPP_COMPILER_CACHE:-}" == sccache-r2 ]]; then
+          sccache="$RUNNER_TEMP/eepp-sccache/sccache"
+          compiler=("CC=$sccache $(command -v gcc)" "CXX=$sccache $(command -v g++)")
+        fi
+        bash ../../projects/scripts/ci/time.sh Build make all -j"$(nproc)" -e config=release_x86_64 "${compiler[@]}"
+    - name: Collect R2 compiler cache metrics
+      if: always() && steps.r2.outputs.ready == 'true'
+      run: bash projects/scripts/ci/r2-sccache.sh report
     - name: Application packaging tests
       run: |
         EEPP_TEST_RESOURCE_BINARY="$PWD/bin/unit_tests/eepp-unit_tests" \
@@ -95,7 +144,7 @@ jobs:
       run: |
         bash projects/scripts/ci/time.sh "Package SDK" bash projects/scripts/package_sdk.sh linux x86_64 --strip --version ${{ steps.sdk_version.outputs.version }}
     - name: Upload SDK package
-      if: always()
+      if: always() && github.event_name != 'workflow_dispatch'
       uses: actions/upload-artifact@v4
       with:
         name: linux-eepp-sdk-x86_64
@@ -189,7 +238,7 @@ jobs:
           > bin/unit_tests/output/atspi-benchmark.json
         cat bin/unit_tests/output/atspi-benchmark.json
     - name: Publish nightly SDK package
-      if: github.ref == 'refs/heads/develop'
+      if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.sdk_version.outputs.version }}
@@ -200,7 +249,7 @@ jobs:
         files: |
           projects/linux/sdk/eepp-sdk-linux-x86_64-nightly.tar.gz
     - name: Publish stable release package
-      if: startsWith(github.ref, 'refs/tags/eepp-')
+      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/eepp-')
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.sdk_version.outputs.version }}
@@ -218,8 +267,20 @@ jobs:
         path: bin/unit_tests/output/*
 
     - name: Save compiler cache
+      if: github.event_name != 'workflow_dispatch'
       continue-on-error: true
       uses: ./.github/actions/save-compiler-cache
     - name: Report build metrics
       if: always()
       uses: ./.github/actions/report-build-metrics
+    - name: Upload pilot metrics
+      if: always() && github.event_name == 'workflow_dispatch'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: linux-pilot-metrics
+        path: |
+          .ci-metrics/timings.tsv
+          .ci-metrics/ccache.txt
+          .ci-metrics/sccache.txt
+          .ci-metrics/sccache.json
+        include-hidden-files: true
