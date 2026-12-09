@@ -2549,6 +2549,8 @@ std::vector<PropertyId> UIWidget::getPropertiesImplemented() const {
 			 PropertyId::Theme,
 			 PropertyId::Skin,
 			 PropertyId::Flags,
+			 PropertyId::BackgroundImage,
+			 PropertyId::ForegroundImage,
 			 PropertyId::BackgroundSize,
 			 PropertyId::ForegroundSize,
 			 PropertyId::LayoutWeight,
@@ -2595,6 +2597,13 @@ std::string UIWidget::getPropertyString( const std::string& property ) const {
 	if ( isType( UI_TYPE_HTML_WIDGET ) && isDataAttributeName( property ) )
 		return asConstType<UIHTMLWidget>()->getDataPropertyString( property );
 	return getPropertyString( StyleSheetSpecification::instance()->getProperty( property ) );
+}
+
+static std::string getLayerImage( UINodeDrawable* drawable, Uint32 index ) {
+	if ( !drawable->layerExists( index ) )
+		return "none";
+	const auto& ref = drawable->getLayer( index )->getDrawableRef();
+	return ref.empty() ? std::string( "none" ) : ref;
 }
 
 std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
@@ -2702,6 +2711,11 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return getLayoutHeightPolicyString();
 		case PropertyId::Clip:
 			return UIClip::toString( mClip.getClipType() );
+		// Reading must not create the drawable or its layer: a widget without them has no image.
+		case PropertyId::BackgroundImage:
+			return hasBackground() ? getLayerImage( getBackground(), propertyIndex ) : "none";
+		case PropertyId::ForegroundImage:
+			return hasForeground() ? getLayerImage( getForeground(), propertyIndex ) : "none";
 		case PropertyId::BackgroundPositionX:
 			return getBackground()->getLayer( propertyIndex )->getPositionX();
 		case PropertyId::BackgroundPositionY:

@@ -72,6 +72,15 @@ class ResolutionStorageTestStyle : public UIStyle {
 		}
 		return probe;
 	}
+
+	// The resolved value of a property, or of its first layer when the property is indexed.
+	std::string resolve( const StyleSheetProperty& property ) {
+		auto resolution = resolveProperty( &property );
+		const StyleSheetProperty* resolved = resolution.get();
+		if ( resolved->getPropertyIndexCount() > 0 )
+			return resolved->getPropertyIndex( 0 ).getValue();
+		return resolved->getValue();
+	}
 };
 
 } // namespace
@@ -558,6 +567,59 @@ UTEST( CSSVariables, ResolutionStorageIsReentrantAndReusable ) {
 	EXPECT_STDSTREQ( "#123456", probe.firstValueBeforeNested );
 	EXPECT_STDSTREQ( "#123456", probe.firstValueAfterNested );
 	EXPECT_STDSTREQ( "#ABCDEF", probe.nestedValue );
+}
+
+// A var() fallback applies when the variable is undefined: another var(), a nested chain or a
+// literal. The fallback's own var() also appears on its own in the value, and resolving that copy
+// must not break the enclosing var().
+UTEST( CSSVariables, FallbacksResolveNestedVariablesAndLiterals ) {
+	ResolutionStorageTestStyle style;
+	style.setStyleSheetVariable( StyleSheetVariable( "--primary", "#123456" ) );
+	style.setStyleSheetVariable( StyleSheetVariable( "--alt", "#ABCDEF" ) );
+
+	const auto resolve = [&style]( const char* name, const char* value ) {
+		return style.resolve( StyleSheetProperty( name, value ) );
+	};
+
+	EXPECT_STDSTREQ( "#123456", resolve( "color", "var(--missing, var(--primary))" ) );
+	EXPECT_STDSTREQ( "#102030", resolve( "color", "var(--missing, #102030)" ) );
+	EXPECT_STDSTREQ( "#ABCDEF", resolve( "color", "var(--alt, #102030)" ) );
+	EXPECT_STDSTREQ( "#102030",
+					 resolve( "color", "var(--missing, var(--also-missing, #102030))" ) );
+	EXPECT_STDSTREQ(
+		"linear-gradient( to right, #123456, #123456 )",
+		resolve( "foreground-image",
+				 "linear-gradient( to right, var(--primary), var(--missing, var(--primary)) )" ) );
+	EXPECT_STDSTREQ(
+		"linear-gradient( to right, #123456, #ABCDEF )",
+		resolve( "foreground-image",
+				 "linear-gradient( to right, var(--primary), var(--alt, var(--primary)) )" ) );
+}
+
+UTEST( CSSVariables, FallbacksResolveInStyleSheets ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - var fallback test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<style>
+				:root { --fb-primary: #123456; }
+				#fb_widget {
+					foreground-image: linear-gradient( to right, var(--fb-primary), var(--fb-missing, var(--fb-primary)) );
+				}
+			</style>
+			<Widget id="fb_widget" layout_width="20dp" layout_height="20dp" />
+		</vbox>
+	)xml" );
+	auto* widget = ui->find<UIWidget>( "fb_widget" );
+	ASSERT_TRUE( widget != nullptr );
+	EXPECT_STDSTREQ( "linear-gradient( to right, #123456, #123456 )",
+					 widget->getPropertyString( "foreground-image" ) );
+	// Reading an image property must not create the drawable it reads.
+	EXPECT_STDSTREQ( "none", widget->getPropertyString( "background-image" ) );
+	EXPECT_FALSE( widget->hasBackground() );
 }
 
 UTEST( CSSVariables, StyleSheetPropertyReusesVariableCacheStorage ) {

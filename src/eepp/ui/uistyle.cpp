@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <eepp/core/small_vector.hpp>
 #include <eepp/scene/actions/actions.hpp>
 #include <eepp/system/functionstring.hpp>
 #include <eepp/ui/css/stylesheetpropertyanimation.hpp>
@@ -441,12 +442,30 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property ) {
 	for ( int depth = 0; depth < maxDepth; depth++ ) {
 		bool changed = false;
 		if ( !property->getVarCache().empty() ) {
+			// A var() fallback can hold another var(), whose text also appears on its own. Resolve
+			// the enclosing var() first, or replacing the inner one would rewrite the enclosing
+			// definition and leave it unresolved.
+			// Most values hold a single var(), which needs no ordering; gradients hold a few.
 			const auto varCache = property->getVarCache();
-			for ( const auto& var : varCache ) {
-				for ( const auto& val : var.variableList ) {
+			SmallVector<const VariableFunctionCache*, 4> ordered;
+			for ( const auto& var : varCache )
+				ordered.push_back( &var );
+			if ( ordered.size() > 1 ) {
+				std::stable_sort( ordered.begin(), ordered.end(), []( const auto* a, const auto* b ) {
+					return a->definition.size() > b->definition.size();
+				} );
+			}
+			for ( const auto* var : ordered ) {
+				for ( const auto& val : var->variableList ) {
+					// A fallback that is not a custom property name is a literal value.
+					if ( !String::startsWith( val, "--" ) ) {
+						String::replaceAll( value, var->definition, val );
+						changed = true;
+						break;
+					}
 					const StyleSheetVariable* variable = getVariableRef( val );
 					if ( nullptr != variable ) {
-						String::replaceAll( value, var.definition, variable->getValue() );
+						String::replaceAll( value, var->definition, variable->getValue() );
 						changed = true;
 						break;
 					}
