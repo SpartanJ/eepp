@@ -52,6 +52,10 @@ class QuickLookEditor : public UICodeEditor {
 					mPreview.moveSelection( 1 );
 					return 1;
 				case KEY_SPACE:
+					// The find field inserts spaces through the separate text input event.
+					if ( event.getNode()->isType( UI_TYPE_TEXTINPUT ) )
+						return 1;
+					[[fallthrough]];
 				case KEY_ESCAPE:
 					mPreview.show( false );
 					return 1;
