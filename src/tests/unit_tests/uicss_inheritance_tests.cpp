@@ -623,6 +623,41 @@ UTEST( CSSVariables, FallbacksResolveInStyleSheets ) {
 	EXPECT_FALSE( widget->hasBackground() );
 }
 
+// Shorthands split their value into longhands before var() is resolved, so a function argument
+// that holds a delimiter, such as a var() fallback, must stay one value.
+UTEST( CSSVariables, ShorthandsKeepFunctionArgumentsTogether ) {
+	const auto expand = []( const char* shorthand, const char* value ) {
+		std::vector<std::string> values;
+		for ( const auto& property :
+			  StyleSheetSpecification::instance()->getShorthand( shorthand )->parse( value ) )
+			values.emplace_back( property.getValue() );
+		return values;
+	};
+	const std::string fallback = "var(--missing, var(--radius))";
+
+	auto radius = expand( "border-radius", "var(--missing, var(--radius))" );
+	ASSERT_EQ( 4u, radius.size() );
+	for ( const auto& value : radius )
+		EXPECT_STDSTREQ( fallback, value );
+
+	auto ellipse = expand( "border-radius", "calc(4dp / 2) 2dp / 3dp" );
+	ASSERT_EQ( 4u, ellipse.size() );
+	EXPECT_STDSTREQ( "calc(4dp / 2) 3dp", ellipse[0] );
+	EXPECT_STDSTREQ( "2dp 3dp", ellipse[1] );
+
+	auto padding = expand( "padding", "var(--missing, 3dp) 5dp" );
+	ASSERT_EQ( 4u, padding.size() );
+	EXPECT_STDSTREQ( "var(--missing, 3dp)", padding[0] );
+	EXPECT_STDSTREQ( "5dp", padding[1] );
+	EXPECT_STDSTREQ( "var(--missing, 3dp)", padding[2] );
+	EXPECT_STDSTREQ( "5dp", padding[3] );
+
+	auto borderColor = expand( "border-color", "var(--missing, #fff) red" );
+	ASSERT_EQ( 4u, borderColor.size() );
+	EXPECT_STDSTREQ( "var(--missing, #fff)", borderColor[0] );
+	EXPECT_STDSTREQ( "red", borderColor[1] );
+}
+
 UTEST( CSSVariables, StyleSheetPropertyReusesVariableCacheStorage ) {
 	StyleSheetProperty property( "color", "var(--a-variable-name-long-enough-to-allocate)" );
 	auto firstCache = property.getVarCache();

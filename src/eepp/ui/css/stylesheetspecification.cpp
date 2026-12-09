@@ -1291,7 +1291,7 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 			return properties;
 		}
 
-		auto ltrbSplit = String::split( value, ' ', true );
+		auto ltrbSplit = String::split( value, " ", "", "(" );
 		if ( ltrbSplit.empty() )
 			return properties;
 
@@ -1349,7 +1349,7 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 			return properties;
 		}
 
-		auto values = String::split( value, ' ' );
+		auto values = String::split( value, " ", "", "(" );
 
 		if ( !values.empty() ) {
 			for ( size_t i = 0; i < propNames.size(); i++ ) {
@@ -1384,11 +1384,11 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 			return {};
 		std::vector<StyleSheetProperty> properties;
 		const std::vector<std::string>& propNames = shorthand->getProperties();
-		auto splits = String::split( value, '/' );
-		auto widths = String::split( splits[0], ' ' );
+		auto splits = String::split( value, "/", "", "(" );
+		auto widths = String::split( splits[0], " ", "", "(" );
 		std::vector<std::string> heights;
 		if ( splits.size() >= 2 ) {
-			heights = String::split( splits[1], ' ' );
+			heights = String::split( splits[1], " ", "", "(" );
 		}
 		if ( !widths.empty() ) {
 			for ( size_t i = 0; i < propNames.size(); i++ ) {
@@ -1421,7 +1421,7 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 		}
 
 		const std::vector<std::string>& propNames = shorthand->getProperties();
-		std::vector<std::string> values = String::split( value, ',' );
+		std::vector<std::string> values = String::split( value, ",", "", "(" );
 
 		std::vector<std::string> xValues;
 		std::vector<std::string> yValues;
@@ -1442,7 +1442,7 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 
 		for ( auto& val : values ) {
 			// 1. Tokenize
-			std::vector<std::string> rawTokens = String::split( val, ' ' );
+			std::vector<std::string> rawTokens = String::split( val, " ", "", "(" );
 			std::vector<std::string> tokens;
 			for ( const auto& t : rawTokens ) {
 				std::string clean = String::trim( t );
@@ -2053,7 +2053,7 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 		if ( propNames.size() != 2 )
 			return {};
 
-		std::vector<std::string> tokens = String::split( value, ' ' );
+		std::vector<std::string> tokens = String::split( value, " ", "", "(" );
 		if ( tokens.empty() )
 			return {};
 
@@ -2093,7 +2093,7 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 			return properties;
 		}
 
-		std::vector<std::string> tokens = String::split( lowerVal, ' ' );
+		std::vector<std::string> tokens = String::split( lowerVal, " ", "", "(" );
 		if ( tokens.empty() )
 			return {};
 
