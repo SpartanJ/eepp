@@ -50,6 +50,13 @@
 	--item-hover: #ffffff0d;
 	/* Tint of selected rows, items and side tabs; text keeps --font on it. */
 	--selection-back: #8b5cf638;
+	/* Toggled icon buttons share the selection tint and take an accent icon. */
+	--toggle-back: #8b5cf638;
+	--toggle-icon: #8b5cf6;
+	/* Selected tabs already carry the gradient underline, so an application marking its focused
+	   tab group, as eefm does its active pane, keeps that underline there instead of adding a
+	   top border. */
+	--focused-tab-border-width: 0dp;
 	/* Background of selected text. */
 	--text-selection-back: #8b5cf670;
 	/* Slider track, handle fill and handle ring. */
@@ -1283,6 +1290,7 @@ Menu::RadioButton::icon {
 	tint: var(--font);
 }
 
+/* Checked like a CheckBox: a solid accent box with a white check. */
 Menu::CheckBox::icon {
 	max-width: 12dp;
 	max-height: 12dp;
@@ -1290,14 +1298,17 @@ Menu::CheckBox::icon {
 	border-color: var(--check-border);
 	border-radius: 3dp;
 	background-image: none;
-	background-size: 6dpru 6dpru;
-	background-position: center;
 	background-color: var(--menu-back);
+	foreground-image: none;
+	foreground-size: 9dp 9dp;
+	foreground-position: center;
+	foreground-tint: var(--check-mark);
 }
 
 Menu::CheckBox::icon:selected {
 	border-color: var(--primary);
-	background-image: rectangle(solid, var(--primary));
+	background-color: var(--primary);
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 12 12'><path d='M2.6 6.3l2.2 2.2 4.6-5' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
 }
 
 Menu::RadioButton::icon {
@@ -1704,6 +1715,8 @@ Menu::Separator {
 	--separator: #e1e4ec;
 	--item-hover: #1b1e2b0a;
 	--selection-back: #6d28d91f;
+	--toggle-back: #6d28d91f;
+	--toggle-icon: #6d28d9;
 	--text-selection-back: #6d28d945;
 	--slider-back: #dfe2ec;
 	--slider-button: #ffffff;

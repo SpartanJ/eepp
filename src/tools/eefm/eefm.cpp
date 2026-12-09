@@ -57,22 +57,27 @@ const char* Layout = R"xml(
 	padding: 3dp 4dp;
 	background-color: var(--back);
 }
+/* Tools are icon-sized: a pill radius would make them ovals and a gradient would look muddy, so
+   they are rounded squares with flat fills in every state. */
 PushButton.tool, SelectButton.tool {
 	padding: 4dp;
 	margin-right: 1dp;
 	background-color: transparent;
+	background-image: none;
 	border-color: transparent;
+	border-radius: var(--field-radius, var(--button-radius));
 	icon-size: 16dp;
 }
 PushButton.tool:hover, SelectButton.tool:hover {
 	background-color: var(--item-hover);
 }
-/* A toggled tool takes the theme's accent; its image is the theme's selected fill, if any. */
+/* A toggled tool sits on a darker background. Themes can tint it and its icon with --toggle-back
+   and --toggle-icon. */
 SelectButton.tool:selected,
 SelectButton.tool:selected:hover {
-	background-color: var(--primary);
+	background-color: var(--toggle-back, var(--list-back));
 	border-color: transparent;
-	tint: var(--font-selected-pressed);
+	tint: var(--toggle-icon, var(--font));
 }
 .location {
 	margin-left: 4dp;
@@ -96,18 +101,16 @@ SelectButton.tool:selected:hover {
 	border-width: 0dp;
 	padding: 3dp 2dp;
 }
-/* One mark for the active pane: an accent underline on its current tab. The other pane's
-   current tab keeps the theme's selected look without any accent mark. Every theme declares the
-   foreground size and position of a plain Tab, so they revert when the tab is deselected. */
-.pane Tab:selected,
-.pane Tab:selected:hover {
-	foreground-image: none;
+/* The active pane is marked on its current tab, like Dolphin, with a top border. A theme that
+   already marks every selected tab with a foreground, as Nocturne does with its underline, sets
+   --focused-tab-border-width to 0: its mark is then kept only in the active pane. */
+.pane.active Tab:selected {
+	border-top-color: var(--primary);
+	border-top-width: var(--focused-tab-border-width, 2dp);
 }
-.pane.active Tab:selected,
-.pane.active Tab:selected:hover {
-	foreground-image: linear-gradient( to right, var(--primary), var(--primary-alt, var(--primary)) );
-	foreground-size: 100% 2dp;
-	foreground-position: left bottom;
+.pane:not(.active) Tab:selected,
+.pane:not(.active) Tab:selected:hover {
+	foreground-image: none;
 }
 .location_frame PushButton {
 	background-color: transparent;
