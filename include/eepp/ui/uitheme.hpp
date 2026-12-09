@@ -3,7 +3,10 @@
 
 #include <eepp/graphics/resourcecatalog.hpp>
 #include <eepp/ui/base.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
 #include <eepp/ui/css/stylesheet.hpp>
+#include <optional>
+#include <vector>
 #include <eepp/ui/uifontstyleconfig.hpp>
 #include <eepp/ui/uihelper.hpp>
 #include <eepp/ui/uiicontheme.hpp>
@@ -52,6 +55,31 @@ class EE_API UITheme {
 	static UIThemePtr loadFromDirectory( const std::string& Path, const std::string& Name,
 										 const std::string& NameAbbr,
 										 const Float& pixelDensity = 1 );
+
+	/** Path of the base UI theme, relative to the assets parent directory. */
+	static constexpr const char* DefaultThemePath = "assets/ui/breeze.css";
+
+	/** Directory of the bundled UI themes, relative to the assets parent directory. */
+	static constexpr const char* BundledThemesPath = "assets/ui/themes/";
+
+	/** Names of the UI themes found in the directories: the .css file names without extension,
+	 * sorted, without duplicates. */
+	static std::vector<std::string> findThemes( const std::vector<std::string>& directories );
+
+	/** Path of the theme called name in the first directory that holds it, or an empty string. */
+	static std::string findThemePath( const std::string& name,
+									  const std::vector<std::string>& directories );
+
+	/** A theme whose :root declares --inherit-base-theme only overrides another theme: this adds
+	 * the base theme's rules and keyframes, and the base :root variables the theme leaves
+	 * undefined. mediaFeatures resolve the theme's media rules before the base ones are added.
+	 * Does nothing to a complete theme. Returns true if the base theme was added. */
+	static bool inheritBaseTheme( UITheme& theme, const std::string& baseThemePath,
+								  const CSS::MediaFeatures& mediaFeatures );
+
+	/** Color scheme a theme fixes with the --color-scheme variable (light or dark). A theme
+	 * without it supports both schemes and follows the user's preference. */
+	static std::optional<ColorSchemePreference> getFixedColorScheme( const CSS::StyleSheet& style );
 
 	virtual ~UITheme();
 

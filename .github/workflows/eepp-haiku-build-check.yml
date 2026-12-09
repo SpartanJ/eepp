@@ -26,6 +26,13 @@ jobs:
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
+        r2: &r2-cache-config >-
+          ${{ vars.CI_R2_CACHE_ENABLED == 'true' && github.repository == 'SpartanJ/eepp' &&
+              github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+              (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/eepp-')) &&
+              format('[{0},{1},{2},{3}]', toJSON(vars.R2_BUCKET), toJSON(vars.R2_ENDPOINT),
+                     toJSON(secrets.R2_ACCESS_KEY_ID), toJSON(secrets.R2_SECRET_ACCESS_KEY)) || '' }}
+        r2-mode: archive
         key: haiku-r1beta6-x86_64-sdl3-sdk
         max-size: 1G
         vm: 'true'
@@ -101,6 +108,8 @@ jobs:
     - name: Save compiler cache
       continue-on-error: true
       uses: ./.github/actions/save-compiler-cache
+      with:
+        r2: *r2-cache-config
     - name: Report build metrics
       if: always()
       uses: ./.github/actions/report-build-metrics

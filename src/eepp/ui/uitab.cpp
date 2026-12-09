@@ -510,6 +510,10 @@ void UITab::updateTab() {
 			UIPushButton::setText( mText );
 		}
 		setDragEnabled( tTabW->getAllowRearrangeTabs() || tTabW->allowDragAndDropTabs() );
+		if ( mCloseButton ) {
+			const bool closable = tTabW->getTabsClosable() && tTabW->getTabCloseButtonVisible();
+			mCloseButton->setVisible( closable )->setEnabled( closable );
+		}
 		onAutoSize();
 	}
 }

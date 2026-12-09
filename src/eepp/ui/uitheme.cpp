@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <eepp/graphics/drawable.hpp>
 #include <eepp/graphics/font.hpp>
 #include <eepp/graphics/ninepatch.hpp>
@@ -15,6 +16,73 @@
 #include <eepp/ui/uithememanager.hpp>
 
 namespace EE { namespace UI {
+
+std::vector<std::string> UITheme::findThemes( const std::vector<std::string>& directories ) {
+	std::vector<std::string> themes;
+	for ( const auto& directory : directories ) {
+		if ( directory.empty() || !FileSystem::isDirectory( directory ) )
+			continue;
+		for ( const auto& file : FileSystem::filesInfoGetInPath( directory, true, true, true ) ) {
+			if ( !file.isDirectory() && file.getExtension() == "css" )
+				themes.emplace_back( FileSystem::fileRemoveExtension( file.getFileName() ) );
+		}
+	}
+	std::sort( themes.begin(), themes.end() );
+	themes.erase( std::unique( themes.begin(), themes.end() ), themes.end() );
+	return themes;
+}
+
+std::string UITheme::findThemePath( const std::string& name,
+									const std::vector<std::string>& directories ) {
+	if ( name.empty() )
+		return {};
+	for ( auto directory : directories ) {
+		if ( directory.empty() )
+			continue;
+		FileSystem::dirAddSlashAtEnd( directory );
+		auto path( directory + name + ".css" );
+		if ( FileSystem::fileExists( path ) )
+			return path;
+	}
+	return {};
+}
+
+bool UITheme::inheritBaseTheme( UITheme& theme, const std::string& baseThemePath,
+								const CSS::MediaFeatures& mediaFeatures ) {
+	auto& styleSheet = theme.getStyleSheet();
+	auto root = styleSheet.getStyleFromSelector( ":root" );
+	if ( !root || root->getVariableByName( "--inherit-base-theme" ).isEmpty() )
+		return false;
+
+	CSS::StyleSheetParser parser;
+	if ( !parser.loadFromFile( baseThemePath ) )
+		return false;
+
+	styleSheet.updateMediaLists( mediaFeatures );
+	for ( auto& style : parser.getStyleSheet().getStyles() ) {
+		if ( style->getSelector().getName() != ":root" ) {
+			styleSheet.addStyle( style );
+		} else if ( auto themeRoot = styleSheet.getStyleFromSelector( ":root", true ) ) {
+			for ( const auto& var : style->getVariables() )
+				if ( !themeRoot->hasVariable( var.second.getName() ) )
+					themeRoot->setVariable( var.second );
+		}
+	}
+	styleSheet.addKeyframes( parser.getStyleSheet().getKeyframes() );
+	styleSheet.invalidateCache();
+	return true;
+}
+
+std::optional<ColorSchemePreference> UITheme::getFixedColorScheme( const CSS::StyleSheet& style ) {
+	if ( auto root = style.getStyleFromSelector( ":root" ) ) {
+		const auto preference = root->getVariableByName( "--color-scheme" ).getValue();
+		if ( preference == "light" )
+			return ColorSchemePreference::Light;
+		if ( preference == "dark" )
+			return ColorSchemePreference::Dark;
+	}
+	return {};
+}
 
 static std::string elemNameFromSkin( const std::vector<std::string>& nameParts ) {
 	std::string str;

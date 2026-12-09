@@ -608,7 +608,7 @@ TabWidget::container > ImageViewer > TextView {
 </MenuBar>
 <MainLayout id="main_layout" lw="mp" lh="0" lw8="1">
 <Splitter id="project_splitter" lw="mp" lh="mp">
-	<TabWidget id="panel" tabbar-hide-on-single-tab="true" tabbar-allow-rearrange="true" min-tab-width="32dp" max-tab-width="32dp">
+	<TabWidget id="panel" class="icon-tabs" tabbar-hide-on-single-tab="true" tabbar-allow-rearrange="true" min-tab-width="32dp" max-tab-width="32dp">
 		<RelativeLayout id="project_view_cont" lw="mp" lh="mp">
 			<TreeViewFS id="project_view" lw="mp" lh="mp" />
 			<vbox id="project_view_empty" lg="top|center_horizontal" lw="mp" lh="wc">

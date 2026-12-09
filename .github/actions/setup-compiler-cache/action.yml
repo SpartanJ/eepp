@@ -10,11 +10,37 @@ inputs:
   max-size:
     description: Maximum size of this variant's compiler cache
     default: 500M
+  r2:
+    description: R2 configuration supplied by trusted workflows
+    default: ''
+  r2-mode:
+    description: Use compiler PATH shims, an explicit compiler launcher, or a ccache archive
+    default: shims
 runs:
   using: composite
   steps:
+    - name: Install sccache
+      id: sccache
+      if: inputs.r2 != '' && inputs.r2-mode != 'archive'
+      shell: bash
+      run: |
+        if ! bash projects/scripts/ci/r2-sccache.sh install; then
+          echo '::warning::Could not install sccache. Using the GitHub compiler cache.'
+        fi
+    - name: Start R2 sccache
+      id: native
+      if: steps.sccache.outputs.installed == 'true'
+      shell: bash
+      env:
+        R2_CACHE_CONFIG: ${{ inputs.r2 }}
+        R2_MODE: ${{ inputs.r2-mode }}
+      run: |
+        if ! bash projects/scripts/ci/r2-sccache.sh start '' "$R2_MODE"; then
+          echo '::warning::R2 sccache setup failed. Using the GitHub compiler cache.'
+        fi
     - name: Select cache directory
       id: directory
+      if: steps.native.outputs.ready != 'true'
       shell: bash
       env:
         CACHE_IN_VM: ${{ inputs.vm }}
@@ -45,15 +71,55 @@ runs:
           echo "EEPP_CCACHE_PREFIX=ccache-v2-$CACHE_VARIANT--"
           echo "EEPP_CCACHE_KEY=ccache-v2-$CACHE_VARIANT--$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
         } >> "$GITHUB_ENV"
+    - name: Set up R2 archive runtime
+      id: python
+      if: inputs.r2 != '' && inputs.r2-mode == 'archive'
+      uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+      continue-on-error: true
+      with:
+        python-version: '3.12'
+        update-environment: false
+    - name: Install R2 archive client
+      id: sdk
+      if: steps.python.outputs.python-path != ''
+      shell: bash
+      env:
+        R2_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: |
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          R2_PYTHON="$(cygpath -u "$R2_PYTHON")"
+        fi
+        if "$R2_PYTHON" -I -m pip install --disable-pip-version-check --no-input --only-binary :all: \
+          --timeout 10 --retries 1 --target "$RUNNER_TEMP/eepp-r2-sdk" botocore==1.44.21; then
+          echo "python=$R2_PYTHON" >> "$GITHUB_OUTPUT"
+        else
+          echo '::warning::Could not install the R2 archive client. Using the GitHub compiler cache.'
+        fi
+    - name: Restore R2 compiler cache archive
+      id: archive
+      if: steps.sdk.outputs.python != ''
+      shell: bash
+      env:
+        R2_CACHE_CONFIG: ${{ inputs.r2 }}
+        R2_PYTHON: ${{ steps.sdk.outputs.python }}
+      run: |
+        if "$R2_PYTHON" -I projects/scripts/ci/r2-ccache.py restore; then
+          echo "EEPP_R2_PYTHON=$R2_PYTHON" >> "$GITHUB_ENV"
+          echo 'EEPP_COMPILER_CACHE_BACKEND=ccache-r2' >> "$GITHUB_ENV"
+          echo 'selected=true' >> "$GITHUB_OUTPUT"
+        else
+          echo '::warning::R2 archive restore failed. Using the GitHub compiler cache.'
+        fi
     - name: Restore compiler cache
       # Publishing is explicit, after this job's builds, tests, and packaging succeed.
+      if: steps.native.outputs.ready != 'true' && steps.archive.outputs.selected != 'true'
       uses: actions/cache/restore@v5
       with:
         path: ${{ steps.directory.outputs.path }}
         key: ccache-v2-${{ inputs.key }}--${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: ccache-v2-${{ inputs.key }}--
     - name: Configure GCC and Clang cache
-      if: inputs.vm != 'true' && runner.os != 'Windows'
+      if: steps.native.outputs.ready != 'true' && inputs.vm != 'true' && runner.os != 'Windows'
       shell: bash
       run: |
         if ! command -v ccache >/dev/null 2>&1; then

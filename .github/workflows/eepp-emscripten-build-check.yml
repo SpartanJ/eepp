@@ -39,14 +39,25 @@ jobs:
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
+        r2: >-
+          ${{ vars.CI_R2_CACHE_ENABLED == 'true' && github.repository == 'SpartanJ/eepp' &&
+              github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+              (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/eepp-')) &&
+              format('[{0},{1},{2},{3}]', toJSON(vars.R2_BUCKET), toJSON(vars.R2_ENDPOINT),
+                     toJSON(secrets.R2_ACCESS_KEY_ID), toJSON(secrets.R2_SECRET_ACCESS_KEY)) || '' }}
+        r2-mode: explicit
         key: linux-emscripten-${{ env.EM_VERSION }}-wasm32-sdl2
         max-size: 300M
     - name: Build
       env:
-        EM_COMPILER_WRAPPER: ccache
+        EM_COMPILER_WRAPPER: ${{ env.EEPP_COMPILER_CACHE }}
       run: |
         bash projects/scripts/ci/time.sh Build bash projects/emscripten/make.sh config=release_wasm32
 
+    - name: Collect R2 compiler cache metrics
+      if: always() && env.EEPP_COMPILER_CACHE_BACKEND == 'sccache-r2'
+      shell: bash
+      run: bash projects/scripts/ci/r2-sccache.sh report
     - name: Save compiler cache
       continue-on-error: true
       uses: ./.github/actions/save-compiler-cache

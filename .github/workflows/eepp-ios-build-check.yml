@@ -19,16 +19,27 @@ jobs:
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
+        r2: >-
+          ${{ vars.CI_R2_CACHE_ENABLED == 'true' && github.repository == 'SpartanJ/eepp' &&
+              github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+              (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/eepp-')) &&
+              format('[{0},{1},{2},{3}]', toJSON(vars.R2_BUCKET), toJSON(vars.R2_ENDPOINT),
+                     toJSON(secrets.R2_ACCESS_KEY_ID), toJSON(secrets.R2_SECRET_ACCESS_KEY)) || '' }}
+        r2-mode: explicit
         key: macos-ios-arm64-sdl2
         max-size: 100M
     - name: Build
       env:
-        CMAKE_C_COMPILER_LAUNCHER: ccache
-        CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        CMAKE_C_COMPILER_LAUNCHER: ${{ env.EEPP_COMPILER_CACHE }}
+        CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.EEPP_COMPILER_CACHE }}
       run: |
         cd projects/ios
         bash ../scripts/ci/time.sh Build sh ./compile-all.sh config=release_arm64
 
+    - name: Collect R2 compiler cache metrics
+      if: always() && env.EEPP_COMPILER_CACHE_BACKEND == 'sccache-r2'
+      shell: bash
+      run: bash projects/scripts/ci/r2-sccache.sh report
     - name: Save compiler cache
       continue-on-error: true
       uses: ./.github/actions/save-compiler-cache

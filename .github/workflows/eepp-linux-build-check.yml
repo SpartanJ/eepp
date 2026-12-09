@@ -24,8 +24,9 @@ jobs:
     env:
       EEPP_TRY_R2: >-
         ${{ vars.CI_R2_CACHE_ENABLED == 'true' && github.repository == 'SpartanJ/eepp' &&
-            github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' &&
-            github.ref_protected && inputs.use_r2_cache }}
+            github.ref_protected &&
+            ((github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/eepp-'))) ||
+             (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' && inputs.use_r2_cache)) }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v6
@@ -82,9 +83,8 @@ jobs:
         ./premake5 --disable-static-build --with-debug-symbols --with-backend=SDL3 gmake
         cd make/linux
         compiler=()
-        if [[ "${EEPP_COMPILER_CACHE:-}" == sccache-r2 ]]; then
-          sccache="$RUNNER_TEMP/eepp-sccache/sccache"
-          compiler=("CC=$sccache $(command -v gcc)" "CXX=$sccache $(command -v g++)")
+        if [[ "${EEPP_COMPILER_CACHE_BACKEND:-}" == sccache-r2 ]]; then
+          compiler=("CC=$EEPP_COMPILER_CACHE $(command -v gcc)" "CXX=$EEPP_COMPILER_CACHE $(command -v g++)")
         fi
         bash ../../projects/scripts/ci/time.sh Build make all -j"$(nproc)" -e config=release_x86_64 "${compiler[@]}"
     - name: Collect R2 compiler cache metrics
@@ -267,7 +267,7 @@ jobs:
         path: bin/unit_tests/output/*
 
     - name: Save compiler cache
-      if: github.event_name != 'workflow_dispatch'
+      if: steps.r2.outputs.ready != 'true' && github.event_name != 'workflow_dispatch'
       continue-on-error: true
       uses: ./.github/actions/save-compiler-cache
     - name: Report build metrics

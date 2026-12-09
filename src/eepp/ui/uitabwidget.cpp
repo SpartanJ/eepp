@@ -827,11 +827,6 @@ UITab* UITabWidget::createTab( const String& text, UINode* nodeOwned, DrawablePt
 	tab->setEnabled( true );
 	tab->setOwnedWidget( nodeOwned );
 	tab->reloadStyle( true, true, false );
-	if ( tab->getCloseButton() ) {
-		tab->getCloseButton()
-			->setVisible( mStyleConfig.TabsClosable && mStyleConfig.TabCloseButtonVisible )
-			->setEnabled( mStyleConfig.TabsClosable && mStyleConfig.TabCloseButtonVisible );
-	}
 	nodeOwned->setParent( mNodeContainer );
 	nodeOwned->setVisible( false );
 	nodeOwned->setEnabled( true );
@@ -856,6 +851,7 @@ UITabWidget* UITabWidget::add( UITab* tab ) {
 	refreshOwnedWidget( tab );
 
 	mTabs.push_back( tab );
+	tab->updateTab();
 
 	if ( NULL == mTabSelected ) {
 		setTabSelected( tab );
@@ -1091,6 +1087,7 @@ void UITabWidget::insertTab( UITab* Tab, const Uint32& index ) {
 	mTabs.insert( mTabs.begin() + index, Tab );
 
 	childAddAt( Tab, index );
+	Tab->updateTab();
 
 	orderTabs();
 }
@@ -1380,6 +1377,7 @@ void UITabWidget::onChildCountChange( Node* child, const bool& removed ) {
 			tab->setParent( mTabBar );
 
 			mTabs.push_back( tab );
+			tab->updateTab();
 
 			if ( NULL == mTabSelected ) {
 				setTabSelected( tab );

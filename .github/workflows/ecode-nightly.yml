@@ -78,7 +78,7 @@ jobs:
       - name: Install dependencies
         shell: bash
         run: |
-          apt-get install -y curl libfuse2 fuse premake4 mesa-common-dev libgl1-mesa-dev sudo file appstream zsync
+          apt-get install -y curl jq libfuse2 fuse premake4 mesa-common-dev libgl1-mesa-dev sudo file appstream zsync
           curl -fsSL https://deb.nodesource.com/setup_lts.x | bash -
           apt-get install -y nodejs
           add-apt-repository -y universe
@@ -117,11 +117,21 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
+          r2: &r2-cache-config >-
+            ${{ vars.CI_R2_CACHE_ENABLED == 'true' && github.repository == 'SpartanJ/eepp' &&
+                github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+                (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/eepp-')) &&
+                format('[{0},{1},{2},{3}]', toJSON(vars.R2_BUCKET), toJSON(vars.R2_ENDPOINT),
+                       toJSON(secrets.R2_ACCESS_KEY_ID), toJSON(secrets.R2_SECRET_ACCESS_KEY)) || '' }}
           key: linux-gcc13-x86_64-sdl3-ubuntu20
           max-size: 250M
       - name: Build ecode
         run: |
           bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/linux/ecode/build.app.sh --with-static-cpp --version ${{ env.INSTALL_REF }} --arch ${{ matrix.config.arch }}
+      - name: Collect R2 compiler cache metrics
+        if: always() && env.EEPP_COMPILER_CACHE_BACKEND == 'sccache-r2'
+        shell: bash
+        run: bash projects/scripts/ci/r2-sccache.sh report
       - name: Stage input for AnyLinux packaging
         continue-on-error: true
         uses: actions/upload-artifact@v4
@@ -273,12 +283,17 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
+          r2: *r2-cache-config
           key: linux-gcc-cross-arm64-sdl3
           max-size: 250M
       - name: Build ecode
         run: |
           bash projects/scripts/patch_commit_number.sh
           bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/linux/ecode/build.app.sh --version ${{ env.INSTALL_REF }} --arch ${{ matrix.config.arch }}
+      - name: Collect R2 compiler cache metrics
+        if: always() && env.EEPP_COMPILER_CACHE_BACKEND == 'sccache-r2'
+        shell: bash
+        run: bash projects/scripts/ci/r2-sccache.sh report
       - name: Upload Files
         uses: softprops/action-gh-release@v3
         with:
@@ -331,12 +346,18 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
+          r2: *r2-cache-config
+          r2-mode: explicit
           key: linux-mingw-x86_64-sdl3
           max-size: 250M
       - name: Build ecode
         run: |
           bash projects/scripts/patch_commit_number.sh
           bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/mingw32/ecode/build.app.sh --version ${{ env.INSTALL_REF }}
+      - name: Collect R2 compiler cache metrics
+        if: always() && env.EEPP_COMPILER_CACHE_BACKEND == 'sccache-r2'
+        shell: bash
+        run: bash projects/scripts/ci/r2-sccache.sh report
       - name: Upload Files
         uses: softprops/action-gh-release@v3
         with:
@@ -383,12 +404,18 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
+          r2: *r2-cache-config
+          r2-mode: explicit
           key: linux-llvm-mingw-arm64-sdl3
           max-size: 250M
       - name: Build ecode
         run: |
           bash projects/scripts/patch_commit_number.sh
           bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/mingw32/ecode/build.app.sh --arch=arm64 --version ${{ env.INSTALL_REF }}
+      - name: Collect R2 compiler cache metrics
+        if: always() && env.EEPP_COMPILER_CACHE_BACKEND == 'sccache-r2'
+        shell: bash
+        run: bash projects/scripts/ci/r2-sccache.sh report
       - name: Upload Files
         uses: softprops/action-gh-release@v3
         with:
@@ -445,12 +472,17 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
+          r2: *r2-cache-config
           key: macos-arm64-sdl3-dylib
           max-size: 250M
       - name: Build
         run: |
           bash projects/scripts/patch_commit_number.sh
           bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/macos/ecode/build.app.sh --version ${{ env.INSTALL_REF }}
+      - name: Collect R2 compiler cache metrics
+        if: always() && env.EEPP_COMPILER_CACHE_BACKEND == 'sccache-r2'
+        shell: bash
+        run: bash projects/scripts/ci/r2-sccache.sh report
       - name: Verify SDL3 dylib packaging
         run: |
           dylib_dir=projects/macos/ecode/ecode.app/Contents/MacOS
@@ -528,12 +560,17 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
+          r2: *r2-cache-config
           key: macos-x86_64-sdl3-dylib
           max-size: 250M
       - name: Build
         run: |
           bash projects/scripts/patch_commit_number.sh
           bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/macos/ecode/cross.build.app.sh --version ${{ env.INSTALL_REF }}
+      - name: Collect R2 compiler cache metrics
+        if: always() && env.EEPP_COMPILER_CACHE_BACKEND == 'sccache-r2'
+        shell: bash
+        run: bash projects/scripts/ci/r2-sccache.sh report
       - name: Verify SDL3 dylib packaging
         run: |
           dylib_dir=projects/macos/ecode/ecode.app/Contents/MacOS
@@ -585,6 +622,8 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
+          r2: *r2-cache-config
+          r2-mode: archive
           key: freebsd-14.4-x86_64-sdl3
           max-size: 250M
           vm: 'true'
@@ -623,6 +662,8 @@ jobs:
       - name: Save compiler cache
         continue-on-error: true
         uses: ./.github/actions/save-compiler-cache
+        with:
+          r2: *r2-cache-config
       - name: Report build metrics
         if: always()
         uses: ./.github/actions/report-build-metrics
@@ -644,6 +685,8 @@ jobs:
       - name: Set up compiler cache
         uses: ./.github/actions/setup-compiler-cache
         with:
+          r2: *r2-cache-config
+          r2-mode: archive
           key: haiku-x86_64-sdl3
           max-size: 250M
           vm: 'true'
@@ -684,6 +727,8 @@ jobs:
       - name: Save compiler cache
         continue-on-error: true
         uses: ./.github/actions/save-compiler-cache
+        with:
+          r2: *r2-cache-config
       - name: Report build metrics
         if: always()
         uses: ./.github/actions/report-build-metrics
@@ -707,6 +752,8 @@ jobs:
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
+        r2: *r2-cache-config
+        r2-mode: archive
         key: windows-msvc-x86_64-sdl3
         max-size: 1100M
     - name: Build
@@ -726,6 +773,8 @@ jobs:
     - name: Save compiler cache
       continue-on-error: true
       uses: ./.github/actions/save-compiler-cache
+      with:
+        r2: *r2-cache-config
     - name: Report build metrics
       if: always()
       uses: ./.github/actions/report-build-metrics
@@ -747,6 +796,8 @@ jobs:
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
+        r2: *r2-cache-config
+        r2-mode: archive
         key: windows-msvc-arm64-sdl3
         max-size: 1100M
     - name: Build
@@ -766,6 +817,8 @@ jobs:
     - name: Save compiler cache
       continue-on-error: true
       uses: ./.github/actions/save-compiler-cache
+      with:
+        r2: *r2-cache-config
     - name: Report build metrics
       if: always()
       uses: ./.github/actions/report-build-metrics

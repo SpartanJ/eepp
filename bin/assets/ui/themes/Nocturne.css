@@ -1,0 +1,1749 @@
+
+:root {
+	/* Nocturne: a deep blue-slate palette with a violet to cyan accent gradient. Filled inputs with
+	   an underline, pill buttons, tinted selections marked by a gradient bar. It defines every
+	   variable Breeze defines, with the same roles, so application stylesheets keep working; the
+	   prefers-color-scheme: light block near the end of this file overrides them for light mode. */
+
+	/* Accent, and the end color of the accent gradient (start is --primary). */
+	--primary: #8b5cf6;
+	--primary-alt: #22d3ee;
+	/* End color of the gradient on filled surfaces that carry text: deep enough for white text. */
+	--primary-fill-end: #0e7490;
+	/* Window background: windows, menu bars, view headers and other surfaces that are not lists. */
+	--back: #161922;
+	/* Default text and icon color. */
+	--font: #e8eaf4;
+	/* Hovered links in markdown views. */
+	--font-highlight: #c4b5fd;
+	/* Placeholder (hint) text and secondary text. */
+	--font-hint: #8d93ab;
+	/* Text on accent backgrounds: pressed buttons, highlighted menu items. */
+	--font-selected-pressed: #ffffff;
+	/* Fill of buttons and drop-down lists; also inline code. */
+	--button-back: #252a3a;
+	/* Outline of framed containers (list boxes, menus); buttons keep it to their fill color. */
+	--button-border: #2e3447;
+	/* Outline of empty check boxes and radio buttons. */
+	--check-border: #6b7190;
+	/* Checkmark drawn over the accent fill of checked boxes. */
+	--check-mark: #ffffff;
+	/* Corner radius of buttons: large enough to make them pills. */
+	--button-radius: 12dp;
+	/* Corner radius of fields, drop-down lists, lists and menus. */
+	--field-radius: 6dp;
+	/* Inner spacing of buttons, inputs and drop-down lists. */
+	--base-horizontal-padding: 8dp;
+	--base-vertical-padding: 5dp;
+	/* Border width of framed controls. */
+	--border-width: 1dp;
+	/* Fill of text inputs, spin boxes and combo boxes, and their resting underline. */
+	--field-back: #232838;
+	--field-line: #4a5068;
+	/* Background of content areas: lists, tables, trees, text editors and markdown views. */
+	--list-back: #1b1f2c;
+	/* Alternate content background, for zebra-striped rows and hovered side tabs. */
+	--list-back-alt: #202536;
+	/* Separator lines. */
+	--separator: #262b3b;
+	/* Background of hovered list items, rows, tabs and header columns. */
+	--item-hover: #ffffff0d;
+	/* Tint of selected rows, items and side tabs; text keeps --font on it. */
+	--selection-back: #8b5cf638;
+	/* Background of selected text. */
+	--text-selection-back: #8b5cf670;
+	/* Slider track, handle fill and handle ring. */
+	--slider-back: #2e3447;
+	--slider-button: #161922;
+	--slider-border: #22d3ee;
+	/* Scroll bars. */
+	--scrollbar-border: transparent;
+	--scrollbar-button: #3b4257;
+	--scrollbar-hback-hover: #ffffff0d;
+	/* Tabs. */
+	--tab-back: #161922;
+	--tab-line: #2e3447;
+	--tab-active: #1b1f2c;
+	--tab-hover: #ffffff0d;
+	--tab-close: #8d93ab;
+	--tab-close-hover: #fb7185;
+	--tab-font-active: #ffffff;
+	--tab-font-inactive: #9ba1b9;
+	/* Glyph icons of controls, and while hovered. */
+	--icon: #a6acc4;
+	--icon-active: #ffffff;
+	/* Window decoration buttons. */
+	--icon-back-hover: #2b3146;
+	--icon-back-alert: #fb7185;
+	--icon-line: #c5cadb;
+	--icon-line-hover: #ffffff;
+	/* Menus and pop-ups. */
+	--menu-back: #1d2130;
+	--menu-font: #e8eaf4;
+	--menu-border: #2e3447;
+	--menu-font-active: #ffffff;
+	--menu-font-disabled: #5c6279;
+	/* Tooltips are inverted. */
+	--tooltip-back: #e8eaf4;
+	--tooltip-font: #161922;
+	/* Icons floating over content. */
+	--floating-icon: #8d93ab;
+	/* Consoles and terminals. */
+	--term-back-color: #0f1118;
+	--term-font-color: #c5cadb;
+	/* Check boxes inside selected rows. */
+	--highlight-primary: #FFFFFF8A;
+	/* Disabled widgets. */
+	--disabled-color: #5f657c;
+	--disabled-border: #2a2f40;
+	--check-disabled-border: var(--disabled-border);
+	/* Status colors. */
+	--theme-error: #f87171;
+	--theme-warning: #facc15;
+	--theme-success: #4ade80;
+}
+
+TabWidget {
+	droppable-hovering-color: #FFFFFF14;
+}
+
+/* Markdown */
+
+MarkdownView {
+	color: var(--font);
+	background-color: var(--list-back);
+	padding: 4dp;
+}
+
+MarkdownView p,
+MarkdownView ol,
+MarkdownView ul,
+MarkdownView pre,
+MarkdownView blockquote {
+	margin-top: 0;
+}
+
+MarkdownView ul,
+MarkdownView ol {
+	padding-inline-start: 21dp;
+}
+
+MarkdownView ul ul,
+MarkdownView ul ol,
+MarkdownView ol ul,
+MarkdownView ol ol {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+MarkdownView a {
+	color: var(--primary);
+	selection-color: var(--font);
+	selection-back-color: var(--text-selection-back);
+	gravity: bottom;
+}
+
+MarkdownView a:hover {
+	color: var(--font-highlight);
+}
+
+MarkdownView li > p { margin: 0; }
+MarkdownView blockquote > *:first-child { margin-top: 0dp; }
+MarkdownView blockquote > *:last-child { margin-bottom: 0dp; }
+
+MarkdownView h1,
+MarkdownView h2 {
+	border-bottom: 1dp solid var(--separator);
+}
+
+MarkdownView hr {
+	border-color: var(--separator);
+}
+
+MarkdownView img {
+	max-width: 100%;
+	max-height: 100vh;
+}
+
+MarkdownView table > thead > tr > th {
+	font-style: bold;
+}
+
+MarkdownView CodeEditor,
+MarkdownView code {
+	font-family: monospace;
+	background-color: var(--button-back);
+	border-radius: 4dp;
+	padding-left: 3dp;
+	padding-right: 3dp;
+}
+
+MarkdownView mark { background-color: var(--theme-warning); }
+
+/* Text colors */
+
+pushbutton,
+selectbutton,
+tableview::cell,
+treeview::cell,
+treeview::cell::expander,
+listview::cell,
+tableview::header::column:hover,
+treeview::header::column:hover,
+listview::header::column:hover {
+	color: var(--font);
+	tint: var(--font);
+}
+
+CheckBox,
+ComboBox,
+ComboBox::DropDownList::ListBox::item,
+DropDownList,
+DropDownList::ListBox::item,
+ListBox::item,
+Menu::item::text,
+Menu::item::shortcut,
+PushButton,
+RadioButton,
+SelectButton,
+SpinBox::input,
+Tab,
+TextEdit,
+TextInput,
+DateTimeEdit,
+DatePicker,
+TimePicker,
+DateTimePicker,
+TextArea,
+textarea,
+TextView,
+Anchor,
+MenuBar::button,
+Window::title,
+ListView::cell,
+table::cell,
+tableview::cell,
+treeview::cell,
+listview::cell {
+	color: var(--font);
+}
+
+TextView,
+Anchor,
+TextEdit,
+TextArea,
+textarea,
+TextInput,
+DateTimeEdit,
+DatePicker,
+TimePicker,
+DateTimePicker,
+ComboBox::DropDownList,
+SpinBox::input {
+	selection-color: var(--font);
+	selection-back-color: var(--text-selection-back);
+}
+
+Anchor {
+	cursor: arrow;
+}
+
+Anchor:hover {
+	color: var(--primary);
+	cursor: hand;
+}
+
+/* Buttons: filled pills; pressed and selected ones take the accent gradient. */
+
+PushButton,
+SelectButton {
+	padding-left: 12dp;
+	padding-right: 12dp;
+	padding-top: var(--base-vertical-padding);
+	padding-bottom: var(--base-vertical-padding);
+	background-color: var(--button-back);
+	border-color: var(--button-back);
+	border-radius: var(--button-radius);
+	border-width: var(--border-width);
+	background-image: none;
+	transition: all 0.125s cubic-bezier(0.77, 0.77, 0.38, 0.38);
+	color: var(--font);
+	tint: var(--font);
+}
+
+DropDownList,
+DropDownModelList {
+	padding-left: var(--base-horizontal-padding);
+	padding-right: 18dp;
+	padding-top: var(--base-vertical-padding);
+	padding-bottom: var(--base-vertical-padding);
+	background-color: var(--button-back);
+	border-color: var(--button-back);
+	border-radius: var(--field-radius);
+	border-width: var(--border-width);
+	transition: all 0.125s cubic-bezier(0.77, 0.77, 0.38, 0.38);
+	color: var(--font);
+	tint: var(--font);
+	text-overflow: ellipsis;
+	max-visible-items: 6;
+}
+
+ComboBox::DropDownList {
+	max-visible-items: 6;
+}
+
+PushButton:hover,
+PushButton:focus,
+SelectButton:hover,
+SelectButton:focus,
+DropDownList:hover,
+DropDownList:focus,
+DropDownModelList:hover,
+DropDownModelList:focus {
+	border-color: var(--primary);
+}
+
+PushButton:pressed,
+SelectButton:pressed,
+SelectButton:selected,
+SelectButton:selected:pressed {
+	background-color: var(--primary);
+	background-image: linear-gradient( to right, var(--primary), var(--primary-fill-end) );
+	border-color: transparent;
+	color: var(--font-selected-pressed);
+	tint: var(--font-selected-pressed);
+}
+
+pushbutton:disabled,
+selectbutton:disabled,
+DropDownList:disabled,
+DropDownModelList:disabled {
+	color: var(--disabled-color);
+	border-color: var(--disabled-border);
+	background-color: var(--disabled-border);
+}
+
+DropDownModelList::icon {
+	tint: var(--font);
+}
+
+DropDownModelList:disabled > DropDownModelList::icon {
+	tint: var(--disabled-color);
+}
+
+PushButton::icon,
+SelectButton::icon,
+table::cell::icon,
+TableView::cell::icon,
+TreeView::cell::icon,
+TreeView::cell::expander,
+ListView::cell::icon {
+	margin-inline-end: 4dp;
+}
+
+PushButton:disabled > PushButton::icon {
+	tint: var(--menu-font-disabled);
+}
+
+/* Fields: filled, rounded on top, with an underline that becomes the accent gradient on focus. */
+
+TextInput, DateTimeEdit, DatePicker, TimePicker, DateTimePicker,
+TextEdit, TextArea, textarea,
+SpinBox, ComboBox {
+	background-color: var(--field-back);
+	background-image: rectangle(solid, var(--field-line));
+	background-size: 100% 1dp;
+	background-position: left bottom;
+	border-width: 0dp;
+	border-top-left-radius: var(--field-radius);
+	border-top-right-radius: var(--field-radius);
+	foreground-image: none;
+	foreground-size: 100% 2dp;
+	foreground-position: left bottom;
+	hint-color: var(--font-hint);
+	transition: all 0.15s;
+}
+
+TextInput, DateTimeEdit, DatePicker, TimePicker, DateTimePicker,
+TextEdit, TextArea, textarea {
+	padding-left: var(--base-horizontal-padding);
+	padding-right: var(--base-horizontal-padding);
+	padding-top: var(--base-vertical-padding);
+	padding-bottom: var(--base-vertical-padding);
+}
+
+TextInput:hover, DateTimeEdit:hover, DatePicker:hover, TimePicker:hover, DateTimePicker:hover,
+TextEdit:hover, TextArea:hover, textarea:hover,
+SpinBox:hover, ComboBox:hover {
+	background-image: rectangle(solid, var(--font-hint));
+}
+
+TextInput:focus, DateTimeEdit:focus, DatePicker:focus, TimePicker:focus, DateTimePicker:focus,
+TextEdit:focus, TextArea:focus, textarea:focus,
+SpinBox:focus-within, ComboBox:focus-within {
+	foreground-image: linear-gradient( to right, var(--primary), var(--primary-alt) );
+}
+
+textinput:disabled, datetimeedit:disabled, datepicker:disabled, timepicker:disabled, datetimepicker:disabled,
+textedit:disabled,
+textarea:disabled,
+SpinBox:disabled,
+ComboBox:disabled {
+	color: var(--disabled-color);
+	background-image: rectangle(solid, var(--disabled-border));
+}
+
+TextInput.table_cell_edit {
+	padding-top: 0!important;
+	padding-bottom: 0!important;
+}
+
+ComboBox::DropDownList {
+	padding-left: var(--base-horizontal-padding);
+	padding-right: var(--base-horizontal-padding);
+	padding-top: var(--base-vertical-padding);
+	padding-bottom: var(--base-vertical-padding);
+}
+
+SpinBox::input {
+	padding-left: var(--base-horizontal-padding);
+	padding-right: var(--base-horizontal-padding);
+	padding-top: var(--base-vertical-padding);
+	padding-bottom: var(--base-vertical-padding);
+}
+
+SpinBox::input,
+SpinBox::input:hover,
+SpinBox::input:focus {
+	border-width: 0dp;
+	border-color: transparent;
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+}
+
+SpinBox::btnup,
+SpinBox::btndown {
+	width: 16dp;
+	height: 12dp;
+	foreground-position-x: -1dp;
+	foreground-size: 12dp 16dp;
+	foreground-tint: var(--icon);
+}
+
+SpinBox::btnup {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 8.36853L20.9679 13.1162L20.0321 14.8838L12 10.6315L3.96788 14.8838L3.0321 13.1162L12 8.36853Z'></path></svg>");
+	foreground-position-y: center 1dp;
+}
+
+SpinBox::btndown {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 15.6315L20.9679 10.8838L20.0321 9.11619L12 13.3685L3.96788 9.11619L3.0321 10.8838L12 15.6315Z'></path></svg>");
+	foreground-position-y: center -1dp;
+}
+
+SpinBox::btndown:hover,
+SpinBox::btnup:hover {
+	foreground-tint: var(--primary-alt);
+}
+
+checkbox:disabled,
+RadioButton:disabled,
+SpinBox:disabled > SpinBox::input,
+ComboBox:disabled > ComboBox::DropDownList,
+ListBox:disabled ListBox::item {
+	color: var(--disabled-color);
+}
+
+SpinBox:disabled > SpinBox::btnup,
+SpinBox:disabled > SpinBox::btndown,
+ComboBox:disabled > ComboBox::Button {
+	foreground-tint: var(--disabled-color);
+}
+
+/* Drop-down arrows */
+
+DropDownList,
+DropDownModelList,
+ComboBox::Button {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 15.6315L20.9679 10.8838L20.0321 9.11619L12 13.3685L3.96788 9.11619L3.0321 10.8838L12 15.6315Z'></path></svg>");
+	foreground-position-x: right 6dp;
+	foreground-position-y: center 1dp;
+	foreground-size: 12dp 16dp;
+	foreground-tint: var(--icon);
+}
+
+DropDownList:hover,
+DropDownList:focus,
+DropDownModelList:hover,
+DropDownModelList:focus,
+ComboBox::Button:focus,
+ComboBox::Button:hover {
+	foreground-tint: var(--icon-active);
+}
+
+ComboBox::Button {
+	width: 24dp;
+	height: 16dp;
+}
+
+/* Check boxes and radio buttons */
+
+CheckBox,
+RadioButton {
+	text-decoration: none;
+}
+
+CheckBox:focus,
+RadioButton:focus {
+	text-decoration: underline;
+}
+
+CheckBox::active,
+CheckBox::inactive {
+	width: 14dp;
+	height: 14dp;
+	border-width: 1dp;
+	border-radius: 4dp;
+	transition: all 0.15s;
+}
+
+CheckBox::inactive {
+	border-color: var(--check-border);
+}
+
+CheckBox:hover CheckBox::inactive {
+	border-color: var(--primary);
+}
+
+CheckBox::active {
+	border-color: var(--primary);
+	background-color: var(--primary);
+	background-image: none;
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 12 12'><path d='M2.6 6.3l2.2 2.2 4.6-5' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+	foreground-size: 10dp 10dp;
+	foreground-position: center;
+	foreground-tint: var(--check-mark);
+}
+
+tableview::row:selected CheckBox::active,
+treeview::row:selected CheckBox::active,
+listview::row:selected CheckBox::active {
+	background-image: rectangle(solid, var(--highlight-primary));
+}
+
+RadioButton::active,
+RadioButton::inactive {
+	width: 14dp;
+	height: 14dp;
+	border-width: 1dp;
+	border-radius: 100%;
+	background-size: 8dp 8dp;
+	background-position: 7dp 7dp;
+	transition: all 0.15s;
+}
+
+RadioButton::inactive {
+	border-color: var(--check-border);
+}
+
+RadioButton:hover RadioButton::inactive {
+	border-color: var(--primary);
+}
+
+RadioButton::active {
+	border-color: var(--primary);
+	background-image: circle(solid, var(--primary-alt));
+	background-size: 8dp 8dp;
+	background-position: 7dp 7dp;
+}
+
+CheckBox:disabled CheckBox::active,
+CheckBox:disabled CheckBox::inactive,
+RadioButton:disabled RadioButton::active,
+RadioButton:disabled RadioButton::inactive {
+	border-color: var(--check-disabled-border);
+}
+
+CheckBox:disabled CheckBox::active {
+	background-color: var(--disabled-border);
+	background-image: none;
+	foreground-tint: var(--disabled-color);
+}
+
+RadioButton:disabled RadioButton::active {
+	background-image: circle(solid, var(--disabled-color));
+}
+
+/* Lists: rows are tinted when selected and marked by a gradient bar at their start. */
+
+ListBox,
+DropDownList::ListBox,
+ComboBox::DropDownList::ListBox,
+MarkdownView Table,
+ListView {
+	background-color: var(--list-back);
+	border-color: var(--button-border);
+	border-radius: var(--field-radius);
+	border-width: var(--border-width);
+	transition: all 0.15s;
+}
+
+DropDownList::ListBox,
+ComboBox::DropDownList::ListBox {
+	background-color: var(--menu-back);
+	border-color: var(--menu-border);
+	padding: 3dp;
+}
+
+ListBox:hover,
+ListView:hover,
+ListBox:focus,
+ListView:focus {
+	border-color: var(--primary);
+}
+
+ListBox::item {
+	padding-inline-start: 8dp;
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+	foreground-size: 3dp 60%;
+	foreground-position: 2dp center;
+	border-radius: 4dp;
+}
+
+ListView::row {
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+	foreground-size: 3dp 60%;
+	foreground-position: 2dp center;
+}
+
+ListView::cell {
+	padding-inline-start: 8dp;
+	min-icon-size: 16dp 16dp;
+}
+
+ListBox::item:hover,
+ListView::row:hover {
+	background-color: var(--item-hover);
+}
+
+ListBox::item:selected,
+ListView::row:selected {
+	background-color: var(--selection-back);
+	foreground-image: linear-gradient( to bottom, var(--primary), var(--primary-alt) );
+}
+
+DropDownList::ListBox::item,
+ComboBox::DropDownList::ListBox::item {
+	padding-inline-start: 8dp;
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+	foreground-size: 3dp 60%;
+	foreground-position: 2dp center;
+	border-radius: 4dp;
+	color: var(--font);
+	tint: var(--font);
+}
+
+DropDownList::ListBox::item:hover,
+ComboBox::DropDownList::ListBox::item:hover {
+	background-color: var(--item-hover);
+}
+
+DropDownList::ListBox::item:selected,
+ComboBox::DropDownList::ListBox::item:selected {
+	background-color: var(--selection-back);
+	foreground-image: linear-gradient( to bottom, var(--primary), var(--primary-alt) );
+}
+
+ListBox:disabled,
+ListView:disabled {
+	border-color: var(--disabled-border);
+}
+
+ListBox:disabled ListBox::item:selected {
+	background-color: var(--disabled-border);
+	foreground-image: none;
+}
+
+ListBox:disabled ScrollBar::vbutton,
+ListBox:disabled ScrollBar::hbutton,
+ListView:disabled ScrollBar::vbutton,
+ListView:disabled ScrollBar::hbutton,
+TableView:disabled ScrollBar::vbutton,
+TableView:disabled ScrollBar::hbutton,
+TreeView:disabled ScrollBar::vbutton,
+TreeView:disabled ScrollBar::hbutton {
+	background-color: var(--disabled-color);
+}
+
+/* Tooltips are inverted. */
+
+Tooltip {
+	padding: 4dp 8dp 4dp 8dp;
+	background-color: var(--tooltip-back);
+	color: var(--tooltip-font);
+	border-width: 0dp;
+	border-radius: var(--field-radius);
+}
+
+/* Sliders and progress */
+
+Slider {
+	min-width: 16dp;
+	min-height: 16dp;
+	half-slider: true;
+}
+
+Slider::vback {
+	background-color: var(--slider-back);
+	border-radius: 2dp;
+	min-width: 4dp;
+	transition: all 0.15s;
+}
+
+Slider::hback {
+	background-color: var(--slider-back);
+	border-radius: 2dp;
+	min-width: 64dp;
+	min-height: 4dp;
+	transition: all 0.15s;
+}
+
+Slider::vbutton,
+Slider::hbutton {
+	background-color: var(--slider-button);
+	border-color: var(--slider-border);
+	border-width: 2dp;
+	border-radius: 100%;
+	min-width: 16dp;
+	min-height: 16dp;
+	transition: all 0.15s;
+}
+
+Slider::vbutton:hover,
+Slider::vbutton:focus,
+Slider::hbutton:hover,
+Slider::hbutton:focus {
+	border-color: var(--primary);
+}
+
+ProgressBar {
+	min-height: 6dp;
+	background-color: var(--slider-back);
+	border-radius: 3dp;
+}
+
+ProgressBar::filler {
+	border-radius: 3dp;
+	background-color: var(--primary);
+	background-image: linear-gradient( to right, var(--primary), var(--primary-alt) );
+}
+
+/* Scroll bars: thin floating thumbs. */
+
+ScrollBar {
+	scrollbar-style: no-buttons;
+	min-width: 14dp;
+	min-height: 14dp;
+}
+
+ScrollBar::hback {
+	min-height: 4dp;
+	border-radius: 2dp;
+	background-color: transparent;
+}
+
+ScrollBar::vback {
+	min-width: 4dp;
+	border-radius: 2dp;
+	background-color: transparent;
+}
+
+ScrollBar::vslider {
+	padding-top: 4dp;
+	padding-bottom: 4dp;
+}
+
+ScrollBar::hslider {
+	padding-left: 4dp;
+	padding-right: 4dp;
+}
+
+ScrollBar::hslider,
+ScrollBar::vslider {
+	border-width: 0dp;
+	border-color: var(--scrollbar-border);
+	transition: all 0.15s;
+}
+
+ScrollBar::hbutton {
+	min-width: 12dp;
+	min-height: 4dp;
+	background-color: var(--scrollbar-button);
+	border-radius: 2dp;
+	border-width: 0dp;
+	transition: all 0.15s;
+}
+
+ScrollBar::vbutton {
+	min-width: 4dp;
+	min-height: 12dp;
+	background-color: var(--scrollbar-button);
+	border-radius: 2dp;
+	border-width: 0dp;
+	transition: all 0.15s;
+}
+
+ScrollBar::btnup,
+ScrollBar::btndown,
+ScrollBar::btnleft,
+ScrollBar::btnright {
+	min-width: 12dp;
+	min-height: 12dp;
+	foreground-position: center;
+	foreground-size: 12dp 12dp;
+	foreground-tint: var(--icon);
+}
+
+ScrollBar::btnup:hover,
+ScrollBar::btndown:hover,
+ScrollBar::btnleft:hover,
+ScrollBar::btnright:hover {
+	foreground-tint: var(--primary);
+}
+
+ScrollBar::btnup { foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 8.36853L20.9679 13.1162L20.0321 14.8838L12 10.6315L3.96788 14.8838L3.0321 13.1162L12 8.36853Z'></path></svg>"); }
+ScrollBar::btndown { foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 15.6315L20.9679 10.8838L20.0321 9.11619L12 13.3685L3.96788 9.11619L3.0321 10.8838L12 15.6315Z'></path></svg>"); }
+ScrollBar::btnleft { foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M8.36853 12L13.1162 20.9679L14.8838 20.0321L10.6315 12L14.8838 3.96788L13.1162 3.0321L8.36853 12Z'></path></svg>"); }
+ScrollBar::btnright { foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M15.6315 12L10.8838 20.9679L9.11619 20.0321L13.3685 12L9.11619 3.96788L10.8838 3.0321L15.6315 12Z'></path></svg>"); }
+
+ScrollBar::hslider:hover ScrollBar::hback,
+ScrollBar::vslider:hover ScrollBar::vback {
+	background-color: var(--scrollbar-hback-hover);
+}
+
+ScrollBar::vslider:hover ScrollBar::vbutton,
+ScrollBar::vbutton:hover,
+ScrollBar::hslider:hover ScrollBar::hbutton,
+ScrollBar::hbutton:hover {
+	background-color: var(--primary);
+}
+
+ListBox > ScrollBar,
+TextEdit > ScrollBar,
+TextArea > ScrollBar,
+Table > ScrollBar,
+TreeView > ScrollBar,
+TableView > ScrollBar {
+	background-color: transparent;
+}
+
+ScrollBarMini {
+	scrollbar-style: no-buttons;
+	min-width: 4dp;
+	min-height: 4dp;
+}
+
+ScrollBarMini::hback,
+ScrollBarMini::vback {
+	min-width: 4dp;
+	min-height: 4dp;
+	border-radius: 2dp;
+	background-color: transparent;
+}
+
+ScrollBarMini::hslider,
+ScrollBarMini::vslider {
+	border-width: 0dp;
+	transition: all 0.15s;
+}
+
+ScrollBarMini::hbutton,
+ScrollBarMini::vbutton {
+	min-width: 4dp;
+	min-height: 4dp;
+	background-color: var(--scrollbar-button);
+	border-radius: 2dp;
+	border-width: 0dp;
+	transition: all 0.15s;
+}
+
+ScrollBarMini::vslider:hover ScrollBar::vbutton,
+ScrollBarMini::vbutton:hover,
+ScrollBarMini::hslider:hover ScrollBar::hbutton,
+ScrollBarMini::hbutton:hover {
+	background-color: var(--primary);
+}
+
+/* Tabs: rounded on the side that meets the bar; the selected one is raised and underlined by the
+   accent gradient. Rules that stop matching only roll back to a declared value, so everything the
+   tabs-bottom and tabs-vertical rules change is declared in the base rules too. */
+
+TabWidget {
+	tab-height: 28dp;
+	gravity: start|bottom;
+}
+
+TabWidget::TabBar {
+	background-image: rectangle(solid, var(--tab-line));
+	background-size: 100% 1dp;
+	background-position-y: bottom;
+	padding-top: 0dp;
+	padding-bottom: 0dp;
+}
+
+Tab {
+	background-color: transparent;
+	icon-size: 1em;
+	padding-left: 0dp;
+	padding-right: 0dp;
+	height: 28dp;
+	border-width: 0dp;
+	border-left-width: 0dp;
+	border-right-width: 0dp;
+	border-color: transparent;
+	border-radius: 0dp;
+	border-top-left-radius: var(--field-radius);
+	border-top-right-radius: var(--field-radius);
+	background-image: none;
+	foreground-image: none;
+	foreground-size: 100% 2dp;
+	foreground-position: left bottom;
+	transition: background-color 0.15s;
+	color: var(--tab-font-inactive);
+}
+
+Tab:hover {
+	background-color: var(--tab-hover);
+	color: var(--font);
+}
+
+Tab::text {
+	padding-left: 6dp;
+	padding-right: 6dp;
+	text-overflow: clip;
+}
+
+Tab:selected,
+Tab:selected:hover {
+	background-color: var(--tab-active);
+	foreground-image: linear-gradient( to right, var(--primary), var(--primary-alt) );
+	color: var(--font);
+}
+
+TabWidget.tabs-bottom > TabWidget::TabBar {
+	background-position-y: top;
+}
+
+TabWidget.tabs-bottom > TabWidget::TabBar > Tab {
+	foreground-position: left top;
+	border-top-left-radius: 0dp;
+	border-top-right-radius: 0dp;
+	border-bottom-left-radius: var(--field-radius);
+	border-bottom-right-radius: var(--field-radius);
+}
+
+tab::icon {
+	margin-inline-start: 4dp;
+	margin-inline-end: 2dp;
+	tint: var(--icon);
+}
+
+tab:selected > tab::icon,
+tab:not(:selected):hover > tab::icon {
+	tint: var(--tab-font-active);
+}
+
+Tab::close {
+	width: 10dp;
+	height: 10dp;
+	foreground-image: url("data:image/svg,<svg width='16' height='16' viewBox='0 0 16 16'><path fill='#ffffff' fill-rule='evenodd' d='M 2.3432061,13.657206 A 8.0002061,8.0002061 0 1 1 13.657206,2.3432061 8.0002061,8.0002061 0 0 1 2.3432061,13.657206 Z m 3.687,-8.6869999 a 0.75,0.75 0 0 0 -1.06,1.06 l 1.97,1.97 -1.97,1.97 a 0.75,0.75 0 1 0 1.06,1.0599999 l 1.97,-1.9699999 1.97,1.9699999 A 0.75,0.75 0 1 0 11.030206,9.9702061 l -1.9699999,-1.97 1.9699999,-1.97 a 0.75,0.75 0 1 0 -1.0599999,-1.06 l -1.97,1.97 z' /></svg>");
+	foreground-tint: var(--tab-close);
+	foreground-size: 10dp 10dp;
+	margin-inline-end: 6dp;
+	opacity: 1;
+	transition: all 0.15s;
+}
+
+Tab::close:hover {
+	foreground-tint: var(--tab-close-hover);
+}
+
+/* Side tab bars: inset rows like the list selection. */
+
+TabWidget.tabs-vertical {
+	tab-height: 30dp;
+}
+
+TabWidget::Viewport {
+	background-color: var(--list-back);
+}
+
+TabWidget::Viewport > TabWidget::TabBar {
+	background-image: none;
+	padding-top: 3dp;
+	padding-bottom: 3dp;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab > Tab::Text {
+	text-overflow: ellipsis;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab,
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected {
+	border-width: 3dp;
+	border-left-width: 6dp;
+	border-right-width: 2dp;
+	border-color: var(--list-back);
+	border-radius: 8dp;
+	padding-left: 8dp;
+	padding-right: 8dp;
+}
+
+TabWidget.tabs-right > Splitter > TabWidget::Viewport > TabWidget::TabBar > Tab,
+TabWidget.tabs-right > Splitter > TabWidget::Viewport > TabWidget::TabBar > Tab:selected {
+	border-left-width: 2dp;
+	border-right-width: 6dp;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab {
+	background-color: transparent;
+	foreground-image: none;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab:not(:selected):hover {
+	background-color: var(--list-back-alt);
+	color: var(--font);
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab:not(:selected):hover > tab::icon {
+	tint: var(--font);
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab > Tab::close {
+	opacity: 0;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected > Tab::close,
+TabWidget::Viewport > TabWidget::TabBar > Tab:hover > Tab::close {
+	opacity: 1;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected,
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected:hover {
+	background-color: var(--selection-back);
+	foreground-image: linear-gradient( to bottom, var(--primary), var(--primary-alt) );
+	foreground-size: 3dp 14dp;
+	foreground-position: 4dp center;
+}
+
+TabWidget.tabs-right > Splitter > TabWidget::Viewport > TabWidget::TabBar > Tab:selected,
+TabWidget.tabs-right > Splitter > TabWidget::Viewport > TabWidget::TabBar > Tab:selected:hover {
+	foreground-position: 2dp center;
+}
+
+TabWidget.tabs-vertical > Splitter > Splitter::separator {
+	background-color: var(--list-back);
+	background-image: rectangle(solid, var(--separator));
+	background-size: 1dp 100%;
+}
+
+TabWidget.tabs-left > Splitter > Splitter::separator {
+	background-position-x: right;
+}
+
+TabWidget.tabs-right > Splitter > Splitter::separator {
+	background-position-x: left;
+}
+
+TabWidget.tabs-vertical > Splitter > Splitter::separator:hover,
+TabWidget.tabs-vertical > Splitter > Splitter::separator:selected {
+	background-color: var(--primary);
+	background-image: none;
+}
+
+/* Loader */
+
+Loader {
+	fill-color: var(--primary);
+}
+
+CodeEditor > Loader,
+code > Loader {
+	background-color: #0000002d;
+	radius: 32dp;
+	outline-thickness: 6dp;
+}
+
+/* Windows: a seamless title bar; the close button carries the accent gradient. */
+
+Window {
+	background-color: var(--back);
+	window-border-size: 1dp 1dp;
+	window-titlebar-size: 28dp 28dp;
+	window-buttons-offset: -8dp 0dp;
+	window-buttons-separation: 8dp;
+	window-flags: default|shadow;
+	window-shadow-offset: 0dp 4dp;
+	window-shadow-size: 24dp;
+}
+
+Window::decoration {
+	background-color: var(--back);
+	background-image: rectangle(solid, var(--separator));
+	background-size: 100% 1dp;
+	background-position-y: bottom;
+}
+
+Window::border::left,
+Window::border::right,
+Window::border::bottom {
+	background-color: var(--menu-border);
+}
+
+Window::close,
+Window::maximize,
+Window::minimize {
+	width: 12dp;
+	height: 12dp;
+	border-radius: 6dp;
+	transition: all 0.15s;
+}
+
+Window::close {
+	background-color: var(--primary);
+	background-image: linear-gradient( to bottom right, var(--primary), var(--primary-fill-end) );
+	foreground-image: poly(line, var(--font-selected-pressed), "0dp 0dp, 6dp 6dp", 1dp), poly(line, var(--font-selected-pressed), "6dp 0dp, 0dp 6dp", 1dp);
+	foreground-position: 3dp 3dp, 3dp 3dp;
+}
+
+Window::close:hover {
+	background-color: var(--icon-back-alert);
+	background-image: none;
+}
+
+Window::maximize {
+	background-color: var(--icon-back-hover);
+	foreground-image: poly(line, var(--icon-line), "0dp 4dp, 4dp 0dp", 1dp), poly(line, var(--icon-line), "4dp 0dp, 8dp 4dp", 1dp);
+	foreground-position: 2dp 4dp, 2dp 4dp;
+}
+
+Window::maximize:hover {
+	background-color: var(--primary);
+	foreground-image: poly(line, var(--font-selected-pressed), "0dp 4dp, 4dp 0dp", 1dp), poly(line, var(--font-selected-pressed), "4dp 0dp, 8dp 4dp", 1dp);
+}
+
+Window::minimize {
+	background-color: var(--icon-back-hover);
+	foreground-image: poly(line, var(--icon-line), "0dp 0dp, 4dp 4dp", 1dp), poly(line, var(--icon-line), "4dp 4dp, 8dp 0dp", 1dp);
+	foreground-position: 2dp 4dp, 2dp 4dp;
+}
+
+Window::minimize:hover {
+	background-color: var(--primary);
+	foreground-image: poly(line, var(--font-selected-pressed), "0dp 0dp, 4dp 4dp", 1dp), poly(line, var(--font-selected-pressed), "4dp 4dp, 8dp 0dp", 1dp);
+}
+
+/* Menus: rounded floating panels; the highlighted item takes the accent gradient. */
+
+MenuBar {
+	height: 22dp;
+	background-color: var(--back);
+}
+
+MenuBar::Button {
+	background-color: transparent;
+	padding-left: 8dp;
+	padding-right: 8dp;
+	min-height: 20dp;
+	border-radius: var(--field-radius);
+	color: var(--font);
+	tint: var(--font);
+}
+
+MenuBar::Button:selected,
+MenuBar::Button:hover {
+	background-color: var(--selection-back);
+	color: var(--font);
+	tint: var(--font);
+}
+
+Menu,
+PopUpMenu {
+	background-color: var(--menu-back);
+	color: var(--menu-font);
+	min-width: 160dp;
+	min-icon-size: 12dp 12dp;
+	border-width: 1dp;
+	border-color: var(--menu-border);
+	border-radius: 8dp;
+	/* Items fill the menu's width, so only vertical padding is honored. */
+	padding: 4dp 0dp 4dp 0dp;
+}
+
+Menu::Item,
+Menu::CheckBox,
+Menu::Separator,
+Menu::SubMenu,
+Menu::RadioButton {
+	padding-inline-start: 8dp;
+	padding-top: 3dp;
+	padding-bottom: 3dp;
+	background-color: transparent;
+	foreground-image: none;
+	foreground-size: 3dp 60%;
+	foreground-position: 2dp center;
+	border-radius: 4dp;
+}
+
+Menu::Item:selected,
+Menu::CheckBox:selected,
+Menu::SubMenu:selected,
+Menu::RadioButton:selected {
+	background-color: var(--selection-back);
+	foreground-image: linear-gradient( to bottom, var(--primary), var(--primary-alt) );
+}
+
+Menu::Item::text,
+Menu::CheckBox::text,
+Menu::SubMenu::text,
+Menu::RadioButton::text {
+	padding-inline-end: 8dp;
+	color: var(--menu-font);
+}
+
+Menu::Item::shortcut,
+Menu::CheckBox::shortcut,
+Menu::RadioButton::shortcut {
+	padding-inline-start: 48dp;
+	padding-inline-end: 8dp;
+	color: var(--font-hint);
+}
+
+Menu::Item:disabled > Menu::Item::text,
+Menu::Item:disabled > Menu::Item::shortcut,
+Menu::Item:disabled > Menu::Item::icon,
+Menu::CheckBox:disabled > Menu::CheckBox::text,
+Menu::CheckBox:disabled > Menu::CheckBox::shortcut,
+Menu::CheckBox:disabled > Menu::CheckBox::icon,
+Menu::RadioButton:disabled > Menu::RadioButton::text,
+Menu::RadioButton:disabled > Menu::RadioButton::shortcut,
+Menu::RadioButton:disabled > Menu::RadioButton::icon,
+Menu::SubMenu:disabled > Menu::SubMenu::text,
+Menu::SubMenu:disabled > Menu::SubMenu::icon {
+	color: var(--menu-font-disabled);
+	tint: var(--menu-font-disabled);
+}
+
+Menu::Item:selected > Menu::Item::text,
+Menu::CheckBox:selected > Menu::CheckBox::text,
+Menu::RadioButton:selected > Menu::RadioButton::text,
+Menu::SubMenu:selected > Menu::SubMenu::text,
+Menu::Item:selected > Menu::Item::icon,
+Menu::CheckBox:selected > Menu::CheckBox::icon,
+Menu::RadioButton:selected > Menu::RadioButton::icon,
+Menu::SubMenu:selected > Menu::SubMenu::icon,
+Menu::Item:selected > Menu::Item::shortcut,
+Menu::CheckBox:selected > Menu::CheckBox::shortcut,
+Menu::RadioButton:selected > Menu::RadioButton::shortcut,
+Menu::SubMenu:selected > Menu::SubMenu::shortcut {
+	color: var(--menu-font-active);
+	tint: var(--menu-font-active);
+}
+
+Menu::Separator {
+	height: 9dp;
+	background-color: transparent;
+	background-image: rectangle(solid, var(--menu-border));
+	background-size: 100% 1dp;
+	background-position: center;
+}
+
+Menu::SubMenu::Arrow {
+	width: 16dp;
+	height: 16dp;
+	margin-inline-end: 1dp;
+	foreground-image: poly(line, var(--icon), "5dp 3dp, 10dp 8dp", 1dp), poly(line, var(--icon), "5dp 13dp, 10dp 8dp", 1dp);
+}
+
+Menu::SubMenu:hover > Menu::SubMenu::arrow {
+	foreground-image: poly(line, var(--menu-font-active), "5dp 3dp, 10dp 8dp", 1dp), poly(line, var(--menu-font-active), "5dp 13dp, 10dp 8dp", 1dp);
+}
+
+Menu::Item::icon,
+Menu::SubMenu::icon,
+Menu::CheckBox::icon,
+Menu::RadioButton::icon {
+	margin-inline-end: 4dp;
+	tint: var(--font);
+}
+
+Menu::CheckBox::icon {
+	max-width: 12dp;
+	max-height: 12dp;
+	border-width: 1dp;
+	border-color: var(--check-border);
+	border-radius: 3dp;
+	background-image: none;
+	background-size: 6dpru 6dpru;
+	background-position: center;
+	background-color: var(--menu-back);
+}
+
+Menu::CheckBox::icon:selected {
+	border-color: var(--primary);
+	background-image: rectangle(solid, var(--primary));
+}
+
+Menu::RadioButton::icon {
+	max-width: 12dp;
+	max-height: 12dp;
+	border-width: 1dp;
+	border-color: var(--check-border);
+	border-radius: 100%;
+	background-image: none;
+	background-size: 8dp 8dp;
+	background-position: 6dp 6dp;
+	background-color: var(--menu-back);
+}
+
+Menu::RadioButton::icon:selected {
+	border-color: var(--primary);
+	background-image: circle(solid, var(--primary-alt));
+}
+
+/* Splitters */
+
+Splitter::separator {
+	background-color: var(--separator);
+}
+
+Splitter::separator:selected,
+Splitter::separator:hover {
+	background-color: var(--primary);
+}
+
+/* Tables and trees */
+
+tableview::header,
+listview::header,
+tableview::rowheader,
+listview::rowheader {
+	background-color: var(--back);
+}
+
+tableview::header::column,
+treeview::header::column,
+listview::header::column {
+	background-color: var(--back);
+	border-right-color: var(--separator);
+	border-right-width: 1dp;
+	border-bottom-color: var(--separator);
+	border-bottom-width: 1dp;
+	border-type: inside;
+	color: var(--font-hint);
+	padding: 3dp 8dp 3dp 8dp;
+	transition: all 0.125s;
+	text-align: start;
+}
+
+tableview::rowheader::row,
+treeview::rowheader::row,
+listview::rowheader::row {
+	background-color: var(--back);
+	border-right-color: var(--separator);
+	border-right-width: 1dp;
+	border-bottom-color: var(--separator);
+	border-bottom-width: 1dp;
+	border-type: inside;
+	color: var(--font-hint);
+}
+
+tableview::header::column:hover,
+treeview::header::column:hover,
+listview::header::column:hover,
+tableview::rowheader::row:hover,
+treeview::rowheader::row:hover,
+listview::rowheader::row:hover {
+	background-color: var(--item-hover);
+}
+
+tableview::row,
+treeview::row {
+	background-color: var(--list-back);
+	foreground-image: none;
+	foreground-size: 3dp 60%;
+	foreground-position: 1dp center;
+}
+
+tableview::row:hover,
+treeview::row:hover {
+	background-color: var(--item-hover);
+}
+
+tableview::row:selected,
+treeview::row:selected {
+	background-color: var(--selection-back);
+	foreground-image: linear-gradient( to bottom, var(--primary), var(--primary-alt) );
+}
+
+tableview.selection_type_cell tableview::row:hover,
+treeview.selection_type_cell treeview::row:hover,
+tableview.selection_type_cell tableview::row:selected,
+treeview.selection_type_cell treeview::row:selected {
+	background-color: transparent;
+	foreground-image: none;
+}
+
+tableview::rubberband {
+	background-color: var(--selection-back);
+	border-width: 1dp;
+	border-color: var(--primary);
+}
+
+tableview.selection_type_cell tableview::cell:hover,
+treeview.selection_type_cell treeview::cell:hover {
+	background-color: var(--tab-hover);
+}
+
+tableview.selection_type_cell tableview::cell:selected,
+treeview.selection_type_cell treeview::cell:selected {
+	background-color: var(--selection-back);
+}
+
+table::cell,
+tableview::cell,
+treeview::cell {
+	background-color: transparent;
+	padding-left: 6dp;
+	padding-right: 6dp;
+	min-icon-size: 0dp 0dp;
+}
+
+table::cell::icon,
+tableview::cell::icon,
+treeview::cell::icon {
+	min-size: 1.5em 1.5em;
+	max-size: 1.5em 100%;
+}
+
+treeview::cell::expander {
+	min-size: 16dp 16dp;
+	/* UIImage uses text-align too; keep cell text alignment from moving the arrow. */
+	text-align: center;
+	tint: var(--icon);
+}
+
+TreeView,
+TableView {
+	background-color: var(--list-back);
+}
+
+tableview::header::column::arrow-up,
+treeview::header::column::arrow-up,
+listview::header::column::arrow-up {
+	width: 16dp;
+	height: 12dp;
+	foreground-image: poly(line, var(--icon), "1dp 4dp, 5dp 7dp", 1dp), poly(line, var(--icon), "5dp 7dp, 9dp 4dp", 1dp);
+}
+
+tableview::header::column::arrow-down,
+treeview::header::column::arrow-down,
+listview::header::column::arrow-down {
+	width: 16dp;
+	height: 12dp;
+	foreground-image: poly(line, var(--icon), "1dp 7dp, 5dp 4dp", 1dp), poly(line, var(--icon), "5dp 4dp, 9dp 7dp", 1dp);
+}
+
+/* Disabled views. These follow the row and selection rules above so they win on equal specificity. */
+listview:disabled listview::cell,
+listview:disabled listview::cell::expander,
+listview:disabled listview::header::column,
+listview:disabled listview::rowheader::row,
+tableview:disabled tableview::cell,
+tableview:disabled tableview::header::column,
+tableview:disabled tableview::rowheader::row,
+treeview:disabled treeview::cell,
+treeview:disabled treeview::cell::expander,
+treeview:disabled treeview::header::column,
+treeview:disabled treeview::rowheader::row {
+	color: var(--disabled-color);
+	tint: var(--disabled-color);
+}
+
+listview:disabled:not(.selection_type_cell) listview::row:selected,
+tableview:disabled:not(.selection_type_cell) tableview::row:selected,
+treeview:disabled:not(.selection_type_cell) treeview::row:selected,
+tableview.selection_type_cell:disabled tableview::cell:selected,
+treeview.selection_type_cell:disabled treeview::cell:selected {
+	background-color: var(--disabled-border);
+	foreground-image: none;
+}
+
+/* Miscellaneous */
+
+console {
+	background-color: var(--term-back-color);
+	color: var(--term-font-color);
+	padding: 2dp;
+	font-size: 11dp;
+	border-bottom-color: var(--separator);
+	border-bottom-width: var(--border-width);
+}
+
+ImageViewer > TextView {
+	text-stroke-width: 1dp;
+	text-stroke-color: var(--back);
+}
+
+/* Reserved classes used by themes */
+.appbackground {
+	background-color: var(--back);
+}
+
+/* Tab widgets whose tabs show only an icon, such as side panel switchers: the selected tab is
+   marked by its highlighted icon instead of the underline. */
+TabWidget.icon-tabs > TabWidget::TabBar > Tab:selected,
+TabWidget.icon-tabs > TabWidget::TabBar > Tab:selected:hover {
+	foreground-image: none;
+}
+
+DiffView > SelectButton {
+	border-color: transparent;
+	padding: 0dp 6dp 0dp 6dp;
+	font-size: 10dp;
+}
+
+DiffView > SelectButton:hover,
+DiffView > SelectButton:focus {
+	border-color: var(--primary);
+}
+
+/* Civil date/time controls */
+
+DatePicker::button, DateTimePicker::button {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M9 1V3H15V1H17V3H21C21.5523 3 22 3.44772 22 4V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V4C2 3.44772 2.44772 3 3 3H7V1H9ZM20 11H4V19H20V11ZM7 5H4V9H20V5H17V7H15V5H9V7H7V5Z'/></svg>");
+	foreground-size: 12dp 12dp;
+	foreground-position: center;
+	foreground-repeat: no-repeat;
+	foreground-tint: var(--icon);
+	color: var(--font);
+	background-color: transparent;
+	border-width: 0;
+	border-radius: 4dp;
+	padding: 0;
+	cursor: arrow;
+}
+
+DatePicker::button:hover, DateTimePicker::button:hover {
+	foreground-tint: var(--font-selected-pressed);
+	background-color: var(--primary);
+	color: var(--font-selected-pressed);
+}
+
+Calendar {
+	color: var(--font);
+	background-color: var(--menu-back);
+	border-color: var(--menu-border);
+	border-width: var(--border-width);
+	border-radius: 8dp;
+	width: auto;
+	height: auto;
+	min-width: 168dp;
+	min-height: 168dp;
+}
+
+Calendar::previous, Calendar::next, Calendar::title, Calendar::today, Calendar::day {
+	color: var(--font);
+	padding: 0;
+	border-width: 0;
+	border-color: transparent;
+	border-radius: 100%;
+	background-color: transparent;
+	background-image: none;
+}
+
+Calendar::title, Calendar::today {
+	border-radius: var(--field-radius);
+}
+
+Calendar::previous {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M10.8284 12.0007L15.7782 16.9504L14.364 18.3646L8 12.0007L14.364 5.63672L15.7782 7.05093L10.8284 12.0007Z'/></svg>");
+}
+
+Calendar::next {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M13.1717 12.0007L8.22192 7.05093L9.63614 5.63672L16.0001 12.0007L9.63614 18.3646L8.22192 16.9504L13.1717 12.0007Z'/></svg>");
+}
+
+Calendar::previous, Calendar::next {
+	cursor: arrow;
+	foreground-size: 12dp 12dp;
+	foreground-position: center;
+	foreground-repeat: no-repeat;
+	foreground-tint: var(--icon);
+}
+
+Calendar::weekday { color: var(--font-hint); }
+Calendar::day.outside-month { color: var(--font-hint); }
+
+Calendar::day:hover, Calendar::previous:hover, Calendar::next:hover,
+Calendar::title:hover, Calendar::today:hover {
+	background-color: var(--item-hover);
+	foreground-tint: var(--icon-active);
+}
+
+Calendar::day.selected {
+	background-color: var(--primary);
+	background-image: linear-gradient( to bottom right, var(--primary), var(--primary-fill-end) );
+	color: var(--font-selected-pressed);
+}
+
+Calendar::day.today {
+	border-width: 1dp;
+	border-color: var(--primary-alt);
+}
+
+Calendar::day.focused { border-width: 1dp; border-color: var(--font-hint); }
+Calendar::day:disabled { opacity: 0.35; }
+
+DatePicker:disabled > DatePicker::button,
+DateTimePicker:disabled > DateTimePicker::button,
+DatePicker[allow-editing=false] > DatePicker::button,
+DateTimePicker[allow-editing=false] > DateTimePicker::button {
+	foreground-tint: var(--disabled-color);
+	background-color: transparent;
+	cursor: arrow;
+}
+
+DateTimePicker::popup {
+	width: auto;
+	height: auto;
+	background-color: var(--menu-back);
+	border-color: var(--menu-border);
+	border-width: 1dp;
+	border-radius: 8dp;
+}
+
+DateTimePicker::popup > Calendar {
+	border-width: 0;
+	background-color: transparent;
+}
+
+DateTimePicker::time {
+	text-align: center;
+	font-size: 18dp;
+	padding: 24dp 8dp;
+	min-height: 72dp;
+	color: var(--font);
+	background-color: transparent;
+	border-color: var(--menu-border);
+	border-width: 1dp 0 0 0;
+}
+
+DateTimePicker::time-up, DateTimePicker::time-down {
+	foreground-size: 12dp 12dp;
+	foreground-position: center;
+	foreground-repeat: no-repeat;
+	foreground-tint: var(--icon);
+	background-color: transparent;
+	border-width: 0;
+	border-radius: 4dp;
+	padding: 0;
+	width: 24dp;
+	height: 22dp;
+	cursor: arrow;
+}
+
+DateTimePicker::time-up {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 8L18 14L16.5858 15.4142L12 10.8284L7.41421 15.4142L6 14L12 8Z'/></svg>");
+}
+
+DateTimePicker::time-down {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M12 16L6 10L7.41421 8.58579L12 13.1716L16.5858 8.58579L18 10L12 16Z'/></svg>");
+}
+
+DateTimePicker::time-up:hover, DateTimePicker::time-down:hover {
+	foreground-tint: var(--font-selected-pressed);
+	background-color: var(--primary);
+}
+
+@media screen and (min-pixel-density: 1.1) and (max-pixel-density: 1.99) {
+
+Menu::Separator {
+	height: 9px;
+	background-size: 100% 1px;
+}
+
+}
+
+@media (prefers-color-scheme: light) {
+
+/* Light palette. Each variable keeps the role described in the dark :root at the top of this file.
+   The accents are darker so white text on them stays readable. */
+:root {
+	--primary: #6d28d9;
+	--primary-alt: #0e7490;
+	--primary-fill-end: #0e7490;
+	--back: #f6f7fb;
+	--font: #1b1e2b;
+	--font-highlight: #7c3aed;
+	--font-hint: #5d637a;
+	--font-selected-pressed: #ffffff;
+	--button-back: #e9ebf3;
+	--button-border: #dadde8;
+	--check-border: #8a90a6;
+	--field-back: #eceef5;
+	--field-line: #a9afc3;
+	--list-back: #ffffff;
+	--list-back-alt: #f0f1f6;
+	--separator: #e1e4ec;
+	--item-hover: #1b1e2b0a;
+	--selection-back: #6d28d91f;
+	--text-selection-back: #6d28d945;
+	--slider-back: #dfe2ec;
+	--slider-button: #ffffff;
+	--slider-border: #0e7490;
+	--scrollbar-button: #c3c7d6;
+	--scrollbar-hback-hover: #1b1e2b0a;
+	--tab-back: #f6f7fb;
+	--tab-line: #dadde8;
+	--tab-active: #ffffff;
+	--tab-hover: #1b1e2b0a;
+	--tab-close: #8a8fa3;
+	--tab-close-hover: #e11d48;
+	--tab-font-active: #1b1e2b;
+	--tab-font-inactive: #5d637a;
+	--icon: #4a5068;
+	--icon-active: #6d28d9;
+	--icon-back-hover: #e2e5ee;
+	--icon-back-alert: #f43f5e;
+	--icon-line: #4a5068;
+	--icon-line-hover: #1b1e2b;
+	--menu-back: #ffffff;
+	--menu-font: #1b1e2b;
+	--menu-border: #dadde8;
+	--menu-font-active: #1b1e2b;
+	--menu-font-disabled: #a3a8ba;
+	--tooltip-back: #1b1e2b;
+	--tooltip-font: #f6f7fb;
+	--floating-icon: #6b7088;
+	--term-back-color: #f6f7fb;
+	--term-font-color: #1b1e2b;
+	--highlight-primary: #FFFFFFB0;
+	--disabled-color: #9ca1b3;
+	--disabled-border: #e1e3eb;
+	--theme-error: #dc2626;
+	--theme-warning: #ca8a04;
+	--theme-success: #16a34a;
+}
+
+TabWidget {
+	droppable-hovering-color: #00000014;
+}
+
+}

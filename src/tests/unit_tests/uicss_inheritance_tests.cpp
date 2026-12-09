@@ -2263,3 +2263,36 @@ UTEST( CSSSelectors, DisabledViewNotSelectionTypeColorsSelectedRow ) {
 	sceneNode->draw();
 	EXPECT_TRUE( selectedRow()->getBackgroundColor() == Color( "#FF0000" ) );
 }
+
+// Replacing the stylesheet at runtime, as a theme switch does, must drop the image layers that the
+// new winning declaration no longer lists. Leftover layers kept drawing the previous theme.
+UTEST( CSSInheritance, ReplacedStyleSheetDropsUndeclaredImageLayers ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - CSS image layers test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+
+	ui->setStyleSheet( ".layers { background-image: rectangle(solid, red), rectangle(solid, blue); "
+					   "foreground-image: rectangle(solid, red), rectangle(solid, blue); }" );
+	UIWidget* widget = UIWidget::New();
+	widget->setParent( ui );
+	widget->setPixelsSize( 32, 32 );
+	widget->addClass( "layers" );
+	ui->update( Milliseconds( 16 ) );
+
+	ASSERT_TRUE( widget->hasBackground() );
+	ASSERT_TRUE( widget->hasForeground() );
+	ASSERT_TRUE( widget->getBackground()->layerExists( 1 ) );
+	ASSERT_TRUE( widget->getForeground()->layerExists( 1 ) );
+
+	ui->setStyleSheet(
+		".layers { background-image: none; foreground-image: rectangle(solid, green); }" );
+	ui->reloadStyle( true, true, true );
+	ui->update( Milliseconds( 16 ) );
+
+	EXPECT_TRUE( widget->getBackground()->layerExists( 0 ) );
+	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
+	EXPECT_TRUE( widget->getForeground()->layerExists( 0 ) );
+	EXPECT_FALSE( widget->getForeground()->layerExists( 1 ) );
+}

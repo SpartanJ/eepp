@@ -4,6 +4,7 @@
 #include <eepp/ui/css/stylesheetpropertyanimation.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/csslayouttypes.hpp>
+#include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uithememanager.hpp>
@@ -633,8 +634,11 @@ void UIStyle::onStateChange() {
 					restorePropertyFallbacks(
 						prop, prevDefinition,
 						static_cast<Uint32>( property->getPropertyIndexCount() ) );
-					if ( !transient )
+					if ( !transient ) {
 						clearPropertyFallbacks( prop );
+						removeUndeclaredLayers(
+							prop, static_cast<int>( property->getPropertyIndexCount() ) );
+					}
 				} else {
 					applyStyleSheetProperty( *property, prevDefinition );
 					if ( !transient )
@@ -755,6 +759,18 @@ void UIStyle::capturePropertyFallback( const StyleSheetProperty& property ) {
 	if ( inherited || !value.empty() ) {
 		mPropertyFallbacks.push_back( { property.getPropertyId(), property.getIndex(), definition,
 										std::move( value ), inherited } );
+	}
+}
+
+// Layers exist per image. A declaration with fewer images than the widget holds, such as a
+// stylesheet replaced at runtime, must drop the layers it no longer declares.
+void UIStyle::removeUndeclaredLayers( PropertyId propertyId, int count ) {
+	if ( propertyId == PropertyId::BackgroundImage ) {
+		if ( mWidget->hasBackground() )
+			mWidget->getBackground()->removeLayersFrom( count );
+	} else if ( propertyId == PropertyId::ForegroundImage ) {
+		if ( mWidget->hasForeground() )
+			mWidget->getForeground()->removeLayersFrom( count );
 	}
 }
 

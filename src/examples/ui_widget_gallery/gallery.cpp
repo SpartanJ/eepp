@@ -6,6 +6,7 @@ namespace {
 // Styles with a marker survive a theme switch, so the gallery's own CSS carries one.
 constexpr Uint32 GalleryStyleMarker = String::hash( "widget_gallery" );
 constexpr const char* BaseThemePath = "assets/ui/breeze.css";
+constexpr const char* NocturneThemePath = "assets/ui/themes/Nocturne.css";
 constexpr size_t MaxLogLines = 500;
 
 // Page layouts are indented raw literals; show them as a reader would write them in a file.
@@ -162,14 +163,15 @@ void Gallery::createShell() {
 }
 
 void Gallery::createThemeSelector() {
-	// Breeze Dark and Light are the base theme with each color scheme. The bundled themes declare
-	// --inherit-base-theme, so they are completed with Breeze's rules when loaded.
-	std::vector<String> names{ "Breeze Dark", "Breeze Light" };
-	mThemePaths = { BaseThemePath, BaseThemePath };
+	// Breeze and Nocturne are complete themes, listed with each color scheme. The bundled themes
+	// declare --inherit-base-theme, so they are completed with Breeze's rules when loaded.
+	std::vector<String> names{ "Breeze Dark", "Breeze Light", "Nocturne Dark", "Nocturne Light" };
+	mThemePaths = { BaseThemePath, BaseThemePath, NocturneThemePath, NocturneThemePath };
 	const std::string themesPath( "assets/ui/themes/" );
 	std::vector<std::pair<std::string, std::string>> themes;
 	for ( const auto& file : FileSystem::filesInfoGetInPath( themesPath, true ) )
-		if ( file.getExtension() == "css" )
+		// Nocturne supports both schemes, so it is listed above once for each.
+		if ( file.getExtension() == "css" && file.getFilepath() != NocturneThemePath )
 			themes.emplace_back( FileSystem::fileRemoveExtension( file.getFileName() ),
 								 file.getFilepath() );
 	std::sort( themes.begin(), themes.end() );
@@ -210,7 +212,7 @@ void Gallery::setTheme( size_t index ) {
 		UITheme::load( "uitheme", "uitheme", "", themeManager->getDefaultFont(), path );
 	CSS::StyleSheet& themeStyle = theme->getStyleSheet();
 
-	std::string colorScheme( index == 1 ? "light" : "dark" );
+	std::string colorScheme( index == 1 || index == 3 ? "light" : "dark" );
 	if ( auto root = themeStyle.getStyleFromSelector( ":root" ) ) {
 		const auto preference = root->getVariableByName( "--color-scheme" ).getValue();
 		if ( preference == "light" || preference == "dark" )

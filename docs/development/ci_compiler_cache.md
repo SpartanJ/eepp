@@ -1,15 +1,17 @@
 # CI compiler cache
 
-## Linux R2 pilot
+## CI rollout
 
-The Linux workflow uses sccache 0.18.0 with its S3 backend for opt-in manual runs on the protected `develop` branch of `SpartanJ/eepp`. Normal pushes still produce the nightly and stable SDKs through the existing ccache path. Pull requests use the existing ccache setup and can restore GitHub cache entries according to GitHub's ref rules. Manual pilot runs build and package the SDK and run the usual tests. GitHub Release publishing, SDK artifact uploads and GitHub compiler-cache saves run only on the existing event paths.
+With `CI_R2_CACHE_ENABLED=true`, compiler jobs in `SpartanJ/eepp` use R2 on protected `develop` pushes and manual runs, and on pushes to protected `eepp-*` release tags. Pull requests and other refs use the existing GitHub ccache path. Nightly SDK and editor jobs use the `develop` cache. Stable tags use separate release cache keys. Manual Linux runs retain the `use_r2_cache` switch for benchmarking and use the normal test and SDK packaging steps. The existing publication triggers still apply.
 
-The setup script verifies the Linux x86-64 release archive against its pinned SHA-256. It starts the daemon with the R2 credentials in one workflow step and verifies a compiler result can be written and read. The subsequent build step uses the daemon socket and the same Premake-generated GCC/G++ commands, including the existing release debug information. The build and tests receive no R2 credentials in their step environment. A missing configuration, failed installation or failed startup probe falls back to the existing GitHub ccache restore with a warning. Compilation failures propagate as usual. The daemon reports hits, misses, errors, timeouts and non-cacheable reasons before the tests run. The `linux-pilot-metrics` artifact includes these counters in `sccache.json` and `sccache.txt`, or the ccache report, plus `.ci-metrics/timings.tsv`.
+Linux, macOS, MinGW, Android, Emscripten and iOS use sccache 0.18.0 with its S3 backend. CI verifies each release archive against its pinned SHA-256, gives credentials to the cache setup step and stops the daemon after the build. Windows MSVC, FreeBSD and Haiku keep their ccache launchers and use R2 to restore and save compiler archives. The guests receive their ccache directory through the existing workspace mount. A missing configuration, failed installation or failed restore or startup probe falls back to GitHub ccache with a warning. The `linux-pilot-metrics` artifact contains the manual Linux timing and cache reports.
+
+R2 archives use one snapshot per variant and trust group under `eepp/v1/archives/ccache-v2/`. CI validates the checksum and extracts regular cache files within a staging directory. Saves happen after successful builds with cache misses. Each write checks the ETag of the object the job restored, so overlapping builds can safely skip a save if another job already updated the archive.
 
 ### Owner configuration
 
 - Keep the R2 bucket private and use Standard storage. Confirm the name and account S3 endpoint in the dashboard. Put the exact bucket name in repository variable `R2_BUCKET` and the HTTPS account endpoint in `R2_ENDPOINT`. The endpoint should have no bucket path.
-- Keep `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` scoped to Object Read & Write for this bucket. Maintain protection on `develop` and restrict who can modify trusted workflows. A GitHub environment with branch restrictions is an additional option if the credentials move there. [R2 authentication](https://developers.cloudflare.com/r2/api/tokens/), [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use)
+- Keep `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` scoped to Object Read & Write for this bucket. Maintain protection on `develop` and protect `eepp-*` tags to enable R2 on stable releases. A GitHub environment with ref restrictions is an additional option if the credentials move there. [R2 authentication](https://developers.cloudflare.com/r2/api/tokens/), [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use)
 - Apply 60-day object expiration to `eepp/v1/` and retain the incomplete multipart upload cleanup rule. The rule expires objects based on creation age. Use the dashboard to track stored bytes and operations weekly during rollout and monthly afterwards. [R2 object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
 - Set `CI_R2_CACHE_ENABLED` to `true` when the dashboard and repository configuration are ready. Unset it or set it to `false` to restore ccache on every run. The GitHub API listed none of the three repository variables during the baseline audit. It reported `develop` as protected.
 
@@ -41,23 +43,9 @@ Historical Linux x86-64 SDK jobs used `ubuntu-24.04`, Premake5 gmake, SDL3 and `
 | [48113976101](https://github.com/SpartanJ/eepp/actions/runs/48113976101) | 265 s | 14 s | 503 s | 2,071 / 120 | 6 s | 22:02 |
 | [48183108860](https://github.com/SpartanJ/eepp/actions/runs/48183108860) | 135 s | 4 s | 1,856 s | 65 / 2,126 | 6 s | 40:27 |
 
-Unit and application packaging tests passed in all four jobs. In a local smoke test, the pinned sccache compiled the Premake `chipmunk-static` and `pugixml-static` targets with GCC/G++ 13 and a TLS loopback S3 fixture. A clean cold build took 4.21 s with 30 misses and writes. A clean build with a fresh daemon took 0.40 s with 30 remote hits and zero cache errors. The cached C++ object retained `.debug_info`. Changes to a source file, a header, the compiler and compiler flags caused misses in a separate compile check. The wrapper compiled successfully when the fixture refused storage requests mid-build. Missing credentials and an unavailable endpoint at startup selected the fallback, which compiled via ccache. Hosted CI timing, live bucket object creation and request counts are still pending.
+Unit and application packaging tests passed in all four jobs. The manual Linux pilot on commit `e236efa2a` took 42m 35s with a cold R2 cache and 8m 33s with a warm R2 cache. The warm run hit 95.76% of eligible compilations with zero R2 errors. Warm ccache on the same commit took 6m 07s. [Cold R2](https://github.com/SpartanJ/eepp/actions/runs/48216421546), [Warm R2](https://github.com/SpartanJ/eepp/actions/runs/48224439277), [Warm ccache](https://github.com/SpartanJ/eepp/actions/runs/48213887135)
 
-## Remaining compiler-cache paths
-
-| Workflow | Current compiler path and rollout dependency |
-| --- | --- |
-| Linux build check | GitHub ccache for pushes, PRs, disabled pilot runs and failed R2 setup. Enable broader coverage after the manual measurements and review the SDK publication boundary first. |
-| macOS build check | Native ccache shims via the Premake build script. Verify Apple Clang, `xcrun` SDK and deployment target on both architectures before enabling R2. |
-| Windows build check | The PowerShell setup places ccache behind MSBuild `CLToolPath`, selects embedded object debug information and retains linker PDBs. Validate a supported MSVC launcher and symbol output before switching. |
-| MinGW nightly | SDK jobs explicitly wrap distinct GCC and Clang toolchains and set the target-specific compiler and binutils. Validate all three variants and the downstream Windows SDK checks before release use. |
-| Android build check | Gradle `externalNativeBuild` uses NDK r29 `ndk-build` and `NDK_CCACHE`. Check actual Clang invocations and arm64 ABI output. |
-| Emscripten build check | `emmake` uses `EM_COMPILER_WRAPPER`. The separate emsdk system-library cache remains on GitHub. Verify WASM compilation and linking with the pinned emsdk. |
-| iOS build check | The Premake makefile receives iPhoneOS Clang and Clang++ explicitly. CMake handles the dependency build. Validate each launcher separately. |
-| FreeBSD and Haiku checks | ccache runs inside guests, reports metrics via the workspace and saves through the host. Revisit after a supported binary and a guest networking or host-transfer path are verified. |
-| ecode nightly | Keep the Linux/AppImage, cross-ARM64, MinGW, native macOS and Windows, FreeBSD and Haiku paths through the release rollout. The AnyLinux packaging job consumes a built artifact and runs compatibility checks in containers. Confirm signing, packaging and publishing separately before changing nightly producers. |
-
-The Linux pilot leaves dependency caches and all release producers on their original paths. The cache inventory supports migrating compiler results first. Revisit an R2 archive backend only if dependency or guest caches account for material pressure after rollout. Keep old compiler keys available for rollback and remove confirmed obsolete key IDs only after owner approval.
+Dependency caches remain on GitHub. Keep old compiler keys available for rollback and remove confirmed obsolete key IDs only after owner approval.
 
 ## Cost and rollback
 

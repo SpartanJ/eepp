@@ -8,7 +8,9 @@
 #include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
 #include <eepp/ui/uisplitter.hpp>
+#include <eepp/ui/uitab.hpp>
 #include <eepp/ui/uitableview.hpp>
+#include <eepp/ui/uitabwidget.hpp>
 #include <eepp/ui/uiwidget.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/inputevent.hpp>
@@ -2983,4 +2985,41 @@ UTEST( UITabWidgetSplitter, WidgetMovedIntoSplitterStartsNotifyingSplitter ) {
 	EXPECT_TRUE( tabW->getText() == "Renamed" );
 
 	eeDelete( splitter );
+}
+
+// Tabs declared as <Tab> children are added without createTab(), and tab-closable can change after
+// they exist. Both paths must show the close buttons.
+UTEST( UITabWidget, ClosableTabsShowCloseButtons ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+
+	UIWidget* root = app.getUI()->loadLayoutFromString( R"xml(
+		<TabWidget id="tabs" layout_width="match_parent" layout_height="match_parent" tab-closable="true">
+			<Widget id="page1" />
+			<Widget id="page2" />
+			<Tab text="First" owns="page1" />
+			<Tab text="Second" owns="page2" />
+		</TabWidget>
+	)xml" );
+	ASSERT_TRUE( root != nullptr );
+	UITabWidget* tabs = app.getUI()->find<UITabWidget>( "tabs" );
+	ASSERT_TRUE( tabs != nullptr );
+	ASSERT_EQ( tabs->getTabCount(), (Uint32)2 );
+
+	for ( Uint32 i = 0; i < tabs->getTabCount(); i++ ) {
+		UIWidget* close = tabs->getTab( i )->getCloseButton();
+		ASSERT_TRUE( close != nullptr );
+		EXPECT_TRUE( close->isVisible() );
+		EXPECT_TRUE( close->isEnabled() );
+	}
+
+	tabs->setTabsClosable( false );
+	for ( Uint32 i = 0; i < tabs->getTabCount(); i++ )
+		EXPECT_FALSE( tabs->getTab( i )->getCloseButton()->isVisible() );
+
+	tabs->setTabsClosable( true );
+	tabs->setTabCloseButtonVisible( false );
+	for ( Uint32 i = 0; i < tabs->getTabCount(); i++ )
+		EXPECT_FALSE( tabs->getTab( i )->getCloseButton()->isVisible() );
 }

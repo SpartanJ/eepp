@@ -209,6 +209,9 @@ class EE_API UINodeDrawable : public Drawable {
 
 	bool layerExists( int index );
 
+	/** Removes the layers at index and above. Returns true if any layer was removed. */
+	bool removeLayersFrom( int index );
+
 	LayerDrawable* getLayer( int index );
 
 	void setDrawable( int index, DrawablePtr drawable );

@@ -1,13 +1,19 @@
 name: Save compiler cache
 description: Publish new compiler results from successful default-branch builds and prune old snapshots
+inputs:
+  r2:
+    description: R2 archive configuration supplied by trusted workflows
+    default: ''
 runs:
   using: composite
   steps:
     - name: Check for new compiler results
       id: changes
       if: >-
-        github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-        (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env.EEPP_COMPILER_CACHE_BACKEND != 'sccache-r2' &&
+        ((env.EEPP_COMPILER_CACHE_BACKEND == 'ccache-r2' && inputs.r2 != '') ||
+         (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')))
       shell: bash
       run: |
         if [[ "$EEPP_CCACHE_IN_VM" == true ]]; then
@@ -20,14 +26,23 @@ runs:
         if [[ -f "$stats" ]] && awk '$1 == "cache_miss" && $2 > 0 { changed = 1 } END { exit !changed }' "$stats"; then
           echo 'save=true' >> "$GITHUB_OUTPUT"
         fi
+    - name: Save R2 compiler cache archive
+      if: steps.changes.outputs.save == 'true' && env.EEPP_COMPILER_CACHE_BACKEND == 'ccache-r2' && inputs.r2 != ''
+      shell: bash
+      env:
+        R2_CACHE_CONFIG: ${{ inputs.r2 }}
+      run: |
+        if ! "$EEPP_R2_PYTHON" -I projects/scripts/ci/r2-ccache.py save; then
+          echo '::warning::Could not save the R2 compiler cache archive.'
+        fi
     - name: Save compiler results
-      if: steps.changes.outputs.save == 'true'
+      if: steps.changes.outputs.save == 'true' && env.EEPP_COMPILER_CACHE_BACKEND != 'ccache-r2'
       uses: actions/cache/save@v5
       with:
         path: ${{ env.CCACHE_DIR }}
         key: ${{ env.EEPP_CCACHE_KEY }}
     - name: Prune superseded compiler caches
-      if: steps.changes.outputs.save == 'true'
+      if: steps.changes.outputs.save == 'true' && env.EEPP_COMPILER_CACHE_BACKEND != 'ccache-r2'
       uses: actions/github-script@v8
       env:
         CACHE_ACTION_PATH: ${{ github.action_path }}

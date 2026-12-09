@@ -13,13 +13,13 @@ runs:
         CACHE_IN_VM: ${{ inputs.vm }}
       run: |
         mkdir -p .ci-metrics
-        if [[ "${EEPP_COMPILER_CACHE:-}" != sccache-r2 && "$CACHE_IN_VM" != true ]] && command -v ccache >/dev/null 2>&1; then
+        if [[ "${EEPP_COMPILER_CACHE_BACKEND:-}" != sccache-r2 && "$CACHE_IN_VM" != true ]] && command -v ccache >/dev/null 2>&1; then
           ccache --show-stats > .ci-metrics/ccache.txt
         fi
         {
           echo '### Build metrics'
           if [[ -n "${EEPP_COMPILER_CACHE:-}" ]]; then
-            printf '\nCompiler cache %s\n' "$EEPP_COMPILER_CACHE"
+            printf '\nCompiler cache %s\n' "${EEPP_COMPILER_CACHE_BACKEND:-$EEPP_COMPILER_CACHE}"
           fi
           if [[ -f .ci-metrics/timings.tsv ]]; then
             echo '| Step | Seconds | Exit code |'
@@ -27,7 +27,7 @@ runs:
             awk -F '\t' '{ printf "| %s | %s | %s |\n", $1, $2, $3 }' .ci-metrics/timings.tsv
           fi
           stats=.ci-metrics/ccache.txt
-          if [[ "${EEPP_COMPILER_CACHE:-}" == sccache-r2 ]]; then
+          if [[ "${EEPP_COMPILER_CACHE_BACKEND:-}" == sccache-r2 ]]; then
             stats=.ci-metrics/sccache.txt
           fi
           if [[ -f "$stats" ]]; then

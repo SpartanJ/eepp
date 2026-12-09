@@ -221,6 +221,8 @@ class EE_API UIStyle : public UIState {
 
 	bool isTransientProperty( PropertyId propertyId ) const;
 
+	void removeUndeclaredLayers( PropertyId propertyId, int count );
+
 	bool restorePropertyFallbacks( PropertyId propertyId,
 								   std::shared_ptr<ElementDefinition> prevDefinition,
 								   Uint32 firstIndex = 0 );

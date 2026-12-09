@@ -153,13 +153,16 @@ static constexpr const char* SETTINGS_PANEL_LAYOUT = R"xml(
 .settings_panel #settings_categories {
 	background-color: var(--list-back);
 }
+/* The left border marks the selected category, so a theme's own row selection mark is removed. */
 .settings_panel #settings_categories treeview::row {
 	border-left: 0dp solid var(--primary);
+	foreground-image: none;
 	transition: border-left-width 0.1s;
 }
 .settings_panel #settings_categories treeview::row:selected {
 	background-color: var(--tab-hover);
 	border-left: 2dp solid var(--primary);
+	foreground-image: none;
 }
 .settings_panel #settings_categories treeview::row:selected treeview::cell {
 	color: var(--font);

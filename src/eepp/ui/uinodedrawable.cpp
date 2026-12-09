@@ -160,6 +160,15 @@ bool UINodeDrawable::layerExists( int index ) {
 	return mGroup.find( index ) != mGroup.end();
 }
 
+bool UINodeDrawable::removeLayersFrom( int index ) {
+	auto it = mGroup.lower_bound( index );
+	if ( it == mGroup.end() )
+		return false;
+	mGroup.erase( it, mGroup.end() );
+	invalidateOwner();
+	return true;
+}
+
 UINodeDrawable::LayerDrawable* UINodeDrawable::getLayer( int index ) {
 	auto it = mGroup.find( index );
 
