@@ -33,6 +33,8 @@ namespace eefm {
 
 namespace {
 
+// MSVC limits each string literal piece to 16380 bytes, so the stylesheet and the layout are
+// separate pieces of one literal.
 const char* Layout = R"xml(
 <style>
 <![CDATA[
@@ -583,7 +585,8 @@ tableview::cell.dragged {
 
 ]]>
 </style>
-<vbox id="root" layout_width="match_parent" layout_height="match_parent">
+)xml"
+					 R"xml(<vbox id="root" layout_width="match_parent" layout_height="match_parent">
 	<MenuBar id="main_menubar" lw="mp" lh="wc" visible="false" />
 	<hbox id="toolbar" layout_width="match_parent" layout_height="wrap_content">
 		<PushButton id="back" class="tool" icon="go-previous" />
