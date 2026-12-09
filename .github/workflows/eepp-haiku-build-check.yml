@@ -51,7 +51,7 @@ jobs:
         envs: SDK_VERSION CCACHE_DIR CCACHE_BASEDIR CCACHE_COMPILERCHECK CCACHE_MAXSIZE CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_NOHARDLINK CCACHE_NOFILECLONE
         prepare: |
           set -eu
-          pkgman install -y cmake curl unzip pkgconfig mesa_devel git gcc premake5 ccache
+          pkgman install -y cmake curl unzip python3.10 pkgconfig mesa_devel git gcc premake5 ccache
         run: |
           set -eu
           mkdir -p build-logs

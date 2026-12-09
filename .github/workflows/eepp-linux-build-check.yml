@@ -143,6 +143,11 @@ jobs:
       if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
       run: |
         bash projects/scripts/ci/time.sh "Package SDK" bash projects/scripts/package_sdk.sh linux x86_64 --strip --version ${{ steps.sdk_version.outputs.version }}
+    - name: Compile the packaged amalgamated header
+      if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      run: |
+        printf '#include <amalgamate/eepp.hpp>\nstatic_assert(sizeof(EE::System::Clock) > 0);\n' |
+          g++-13 -std=c++20 -fsyntax-only -x c++ -I projects/linux/sdk/eepp-sdk/include -
     - name: Upload SDK package
       if: always() && github.event_name != 'workflow_dispatch'
       uses: actions/upload-artifact@v4

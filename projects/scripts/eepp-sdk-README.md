@@ -19,6 +19,10 @@ docs/articles/          Framework documentation articles
 Applications/           Standalone app bundles (macOS only)
 ```
 
+Use `#include <amalgamate/eepp.hpp>` as an alternative to `#include <eepp/ee.hpp>`.
+The SDK generates it from the same checkout as its libraries. It is not header-only:
+link the SDK libraries as usual, and include optional module headers separately.
+
 ## Running the demos and tools
 
 Every binary in `bin/` is ready to run:

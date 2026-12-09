@@ -145,6 +145,8 @@ try {
 	# -----------------------------------------------------------------------
 
 	Copy-Item -Recurse -Path "include" -Destination "$Staging\include"
+	& python "projects/scripts/amalgamate.py" -o "$Staging/include/amalgamate/eepp.hpp" | Out-Null
+	if ($LASTEXITCODE -ne 0) { throw "Failed to generate the amalgamated eepp header." }
 	foreach ($Module in @("eterm", "maps", "physics", "vfs", "globalshortcuts", "systray")) {
 		Copy-Item -Recurse -Force -Path "src\modules\$Module\include\*" -Destination "$Staging\include"
 	}

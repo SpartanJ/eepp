@@ -201,6 +201,11 @@ def verify(args):
         exe = bindir / "sdk-probe.exe"
         libdir = sdk / "libs/windows/x86_64"
         compiler_flags = ["-pthread"] if args.variant == "gcc-ucrt64" else []
+        subprocess.run([compiler, "-std=c++20", *compiler_flags, "-fsyntax-only", "-x", "c++",
+                        "-I", sdk / "include", "-"], input=(
+                            "#include <amalgamate/eepp.hpp>\n"
+                            "static_assert(sizeof(EE::System::Clock) > 0);\n"
+                        ), text=True, cwd=work, env=compile_env, check=True)
         subprocess.run([compiler, "-std=c++20", *compiler_flags, "-I", sdk / "include", src,
                         libdir / "eepp.lib", libdir / "libSDL3.dll.a", "-o", exe],
                        cwd=work, env=compile_env, check=True)

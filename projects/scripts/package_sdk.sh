@@ -421,6 +421,7 @@ done
 # ---------------------------------------------------------------------------
 
 cp -r include "$STAGING/include"
+python3 projects/scripts/amalgamate.py -o "$STAGING/include/amalgamate/eepp.hpp" > /dev/null
 for module in eterm maps physics vfs globalshortcuts systray; do
 	cp -r "src/modules/$module/include/." "$STAGING/include/"
 done

@@ -17,6 +17,12 @@ POWERSHELL = os.environ.get("EEPP_TEST_POWERSHELL") or shutil.which("pwsh") or s
 
 
 class PackagingFixture(unittest.TestCase):
+    def prepare_sdk_headers(self):
+        headers = self.root / "include/eepp"
+        headers.mkdir(parents=True)
+        (headers / "ee.hpp").write_text("#include <eepp/sdk-fixture.hpp>\n")
+        (headers / "sdk-fixture.hpp").write_text("struct SDKHeaderFixture {};\n")
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="eepp packaging ")
         self.addCleanup(self.temporary.cleanup)
@@ -452,7 +458,7 @@ touch "{finished}"
                     self.assertEqual(package.extractfile(f"sample/libs/{name}").read(), backend.encode())
 
         # The SDK's native SDL3 lookup must also let ldd finish writing.
-        (self.root / "include").mkdir()
+        self.prepare_sdk_headers()
         (self.root / "docs/articles").mkdir(parents=True)
         libraries = self.root / "libs/linux"
         libraries.mkdir(parents=True)
@@ -466,6 +472,9 @@ touch "{finished}"
         self.assertTrue(finished.exists())
         with tarfile.open(self.root / "projects/linux/sdk/eepp-sdk-linux-x86_64-nightly.tar.gz") as package:
             self.assertEqual(package.extractfile("eepp-sdk/bin/libSDL3.so.0").read(), b"SDL3")
+            header = package.extractfile("eepp-sdk/include/amalgamate/eepp.hpp").read()
+            self.assertIn(b"struct SDKHeaderFixture {};", header)
+            self.assertNotIn(b"#include <eepp/sdk-fixture.hpp>", header)
             for module in shared_modules:
                 library = f"libeepp-{module}.so"
                 for directory in ("bin", "libs/linux/x86_64"):
@@ -503,7 +512,7 @@ touch "{finished}"
             self.assertNotIn("sample/SDL2.dll", package.namelist())
 
     def test_mingw_sdk_module_libraries(self):
-        (self.root / "include").mkdir()
+        self.prepare_sdk_headers()
         (self.root / "docs/articles").mkdir(parents=True)
         (self.source / "SDL3.dll").write_text("SDL3")
         libraries = self.root / "libs/windows/x86_64"
@@ -520,6 +529,8 @@ touch "{finished}"
                 self.run_script("scripts/package_sdk.sh", "windows", "x86_64")
                 sdk = self.root / "projects/windows/sdk/eepp-sdk-windows-x86_64-mingw-nightly.zip"
                 with zipfile.ZipFile(sdk) as package:
+                    self.assertIn(b"struct SDKHeaderFixture {};",
+                                  package.read("eepp-sdk/include/amalgamate/eepp.hpp"))
                     for module in modules:
                         for directory in ("bin", "libs/windows/x86_64"):
                             self.assertEqual(package.read(f"eepp-sdk/{directory}/{module}.dll"),
@@ -717,7 +728,7 @@ printf complete > "$image"
         (vendor / "lib").mkdir(parents=True)
         shutil.copy2(os.environ["EEPP_TEST_SDL3_DYLIB"], vendor / "lib/libSDL3.0.dylib")
         self.command("pkg-config", f'echo "{vendor}/lib"')
-        (self.root / "include").mkdir()
+        self.prepare_sdk_headers()
         (self.root / "docs/articles").mkdir(parents=True)
         (self.root / "libs/macosx").mkdir(parents=True)
         arch = platform.machine()
@@ -768,7 +779,7 @@ class PowerShellPackaging(PackagingFixture):
         return result
 
     def test_windows_sdk_module_libraries(self):
-        (self.root / "include").mkdir()
+        self.prepare_sdk_headers()
         (self.root / "docs/articles").mkdir(parents=True)
         libraries = self.root / "libs/windows/x86_64"
         modules = ("eepp-eterm", "eepp-maps", "eepp-physics", "eepp-vfs")
@@ -790,6 +801,8 @@ class PowerShellPackaging(PackagingFixture):
                                      module.encode())
                 self.assertEqual(package.read(f"eepp-sdk/libs/windows/x86_64/{module}.lib"),
                                  ("import " + module).encode())
+            self.assertIn(b"struct SDKHeaderFixture {};",
+                          package.read("eepp-sdk/include/amalgamate/eepp.hpp"))
             self.assertIn("eepp-sdk/include/eterm/config.hpp", package.namelist())
             self.assertIn("eepp-sdk/include/eepp/vfs/path.hpp", package.namelist())
 
@@ -863,8 +876,8 @@ class PowerShellPackaging(PackagingFixture):
                         if name == "eepp.dll" and not original.is_file():
                             original = ROOT / "libs/windows/x86_64/eepp.dll"
                         self.assertEqual(data, original.read_bytes())
-                    for name in ("assets/ui/breeze.css", "assets/fonts/DejaVuSansMono.ttf",
-                                 f"assets/icon/{app}.png"):
+                    for name in ("assets/ui/breeze.css", "assets/ui/themes/Nocturne.css",
+                                 "assets/fonts/DejaVuSansMono.ttf", f"assets/icon/{app}.png"):
                         self.assertEqual(package.read(f"{app}/{name}"), (source / name).read_bytes())
 
 

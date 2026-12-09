@@ -51,7 +51,7 @@ jobs:
         prepare: |
           set -eu
           pkg upgrade -y
-          pkg install -y bash git curl premake5 gmake ccache4 cmake pkgconf dbus libxkbcommon libxcb libglvnd mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst wayland wayland-protocols libepoll-shim libudev-devd libinotify
+          pkg install -y bash git curl python3 premake5 gmake ccache4 cmake pkgconf dbus libxkbcommon libxcb libglvnd mesa-libs libXcursor libXext libXfixes libXi libXrandr libXScrnSaver libXtst wayland wayland-protocols libepoll-shim libudev-devd libinotify
         run: |
           set -eu
           mkdir -p build-logs
