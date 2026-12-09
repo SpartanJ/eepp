@@ -65,10 +65,12 @@ PushButton.tool, SelectButton.tool {
 PushButton.tool:hover, SelectButton.tool:hover {
 	background-color: var(--item-hover);
 }
-SelectButton.tool:selected {
-	background-color: var(--list-back);
+/* A toggled tool takes the theme's accent; its image is the theme's selected fill, if any. */
+SelectButton.tool:selected,
+SelectButton.tool:selected:hover {
+	background-color: var(--primary);
 	border-color: transparent;
-	tint: var(--font);
+	tint: var(--font-selected-pressed);
 }
 .location {
 	margin-left: 4dp;
@@ -92,10 +94,18 @@ SelectButton.tool:selected {
 	border-width: 0dp;
 	padding: 3dp 2dp;
 }
-/* The active pane is marked on its current tab, like Dolphin. */
-.pane.active Tab:selected {
-	border-top-color: var(--primary);
-	border-top-width: 2dp;
+/* One mark for the active pane: an accent underline on its current tab. The other pane's
+   current tab keeps the theme's selected look without any accent mark. Every theme declares the
+   foreground size and position of a plain Tab, so they revert when the tab is deselected. */
+.pane Tab:selected,
+.pane Tab:selected:hover {
+	foreground-image: none;
+}
+.pane.active Tab:selected,
+.pane.active Tab:selected:hover {
+	foreground-image: linear-gradient( to right, var(--primary), var(--primary-alt, var(--primary)) );
+	foreground-size: 100% 2dp;
+	foreground-position: left bottom;
 }
 .location_frame PushButton {
 	background-color: transparent;
