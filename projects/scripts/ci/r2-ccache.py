@@ -152,6 +152,10 @@ def main():
         etag, generation = restore(client, location, cache)
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
             output.write(f"EEPP_R2_CCACHE_ETAG={etag}\nEEPP_R2_CCACHE_GENERATION={generation}\n")
+        # On a miss the workflow seeds the archive from the GitHub compiler cache.
+        if "GITHUB_OUTPUT" in os.environ:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write(f"hit={'false' if etag == 'missing' else 'true'}\n")
     else:
         save(client, location, cache)
 

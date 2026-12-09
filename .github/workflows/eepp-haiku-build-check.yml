@@ -37,7 +37,8 @@ jobs:
         max-size: 1G
         vm: 'true'
     - name: Build all targets and package SDK
-      timeout-minutes: 90
+      # A cold compiler cache takes about 70 minutes to build.
+      timeout-minutes: 120
       uses: vmactions/haiku-vm@v1
       env:
         SDK_VERSION: ${{ steps.sdk_version.outputs.version }}
@@ -55,6 +56,12 @@ jobs:
         run: |
           set -eu
           mkdir -p build-logs
+          # Copy-back sends the whole workspace to the runner through SSH, which took 18 minutes
+          # with the build tree in it. Keep only what later steps use: the logs, metrics, compiler
+          # cache, and SDK archive.
+          trap 'rm -rf obj make/haiku libs/haiku bin
+            find projects/haiku/sdk -mindepth 1 -maxdepth 1 ! -name "eepp-sdk-*.tar.gz" \
+              -exec rm -rf {} + 2>/dev/null || true' EXIT
           bash -e -o pipefail <<'BUILD'
           sdl_prefix="$HOME/config/non-packaged"
           bash projects/scripts/build-sdl3.sh /tmp/eepp-sdl3-build --install \

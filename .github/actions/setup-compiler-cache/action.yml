@@ -111,8 +111,10 @@ runs:
           echo '::warning::R2 archive restore failed. Using the GitHub compiler cache.'
         fi
     - name: Restore compiler cache
-      # Publishing is explicit, after this job's builds, tests, and packaging succeed.
-      if: steps.native.outputs.ready != 'true' && steps.archive.outputs.selected != 'true'
+      # Publishing is explicit, after this job's builds, tests, and packaging succeed. An empty R2
+      # archive is seeded from this cache: otherwise every build would start cold, and a cold build
+      # that times out never publishes the archive that would make the next one fast.
+      if: steps.native.outputs.ready != 'true' && (steps.archive.outputs.selected != 'true' || steps.archive.outputs.hit == 'false')
       uses: actions/cache/restore@v5
       with:
         path: ${{ steps.directory.outputs.path }}
