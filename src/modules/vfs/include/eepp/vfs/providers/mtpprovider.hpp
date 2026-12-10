@@ -75,6 +75,12 @@ class EE_VFS_API MTPProvider final : public VFSProvider {
 	VFSTask<bool> sameFileSystem( const URI&, const URI&, CancellationToken ) override;
 	VFSTask<SpaceInfo> spaceInfo( const URI&, CancellationToken ) override;
 
+	/** Ends the device's MTP session. The device and libmtp cache what a session has listed, so
+	 * only a new session reports changes made outside it. libmtp resets Android devices when a
+	 * session ends: this waits until the device enumerates again. A session that a transfer or
+	 * an open file still uses is kept. */
+	VFSTask<void> invalidate( const URI&, CancellationToken ) override;
+
   private:
 	friend class TransferEngine;
 

@@ -232,6 +232,10 @@ VFSTask<SpaceInfo> VirtualFileSystem::spaceInfo( const URI& uri, CancellationTok
 	EE_VFS_FORWARD( SpaceInfo, uri, spaceInfo( uri, std::move( token ) ) );
 }
 
+VFSTask<void> VirtualFileSystem::invalidate( const URI& uri, CancellationToken token ) {
+	EE_VFS_FORWARD( void, uri, invalidate( uri, std::move( token ) ) );
+}
+
 VFSTask<BatchRenameResult> VirtualFileSystem::batchRename( URI directory,
 														   std::vector<BatchRenameItem> items,
 														   BatchRenamePattern pattern,

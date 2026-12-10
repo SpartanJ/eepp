@@ -15,7 +15,9 @@
 #include <cstring>
 #include <eepp/core/containers.hpp>
 #include <eepp/core/string.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/system/monotonicclock.hpp>
+#include <eepp/system/sys.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/system/uuid.hpp>
 #include <eepp/vfs/detail/await.hpp>
@@ -28,9 +30,13 @@
 
 namespace EE { namespace VFS {
 
+using System::FileSystem;
+using System::Milliseconds;
 using System::MonotonicClock;
 using System::Seconds;
+using System::Sys;
 using System::ThreadPool;
+using System::Time;
 
 namespace {
 
@@ -287,6 +293,13 @@ struct MTPProvider::AttachedDevice : std::enable_shared_from_this<AttachedDevice
 		nullptr, MTP::MTPAPI::get().release };
 	std::shared_ptr<const Uint64> sessionId;
 	MonotonicClock::TimePoint lastUse;
+	// Guarded by the discovery mutex. A device that libmtp resets on release enumerates again
+	// under the same port. Discovery keeps it, and its URI, while absent during the release
+	// (a reset can block for many seconds) and until this deadline after it.
+	MonotonicClock::TimePoint returning;
+	bool releasing{ false };
+	// Belongs to the USB worker. Whether releasing the current session resets the device.
+	bool resetsOnClose{ false };
 
 	void releaseSession() {
 		sessionId.reset();
@@ -362,28 +375,10 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 			if ( token.isCancellationRequested() )
 				return Err( cancelledError( uri ) );
 			auto path = pathSegments( uri );
-			std::shared_ptr<AttachedDevice> device;
-			{
-				std::lock_guard lock( mDiscoveryMutex );
-				if ( mStopping )
-					return Err( disconnected( uri ) );
-				refresh( false );
-				if ( path.empty() )
-					return Err(
-						VFSError( VFSErrorCode::InvalidOperation, uri, "Select a device" ) );
-				auto found =
-					std::find_if( mDevices.begin(), mDevices.end(), [&]( const auto& item ) {
-						return item->segment == path.front();
-					} );
-				if ( found != mDevices.end() )
-					device = *found;
-			}
-			if ( !device ) {
-				if ( !mDiscovery || !mDiscovery->available() )
-					return Err( VFSError( VFSErrorCode::Unsupported, uri,
-										  "MTP requires libmtp.so.9 and libudev.so.1" ) );
-				return Err( disconnected( uri ) );
-			}
+			auto found = deviceFor( uri, path );
+			if ( !found )
+				return Err( std::move( found ).error() );
+			auto device = std::move( found ).value();
 
 			VFSResult<T> result = fn( *device, std::move( path ), uri, token );
 			if ( !result )
@@ -404,8 +399,51 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		} );
 	}
 
+	/** Ends the session of the URI's device. See restartSession(). Unlike run(), this succeeds
+	 * when the device is replaced by its next enumeration. */
+	VFSTask<void> invalidate( const URI& uri, CancellationToken token ) {
+		if ( token.isCancellationRequested() )
+			return readyError<void>( cancelledError( uri ) );
+		if ( !validURI( uri ) )
+			return readyError<void>( VFSErrorCode::InvalidURI, uri );
+		return mUSB->submit( [this, uri, token = std::move( token )]() -> VFSResult<void> {
+			if ( token.isCancellationRequested() )
+				return Err( cancelledError( uri ) );
+			auto device = deviceFor( uri, pathSegments( uri ) );
+			if ( !device )
+				return Err( std::move( device ).error() );
+			return restartSession( *device.value(), uri, token );
+		} );
+	}
+
 	static VFSError disconnected( const URI& uri ) {
 		return { VFSErrorCode::ConnectionLost, uri, "The MTP device was disconnected" };
+	}
+
+	/** Runs on the USB worker. Finds the device named by the first path segment. */
+	VFSResult<std::shared_ptr<AttachedDevice>> deviceFor( const URI& uri,
+														  const std::vector<std::string>& path ) {
+		std::shared_ptr<AttachedDevice> device;
+		{
+			std::lock_guard lock( mDiscoveryMutex );
+			if ( mStopping )
+				return Err( disconnected( uri ) );
+			refresh( false );
+			if ( path.empty() )
+				return Err( VFSError( VFSErrorCode::InvalidOperation, uri, "Select a device" ) );
+			auto found = std::find_if( mDevices.begin(), mDevices.end(), [&]( const auto& item ) {
+				return item->segment == path.front();
+			} );
+			if ( found != mDevices.end() )
+				device = *found;
+		}
+		if ( !device ) {
+			if ( !mDiscovery || !mDiscovery->available() )
+				return Err( VFSError( VFSErrorCode::Unsupported, uri,
+									  "MTP requires libmtp.so.9 and libudev.so.1" ) );
+			return Err( disconnected( uri ) );
+		}
+		return Ok( std::move( device ) );
 	}
 
 	static VFSResult<void> connect( AttachedDevice& device, const URI& uri,
@@ -447,6 +485,8 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 						return Err( disconnected( uri ) );
 					device.session.reset( api.open( &candidate ) );
 					if ( device.session ) {
+						device.resetsOnClose =
+							( candidate.entry.flags & MTP::ForceResetOnClose ) != 0;
 						static std::atomic<Uint64> nextSessionId{ 1 };
 						device.sessionId = std::make_shared<const Uint64>(
 							nextSessionId.fetch_add( 1, std::memory_order_relaxed ) );
@@ -1169,6 +1209,45 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 																 std::move( read ) ) );
 	}
 
+	/** Ends the device's session, so the next request opens a new one. This discards libmtp's
+	 * object metadata and, for devices reset on release, the device's own MTP state. Returns
+	 * once a reset device enumerates again, so that the next request finds it. */
+	VFSResult<void> restartSession( AttachedDevice& device, const URI& uri,
+									const CancellationToken& token ) {
+		// mDevices and run() hold one reference each. Transfers and read handles hold the
+		// device or its session between USB requests: keep a session they still use.
+		if ( !device.session || device.weak_from_this().use_count() > 2 ||
+			 device.sessionId.use_count() > 1 )
+			return Ok();
+		const bool resets = device.resetsOnClose;
+		release( device );
+		if ( !resets )
+			return Ok();
+		const auto segment = device.segment;
+		for ( ;; ) {
+			if ( token.isCancellationRequested() )
+				return Err( cancelledError( uri ) );
+			{
+				std::lock_guard lock( mDiscoveryMutex );
+				refresh( false );
+				if ( !device.attached ) {
+					// Discovery replaced it with its next enumeration, under the same segment.
+					if ( std::any_of( mDevices.begin(), mDevices.end(), [&]( const auto& next ) {
+							 return next->segment == segment;
+						 } ) )
+						return Ok();
+					return Err( disconnected( uri ) );
+				}
+				// Not enumerated again in time. The next request uses the device as it is.
+				if ( device.returning <= MonotonicClock::now() ) {
+					device.returning = {};
+					return Ok();
+				}
+			}
+			Sys::sleep( Milliseconds( 50 ) );
+		}
+	}
+
 	const std::weak_ptr<ThreadPool>& localIO() const { return mLocalIO; }
 
   private:
@@ -1190,7 +1269,24 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 		// Releasing through libmtp can block. Discovery must be able to process unplug
 		// independently of the USB worker.
 		for ( const auto& device : idle )
-			device->releaseSession();
+			release( *device );
+	}
+
+	/** Runs on the USB worker. Releases the session, keeping a device that libmtp resets in
+	 * discovery until it enumerates again or reenumerationTimeout() passes. */
+	void release( AttachedDevice& device ) {
+		if ( !device.resetsOnClose ) {
+			device.releaseSession();
+			return;
+		}
+		{
+			std::lock_guard lock( mDiscoveryMutex );
+			device.releasing = true;
+		}
+		device.releaseSession();
+		std::lock_guard lock( mDiscoveryMutex );
+		device.releasing = false;
+		device.returning = MonotonicClock::now() + reenumerationTimeout();
 	}
 
 	bool checkAttachment( const AttachedDevice& device ) {
@@ -1231,34 +1327,66 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 				return true;
 			} );
 		};
-		retire( absent );
+		const auto now = MonotonicClock::now();
+		auto returning = [&]( const auto& device ) {
+			return device->releasing || device->returning > now;
+		};
+		retire( [&]( const auto& device ) { return absent( device ) && !returning( device ); } );
 		auto scan = mDiscovery->scan();
 		mRetryScan = !scan;
 		if ( !scan )
 			return;
-		auto matches = []( const auto& device, const auto& usb ) {
-			return device->usb.sysPath == usb.sysPath && device->usb.bus == usb.bus &&
+		// The port, serial number and name identify a device across enumerations; the bus
+		// address and udev initialization time identify one enumeration of it.
+		auto sameDevice = []( const auto& device, const MTPDiscovery::Device& usb ) {
+			return device->usb.sysPath == usb.sysPath && device->usb.serial == usb.serial &&
+				   device->usb.name == usb.name;
+		};
+		auto sameEnumeration = [&]( const auto& device, const MTPDiscovery::Device& usb ) {
+			return sameDevice( device, usb ) && device->usb.bus == usb.bus &&
 				   device->usb.address == usb.address && device->usb.initialized == usb.initialized;
 		};
 		retire( [&]( const auto& device ) {
-			return std::none_of( scan->begin(), scan->end(),
-								 [&]( const auto& usb ) { return matches( device, usb ); } );
+			if ( std::any_of( scan->begin(), scan->end(),
+							  [&]( const auto& usb ) { return sameEnumeration( device, usb ); } ) )
+				return false;
+			if ( returning( device ) &&
+				 std::none_of( scan->begin(), scan->end(),
+							   [&]( const auto& usb ) { return sameDevice( device, usb ); } ) ) {
+				// Still enumerating after a reset. Check again until it returns or expires.
+				mRetryScan = true;
+				return false;
+			}
+			// Sessions and handles belong to one enumeration. The device that replaces this
+			// one gets the same segment, so locations stay valid across resets and replugs.
+			return true;
 		} );
 		for ( auto& usb : *scan ) {
-			if ( std::any_of( mDevices.begin(), mDevices.end(),
-							  [&]( const auto& device ) { return matches( device, usb ); } ) )
+			if ( std::any_of( mDevices.begin(), mDevices.end(), [&]( const auto& device ) {
+					 return sameEnumeration( device, usb );
+				 } ) )
 				continue;
 			auto device = std::make_shared<AttachedDevice>();
-			auto label = usb.name;
-			std::replace( label.begin(), label.end(), '/', '-' );
-			device->segment = label + " [" + std::to_string( usb.bus ) + "-" +
-							  std::to_string( usb.address ) + "-" + usb.initialized + "-" +
-							  std::to_string( mGeneration + 1 ) + "]";
+			device->segment = segmentFor( usb );
 			device->usb = std::move( usb );
 			mDevices.push_back( std::move( device ) );
 			++mGeneration;
 		}
 	}
+
+	/** A device's URI segment. It does not depend on the enumeration, so it survives resets. */
+	std::string segmentFor( const MTPDiscovery::Device& usb ) const {
+		const auto port = FileSystem::fileNameFromPath( usb.sysPath );
+		auto segment = usb.name + " [" + ( usb.serial.empty() ? port : usb.serial ) + "]";
+		std::replace( segment.begin(), segment.end(), '/', '-' );
+		// Identical devices without distinct serial numbers.
+		if ( std::any_of( mDevices.begin(), mDevices.end(),
+						  [&]( const auto& device ) { return device->segment == segment; } ) )
+			segment.insert( segment.size() - 1, " " + port );
+		return segment;
+	}
+
+	static Time reenumerationTimeout() { return Seconds( 5 ); }
 
 	std::weak_ptr<ThreadPool> mLocalIO;
 	std::unique_ptr<ThreadPool> mUSB;
@@ -1297,6 +1425,14 @@ ProviderCapabilities MTPProvider::capabilities( const URI& uri ) const {
 		return DirectoryCaps;
 	return ReadCaps | WriteCaps | DirectoryCaps | VFSCapability::Create | VFSCapability::Remove |
 		   VFSCapability::RecursiveRemove | VFSCapability::Rename | VFSCapability::FreeSpace;
+}
+
+VFSTask<void> MTPProvider::invalidate( const URI& uri, CancellationToken token ) {
+	// Every listing of mtp:/ enumerates the devices again.
+	if ( validURI( uri ) && pathSegments( uri ).empty() )
+		return token.isCancellationRequested() ? readyError<void>( cancelledError( uri ) )
+											   : readyValue<void>();
+	return mImpl->invalidate( uri, std::move( token ) );
 }
 
 VFSTask<VFSFileInfo> MTPProvider::stat( const URI& uri, const StatOptions&,

@@ -14,6 +14,8 @@ class MTPDiscovery : NonCopyable {
 		std::string sysPath;
 		std::string node;
 		std::string name;
+		/** USB serial number. Empty if the device does not report one. */
+		std::string serial;
 		std::string initialized;
 		unsigned bus{};
 		unsigned address{};

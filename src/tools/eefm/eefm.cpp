@@ -869,7 +869,7 @@ bool App::init( const std::vector<std::string>& locations, bool forceSplit ) {
 		EE_BUTTON_MIDDLE );
 	onClick( "refresh", [this] {
 		if ( auto* tab = mPaneManager->currentTab() )
-			tab->model->refresh();
+			tab->model->reload();
 	} );
 	onClick(
 		"refresh",
@@ -1608,7 +1608,7 @@ void App::registerShortcuts() {
 									   return;
 								   mPaneManager->focusPane( 1 - mPaneManager->activeIndex() );
 							   } ) );
-	mUI->setKeyBindingCommand( "refresh", onTab( []( FileTab* tab ) { tab->model->refresh(); } ) );
+	mUI->setKeyBindingCommand( "refresh", onTab( []( FileTab* tab ) { tab->model->reload(); } ) );
 	mUI->setKeyBindingCommand( "go-back", [this] { mPaneManager->goBack(); } );
 	mUI->setKeyBindingCommand( "go-forward", [this] { mPaneManager->goForward(); } );
 	mUI->setKeyBindingCommand( "go-up", [this] { mPaneManager->goUp(); } );

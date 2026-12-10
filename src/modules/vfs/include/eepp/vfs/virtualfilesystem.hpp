@@ -146,6 +146,9 @@ class EE_VFS_API VirtualFileSystem {
 
 	VFSTask<SpaceInfo> spaceInfo( const URI& uri, CancellationToken token = {} );
 
+	/** Discards provider state for uri's location. See VFSProvider::invalidate(). */
+	VFSTask<void> invalidate( const URI& uri, CancellationToken token = {} );
+
 	// Orchestrated operations.
 
 	/** Renames siblings in input order on the orchestration pool. Preflights every name and

@@ -175,6 +175,20 @@ void VFSDirectoryModel::refresh() {
 	rescan();
 }
 
+void VFSDirectoryModel::reload() {
+	if ( mURI.empty() )
+		return;
+	Uint64 generation = mGeneration;
+	std::weak_ptr<VFSDirectoryModel> weak = weak_from_this();
+	// The listing reports any failure, so the invalidation result only orders the refresh.
+	mConfig.vfs->invalidate( mURI, mSession ? mSession->cancel.token() : CancellationToken{} )
+		.thenDroppable( *mExecutor, [gate = mExecutor, weak, generation]( VFSResult<void>&& ) {
+			auto self = weak.lock();
+			if ( self && self->mGeneration == generation )
+				self->refresh();
+		} );
+}
+
 void VFSDirectoryModel::startSession() {
 	// Construction through a subclass bypasses New(). Register shared ownership before any
 	// provider can complete, once only: rewriting the weak owner later would race worker reads.

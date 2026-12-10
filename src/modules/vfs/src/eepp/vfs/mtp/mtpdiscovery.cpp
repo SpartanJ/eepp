@@ -195,9 +195,10 @@ std::optional<std::vector<MTPDiscovery::Device>> MTPDiscovery::scan() const {
 			product = udev.property( native, "ID_MODEL_FROM_DATABASE" );
 		if ( !product || !*product )
 			product = udev.property( native, "ID_MODEL" );
+		const char* serial = udev.sysAttr( native, "serial" );
 		const char* stamp = udev.property( native, "USEC_INITIALIZED" );
 		result.push_back( { path, node, product && *product ? product : "MTP device",
-							stamp ? stamp : "", bus, address } );
+							serial ? serial : "", stamp ? stamp : "", bus, address } );
 	}
 	return result;
 }

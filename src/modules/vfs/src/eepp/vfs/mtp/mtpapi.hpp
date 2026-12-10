@@ -67,6 +67,9 @@ struct MTPError {
 };
 
 constexpr Uint32 StorageRoot = 0xffffffff;
+/** DEVICE_FLAG_FORCE_RESET_ON_CLOSE in MTPDeviceEntry::flags. libmtp resets these devices (all
+ * Android devices) when releasing them, and the device then enumerates again. */
+constexpr Uint32 ForceResetOnClose = 0x10000000;
 constexpr unsigned PartialObject = 0;
 using Progress = int ( * )( std::uint64_t sent, std::uint64_t total, const void* data );
 using ReadSource = Uint16 ( * )( void*, void*, Uint32, unsigned char*, Uint32* );

@@ -96,6 +96,14 @@ class EE_VFS_API VFSProvider {
 								 "Provider does not support permissions" );
 	}
 
+	/** Optional: discards state the provider keeps for uri's location, so that the next
+	 * requests read it from the backend again. Applications call it for an explicit user
+	 * reload, not before every request: it can be expensive. Providers that keep no state
+	 * succeed without doing anything. */
+	virtual VFSTask<void> invalidate( const URI& /*uri*/, CancellationToken /*token*/ ) {
+		return readyValue<void>();
+	}
+
 	/** Optional: filesystem space information (VFSCapability::FreeSpace). */
 	virtual VFSTask<SpaceInfo> spaceInfo( const URI& uri, CancellationToken /*token*/ ) {
 		return readyError<SpaceInfo>( VFSErrorCode::Unsupported, uri,

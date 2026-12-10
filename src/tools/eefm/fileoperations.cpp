@@ -1001,7 +1001,7 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 		} else if ( id == "empty-trash" ) {
 			emptyTrash();
 		} else if ( id == "refresh" ) {
-			tab->model->refresh();
+			tab->model->reload();
 		} else if ( id == "terminal" ) {
 			openTerminalHere( tab );
 		} else if ( id == "properties" ) {

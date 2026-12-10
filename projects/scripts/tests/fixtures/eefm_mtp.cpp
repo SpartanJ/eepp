@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <eepp/vfs/mtp/mtpapi.hpp>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -39,6 +40,15 @@ std::atomic<bool> addFolderConflict{ false };
 std::atomic<bool> rejectNameQueries{ false };
 std::atomic<bool> duplicatePublishedName{ false };
 std::atomic<bool> connected{ true };
+// Simulates an Android device: libmtp resets it on release, and it enumerates again at a new
+// address after a short absence.
+std::atomic<bool> resetOnClose{ false };
+std::atomic<unsigned> address{ 1 };
+std::atomic<std::chrono::steady_clock::rep> absentUntil{ 0 };
+// Objects created on the device by something else. Like Android's MTP server cache, a session
+// only reports them once it is opened after they were created.
+std::vector<Object> external;
+std::mutex externalMutex;
 std::atomic<int> releases{ 0 };
 std::atomic<int> subdirectoryListings{ 0 };
 std::atomic<int> handleListings{ 0 };
@@ -90,6 +100,13 @@ void eepp_mtp_test_reset() {
 	rejectNameQueries = false;
 	duplicatePublishedName = false;
 	connected = true;
+	resetOnClose = false;
+	address = 1;
+	absentUntil = 0;
+	{
+		std::lock_guard lock( externalMutex );
+		external.clear();
+	}
 	releases = 0;
 	subdirectoryListings = 0;
 	handleListings = 0;
@@ -124,6 +141,13 @@ void eepp_mtp_test_error_after_delete() {
 }
 void eepp_mtp_test_disconnect_after_backup() {
 	disconnectAfterBackup = true;
+}
+void eepp_mtp_test_reset_on_close() {
+	resetOnClose = true;
+}
+void eepp_mtp_test_add_external_file( const char* name ) {
+	std::lock_guard lock( externalMutex );
+	external.push_back( Object{ StorageRoot, name, { 'x' }, Unknown } );
 }
 void eepp_mtp_test_reconnect() {
 	connected = true;
@@ -189,8 +213,11 @@ int udev_enumerate_add_match_subsystem( void*, const char* ) {
 int udev_enumerate_scan_devices( void* ) {
 	return 0;
 }
+bool present() {
+	return connected && std::chrono::steady_clock::now().time_since_epoch().count() >= absentUntil;
+}
 void* udev_enumerate_get_list_entry( void* ) {
-	return connected ? &udevObject : nullptr;
+	return present() ? &udevObject : nullptr;
 }
 void* udev_list_entry_get_next( void* ) {
 	return nullptr;
@@ -199,7 +226,7 @@ const char* udev_list_entry_get_name( void* ) {
 	return "/sys/eepp-mtp-fixture";
 }
 void* udev_device_new_from_syspath( void*, const char* ) {
-	return connected ? &udevObject : nullptr;
+	return present() ? &udevObject : nullptr;
 }
 void* udev_device_unref( void* ) {
 	return nullptr;
@@ -216,19 +243,25 @@ const char* udev_device_get_devnode( void* ) {
 const char* udev_device_get_property_value( void*, const char* property ) {
 	if ( !std::strcmp( property, "ID_MTP_DEVICE" ) )
 		return "1";
-	if ( !std::strcmp( property, "BUSNUM" ) || !std::strcmp( property, "DEVNUM" ) )
+	if ( !std::strcmp( property, "BUSNUM" ) )
 		return "001";
+	static thread_local std::string value;
+	if ( !std::strcmp( property, "DEVNUM" ) || !std::strcmp( property, "USEC_INITIALIZED" ) ) {
+		value = std::to_string( address );
+		return value.c_str();
+	}
 	return nullptr;
 }
-const char* udev_device_get_sysattr_value( void*, const char* ) {
-	return "Fixture Android";
+const char* udev_device_get_sysattr_value( void*, const char* attribute ) {
+	return std::strcmp( attribute, "serial" ) ? "Fixture Android" : "FIXTURE01";
 }
 
 void LIBMTP_Init() {}
 MTPErrorCode LIBMTP_Detect_Raw_Devices( MTPRawDevice** result, int* count ) {
 	*result = static_cast<MTPRawDevice*>( std::calloc( 1, sizeof( MTPRawDevice ) ) );
+	( *result )->entry.flags = resetOnClose ? ForceResetOnClose : 0;
 	( *result )->bus = 1;
-	( *result )->address = 1;
+	( *result )->address = address;
 	*count = 1;
 	return Success;
 }
@@ -241,11 +274,23 @@ MTPDevice* LIBMTP_Open_Raw_Device_Uncached( MTPRawDevice* ) {
 			}
 		}
 	}
+	{
+		std::lock_guard lock( externalMutex );
+		for ( auto& object : external )
+			objects.emplace( nextObject++, std::move( object ) );
+		external.clear();
+	}
 	return new MTPDevice{ 32, nullptr, nullptr, &storage };
 }
 void LIBMTP_Release_Device( MTPDevice* device ) {
 	++releases;
 	delete device;
+	if ( resetOnClose ) {
+		++address;
+		absentUntil = ( std::chrono::steady_clock::now() + std::chrono::milliseconds( 200 ) )
+						  .time_since_epoch()
+						  .count();
+	}
 }
 int LIBMTP_Get_Storage( MTPDevice*, int ) {
 	return 0;

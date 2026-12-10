@@ -507,8 +507,15 @@ permissions for the device, typically provided by the package that installs MTP 
 If another application holds the MTP USB interface, release that application's MTP session
 and refresh the tab in eefm.
 eefm releases an idle session a few seconds after its last MTP tab closes and any
-transfers finish. libmtp may reset some Android devices when releasing the session, so the
-device can briefly disappear from **Devices**. Uploads stream to a temporary object whose final
+transfers finish. libmtp resets Android devices when releasing the session, and the device
+enumerates again. A device's `mtp:/` location uses its name and USB serial number (or USB port),
+so it stays the same across resets and replugs.
+A session reports what the device and libmtp cached for it: changes made on the device by
+other means, such as apps on an Android phone, may not appear until a new session starts.
+**Reload** (F5) calls `VirtualFileSystem::invalidate()`, which ends the session; the next listing
+opens a new one. The reload waits until a reset device enumerates again. A session still used by
+a transfer or an open file is kept. Nothing else restarts sessions, so other listings and
+transfer checks use the current session. Uploads stream to a temporary object whose final
 name is published after eefm verifies the stored size and checks the source size and revision.
 If a filename already exists, eefm can overwrite it or keep both copies. Overwrite keeps the
 previous version as `eefm-backup-*.bak` until eefm confirms the new file at its final name.

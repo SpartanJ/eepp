@@ -116,6 +116,10 @@ class EE_VFS_API VFSDirectoryModel : public Model,
 	/** Re-lists the current location, keeping rows of entries that still exist. */
 	void refresh();
 
+	/** An explicit user reload: discards provider state for the location (see
+	 * VirtualFileSystem::invalidate()), then refreshes. */
+	void reload();
+
 	LoadState loadState() const { return mLoadState; }
 
 	/** The last listing error, when loadState() is Error. */

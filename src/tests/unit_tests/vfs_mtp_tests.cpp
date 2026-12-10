@@ -522,6 +522,59 @@ UTEST( VFSMTP, keepsStaleReadsFromReusingHandlesInANewSession ) {
 			   codeOf( waitFor( opened.value().read( 0, { &buffer, 1 } ) ) ) );
 }
 
+UTEST( VFSMTP, reloadOpensANewSessionAndKeepsTheDeviceLocation ) {
+	if ( !hasMTPFixture() )
+		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
+	MTPFixture fixture;
+	ASSERT_FALSE( fixture.storage.empty() );
+	auto resetOnClose = fixture.control<void ( * )()>( "eepp_mtp_test_reset_on_close" );
+	auto addExternal =
+		fixture.control<void ( * )( const char* )>( "eepp_mtp_test_add_external_file" );
+	auto released = fixture.control<int ( * )()>( "eepp_mtp_test_releases" );
+	ASSERT_TRUE( resetOnClose && addExternal && released );
+	resetOnClose();
+	auto names = [&] {
+		std::vector<std::string> result;
+		auto entries = waitFor( fixture.vfs.listAll( fixture.storage ) );
+		if ( entries )
+			for ( const auto& entry : entries.value() )
+				result.push_back( entry.name );
+		return result;
+	};
+	auto has = []( const std::vector<std::string>& list, std::string_view name ) {
+		return std::find( list.begin(), list.end(), name ) != list.end();
+	};
+
+	EXPECT_TRUE( names().empty() );
+	addExternal( "outside.txt" );
+	// The device only reports it to a new session.
+	EXPECT_FALSE( has( names(), "outside.txt" ) );
+
+	TempDir temp;
+	const auto source = temp.uri().withAppendedSegment( "local.bin" );
+	const auto file = fixture.storage.withAppendedSegment( "file.bin" );
+	ASSERT_TRUE( writeString( fixture.vfs, source, "abc" ) );
+	ASSERT_TRUE( waitFor( fixture.vfs.copy( source, file ).completion() ).hasValue() );
+	{
+		// An open file keeps its session.
+		auto opened = waitFor( fixture.vfs.open( file, OpenFlags::Read ) );
+		ASSERT_TRUE( opened.hasValue() );
+		EXPECT_TRUE( waitFor( fixture.vfs.invalidate( fixture.storage ) ).hasValue() );
+		EXPECT_EQ( 0, released() );
+		EXPECT_TRUE( waitFor( opened.value().close() ).hasValue() );
+	}
+
+	// The device enumerates again at another address, under the same location.
+	EXPECT_TRUE( waitFor( fixture.vfs.invalidate( fixture.storage ) ).hasValue() );
+	EXPECT_EQ( 1, released() );
+	auto devices = fixture.provider->devices( true );
+	ASSERT_TRUE( devices && devices->size() == 1 );
+	EXPECT_TRUE( fixture.storage.getParent() == devices->front().uri );
+	auto listed = names();
+	EXPECT_TRUE( has( listed, "outside.txt" ) );
+	EXPECT_TRUE( has( listed, "file.bin" ) );
+}
+
 UTEST( VFSMTP, releasesIdleSessionsAfterReadHandlesAndTransfersFinish ) {
 	if ( !hasMTPFixture() )
 		UTEST_SKIP( "Run with projects/scripts/tests/test_eefm_mtp_linux.py" );
