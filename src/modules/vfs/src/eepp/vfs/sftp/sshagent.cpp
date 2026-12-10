@@ -22,8 +22,10 @@ constexpr Uint8 SignResponse = 14;
 constexpr Uint32 RSASHA256 = 2;
 constexpr Uint32 RSASHA512 = 4;
 
+#if EE_PLATFORM != EE_PLATFORM_WIN
 /** Agent replies larger than this are refused (OpenSSH uses 256 KiB). */
 constexpr Uint32 MaxMessage = 256 * 1024;
+#endif
 
 void putU32( std::string& out, Uint32 value ) {
 	out += static_cast<char>( ( value >> 24 ) & 0xFF );

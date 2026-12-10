@@ -8,6 +8,7 @@
 #include <eepp/core/string.hpp>
 #include <eepp/vfs/detail/await.hpp>
 #include <eepp/vfs/detail/filewriter.hpp>
+#include <eepp/vfs/detail/providertype.hpp>
 #include <eepp/vfs/directorystatsengine.hpp>
 #include <eepp/vfs/path.hpp>
 #include <eepp/vfs/providers/archiveprovider.hpp>
@@ -196,7 +197,7 @@ VFSTask<void> VirtualFileSystem::renameWithFallback( const URI& from, const URI&
 #if EE_PLATFORM != EE_PLATFORM_WIN
 	if ( from.getScheme() == "file" && from.getParent() == to.getParent() ) {
 		auto provider = providerFor( from );
-		if ( provider && typeid( *provider ) == typeid( LocalProvider ) ) {
+		if ( provider && detail::isExactProvider<LocalProvider>( *provider ) ) {
 			return static_cast<LocalProvider&>( *provider )
 				.rename( from, to, {}, std::move( token ), true );
 		}
@@ -600,7 +601,7 @@ VFSTask<void> VirtualFileSystem::remove( const URI& uri, const RemoveOptions& op
 	}
 	if ( provider->capabilities( uri ).has( VFSCapability::RecursiveRemove ) ) {
 #if EE_PLATFORM != EE_PLATFORM_WIN
-		if ( progress && typeid( *provider ) == typeid( LocalProvider ) ) {
+		if ( progress && detail::isExactProvider<LocalProvider>( *provider ) ) {
 			return static_cast<LocalProvider&>( *provider )
 				.removeRecursive( uri, std::move( token ), std::move( progress ) );
 		}

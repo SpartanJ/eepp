@@ -16,15 +16,28 @@
 #include <OpenGL/gl.h>
 #else
 #if EE_PLATFORM == EE_PLATFORM_WIN
+// <GL/gl.h> needs these from <windows.h>. Define them only for that include, like GLFW does:
+// left defined, a later <windows.h> in the includer redefines them (C4005).
 #ifndef APIENTRY
 #define APIENTRY __stdcall
+#define EE_GL_DEFINED_APIENTRY
 #endif
 #ifndef WINGDIAPI
 #define WINGDIAPI __declspec( dllimport )
+#define EE_GL_DEFINED_WINGDIAPI
 #endif
 #endif
 
 #include <GL/gl.h>
+
+#ifdef EE_GL_DEFINED_APIENTRY
+#undef APIENTRY
+#undef EE_GL_DEFINED_APIENTRY
+#endif
+#ifdef EE_GL_DEFINED_WINGDIAPI
+#undef WINGDIAPI
+#undef EE_GL_DEFINED_WINGDIAPI
+#endif
 #endif
 
 #ifndef EE_GLEW_AVAILABLE

@@ -26,7 +26,9 @@
 #include <dwrite_2.h>
 #include <windows.h>
 #include <wrl/client.h>
+#ifdef _MSC_VER
 #pragma comment( lib, "dwrite.lib" )
+#endif
 #endif
 
 #if EE_PLATFORM == EE_PLATFORM_ANDROID

@@ -87,8 +87,10 @@ class EE_VFS_API LibArchive {
   private:
 	bool bind();
 
+#if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN && EE_PLATFORM != EE_PLATFORM_IOS
+	/** The dynamically loaded libarchive. These platforms cannot load it. */
 	void* mLibrary = nullptr;
-	int ( *mVersion )() = nullptr;
+#endif
 	const char* ( *mVersionString )() = nullptr;
 	std::array<Enable, 11> mFormats{};
 	std::array<Enable, 11> mFilters{};

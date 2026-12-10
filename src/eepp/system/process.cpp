@@ -129,9 +129,12 @@ std::wstring Process::Windows::commandLine( std::span<const std::string_view> ar
 
 namespace {
 
+#if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
+// Emscripten cannot run foreground processes.
 std::mutex foregroundMutex;
 std::atomic<int> foregroundSignal{ 0 };
 static_assert( std::atomic<int>::is_always_lock_free );
+#endif
 #if EE_PLATFORM == EE_PLATFORM_WIN
 std::atomic<bool> foregroundRunning{ false };
 // The console delivers every event to all attached processes, the child included, so the runner
@@ -150,7 +153,7 @@ BOOL WINAPI foregroundConsoleSignal( DWORD event ) {
 	}
 	return TRUE;
 }
-#elif defined( EE_PLATFORM_POSIX )
+#elif defined( EE_PLATFORM_POSIX ) && EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
 void foregroundStopSignal( int signal ) {
 	if ( signal != SIGINT )
 		foregroundSignal.store( signal, std::memory_order_relaxed );
@@ -774,7 +777,7 @@ void Process::startAsyncRead( ReadFn readStdOut, ReadFn readStdErr ) {
 		SUBPROCESS_PTR_CAST( void*, _get_osfhandle( _fileno( PROCESS_PTR->stderr_file ) ) );
 	if ( stdOutFd ) {
 		mStdOutDone = false;
-		mStdOutThread = std::thread( [this, stdOutFd]() {
+		mStdOutThread = std::thread( [this]() {
 			Log::info( "Process::startAsyncRead thread started for command: %s", mCmdLine );
 			unsigned n;
 			std::string buffer;
@@ -794,7 +797,7 @@ void Process::startAsyncRead( ReadFn readStdOut, ReadFn readStdErr ) {
 	}
 	if ( stdErrFd && stdErrFd != stdOutFd ) {
 		mStdErrDone = false;
-		mStdErrThread = std::thread( [this, stdErrFd]() {
+		mStdErrThread = std::thread( [this]() {
 			unsigned n;
 			std::string buffer;
 			buffer.resize( mBufferSize );

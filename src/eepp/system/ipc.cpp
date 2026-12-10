@@ -33,10 +33,6 @@ using namespace Network;
 
 namespace {
 
-constexpr Uint32 IPCMagic = 0x45454950; // "EEIP"
-constexpr Uint16 IPCVersion = 1;
-constexpr Uint16 IPCFlags = 0;
-constexpr std::size_t IPCHeaderSize = 12;
 constexpr std::size_t IPCInlinePayloadSize = 512;
 using EndpointHash = std::array<char, 33>;
 using NativeName = std::array<wchar_t, 64>;
@@ -54,6 +50,13 @@ class MessageBuffer {
 };
 
 static_assert( sizeof( MessageBuffer ) <= IPCInlinePayloadSize + sizeof( void* ) );
+
+#if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
+// Emscripten has no IPC transport: send() and listen() fail before framing anything.
+constexpr Uint32 IPCMagic = 0x45454950; // "EEIP"
+constexpr Uint16 IPCVersion = 1;
+constexpr Uint16 IPCFlags = 0;
+constexpr std::size_t IPCHeaderSize = 12;
 
 std::array<Uint8, IPCHeaderSize> makeHeader( std::size_t payloadSize ) {
 	std::array<Uint8, IPCHeaderSize> header{};
@@ -84,11 +87,13 @@ bool decodeHeader( const std::array<Uint8, IPCHeaderSize>& wire, Uint32& payload
 	return magic == IPCMagic && version == IPCVersion && flags == IPCFlags &&
 		   payloadSize <= IPC::MaxMessageSize;
 }
+#endif
 
 bool validEndpoint( std::string_view endpoint ) {
 	return !endpoint.empty() && endpoint.size() <= 4096;
 }
 
+#if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
 EndpointHash endpointHash( std::string_view endpoint ) {
 	MD5::Context context;
 	MD5::init( context );
@@ -102,6 +107,7 @@ EndpointHash endpointHash( std::string_view endpoint ) {
 	}
 	return hash;
 }
+#endif
 
 } // namespace
 
@@ -499,11 +505,12 @@ IPC::Status IPC::send( std::string_view endpoint, const void* data, std::size_t 
 		return Status::InvalidEndpoint;
 	if ( size > MaxMessageSize )
 		return Status::MessageTooLarge;
-	const auto header = makeHeader( size );
-
 #if EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
+	(void)timeout;
 	return Status::Error;
-#elif EE_PLATFORM == EE_PLATFORM_WIN
+#else
+	const auto header = makeHeader( size );
+#if EE_PLATFORM == EE_PLATFORM_WIN
 	const EndpointHash hash = endpointHash( endpoint );
 	const NativeName name = nativeName( L"\\\\.\\pipe\\eepp-", hash );
 	const NativeName ownership = nativeName( L"Local\\eepp-ipc-owner-", hash );
@@ -541,6 +548,7 @@ IPC::Status IPC::send( std::string_view endpoint, const void* data, std::size_t 
 	const bool written = socket.send( header.data(), header.size() ) == Socket::Done &&
 						 ( size == 0 || socket.send( data, size ) == Socket::Done );
 	return written ? Status::Done : Status::Disconnected;
+#endif
 #endif
 }
 

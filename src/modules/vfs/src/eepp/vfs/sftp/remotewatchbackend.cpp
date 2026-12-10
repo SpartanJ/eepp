@@ -96,6 +96,39 @@ class AgentClient : public SSHChannelPump, public std::enable_shared_from_this<A
 		send( std::move( frame ) );
 	}
 
+	/** Thread-safe: how far the start got, for an agent that did not answer its handshake in
+	 * time: the queued exec operation, the channel, the hello, the I/O loop and the agent. */
+	std::string startDiagnostics() const {
+		const Int64 now = nowUs();
+		auto ago = [now]( Int64 at ) { return std::to_string( ( now - at ) / 1000 ) + " ms ago"; };
+		const Int64 queuedAt = mStartQueuedAtUs.load( std::memory_order_relaxed );
+		const Int64 openedAt = mChannelOpenedAtUs.load( std::memory_order_relaxed );
+		const Int64 execAt = mExecutedAtUs.load( std::memory_order_relaxed );
+		const Int64 pumpAt = mLastPumpAtUs.load( std::memory_order_relaxed );
+		const Int64 outputAt = mLastOutputAtUs.load( std::memory_order_relaxed );
+		const Uint64 written = mBytesWritten.load( std::memory_order_relaxed );
+		const Uint64 hello = mHelloSize.load( std::memory_order_relaxed );
+		std::string text = "start queued " + ago( queuedAt );
+		if ( openedAt == 0 ) {
+			text += "; the session channel was not opened";
+		} else if ( execAt == 0 ) {
+			text += "; channel opened " + ago( openedAt ) + ", exec not confirmed";
+		} else {
+			text += "; exec confirmed " + ago( execAt );
+			text += written >= hello ? "; the hello was written"
+									 : "; the hello was not fully written (" +
+										   std::to_string( hello - written ) + " bytes pending)";
+			text += pumpAt != 0 ? "; channel last pumped " + ago( pumpAt )
+								: "; channel never pumped";
+			text += outputAt != 0 ? "; the agent sent output " + ago( outputAt )
+								  : "; no agent output";
+		}
+		std::lock_guard<std::mutex> lock( mStderrMutex );
+		if ( !mStderr.empty() )
+			text += "; agent stderr: " + mStderr;
+		return text;
+	}
+
 	/** Thread-safe: what happened to the last WATCH request, for a watch that was not
 	 * confirmed in time. */
 	std::string watchRequestDiagnostics() const {
@@ -153,6 +186,14 @@ class AgentClient : public SSHChannelPump, public std::enable_shared_from_this<A
 	std::atomic<Uint64> mWatchRequestEnd{ 0 };
 	std::atomic<Int64> mWatchRequestAtUs{ 0 };
 	std::atomic<Int64> mLastOutputAtUs{ 0 };
+	/** Diagnostics for an agent that did not answer its handshake: when start() queued the exec
+	 * operation, when its channel opened, when the server confirmed the exec, when the I/O loop
+	 * last pumped the channel (steady microseconds; 0: never), and the hello frame's size. */
+	std::atomic<Int64> mStartQueuedAtUs{ 0 };
+	std::atomic<Int64> mChannelOpenedAtUs{ 0 };
+	std::atomic<Int64> mExecutedAtUs{ 0 };
+	std::atomic<Int64> mLastPumpAtUs{ 0 };
+	std::atomic<Uint64> mHelloSize{ 0 };
 	/** Written on the I/O thread; read by diagnostics from others. */
 	mutable std::mutex mStderrMutex;
 	std::string mStderr;
@@ -583,7 +624,7 @@ class RemoteWatchBackendImpl : public std::enable_shared_from_this<RemoteWatchBa
 				 watch->mode != RemoteWatch::Mode::Reconnecting )
 				return;
 			deadline = watch->establishDeadline;
-			delay = ChannelRetryDelay * static_cast<Int64>( 1 << watch->channelBackoff );
+			delay = ChannelRetryDelay * ( Int64( 1 ) << watch->channelBackoff );
 			watch->channelBackoff = std::min<Uint8>( watch->channelBackoff + 1, MaxChannelBackoff );
 		}
 		const Time remaining = deadline - MonotonicClock::now();
@@ -756,8 +797,12 @@ class RemoteWatchBackendImpl : public std::enable_shared_from_this<RemoteWatchBa
 						? "efsw-agent did not answer before the establishment deadline"
 						: "efsw-agent did not confirm the watch before the establishment deadline";
 				// Rare and timing-dependent: say where the request stopped (client, SSH, agent).
-				if ( client && client->state() == AgentClient::State::Ready )
-					reason += " (" + client->watchRequestDiagnostics() + ")";
+				if ( client )
+					reason += " (" +
+							  ( client->state() == AgentClient::State::Ready
+									? client->watchRequestDiagnostics()
+									: client->startDiagnostics() ) +
+							  ")";
 				self->usePolling( watch, reason, deadline );
 			} );
 	}
@@ -780,6 +825,7 @@ class RemoteWatchBackendImpl : public std::enable_shared_from_this<RemoteWatchBa
 
 void AgentClient::start( const std::string& command ) {
 	auto self = shared_from_this();
+	mStartQueuedAtUs.store( nowUs(), std::memory_order_relaxed );
 	mConnection
 		->submit<void>(
 			{}, URI(),
@@ -793,6 +839,7 @@ void AgentClient::start( const std::string& command ) {
 						return VFSResult<void>(
 							Err( c.lastError( URI(), "efsw-agent: could not open a channel" ) ) );
 					}
+					self->mChannelOpenedAtUs.store( nowUs(), std::memory_order_relaxed );
 				}
 				int rc = libssh2_channel_exec( self->mChannel, command.c_str() );
 				if ( rc == LIBSSH2_ERROR_EAGAIN )
@@ -801,12 +848,14 @@ void AgentClient::start( const std::string& command ) {
 					return VFSResult<void>(
 						Err( c.lastError( URI(), "efsw-agent: could not run the agent" ) ) );
 				}
+				self->mExecutedAtUs.store( nowUs(), std::memory_order_relaxed );
 				// A stop may have arrived while open/exec was waiting on EAGAIN. Complete that
 				// operation before releasing its channel, but do not start a stopped agent.
 				if ( self->mState.load() != State::Dead ) {
 					agent::Writer hello;
 					hello.str( "eepp-vfs" );
 					auto frame = hello.frame( agent::MessageHello );
+					self->mHelloSize.store( frame.size(), std::memory_order_relaxed );
 					self->mOut.insert( self->mOut.end(), frame.begin(), frame.end() );
 				}
 				self->mPumping = true;
@@ -853,6 +902,7 @@ bool AgentClient::pump( SSHConnection& c ) {
 		mChannel = nullptr;
 		return false;
 	}
+	mLastPumpAtUs.store( nowUs(), std::memory_order_relaxed );
 	while ( !mOut.empty() ) {
 		ssize_t rc = libssh2_channel_write( mChannel, reinterpret_cast<const char*>( mOut.data() ),
 											mOut.size() );

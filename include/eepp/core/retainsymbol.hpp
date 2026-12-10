@@ -46,8 +46,15 @@
 
 #elif defined( _MSC_VER )
 // For MSVC, the /include:symbol linker option is the most direct way.
-#define RETAIN_SYMBOL( symbol )                                                 \
-	__pragma( "comment(linker, \"/include:\"" #symbol "\")" ) static void* const \
+// __pragma takes the pragma's tokens, not a string: a string makes MSVC skip it (C4081). 32-bit
+// x86 decorates C symbols with a leading underscore.
+#if defined( _M_IX86 )
+#define _RETAIN_SYMBOL_LINKER_NAME( symbol ) "/include:_" #symbol
+#else
+#define _RETAIN_SYMBOL_LINKER_NAME( symbol ) "/include:" #symbol
+#endif
+#define RETAIN_SYMBOL( symbol )                                                         \
+	__pragma( comment( linker, _RETAIN_SYMBOL_LINKER_NAME( symbol ) ) ) static void* const \
 	_RETAIN_SYMBOL_UNIQUE_NAME( g_retained_symbol_ptr_ ) = (void*)&( symbol )
 
 #else

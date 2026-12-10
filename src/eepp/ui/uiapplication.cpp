@@ -528,6 +528,7 @@ void UIApplication::tick( FrameWait wait ) {
 #else
 	// The browser schedules frames.
 	(void)wait;
+	(void)presented;
 #endif
 }
 

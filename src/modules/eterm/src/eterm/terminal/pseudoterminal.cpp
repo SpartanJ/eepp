@@ -38,7 +38,7 @@
 #include <eepp/system/log.hpp>
 #include <string.h>
 #include <sys/ioctl.h>
-#include <sys/poll.h>
+#include <poll.h>
 #include <unistd.h>
 using namespace EE::System;
 

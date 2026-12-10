@@ -1855,6 +1855,34 @@ done
 	FileSystem::fileRemove( script );
 }
 
+UTEST( SFTP, unansweredHandshakeReportsHowFarTheAgentStarted ) {
+	// An agent that runs but never answers HELLO: the fallback warning says the exec was
+	// confirmed, the hello written, the channel still pumped, and that the agent sent nothing.
+	REQUIRE_SSHD();
+	const std::string script = server.dir() + "mute-agent.sh";
+	FileSystem::fileWrite( script, std::string_view( "#!/bin/sh\n"
+													 "echo started >&2\n"
+													 "exec cat >/dev/null\n" ) );
+	SFTPProviderConfig config;
+	config.watchAgentCommand = "/bin/sh " + script;
+	// The test lasts this long: the agent never answers.
+	SFTPFixture fx( config, Seconds( 2 ) );
+	const std::string name = uniqueName( "mute-agent" );
+	FileSystem::makeDir( server.remoteRoot() + "/" + name );
+	SFTPLogCapture log;
+	auto watched = waitFor( fx.vfs.watch( server.uri( "testhost", name ) ) );
+	REQUIRE_OK( watched );
+	EXPECT_EQ( WatchStatus::Polling, watched.value().status() );
+	EXPECT_TRUE( log.contains( "efsw-agent did not answer before the establishment deadline" ) );
+	EXPECT_TRUE( log.contains( "exec confirmed" ) );
+	EXPECT_TRUE( log.contains( "the hello was written" ) );
+	EXPECT_TRUE( log.contains( "channel last pumped" ) );
+	EXPECT_TRUE( log.contains( "no agent output" ) );
+	EXPECT_TRUE( log.contains( "agent stderr: started" ) );
+	watched.value().reset();
+	FileSystem::fileRemove( script );
+}
+
 UTEST( SFTP, remoteWatchFallsBackToPolling ) {
 	REQUIRE_SSHD();
 	SFTPProviderConfig config;

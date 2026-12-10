@@ -19,7 +19,11 @@
 #include <eepp/graphics/renderer/opengl.hpp>
 
 #ifndef APIENTRY
+#if EE_PLATFORM == EE_PLATFORM_WIN
+#define APIENTRY __stdcall
+#else
 #define APIENTRY
+#endif
 #endif
 
 namespace EE { namespace Graphics {

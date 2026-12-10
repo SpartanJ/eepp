@@ -47,7 +47,6 @@ class SSHProcessTransport : public SSHTransport {
 	SocketHandle mPlaceholder{ InvalidSocket };
 	mutable std::mutex mMutex;
 	std::string mBuffer;
-	bool mEOF{ false };
 };
 
 }}} // namespace EE::VFS::sftp

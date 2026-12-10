@@ -21,12 +21,13 @@
 //  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 //  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 //  DEALINGS IN THE SOFTWARE.
+#include <eterm/config.hpp>
 #include <stdint.h>
 #include <stdlib.h>
 
 namespace eterm { namespace System {
 
-class IPipe {
+class EE_ETERM_API IPipe {
   public:
 	IPipe() = default;
 

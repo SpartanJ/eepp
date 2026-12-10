@@ -106,6 +106,8 @@ bool equalsASCIIInsensitive( std::string_view a, std::string_view b ) {
 	return lowerASCII( a ) == lowerASCII( b );
 }
 
+#if EE_PLATFORM != EE_PLATFORM_WIN
+// Only the C++ locale probe below uses these; Windows asks the system for its formats.
 bool containsASCIIInsensitive( std::string_view haystack, std::string_view needle ) {
 	if ( needle.empty() )
 		return false;
@@ -118,6 +120,7 @@ std::string formatTm( const std::locale& locale, std::tm value, const char* patt
 	stream << std::put_time( &value, pattern );
 	return stream.str();
 }
+#endif
 
 char detectDateSeparator( const std::string& formattedDate, char fallback ) {
 	for ( char c : formattedDate ) {

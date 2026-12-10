@@ -41,6 +41,8 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <libproc.h>
 #include <unistd.h>
+#elif EE_PLATFORM == EE_PLATFORM_IOS
+#include <CoreFoundation/CoreFoundation.h>
 #elif EE_PLATFORM == EE_PLATFORM_WIN
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -604,14 +606,9 @@ void Sys::sleep( const Time& time ) {
 #endif
 }
 
-static std::string sGetProcessPath() {
-#if EE_PLATFORM == EE_PLATFORM_MACOS
-	char pathbuf[PROC_PIDPATHINFO_MAXSIZE];
-	pid_t pid = getpid();
-	int ret = proc_pidpath( pid, pathbuf, sizeof( pathbuf ) );
-	if ( ret >= 0 )
-		return FileSystem::fileRemoveFileName( std::string( pathbuf ) );
-
+#if EE_PLATFORM == EE_PLATFORM_MACOS || EE_PLATFORM == EE_PLATFORM_IOS
+/** @return The main bundle's directory with a trailing slash, or "./" if it is unknown. */
+static std::string sGetBundlePath() {
 	char exe_file[PATH_MAX + 1];
 	CFBundleRef mainBundle = CFBundleGetMainBundle();
 	if ( mainBundle ) {
@@ -620,6 +617,7 @@ static std::string sGetProcessPath() {
 		if ( mainURL ) {
 			int ok = CFURLGetFileSystemRepresentation( mainURL, ( Boolean ) true, (UInt8*)exe_file,
 													   PATH_MAX );
+			CFRelease( mainURL );
 
 			if ( ok ) {
 				return std::string( exe_file ) + "/";
@@ -627,6 +625,25 @@ static std::string sGetProcessPath() {
 		}
 	}
 
+	return "./";
+}
+#endif
+
+static std::string sGetProcessPath() {
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+	char pathbuf[PROC_PIDPATHINFO_MAXSIZE];
+	pid_t pid = getpid();
+	int ret = proc_pidpath( pid, pathbuf, sizeof( pathbuf ) );
+	if ( ret >= 0 )
+		return FileSystem::fileRemoveFileName( std::string( pathbuf ) );
+
+	return sGetBundlePath();
+#elif EE_PLATFORM == EE_PLATFORM_IOS
+	// libproc is not public on iOS. The app bundle holds the executable and its resources.
+	return sGetBundlePath();
+#elif EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
+	// The virtual file system has no executable. Preloaded assets live under its working
+	// directory.
 	return "./";
 #elif EE_PLATFORM == EE_PLATFORM_LINUX
 	char exe_file[PATH_MAX + 1];
@@ -860,7 +877,10 @@ std::string Sys::getConfigPath( const std::string& appname ) {
 #elif EE_PLATFORM == EE_PLATFORM_ANDROID
 	return Window::Engine::instance()->getPlatformHelper()->getInternalStoragePath() + "/";
 #else
+#if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
 #warning Sys::getConfigPath not implemented for this platform ( it will use HOME directory + /.appname )
+#endif
+	// Emscripten's virtual file system sets HOME (/home/web_user).
 
 	char* home = getenv( "HOME" );
 
@@ -875,7 +895,9 @@ std::string Sys::getConfigPath( const std::string& appname ) {
 }
 
 std::string Sys::getCachePath( const std::string& appname ) {
-	auto under = []( std::string base, const char* subdirectory, const std::string& appname ) {
+	// Unused on platforms without a branch below, which fall back to the temporary path.
+	[[maybe_unused]] auto under = []( std::string base, const char* subdirectory,
+									  const std::string& appname ) {
 		FileSystem::dirAddSlashAtEnd( base );
 		return base + subdirectory + appname;
 	};
@@ -909,7 +931,9 @@ std::string Sys::getCachePath( const std::string& appname ) {
 }
 
 std::string Sys::getDataPath( const std::string& appname ) {
-	auto under = []( std::string base, const char* subdirectory, const std::string& appname ) {
+	// Unused on platforms without a branch below, which fall back to the temporary path.
+	[[maybe_unused]] auto under = []( std::string base, const char* subdirectory,
+									  const std::string& appname ) {
 		FileSystem::dirAddSlashAtEnd( base );
 		base += subdirectory;
 		base += appname;
@@ -2272,6 +2296,9 @@ std::vector<ProcessID> Sys::pidof( const std::string& processName ) {
 			pids.push_back( teamInfo.team );
 	}
 	return pids;
+#elif EE_PLATFORM == EE_PLATFORM_IOS || EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
+	// Sandboxed: other processes are not visible.
+	return {};
 #else
 #warning Platform not supported
 	return {};
@@ -2426,6 +2453,9 @@ std::vector<std::pair<ProcessID, std::string>> Sys::listProcesses() {
 		pids.emplace_back( teamInfo.team, std::string{ teamInfo.name } );
 	}
 	return pids;
+#elif EE_PLATFORM == EE_PLATFORM_IOS || EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
+	// Sandboxed: other processes are not visible.
+	return {};
 #else
 #warning Platform not supported
 	return {};

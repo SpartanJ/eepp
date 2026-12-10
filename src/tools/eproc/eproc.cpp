@@ -2023,6 +2023,9 @@ std::vector<ProcessInfo> App::prepareProcessRows( std::vector<Metrics::ProcessIn
 		}
 		icon.pass = mProcessIconPass;
 		process.iconPath = icon.path;
+#else
+		// No process icons on this platform.
+		(void)process;
 #endif
 	}
 	samples.clear();

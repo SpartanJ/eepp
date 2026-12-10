@@ -23,12 +23,13 @@
 //  DEALINGS IN THE SOFTWARE.
 
 #include <cstdint>
+#include <eterm/config.hpp>
 
 namespace eterm { namespace System {
 
 enum class ProcessStatus { RUNNING = 0, EXITED };
 
-class IProcess {
+class EE_ETERM_API IProcess {
   public:
 	IProcess() = default;
 

@@ -1368,6 +1368,9 @@ int App::run( int argc, char* argv[] ) {
 			} else {
 				idleWaiter.wait( appWindow, false, SceneManager::instance()->getNextUpdateTime() );
 			}
+#else
+			// The browser schedules frames.
+			(void)sliding;
 #endif
 		}
 		if ( benchmarkMode && secondsCounter.getElapsedTime() >= Seconds( 1 ) ) {

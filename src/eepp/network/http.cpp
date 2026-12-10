@@ -1456,12 +1456,14 @@ static Http::Pool sGlobalHttpPool = Http::Pool();
 static std::shared_ptr<ThreadPool> sGlobalThreadPool = nullptr;
 static std::mutex sGlobalThreadPoolMutex;
 
+#if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
 // Callers keep only a weak reference: one taken by a worker could otherwise be the executor's
-// last owner and destroy it on that worker.
+// last owner and destroy it on that worker. Emscripten requests run on the browser instead.
 static std::weak_ptr<ThreadPool> getGlobalThreadPool() {
 	std::lock_guard<std::mutex> lock( sGlobalThreadPoolMutex );
 	return sGlobalThreadPool;
 }
+#endif
 
 Http::Response Http::request( const URI& uri, Request::Method method, const Time& timeout,
 							  const Http::Request::ProgressCallback& progressCallback,

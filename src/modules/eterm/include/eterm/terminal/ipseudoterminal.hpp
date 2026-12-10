@@ -22,12 +22,13 @@
 //  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 //  DEALINGS IN THE SOFTWARE.
 #include <cstdint>
+#include <eterm/config.hpp>
 #include <eterm/system/ipipe.hpp>
 #include <stdint.h>
 
 namespace eterm { namespace Terminal {
 
-class IPseudoTerminal : public eterm::System::IPipe {
+class EE_ETERM_API IPseudoTerminal : public eterm::System::IPipe {
   public:
 	IPseudoTerminal() = default;
 

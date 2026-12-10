@@ -21,6 +21,7 @@
 //  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 //  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 //  DEALINGS IN THE SOFTWARE.
+#include <eterm/config.hpp>
 #include <eterm/system/iprocess.hpp>
 #include <eterm/terminal/ipseudoterminal.hpp>
 
@@ -34,7 +35,7 @@ using namespace eterm::Terminal;
 
 namespace eterm { namespace System {
 
-class IProcessFactory {
+class EE_ETERM_API IProcessFactory {
   public:
 	IProcessFactory() = default;
 

@@ -620,8 +620,10 @@ void ConsoleCommands::cmdLoadDir( const std::vector<String>& params ) {
 	if ( params.size() >= 2 ) {
 		std::string myPath = params[1].toUtf8();
 		if ( params.size() > 2 ) {
-			for ( Uint32 i = 2; i < params.size(); i++ )
-				myPath += " " + params[i].toUtf8();
+			for ( Uint32 i = 2; i < params.size(); i++ ) {
+				myPath += ' ';
+				myPath += params[i].toUtf8();
+			}
 		}
 
 		if ( FileSystem::isDirectory( myPath ) ) {

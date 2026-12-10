@@ -66,8 +66,9 @@ bool LibArchive::bind() {
 			System::Sys::loadFunction( mLibrary, name ) );
 		return fn != nullptr;
 	};
-	if ( !bind( mVersion, "archive_version_number" ) || mVersion() < 3000000 ||
-		 mVersion() >= 4000000 )
+	int ( *version )() = nullptr;
+	if ( !bind( version, "archive_version_number" ) || version() < 3000000 ||
+		 version() >= 4000000 )
 		return false;
 #define EE_ARCHIVE_BIND( member, symbol ) \
 	if ( !bind( member, symbol ) )        \

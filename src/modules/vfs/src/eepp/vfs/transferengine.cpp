@@ -6,6 +6,7 @@
 #include <eepp/system/filesystem.hpp>
 #include <eepp/vfs/detail/archiveextraction.hpp>
 #include <eepp/vfs/detail/filewriter.hpp>
+#include <eepp/vfs/detail/providertype.hpp>
 #include <eepp/vfs/detail/transferstate.hpp>
 #include <eepp/vfs/path.hpp>
 #include <eepp/vfs/providers/archiveprovider.hpp>
@@ -80,7 +81,7 @@ VFSResult<TransferResult> TransferEngine::run() {
 	if ( !mMove ) {
 		if ( auto* zip = dynamic_cast<ZipProvider*>( srcProvider.get() ) ) {
 			if ( auto archive = mVfs.provider( "archive" );
-				 archive && typeid( *archive ) == typeid( ArchiveProvider ) ) {
+				 archive && detail::isExactProvider<ArchiveProvider>( *archive ) ) {
 				auto split = await( zip->splitArchiveURI( mSource, mToken ) );
 				if ( !split )
 					return Err( std::move( split ).error() );
@@ -93,7 +94,7 @@ VFSResult<TransferResult> TransferEngine::run() {
 	}
 	mSrcProvider = srcProvider.get();
 	mDstProvider = dstProvider.get();
-	if ( typeid( *mSrcProvider ) == typeid( ArchiveProvider ) )
+	if ( detail::isExactProvider<ArchiveProvider>( *mSrcProvider ) )
 		mArchiveSource = static_cast<ArchiveProvider*>( mSrcProvider );
 
 #if EE_PLATFORM == EE_PLATFORM_LINUX

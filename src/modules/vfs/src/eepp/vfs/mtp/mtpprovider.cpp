@@ -381,17 +381,27 @@ class MTPProvider::Impl : public std::enable_shared_from_this<MTPProvider::Impl>
 			auto device = std::move( found ).value();
 
 			VFSResult<T> result = fn( *device, std::move( path ), uri, token );
-			if ( !result )
-				checkAttachment( *device );
+			// Read the error only on the failure branch: GCC 13 reports the error of a
+			// successful result as maybe uninitialized when the checks repeat !result.
+			if ( result ) {
+				if ( !device->attached )
+					return Err( disconnected( uri ) );
+				if ( device->session )
+					device->lastUse = MonotonicClock::now();
+				return result;
+			}
+			checkAttachment( *device );
+			const VFSError& error = result.error();
+			const bool connectionLost = error.is( VFSErrorCode::ConnectionLost );
 			if ( !device->attached ) {
-				if ( !result && result.error().is( VFSErrorCode::ConnectionLost ) )
+				if ( connectionLost )
 					return result;
 				auto lost = disconnected( uri );
-				if ( !result && !result.error().message.empty() )
-					lost.message += ". " + result.error().message;
+				if ( !error.message.empty() )
+					lost.message += ". " + error.message;
 				return Err( std::move( lost ) );
 			}
-			if ( !result && result.error().is( VFSErrorCode::ConnectionLost ) )
+			if ( connectionLost )
 				device->releaseSession();
 			else if ( device->session )
 				device->lastUse = MonotonicClock::now();

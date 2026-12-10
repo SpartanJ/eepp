@@ -85,11 +85,11 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void createWidgetInspector();
 
-	void setAppTitle( const std::string& title );
+	void setAppTitle( const std::string& title ) override;
 
 	UIFileDialog* openFileDialog( bool registerEvents = true );
 
-	std::string getDefaultFileDialogFolder() const;
+	std::string getDefaultFileDialogFolder() const override;
 
 	std::string getDefaultScreenshotPath() const;
 
@@ -108,9 +108,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void mainLoop();
 
-	void runCommand( const std::string& command );
+	void runCommand( const std::string& command ) override;
 
-	bool commandExists( const std::string& command ) const;
+	bool commandExists( const std::string& command ) const override;
 
 	bool loadConfig( const LogLevel& logLevel, const Sizeu& displaySize, bool sync, bool stdOutLogs,
 					 bool disableFileLogs, LogFileFamily& logFileFamily );
@@ -119,13 +119,13 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void saveConfig();
 
-	std::string getKeybind( const std::string& command );
+	std::string getKeybind( const std::string& command ) override;
 
 	std::vector<std::string> getUnlockedCommands();
 
 	void saveAll( bool includeBuffers = true );
 
-	ProjectDirectoryTree* getDirTree() const;
+	ProjectDirectoryTree* getDirTree() const override;
 
 	std::shared_ptr<ThreadPool> getThreadPool() const;
 
@@ -137,15 +137,15 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 							   std::function<void( UICodeEditor*, const std::string& )>(),
 						   FileOpenMode mode = FileOpenMode::Default ) override;
 
-	void hideGlobalSearchBar();
+	void hideGlobalSearchBar() override;
 
-	void hideSearchBar();
+	void hideSearchBar() override;
 
-	void hideLocateBar();
+	void hideLocateBar() override;
 
-	bool isDirTreeReady() const;
+	bool isDirTreeReady() const override;
 
-	NotificationCenter* getNotificationCenter() const;
+	NotificationCenter* getNotificationCenter() const override;
 
 	void fullscreenToggle();
 
@@ -153,7 +153,7 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void downloadFileWebDialog();
 
-	void showGlobalSearch( bool searchAndReplace, std::optional<std::string> pathFilters = {} );
+	void showGlobalSearch( bool searchAndReplace, std::optional<std::string> pathFilters = {} ) override;
 
 	void showFindView();
 
@@ -165,31 +165,31 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void consoleToggle();
 
-	String i18n( const std::string& key, const String& def );
+	String i18n( const std::string& key, const String& def ) override;
 
-	UICodeEditorSplitter* getSplitter() const { return mSplitter; }
+	UICodeEditorSplitter* getSplitter() const override { return mSplitter; }
 
-	TerminalConfig& termConfig() { return mConfig.term; }
+	TerminalConfig& termConfig() override { return mConfig.term; }
 
 	const std::string& resPath() const { return mResPath; }
 
-	Font* getTerminalFont() const { return mTerminalFont; }
+	Font* getTerminalFont() const override { return mTerminalFont; }
 
-	Font* getFontMono() const { return mFontMono; }
+	Font* getFontMono() const override { return mFontMono; }
 
-	Font* getFallbackFont() const { return mFallbackFont; }
+	Font* getFallbackFont() const override { return mFallbackFont; }
 
-	const Float& getDisplayDPI() const { return mDisplayDPI; }
+	const Float& getDisplayDPI() const override { return mDisplayDPI; }
 
-	const std::string& getCurrentProject() const { return mCurrentProject; }
+	const std::string& getCurrentProject() const override { return mCurrentProject; }
 
-	std::string getCurrentWorkingDir() const;
+	std::string getCurrentWorkingDir() const override;
 
-	std::string getCurrentFileDir() const;
+	std::string getCurrentFileDir() const override;
 
-	DrawablePtr findIcon( const std::string& name );
+	DrawablePtr findIcon( const std::string& name ) override;
 
-	DrawablePtr findIcon( const std::string& name, const size_t iconSize );
+	DrawablePtr findIcon( const std::string& name, const size_t iconSize ) override;
 
 	const KeyBindings::ShortcutMap& getRealDefaultKeybindings();
 
@@ -206,9 +206,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void panelPosition( const PanelPosition& panelPosition );
 
-	UniversalLocator* getUniversalLocator() const { return mUniversalLocator.get(); }
+	UniversalLocator* getUniversalLocator() const override { return mUniversalLocator.get(); }
 
-	TerminalManager* getTerminalManager() const { return mTerminalManager.get(); }
+	TerminalManager* getTerminalManager() const override { return mTerminalManager.get(); }
 
 	UISceneNode* uiSceneNode() const { return mUISceneNode; }
 
@@ -224,9 +224,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void toggleSidePanel();
 
-	UIMainLayout* getMainLayout() const { return mMainLayout; }
+	UIMainLayout* getMainLayout() const override { return mMainLayout; }
 
-	UIMessageBox* errorMsgBox( const String& msg );
+	UIMessageBox* errorMsgBox( const String& msg ) override;
 
 	UIMessageBox* fileAlreadyExistsMsgBox();
 
@@ -236,7 +236,7 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void openProjectSettings();
 
-	UIStatusBar* getStatusBar() const { return mStatusBar; }
+	UIStatusBar* getStatusBar() const override { return mStatusBar; }
 
 	void showFolderTreeViewTab();
 
@@ -475,9 +475,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 							 FileOpenMode mode = FileOpenMode::Default );
 
 	void focusOrLoadFile( const std::string& path, const TextRange& range = {},
-						  bool searchInSameContext = true );
+						  bool searchInSameContext = true ) override;
 
-	UISceneNode* getUISceneNode() const { return mUISceneNode; }
+	UISceneNode* getUISceneNode() const override { return mUISceneNode; }
 
 	void updateRecentFiles();
 
@@ -487,7 +487,7 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	const CodeEditorConfig& getCodeEditorConfig() const;
 
-	AppConfig& getConfig();
+	AppConfig& getConfig() override;
 
 	const AppConfig& getConfig() const;
 
@@ -498,7 +498,7 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	ProjectConfig& getProjectConfig();
 
-	const std::string& getWindowTitle() const;
+	const std::string& getWindowTitle() const override;
 
 	void setFocusEditorOnClose( UIMessageBox* msgBox );
 
@@ -508,15 +508,15 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	ColorSchemeExtPreference getUIColorScheme() const;
 
-	EE::Window::Window* getWindow() const;
+	EE::Window::Window* getWindow() const override;
 
 	UITextView* getDocInfo() const;
 
-	UITreeViewFS* getProjectTreeView() const;
+	UITreeViewFS* getProjectTreeView() const override;
 
 	void loadCurrentDirectory();
 
-	GlobalSearchController* getGlobalSearchController() const;
+	GlobalSearchController* getGlobalSearchController() const override;
 
 	const std::shared_ptr<FileSystemModel>& getFileSystemModel() const;
 
@@ -561,9 +561,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	void setTheme( const std::string& path );
 
 	void loadImageFromMedium( const std::string& path, bool isMemory, bool forcePreview = false,
-							  bool forceTab = false );
+							  bool forceTab = false ) override;
 
-	void loadImageFromPath( const std::string& path );
+	void loadImageFromPath( const std::string& path ) override;
 
 	void loadImageFromMemory( const std::string& content );
 
@@ -575,13 +575,13 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void bindMarkdownPreviewSources();
 
-	void loadDiffFromPath( const std::string& path );
+	void loadDiffFromPath( const std::string& path ) override;
 
-	void loadDiffFromPaths( const std::string& oldPath, const std::string& newPath );
+	void loadDiffFromPaths( const std::string& oldPath, const std::string& newPath ) override;
 
 	void loadDiffFromMemory( const std::string& content, const std::string& originalFilePath = "",
 							 const std::string& oldFilePath = "", const std::string& repoPath = "",
-							 bool interactiveFileHeaders = false );
+							 bool interactiveFileHeaders = false ) override;
 
 	void loadDiffFromStrings( const std::string& str, const std::string& otherStr );
 	void configureDiffView( UIDiffView* diffView );
@@ -590,13 +590,13 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void createAndShowRecentFilesPopUpMenu( Node* recentFilesBut );
 
-	UISplitter* getMainSplitter() const;
+	UISplitter* getMainSplitter() const override;
 
-	UIRightPanel* getRightPanel() const;
+	UIRightPanel* getRightPanel() const override;
 
-	StatusDebuggerController* getStatusDebuggerController() const;
+	StatusDebuggerController* getStatusDebuggerController() const override;
 
-	StatusTerminalController* getStatusTerminalController() const;
+	StatusTerminalController* getStatusTerminalController() const override;
 
 	void hideStatusTerminal();
 
@@ -604,9 +604,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void hideStatusAppOutput();
 
-	StatusBuildOutputController* getStatusBuildOutputController() const;
+	StatusBuildOutputController* getStatusBuildOutputController() const override;
 
-	StatusAppOutputController* getStatusAppOutputController() const;
+	StatusAppOutputController* getStatusAppOutputController() const override;
 
 	void switchStatusBar();
 
@@ -618,9 +618,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	bool isZenMode() const { return mZenMode; }
 
-	ProjectBuildManager* getProjectBuildManager() const;
+	ProjectBuildManager* getProjectBuildManager() const override;
 
-	UITabWidget* getSidePanel() const;
+	UITabWidget* getSidePanel() const override;
 
 	const KeyBindings::ShortcutMap& getRealLocalKeybindings() const;
 
@@ -650,11 +650,11 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	const std::string& getLanguagesPath() const { return mLanguagesPath; }
 
-	bool pluginsDisabled() const { return mDisablePlugins; }
+	bool pluginsDisabled() const override { return mDisablePlugins; }
 
-	void loadFolder( std::string path, bool forceNewWindow = false );
+	void loadFolder( std::string path, bool forceNewWindow = false ) override;
 
-	const std::unordered_map<std::string, std::string>& getStatusBarKeybindings() const {
+	const std::unordered_map<std::string, std::string>& getStatusBarKeybindings() const override {
 		return mStatusBarKeybindings;
 	}
 
@@ -664,13 +664,13 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	bool isDestroyingApp() const { return mDestroyingApp; }
 
-	bool projectIsOpen() const {
+	bool projectIsOpen() const override {
 		return !mCurrentProject.empty() && mCurrentProject != getPlaygroundPath();
 	}
 
-	const SyntaxColorScheme* getCurrentColorScheme() const;
+	const SyntaxColorScheme* getCurrentColorScheme() const override;
 
-	size_t getMenuIconSize() const { return mMenuIconSize; }
+	size_t getMenuIconSize() const override { return mMenuIconSize; }
 
   protected:
 	friend class FontPickerController;
@@ -863,29 +863,29 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	bool reloadKeybindings();
 
-	void onDocumentStateChanged( UICodeEditor*, TextDocument& );
+	void onDocumentStateChanged( UICodeEditor*, TextDocument& ) override;
 
-	void onDocumentModified( UICodeEditor* editor, TextDocument& );
+	void onDocumentModified( UICodeEditor* editor, TextDocument& ) override;
 
-	void onDocumentUndoRedo( UICodeEditor* editor, TextDocument& );
+	void onDocumentUndoRedo( UICodeEditor* editor, TextDocument& ) override;
 
-	void onColorSchemeChanged( const std::string& );
+	void onColorSchemeChanged( const std::string& ) override;
 
 	void onRealDocumentLoaded( UICodeEditor* editor, const std::string& path );
 
-	void onDocumentLoaded( UICodeEditor* editor, const std::string& path );
+	void onDocumentLoaded( UICodeEditor* editor, const std::string& path ) override;
 
-	void onCodeEditorCreated( UICodeEditor*, TextDocument& doc );
+	void onCodeEditorCreated( UICodeEditor*, TextDocument& doc ) override;
 
-	void onDocumentSelectionChange( UICodeEditor* editor, TextDocument& );
+	void onDocumentSelectionChange( UICodeEditor* editor, TextDocument& ) override;
 
-	void onDocumentCursorPosChange( UICodeEditor* editor, TextDocument& );
+	void onDocumentCursorPosChange( UICodeEditor* editor, TextDocument& ) override;
 
-	void onWidgetFocusChange( UIWidget* widget );
+	void onWidgetFocusChange( UIWidget* widget ) override;
 
-	void onCodeEditorFocusChange( UICodeEditor* editor );
+	void onCodeEditorFocusChange( UICodeEditor* editor ) override;
 
-	void onTabCreated( UITab* tab, UIWidget* widget );
+	void onTabCreated( UITab* tab, UIWidget* widget ) override;
 
 	void applyNewTabPosition( UITab* tab );
 
