@@ -38,13 +38,14 @@ namespace {
 const char* Layout = R"xml(
 <style>
 <![CDATA[
-/* The inactive pane's view is a little dimmer than the active one, in both color schemes. */
+/* The inactive pane's view is the theme's list background a little darker, by
+   --pane-inactive-dim; a theme can set its own color with --pane-inactive-back. */
 :root {
-	--pane-inactive-back: #1f2225;
+	--pane-inactive-dim: 10%;
 }
 @media (prefers-color-scheme: light) {
 	:root {
-		--pane-inactive-back: #f7f7f7;
+		--pane-inactive-dim: 3%;
 	}
 }
 .message-box-text, #transfer_conflict flowlayout {
@@ -412,7 +413,7 @@ tableview::row:nth-child(even) {
 .pane:not(.active) TableView,
 .pane:not(.active) TableView > ScrollBar,
 .pane:not(.active) tableview::row {
-	background-color: var(--pane-inactive-back);
+	background-color: var(--pane-inactive-back, color-mix(in srgb, var(--list-back), black var(--pane-inactive-dim)));
 }
 .pane:not(.active) tableview::row:nth-child(even) {
 	background-color: var(--list-back-alt);

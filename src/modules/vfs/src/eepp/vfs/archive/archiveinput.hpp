@@ -15,7 +15,7 @@ namespace EE { namespace VFS { namespace detail {
  * libarchive. */
 class EE_VFS_API ArchiveInput {
   public:
-	enum class Rar { None, Rar4, Rar5 };
+	enum class Rar { None, Rar4, Rar5, Rar4OldNaming };
 
 	explicit ArchiveInput( const std::string& path );
 

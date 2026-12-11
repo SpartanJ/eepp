@@ -287,3 +287,31 @@ UTEST( ColorParsing, hexSerialization ) {
 	EXPECT_STDSTREQ( "#01020f10", Color( 1, 2, 15, 16 ).toHexString() );
 	EXPECT_STDSTREQ( "01020f10", Color( 1, 2, 15, 16 ).toHexString( false ) );
 }
+
+UTEST( ColorParsing, colorMixSrgb ) {
+	// Breeze's list backgrounds darkened as eefm's inactive pane.
+	EXPECT_COLOREQ( Color( 0x20, 0x22, 0x25, 255 ),
+					Color::fromString( "color-mix(in srgb, #232629, black 10%)" ) );
+	EXPECT_COLOREQ( Color( 0xf7, 0xf7, 0xf7, 255 ),
+					Color::fromString( "color-mix(in srgb, #ffffff, black 3%)" ) );
+	// No percentages mean half and half; a percentage may precede its color.
+	EXPECT_COLOREQ( Color( 128, 0, 128, 255 ),
+					Color::fromString( "color-mix(in srgb, red, blue)" ) );
+	EXPECT_COLOREQ( Color( 191, 0, 64, 255 ),
+					Color::fromString( "color-mix(in srgb, 75% red, blue)" ) );
+	// Nested functions keep their commas.
+	EXPECT_COLOREQ( Color( 128, 0, 128, 255 ),
+					Color::fromString( "color-mix(in srgb, rgb(255, 0, 0), rgb(0, 0, 255))" ) );
+	// Percentages that add up to less than 100% make the result that much transparent.
+	EXPECT_COLOREQ( Color( 128, 0, 128, 128 ),
+					Color::fromString( "color-mix(in srgb, red 25%, blue 25%)" ) );
+	// Alpha is premultiplied: a transparent color only changes the alpha.
+	EXPECT_COLOREQ( Color( 255, 0, 0, 128 ),
+					Color::fromString( "color-mix(in srgb, red, transparent)" ) );
+	// Unsupported color spaces and malformed calls are rejected.
+	EXPECT_COLOREQ( Color::Transparent,
+					Color::fromString( "color-mix(in oklch, red, blue)" ) );
+	EXPECT_COLOREQ( Color::Transparent, Color::fromString( "color-mix(in srgb, red)" ) );
+	EXPECT_TRUE( Color::isColorString( "color-mix(in srgb, var(--a), black 10%)" ) );
+	EXPECT_FALSE( Color::isColorString( "color-mix(red, blue)" ) );
+}

@@ -749,9 +749,9 @@ or build-time link dependency. Missing libraries, unsupported ABI versions and m
 symbols return `Unsupported`; the rest of the VFS, including bundled ZIP support, remains available.
 Emscripten and iOS have no runtime backend.
 
-Open the first volume of a numbered RAR set (for example, `archive.part01.rar`). Keep the
-remaining parts in the same directory. The provider supplies the volumes in numeric order for
-both browsing and extraction.
+Open the first RAR volume. For `archive.part01.rar` sets, open `archive.part01.rar`. For older
+sets with `archive.r00`, `archive.r01`, and so on, open `archive.rar`. Keep the parts in the same
+directory. The provider supplies the volumes in order for browsing and extraction.
 
 For byte-split 7z and ZIP archives, open `archive.7z.001` or `archive.zip.001`. For native split
 ZIP archives (`archive.z01`, `archive.z02`, …), open the final `archive.zip`. `zip://` detects

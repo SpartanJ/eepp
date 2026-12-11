@@ -698,6 +698,95 @@ Color Color::fromPointer( void* ptr ) {
 	return Color( r, g, b, 255 );
 }
 
+// Splits "<color> <percentage>" or "<percentage> <color>", a color-mix() argument.
+static bool parseColorMixArgument( std::string_view arg, std::string_view& color, Float& percent,
+								   bool& hasPercent ) {
+	hasPercent = false;
+	color = arg;
+	std::string_view percentage;
+	const std::size_t last = arg.find_last_of( " \t\n\r" );
+	const std::size_t first = arg.find_first_of( " \t\n\r" );
+	if ( last != std::string_view::npos && arg.back() == '%' ) {
+		percentage = arg.substr( last + 1 );
+		color = String::trim( arg.substr( 0, last ), " \t\n\r" );
+	} else if ( first != std::string_view::npos && arg[first - 1] == '%' ) {
+		percentage = arg.substr( 0, first );
+		color = String::trim( arg.substr( first + 1 ), " \t\n\r" );
+	}
+	if ( percentage.empty() )
+		return !color.empty();
+	percentage.remove_suffix( 1 );
+	if ( !String::fromString( percent, percentage ) || percent < 0 || percent > 100 )
+		return false;
+	hasPercent = true;
+	return !color.empty();
+}
+
+// color-mix( in srgb, <color> [<percentage>], <color> [<percentage>] ), interpolated with
+// premultiplied alpha as CSS Color 5 specifies.
+static bool parseColorMix( std::string_view str, Color& out ) {
+	auto view = FunctionString::parseView( str );
+	if ( view.isEmpty() )
+		return false;
+	std::string_view args[3];
+	int count = 0;
+	view.forEachParameter( [&]( std::string_view param, bool ) {
+		if ( count == 3 ) {
+			count++;
+			return false;
+		}
+		args[count++] = param;
+		return true;
+	} );
+	if ( count != 3 )
+		return false;
+
+	std::string_view space = args[0];
+	if ( !String::istartsWith( space, "in " ) )
+		return false;
+	space = String::trim( space.substr( 3 ), " \t\n\r" );
+	if ( !String::iequals( space, "srgb" ) )
+		return false;
+
+	std::string_view colorStr[2];
+	Float p[2] = { 0, 0 };
+	bool has[2];
+	for ( int i = 0; i < 2; ++i ) {
+		if ( !parseColorMixArgument( args[i + 1], colorStr[i], p[i], has[i] ) ||
+			 !Color::isColorString( colorStr[i] ) )
+			return false;
+	}
+	if ( !has[0] && !has[1] ) {
+		p[0] = p[1] = 50;
+	} else if ( !has[0] ) {
+		p[0] = 100 - p[1];
+	} else if ( !has[1] ) {
+		p[1] = 100 - p[0];
+	}
+	const Float sum = p[0] + p[1];
+	if ( sum <= 0 )
+		return false;
+	// Percentages that add up to less than 100% make the result transparent by the difference.
+	const Float alphaMultiplier = eemin( sum, 100.f ) / 100.f;
+	const Float w0 = p[0] / sum;
+	const Float w1 = p[1] / sum;
+
+	const Color c0( Color::fromString( std::string( colorStr[0] ) ) );
+	const Color c1( Color::fromString( std::string( colorStr[1] ) ) );
+	const Float a0 = c0.a / 255.f;
+	const Float a1 = c1.a / 255.f;
+	const Float alpha = a0 * w0 + a1 * w1;
+	auto channel = [&]( Uint8 v0, Uint8 v1 ) -> Uint8 {
+		if ( alpha <= 0 )
+			return 0;
+		const Float premultiplied = v0 * a0 * w0 + v1 * a1 * w1;
+		return static_cast<Uint8>( eemax( eemin( 255.f, premultiplied / alpha + 0.5f ), 0.f ) );
+	};
+	out = Color( channel( c0.r, c1.r ), channel( c0.g, c1.g ), channel( c0.b, c1.b ),
+				 static_cast<Uint8>( eemin( 1.f, alpha * alphaMultiplier ) * 255.f + 0.5f ) );
+	return true;
+}
+
 Color Color::fromString( const char* str ) {
 	return fromString( std::string( str ) );
 }
@@ -904,6 +993,9 @@ Color Color::fromString( std::string str ) {
 		} else {
 			return Color::Transparent;
 		}
+	} else if ( String::startsWith( str, "color-mix(" ) ) {
+		Color result;
+		return parseColorMix( str, result ) ? result : Color::Transparent;
 	} else if ( String::startsWith( str, "@color/" ) ) {
 		std::string_view colorName( std::string_view( str ).substr( 7 ) );
 		const auto& it = sColorHash.find( String::hashToLower( colorName ) );
@@ -969,6 +1061,12 @@ template <typename StringType> bool Color::isColorStringT( StringType str, bool 
 		if ( !func.isEmpty() ) {
 			std::string name = func.getName();
 			String::toLowerInPlace( name );
+
+			// Its colors may still hold unresolved var() calls, so only its shape is checked.
+			if ( name == "color-mix" ) {
+				const auto& params = func.getParameters();
+				return params.size() == 3 && String::istartsWith( params[0], "in " );
+			}
 
 			if ( name == "rgb" || name == "rgba" || name == "hsl" || name == "hsla" ||
 				 name == "hsv" || name == "hsva" ) {

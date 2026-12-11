@@ -70,9 +70,18 @@ VFSResult<std::vector<ArchiveVolume>> findVolumes( const std::string& path,
 	if ( name.size() < 4 || ( !nativeZip && !numberedZip && !numbered7z && !rar ) )
 		return Ok( std::move( volumes ) );
 
+	ArchiveInput first( path );
+	const auto format = rar ? first.rarVolume() : ArchiveInput::Rar::None;
+	const auto lastDisk = nativeZip ? first.zipLastDisk().value_or( 0 ) : 0;
+	if ( ( rar && format == ArchiveInput::Rar::None ) || ( nativeZip && lastDisk == 0 ) )
+		return Ok( std::move( volumes ) );
+	if ( lastDisk >= MaxVolumes )
+		return Err( VFSError( VFSErrorCode::Unsupported, uri, "Archive volume limit exceeded" ) );
+
+	const bool oldRarNaming = format == ArchiveInput::Rar::Rar4OldNaming;
 	std::string_view prefix, suffix;
-	size_t width = nativeZip ? 2 : 3;
-	if ( rar ) {
+	size_t width = nativeZip || oldRarNaming ? 2 : 3;
+	if ( rar && !oldRarNaming ) {
 		const size_t end = name.size() - 4;
 		const size_t digits = name.find_last_not_of( "0123456789", end - 1 ) + 1;
 		if ( digits < 5 || digits == end || name[end - 1] != '1' ||
@@ -85,35 +94,32 @@ VFSResult<std::vector<ArchiveVolume>> findVolumes( const std::string& path,
 	} else {
 		prefix = name.substr( 0, name.size() - 3 );
 	}
-	ArchiveInput first( path );
-	const auto format = rar ? first.rarVolume() : ArchiveInput::Rar::None;
-	const auto lastDisk = nativeZip ? first.zipLastDisk().value_or( 0 ) : 0;
-	if ( ( rar && format == ArchiveInput::Rar::None ) || ( nativeZip && lastDisk == 0 ) )
-		return Ok( std::move( volumes ) );
-	if ( lastDisk >= MaxVolumes )
-		return Err( VFSError( VFSErrorCode::Unsupported, uri, "Archive volume limit exceeded" ) );
 
 	const auto sevenZipSize = numbered7z ? first.sevenZipSize() : std::nullopt;
 	Uint64 size = metadata.size().value_or( 0 );
 	if ( !nativeZip )
 		volumes.push_back( { path, metadata.revision } );
-	for ( size_t number = nativeZip ? 1 : 2; number <= ( nativeZip ? lastDisk : MaxVolumes );
-		  ++number ) {
+	// Old RAR volume extensions run from .r00 through .r99, then .s00 and so on.
+	constexpr size_t LastOldRarVolume = ( 'z' - 'r' + 1 ) * 100 - 1;
+	const size_t start = oldRarNaming ? 0 : nativeZip ? 1 : 2;
+	const size_t end = oldRarNaming ? LastOldRarVolume : nativeZip ? lastDisk : MaxVolumes;
+	for ( size_t number = start; number <= end; ++number ) {
 		if ( token.isCancellationRequested() )
 			return Err( cancelledError( uri ) );
-		const auto index = std::to_string( number );
+		const auto index = std::to_string( oldRarNaming ? number % 100 : number );
 		std::string next( prefix );
-		if ( nativeZip )
-			next += name[name.size() - 3]; // Match the case of the final .zip extension.
+		if ( nativeZip || oldRarNaming )
+			next += static_cast<char>( name[prefix.size()] + ( oldRarNaming ? number / 100 : 0 ) );
 		if ( width > index.size() )
 			next.append( width - index.size(), '0' );
 		next += index;
 		next += suffix;
 		auto backing = URI::fromFSPath( next );
 		auto info = LocalProvider::statSync( backing, next, true );
-		if ( nativeZip && !info && info.error().is( VFSErrorCode::NotFound ) ) {
-			// The final ZIP may have been renamed without changing the case of its siblings.
-			next[prefix.size()] = next[prefix.size()] == 'z' ? 'Z' : 'z';
+		if ( ( nativeZip || oldRarNaming ) && !info && info.error().is( VFSErrorCode::NotFound ) ) {
+			// The selected archive may have been renamed without changing its siblings' case.
+			auto& letter = next[prefix.size()];
+			letter += letter >= 'a' && letter <= 'z' ? 'A' - 'a' : 'a' - 'A';
 			auto alternative = URI::fromFSPath( next );
 			auto alternateInfo = LocalProvider::statSync( alternative, next, true );
 			if ( alternateInfo || !alternateInfo.error().is( VFSErrorCode::NotFound ) ) {
@@ -155,10 +161,13 @@ VFSResult<std::vector<ArchiveVolume>> findVolumes( const std::string& path,
 		}
 		volumes.push_back( { std::move( next ), info.value().revision } );
 	}
-	if ( !nativeZip )
-		return Err( VFSError( VFSErrorCode::Unsupported, uri, "Archive volume limit exceeded" ) );
-	volumes.push_back( { path, metadata.revision } );
-	return Ok( std::move( volumes ) );
+	if ( nativeZip ) {
+		volumes.push_back( { path, metadata.revision } );
+		return Ok( std::move( volumes ) );
+	}
+	if ( oldRarNaming && !ArchiveInput( volumes.back().path ).rarContinues( format ) )
+		return Ok( std::move( volumes ) );
+	return Err( VFSError( VFSErrorCode::Unsupported, uri, "Archive volume limit exceeded" ) );
 }
 
 struct ArchiveNode {

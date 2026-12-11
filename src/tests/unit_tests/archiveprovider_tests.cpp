@@ -565,7 +565,7 @@ UTEST( ArchiveProvider, runtimeFiltersAndSevenZip ) {
 	}
 }
 
-UTEST( ArchiveProvider, extractsNumberedRarVolumes ) {
+UTEST( ArchiveProvider, extractsRarVolumesWithBothNamingSchemes ) {
 	TempDir temp;
 	VirtualFileSystem vfs;
 	if ( !available( utest_result, vfs ) )
@@ -578,39 +578,57 @@ UTEST( ArchiveProvider, extractsNumberedRarVolumes ) {
 		UTEST_SKIP( "RAR reader not available" );
 	// Stored RAR4 fixture verified with UnRAR. split.txt spans both volumes; later.txt is only
 	// in the second volume. The first volume's end header marks the second as required.
-	std::string first, second;
-	Base64::decode( "UmFyIRoHAFpucxEBDQAAAAAAAAAjYnQCgCkACgAAABMAAAAD3y4/kAAAIVgUMAkApIEAAH"
-					"NwbGl0LnR4dG11bHRpcGFydCCkHXsJQAkAAAA=",
-					first );
-	Base64::decode( "UmFyIRoHABl6cxEADQAAAAAAAAAST3QBgCkACQAAABMAAAADaSUNmAAAIVgUMAkApIEAAH"
-					"NwbGl0LnR4dGNvbnRlbnRzCtBcdACAKQAGAAAABgAAAAMV/Ds9AAAhWBQwCQCkgQAAbGF0"
-					"ZXIudHh0bGF0ZXIKQP97CEAJAAEA",
-					second );
-	const auto next = temp.uri().withAppendedSegment( "Sample Set.part02.rar" );
-	ASSERT_TRUE( FileSystem::fileWrite( temp.path + "Sample Set.part01.rar", first ) );
-	const auto root =
-		eefm::Location::archiveRoot( temp.uri().withAppendedSegment( "Sample Set.part01.rar" ) );
-	auto missing = waitFor( vfs.listAll( root ) );
-	ASSERT_TRUE( missing.hasError() );
-	EXPECT_EQ( VFSErrorCode::NotFound, missing.error().code );
-	EXPECT_TRUE( next == missing.error().uri );
+	struct Fixture {
+		const char* first;
+		const char* second;
+		const char* firstBytes;
+		const char* secondBytes;
+	};
+	const Fixture fixtures[] = {
+		{ "Sample Set.part01.rar", "Sample Set.part02.rar",
+		  "UmFyIRoHAFpucxEBDQAAAAAAAAAjYnQCgCkACgAAABMAAAAD3y4/kAAAIVgUMAkApIEAAH"
+		  "NwbGl0LnR4dG11bHRpcGFydCCkHXsJQAkAAAA=",
+		  "UmFyIRoHABl6cxEADQAAAAAAAAAST3QBgCkACQAAABMAAAADaSUNmAAAIVgUMAkApIEAAH"
+		  "NwbGl0LnR4dGNvbnRlbnRzCtBcdACAKQAGAAAABgAAAAMV/Ds9AAAhWBQwCQCkgQAAbGF0"
+		  "ZXIudHh0bGF0ZXIKQP97CEAJAAEA" },
+		{ "Sample Set.rar", "Sample Set.r00",
+		  "UmFyIRoHALLvcwEBDQAAAAAAAAAjYnQCgCkACgAAABMAAAAD3y4/kAAAIVgUMAkApIEAAH"
+		  "NwbGl0LnR4dG11bHRpcGFydCCkHXsJQAkAAAA=",
+		  "UmFyIRoHAPH7cwEADQAAAAAAAAAST3QBgCkACQAAABMAAAADaSUNmAAAIVgUMAkApIEAAH"
+		  "NwbGl0LnR4dGNvbnRlbnRzCtBcdACAKQAGAAAABgAAAAMV/Ds9AAAhWBQwCQCkgQAAbGF0"
+		  "ZXIudHh0bGF0ZXIKQP97CEAJAAEA" } };
+	for ( const auto& fixture : fixtures ) {
+		std::string first, second;
+		Base64::decode( fixture.firstBytes, first );
+		Base64::decode( fixture.secondBytes, second );
+		const auto next = temp.uri().withAppendedSegment( fixture.second );
+		ASSERT_TRUE( FileSystem::fileWrite( temp.path + fixture.first, first ) );
+		const auto root =
+			eefm::Location::archiveRoot( temp.uri().withAppendedSegment( fixture.first ) );
+		auto missing = waitFor( vfs.listAll( root ) );
+		ASSERT_TRUE( missing.hasError() );
+		EXPECT_EQ( VFSErrorCode::NotFound, missing.error().code );
+		EXPECT_TRUE( next == missing.error().uri );
 
-	ASSERT_TRUE( FileSystem::fileWrite( temp.path + "Sample Set.part02.rar", second ) );
-	auto listing = waitFor( vfs.listAll( root ) );
-	ASSERT_TRUE( listing );
-	EXPECT_EQ( 2u, listing.value().size() );
-	EXPECT_STDSTREQ( "multipart contents\n",
-					 readString( vfs, root.withAppendedSegment( "split.txt" ) ) );
-	const auto destination = temp.uri().withAppendedSegment( "extracted" );
-	auto copied = waitFor( vfs.copy( root, destination ).completion() );
-	ASSERT_TRUE( copied );
-	EXPECT_EQ( 2u, copied.value().filesTransferred );
-	EXPECT_STDSTREQ( "multipart contents\n",
-					 readString( vfs, destination.withAppendedSegment( "split.txt" ) ) );
-	EXPECT_STDSTREQ( "later\n", readString( vfs, destination.withAppendedSegment( "later.txt" ) ) );
+		ASSERT_TRUE( FileSystem::fileWrite( temp.path + fixture.second, second ) );
+		auto listing = waitFor( vfs.listAll( root ) );
+		ASSERT_TRUE( listing );
+		EXPECT_EQ( 2u, listing.value().size() );
+		EXPECT_STDSTREQ( "multipart contents\n",
+						 readString( vfs, root.withAppendedSegment( "split.txt" ) ) );
+		const auto destination =
+			temp.uri().withAppendedSegment( std::string( fixture.first ) + ".out" );
+		auto copied = waitFor( vfs.copy( root, destination ).completion() );
+		ASSERT_TRUE( copied );
+		EXPECT_EQ( 2u, copied.value().filesTransferred );
+		EXPECT_STDSTREQ( "multipart contents\n",
+						 readString( vfs, destination.withAppendedSegment( "split.txt" ) ) );
+		EXPECT_STDSTREQ( "later\n",
+						 readString( vfs, destination.withAppendedSegment( "later.txt" ) ) );
 
-	ASSERT_TRUE( waitFor( vfs.remove( next ) ) );
-	EXPECT_EQ( VFSErrorCode::NotFound, codeOf( waitFor( vfs.listAll( root ) ) ) );
+		ASSERT_TRUE( waitFor( vfs.remove( next ) ) );
+		EXPECT_EQ( VFSErrorCode::NotFound, codeOf( waitFor( vfs.listAll( root ) ) ) );
+	}
 }
 
 UTEST( ArchiveProvider, extractsSplitSevenZipAndZip ) {

@@ -139,7 +139,7 @@ ArchiveInput::Rar ArchiveInput::rarVolume() {
 	if ( size < 11 || std::memcmp( header.data(), "Rar!\x1a\x07", 6 ) != 0 )
 		return Rar::None;
 	if ( header[6] == 0 && header[9] == 0x73 && ( header[10] & 1 ) )
-		return Rar::Rar4;
+		return ( header[10] & 0x10 ) ? Rar::Rar4 : Rar::Rar4OldNaming;
 	if ( header[6] != 1 || header[7] != 0 )
 		return Rar::None;
 	// After the RAR5 signature and CRC, skip the header size, then read the main header's
@@ -166,7 +166,8 @@ bool ArchiveInput::rarContinues( Rar format ) {
 	const auto count = readTail( tail );
 	for ( size_t i = tail.size() - count; i + 7 <= tail.size(); ++i ) {
 		const auto* header = tail.data() + i;
-		if ( format == Rar::Rar4 && header[2] == 0x7b && ( header[3] & 1 ) ) {
+		if ( ( format == Rar::Rar4 || format == Rar::Rar4OldNaming ) && header[2] == 0x7b &&
+			 ( header[3] & 1 ) ) {
 			const size_t size = readLittleEndian<Uint16>( header + 5 );
 			if ( size >= 7 && size <= tail.size() - i &&
 				 ( archiveHeaderCRC( header + 2, size - 2 ) & 0xffff ) ==

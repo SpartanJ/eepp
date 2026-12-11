@@ -623,6 +623,29 @@ UTEST( CSSVariables, FallbacksResolveInStyleSheets ) {
 	EXPECT_FALSE( widget->hasBackground() );
 }
 
+// color-mix() mixes colors held in variables, as eefm derives its inactive pane from the theme.
+UTEST( CSSVariables, ColorMixResolvesVariables ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - color-mix test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<style>
+				:root { --cm-back: #232629; --cm-dim: 10%; }
+				#cm_widget {
+					background-color: var(--cm-missing, color-mix(in srgb, var(--cm-back), black var(--cm-dim)));
+				}
+			</style>
+			<Widget id="cm_widget" layout_width="20dp" layout_height="20dp" />
+		</vbox>
+	)xml" );
+	auto* widget = ui->find<UIWidget>( "cm_widget" );
+	ASSERT_TRUE( widget != nullptr );
+	EXPECT_EQ( Color( 0x20, 0x22, 0x25, 255 ).getValue(), widget->getBackgroundColor().getValue() );
+}
+
 // Shorthands split their value into longhands before var() is resolved, so a function argument
 // that holds a delimiter, such as a var() fallback, must stay one value.
 UTEST( CSSVariables, ShorthandsKeepFunctionArgumentsTogether ) {
