@@ -217,9 +217,7 @@ class EE_API Color : public tColor<Uint8> {
 
 	static Color fromPointer( void* ptr );
 
-	static Color fromString( const char* str );
-
-	static Color fromString( std::string str );
+	static Color fromString( std::string_view str );
 
 	static bool isColorString( std::string_view str, bool searchColorNames = true );
 

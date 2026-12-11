@@ -655,21 +655,21 @@ static Float hue2rgb( Float p, Float q, Float t ) {
 }
 
 Color Color::fromHsl( const Colorf& hsl ) {
-	Color rgba;
+	Float r, g, b;
 
 	if ( hsl.hsl.s == 0 ) {
-		rgba.r = rgba.g = rgba.b = (Uint8)_round( hsl.hsl.l ); // achromatic
+		r = g = b = hsl.hsl.l; // achromatic
 	} else {
 		Float q = hsl.hsl.l < 0.5f ? hsl.hsl.l * ( 1.f + hsl.hsl.s )
 								   : hsl.hsl.l + hsl.hsl.s - hsl.hsl.l * hsl.hsl.s;
 		Float p = 2.f * hsl.hsl.l - q;
-		rgba.r = hue2rgb( p, q, hsl.hsl.h + 1.f / 3.f );
-		rgba.g = hue2rgb( p, q, hsl.hsl.h );
-		rgba.b = hue2rgb( p, q, hsl.hsl.h - 1.f / 3.f );
+		r = hue2rgb( p, q, hsl.hsl.h + 1.f / 3.f );
+		g = hue2rgb( p, q, hsl.hsl.h );
+		b = hue2rgb( p, q, hsl.hsl.h - 1.f / 3.f );
 	}
 
-	return Color( (Uint8)_round( rgba.r * 255.f ), (Uint8)_round( rgba.g * 255.f ),
-				  (Uint8)_round( rgba.b * 255.f ), _round( hsl.hsl.a * 255.f ) );
+	return Color( (Uint8)_round( r * 255.f ), (Uint8)_round( g * 255.f ),
+				  (Uint8)_round( b * 255.f ), (Uint8)_round( hsl.hsl.a * 255.f ) );
 }
 
 Color Color::fromPointer( void* ptr ) {
@@ -722,8 +722,8 @@ static bool parseColorMixArgument( std::string_view arg, std::string_view& color
 	return !color.empty();
 }
 
-// color-mix( in srgb, <color> [<percentage>], <color> [<percentage>] ), interpolated with
-// premultiplied alpha as CSS Color 5 specifies.
+// color-mix( in srgb | hsl [<hue method> hue], <color> [<percentage>], <color> [<percentage>] ),
+// interpolated with premultiplied alpha as CSS Color 5 specifies.
 static bool parseColorMix( std::string_view str, Color& out ) {
 	auto view = FunctionString::parseView( str );
 	if ( view.isEmpty() )
@@ -741,12 +741,35 @@ static bool parseColorMix( std::string_view str, Color& out ) {
 	if ( count != 3 )
 		return false;
 
+	// "in srgb" or "in hsl [shorter | longer | increasing | decreasing hue]".
 	std::string_view space = args[0];
 	if ( !String::istartsWith( space, "in " ) )
 		return false;
 	space = String::trim( space.substr( 3 ), " \t\n\r" );
-	if ( !String::iequals( space, "srgb" ) )
+	enum class Hue { Shorter, Longer, Increasing, Decreasing } hueMethod = Hue::Shorter;
+	bool hsl = false;
+	if ( String::istartsWith( space, "hsl" ) &&
+		 ( space.size() == 3 || isspace( (unsigned char)space[3] ) ) ) {
+		hsl = true;
+		std::string_view method = String::trim( space.substr( 3 ), " \t\n\r" );
+		if ( !method.empty() ) {
+			const std::size_t gap = method.find_first_of( " \t\n\r" );
+			if ( gap == std::string_view::npos ||
+				 !String::iequals( String::trim( method.substr( gap ), " \t\n\r" ), "hue" ) )
+				return false;
+			method = method.substr( 0, gap );
+			if ( String::iequals( method, "longer" ) )
+				hueMethod = Hue::Longer;
+			else if ( String::iequals( method, "increasing" ) )
+				hueMethod = Hue::Increasing;
+			else if ( String::iequals( method, "decreasing" ) )
+				hueMethod = Hue::Decreasing;
+			else if ( !String::iequals( method, "shorter" ) )
+				return false;
+		}
+	} else if ( !String::iequals( space, "srgb" ) ) {
 		return false;
+	}
 
 	std::string_view colorStr[2];
 	Float p[2] = { 0, 0 };
@@ -771,11 +794,59 @@ static bool parseColorMix( std::string_view str, Color& out ) {
 	const Float w0 = p[0] / sum;
 	const Float w1 = p[1] / sum;
 
-	const Color c0( Color::fromString( std::string( colorStr[0] ) ) );
-	const Color c1( Color::fromString( std::string( colorStr[1] ) ) );
+	const Color c0( Color::fromString( colorStr[0] ) );
+	const Color c1( Color::fromString( colorStr[1] ) );
 	const Float a0 = c0.a / 255.f;
 	const Float a1 = c1.a / 255.f;
 	const Float alpha = a0 * w0 + a1 * w1;
+	const Float resultAlpha = eemin( 1.f, alpha * alphaMultiplier );
+
+	if ( hsl ) {
+		Colorf h0 = c0.toHsl();
+		Colorf h1 = c1.toHsl();
+		// An achromatic color has no hue, so it takes the other color's.
+		if ( h0.hsl.s == 0 )
+			h0.hsl.h = h1.hsl.h;
+		else if ( h1.hsl.s == 0 )
+			h1.hsl.h = h0.hsl.h;
+		Float hue0 = h0.hsl.h * 360.f;
+		Float hue1 = h1.hsl.h * 360.f;
+		const Float delta = hue1 - hue0;
+		switch ( hueMethod ) {
+			case Hue::Shorter:
+				if ( delta > 180.f )
+					hue0 += 360.f;
+				else if ( delta < -180.f )
+					hue1 += 360.f;
+				break;
+			case Hue::Longer:
+				if ( delta > 0.f && delta < 180.f )
+					hue0 += 360.f;
+				else if ( delta > -180.f && delta <= 0.f )
+					hue1 += 360.f;
+				break;
+			case Hue::Increasing:
+				if ( delta < 0.f )
+					hue1 += 360.f;
+				break;
+			case Hue::Decreasing:
+				if ( delta > 0.f )
+					hue0 += 360.f;
+				break;
+		}
+		// Hue is not premultiplied; saturation and lightness are.
+		auto premultiplied = [&]( Float v0, Float v1 ) {
+			return alpha <= 0 ? 0.f : ( v0 * a0 * w0 + v1 * a1 * w1 ) / alpha;
+		};
+		Colorf mixed;
+		mixed.hsl.h = std::fmod( hue0 * w0 + hue1 * w1, 360.f ) / 360.f;
+		mixed.hsl.s = premultiplied( h0.hsl.s, h1.hsl.s );
+		mixed.hsl.l = premultiplied( h0.hsl.l, h1.hsl.l );
+		mixed.hsl.a = resultAlpha;
+		out = Color::fromHsl( mixed );
+		return true;
+	}
+
 	auto channel = [&]( Uint8 v0, Uint8 v1 ) -> Uint8 {
 		if ( alpha <= 0 )
 			return 0;
@@ -783,47 +854,40 @@ static bool parseColorMix( std::string_view str, Color& out ) {
 		return static_cast<Uint8>( eemax( eemin( 255.f, premultiplied / alpha + 0.5f ), 0.f ) );
 	};
 	out = Color( channel( c0.r, c1.r ), channel( c0.g, c1.g ), channel( c0.b, c1.b ),
-				 static_cast<Uint8>( eemin( 1.f, alpha * alphaMultiplier ) * 255.f + 0.5f ) );
+				 static_cast<Uint8>( resultAlpha * 255.f + 0.5f ) );
 	return true;
 }
 
-Color Color::fromString( const char* str ) {
-	return fromString( std::string( str ) );
-}
-
-Color Color::fromString( std::string str ) {
-	std::size_t size = str.size();
-
-	if ( 0 == size )
+Color Color::fromString( std::string_view str ) {
+	if ( str.empty() )
 		return Color::Transparent;
 
 	if ( str[0] == '#' ) {
-		str.erase( 0, 1 );
-
-		size = str.size();
-
+		str.remove_prefix( 1 );
+		const std::size_t size = str.size();
 		if ( size != 3 && size != 4 && size != 6 && size != 8 )
 			return Color::Transparent;
 
-		// Expand shorthand CSS notation
-		if ( size == 3 || size == 4 ) {
-			std::string expanded;
-			expanded.reserve( size * 2 );
-
-			for ( char c : str ) {
-				expanded += c;
-				expanded += c;
-			}
-
-			str = expanded;
-			size = str.size();
+		// Shorthand CSS notation repeats each digit; an omitted alpha is opaque.
+		const bool shorthand = size <= 4;
+		const std::size_t digits = shorthand ? size * 2 : size;
+		Uint32 value = 0;
+		for ( std::size_t i = 0; i < digits; ++i ) {
+			const char c = str[shorthand ? i / 2 : i];
+			Uint32 nibble;
+			if ( c >= '0' && c <= '9' )
+				nibble = c - '0';
+			else if ( c >= 'a' && c <= 'f' )
+				nibble = c - 'a' + 10;
+			else if ( c >= 'A' && c <= 'F' )
+				nibble = c - 'A' + 10;
+			else
+				return Color::Transparent;
+			value = ( value << 4 ) | nibble;
 		}
-
-		// Add opaque alpha if omitted
-		if ( size == 6 )
-			str += "FF";
-
-		return Color( std::strtoul( str.c_str(), NULL, 16 ) );
+		if ( digits == 6 )
+			value = ( value << 8 ) | 0xFF;
+		return Color( value );
 	} else if ( String::startsWith( str, "rgba(" ) || String::startsWith( str, "rgb(" ) ) {
 		size_t parenStart = str.find( '(' );
 		size_t parenEnd = str.find_last_of( ')' );
@@ -1005,10 +1069,9 @@ Color Color::fromString( std::string str ) {
 		} else {
 			return Color::Transparent;
 		}
-	} else if ( size >= 3 && isalpha( str[0] ) && isalpha( str[1] ) && isalpha( str[2] ) ) {
-		String::toLowerInPlace( str );
+	} else if ( str.size() >= 3 && isalpha( str[0] ) && isalpha( str[1] ) && isalpha( str[2] ) ) {
 		initColorMap();
-		auto it = sColorMap.find( String::hash( str ) );
+		auto it = sColorMap.find( String::hashToLower( str ) );
 		if ( it != sColorMap.end() )
 			return it->second;
 	} else {

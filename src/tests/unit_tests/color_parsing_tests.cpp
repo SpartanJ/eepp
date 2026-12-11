@@ -315,3 +315,44 @@ UTEST( ColorParsing, colorMixSrgb ) {
 	EXPECT_TRUE( Color::isColorString( "color-mix(in srgb, var(--a), black 10%)" ) );
 	EXPECT_FALSE( Color::isColorString( "color-mix(red, blue)" ) );
 }
+
+UTEST( ColorParsing, hslKeepsIntermediateChannels ) {
+	// Channels between 0 and 255 were truncated to 0 or 1 before being scaled.
+	EXPECT_COLOREQ( Color( 191, 64, 64, 255 ), Color::fromString( "hsl(0, 50%, 50%)" ) );
+	EXPECT_COLOREQ( Color( 128, 128, 128, 255 ), Color::fromString( "hsl(0, 0%, 50%)" ) );
+	EXPECT_COLOREQ( Color( 128, 128, 128, 255 ), Color::fromString( "hsv(0, 0%, 50%)" ) );
+}
+
+UTEST( ColorParsing, hexAndNamesFromStringView ) {
+	const std::string_view text( "#abcd and more" );
+	EXPECT_COLOREQ( Color( 0xaa, 0xbb, 0xcc, 0xdd ), Color::fromString( text.substr( 0, 5 ) ) );
+	EXPECT_COLOREQ( Color( 0xaa, 0xbb, 0xcc, 0xff ), Color::fromString( "#ABC" ) );
+	EXPECT_COLOREQ( Color( 0x12, 0x34, 0x56, 0x78 ), Color::fromString( "#12345678" ) );
+	EXPECT_COLOREQ( Color::Transparent, Color::fromString( "#12" ) );
+	EXPECT_COLOREQ( Color::Transparent, Color::fromString( "#12345g" ) );
+	const std::string_view names( "AliceBlue, red" );
+	EXPECT_COLOREQ( Color( 240, 248, 255, 255 ), Color::fromString( names.substr( 0, 9 ) ) );
+}
+
+UTEST( ColorParsing, colorMixHsl ) {
+	// The shorter arc from red to blue passes through magenta; the longer one through green.
+	EXPECT_COLOREQ( Color( 255, 0, 255, 255 ), Color::fromString( "color-mix(in hsl, red, blue)" ) );
+	EXPECT_COLOREQ( Color( 255, 0, 255, 255 ),
+					Color::fromString( "color-mix(in hsl shorter hue, red, blue)" ) );
+	EXPECT_COLOREQ( Color( 0, 255, 0, 255 ),
+					Color::fromString( "color-mix(in hsl longer hue, red, blue)" ) );
+	EXPECT_COLOREQ( Color( 0, 255, 0, 255 ),
+					Color::fromString( "color-mix(in hsl increasing hue, red, blue)" ) );
+	EXPECT_COLOREQ( Color( 255, 0, 255, 255 ),
+					Color::fromString( "color-mix(in hsl decreasing hue, red, blue)" ) );
+	// An achromatic color takes the other's hue instead of pulling it toward red.
+	EXPECT_COLOREQ( Color( 223, 159, 159, 255 ),
+					Color::fromString( "color-mix(in hsl, white, red)" ) );
+	EXPECT_COLOREQ( Color( 191, 64, 64, 255 ),
+					Color::fromString( "color-mix(in HSL, hsl(0, 50%, 50%) 50%, hsl(0, 50%, 50%))" ) );
+	EXPECT_COLOREQ( Color::Transparent,
+					Color::fromString( "color-mix(in hsl shorter, red, blue)" ) );
+	EXPECT_COLOREQ( Color::Transparent,
+					Color::fromString( "color-mix(in hsl sideways hue, red, blue)" ) );
+	EXPECT_COLOREQ( Color::Transparent, Color::fromString( "color-mix(in hsla, red, blue)" ) );
+}
