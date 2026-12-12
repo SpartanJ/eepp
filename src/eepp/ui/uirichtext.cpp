@@ -9,6 +9,7 @@
 #include <eepp/ui/accessibility/accessibilitywidgetresolver.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
+#include <eepp/ui/flexlayouter.hpp>
 #include <eepp/ui/uiborderdrawable.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
 #include <eepp/ui/uihtmlinput.hpp>
@@ -1803,6 +1804,11 @@ Float UIRichText::getLayoutMaxWidth( UILayout* container, IntrinsicMode mode ) {
 	} else if ( ( isInlineBlockTextSpan || isShrinkToFitFloat ) &&
 				container->getLayoutWidthPolicy() == SizePolicy::WrapContent ) {
 		maxWidth = 0;
+	} else if ( parentIsFlexOrGrid && container->isWidget() &&
+				FlexLayouter::keepsResolvedWidth( container->asType<UIWidget>() ) ) {
+		maxWidth = container->getPixelsSize().getWidth() -
+				   container->getPixelsContentOffset().Left -
+				   container->getPixelsContentOffset().Right;
 	} else if ( parentIsFlexOrGrid &&
 				container->getLayoutWidthPolicy() == SizePolicy::WrapContent ) {
 		maxWidth = 0;
@@ -1832,6 +1838,11 @@ Float UIRichText::getLayoutMaxWidth( UILayout* container, IntrinsicMode mode ) {
 
 void UIRichText::rebuildRichText( UILayout* container, RichText& richText, IntrinsicMode mode ) {
 	UILayout::countRichTextRebuild();
+	// A width of the container's own, not one from its content: blocks fill it. A flex item that
+	// keeps the width its container resolved has one, though it wraps its content.
+	const bool containerHasOwnWidth =
+		container->getLayoutWidthPolicy() != SizePolicy::WrapContent ||
+		FlexLayouter::keepsResolvedWidth( container );
 	TextSelectionRange selection = richText.getSelection();
 	SmallVector<TextSelectionRange, 4> selectionExclusions = richText.getSelectionExclusions();
 	richText.clear();
@@ -2153,8 +2164,7 @@ void UIRichText::rebuildRichText( UILayout* container, RichText& richText, Intri
 
 				if ( mode == IntrinsicMode::None ) {
 					if ( fillParent ) {
-						if ( container->getLayoutWidthPolicy() != SizePolicy::WrapContent &&
-							 container->getPixelsSize().getWidth() != 0 ) {
+						if ( containerHasOwnWidth && container->getPixelsSize().getWidth() != 0 ) {
 							Float maxSize =
 								eemax( 0.f, container->getPixelsSize().getWidth() -
 												container->getPixelsContentOffset().Left -
@@ -2206,8 +2216,7 @@ void UIRichText::rebuildRichText( UILayout* container, RichText& richText, Intri
 				}
 
 				Float w = size.getWidth();
-				if ( fillParent && mode == IntrinsicMode::None &&
-					 container->getLayoutWidthPolicy() != SizePolicy::WrapContent &&
+				if ( fillParent && mode == IntrinsicMode::None && containerHasOwnWidth &&
 					 container->getPixelsSize().getWidth() != 0 ) {
 					w = eemax( 0.f, container->getPixelsSize().getWidth() -
 										container->getPixelsContentOffset().Left -

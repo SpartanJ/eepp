@@ -1255,6 +1255,26 @@ void FlexLayouter::applyLayout( const SmallVector<FlexLine, 8>& lines, const Axi
 	mContainer->setInternalPixelsHeight( totH );
 }
 
+bool FlexLayouter::keepsResolvedWidth( UIWidget* item ) {
+	if ( item->getLayoutWidthPolicy() != SizePolicy::WrapContent ||
+		 !item->isType( UI_TYPE_HTML_WIDGET ) )
+		return false;
+	Node* parent = item->getParent();
+	if ( !parent || !parent->isWidget() || !parent->isType( UI_TYPE_HTML_WIDGET ) )
+		return false;
+	UIHTMLWidget* container = parent->asType<UIHTMLWidget>();
+	if ( !container->isFlex() || container->getLayoutWidthPolicy() == SizePolicy::WrapContent )
+		return false;
+	CSSFlexDirection direction = container->getFlexDirection();
+	if ( direction != CSSFlexDirection::Row && direction != CSSFlexDirection::RowReverse )
+		return false;
+	FlexLayouter* flex = static_cast<FlexLayouter*>( container->getLayouter() );
+	if ( flex->isMeasuringItems() && !flex->mAssigningMainSizes )
+		return false;
+	const std::string& basis = item->asType<UIHTMLWidget>()->getFlexBasis();
+	return !basis.empty() && basis != "auto" && basis != "content";
+}
+
 void FlexLayouter::updateLayout() {
 	if ( !mContainer->isType( UI_TYPE_HTML_WIDGET ) )
 		return;
@@ -1442,6 +1462,7 @@ void FlexLayouter::updateLayout() {
 
 	generateFlexLines( lines, containerMainSize, mColumnGap );
 
+	mAssigningMainSizes = true;
 	for ( auto& line : lines ) {
 		if ( !indefiniteMainSize )
 			resolveFlexibleLengths( line, containerMainSize, mColumnGap );
@@ -1461,6 +1482,7 @@ void FlexLayouter::updateLayout() {
 		// the full parent content box and overlap the float.
 		mContainer->setInternalPixelsWidth( containerWidth );
 	}
+	mAssigningMainSizes = false;
 
 	// CSS Flexbox §8.5: store the container's baseline for use by outer flex containers.
 	// For row/row-reverse, baseline = first flex line's baseline offset from content top.

@@ -5650,6 +5650,98 @@ UTEST( UIHTML, BoxSizingAppliesToFlexBasis ) {
 	Engine::destroySingleton();
 }
 
+// An item with a definite flex basis keeps the main size its container resolved, even when its
+// own content, laid out before at a narrower width, is narrower than that.
+UTEST( UIHTML, FlexItemKeepsItsDefiniteBasisOverItsContent ) {
+	Engine::instance()->createWindow( WindowSettings( 1024, 653, "Flex Item Basis Test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+
+	UISceneNode* sceneNode = init_test_inline_block();
+
+	const std::string html = R"html(
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+	html, body { margin: 0; padding: 0; }
+	#footer { display: flex; width: 600px; }
+	.col { display: inline-block; flex: 0 0 25%; box-sizing: border-box; padding: 0 15px; }
+</style>
+</head>
+<body>
+	<div id="footer">
+		<div id="c1" class="col"><a href="#">blog</a></div>
+		<div id="c2" class="col"><a href="#">about</a> <a href="#">advertising</a></div>
+		<div id="c3" class="col">apps &amp; tools</div>
+		<div id="c4" class="col">&lt;3</div>
+	</div>
+</body>
+</html>
+)html";
+
+	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( html ) );
+	sceneNode->update( Seconds( 1 ) );
+	sceneNode->updateDirtyLayouts();
+
+	for ( const char* id : { "c1", "c2", "c3", "c4" } ) {
+		auto* col = sceneNode->getRoot()->find( id )->asType<UIWidget>();
+		ASSERT_TRUE( col != nullptr );
+		EXPECT_NEAR( col->getPixelsSize().getWidth(), 150.f, 1.f );
+	}
+	auto* last = sceneNode->getRoot()->find( "c4" )->asType<UIWidget>();
+	EXPECT_NEAR( last->getPixelsPosition().x, 450.f, 1.f );
+
+	Engine::destroySingleton();
+}
+
+// The text of an item that keeps the width its flex basis gave it wraps at that width.
+UTEST( UIHTML, FlexItemWithDefiniteBasisWrapsItsText ) {
+	Engine::instance()->createWindow( WindowSettings( 1024, 653, "Flex Item Basis Wrap Test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+
+	UISceneNode* sceneNode = init_test_inline_block();
+
+	const std::string html = R"html(
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+	html, body { margin: 0; padding: 0; }
+	#row { display: flex; width: 600px; }
+	.item { display: inline-block; flex: 0 0 100px; font-size: 16px; }
+</style>
+</head>
+<body>
+	<div id="row">
+		<div id="words" class="item">aa bb cc dd ee ff gg hh ii jj kk ll</div>
+		<div id="next" class="item">x</div>
+	</div>
+</body>
+</html>
+)html";
+
+	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( html ) );
+	sceneNode->update( Seconds( 1 ) );
+	sceneNode->updateDirtyLayouts();
+
+	auto* words = sceneNode->getRoot()->find( "words" )->asType<UIHTMLWidget>();
+	auto* next = sceneNode->getRoot()->find( "next" )->asType<UIWidget>();
+	ASSERT_TRUE( words != nullptr );
+	ASSERT_TRUE( next != nullptr );
+	EXPECT_NEAR( words->getPixelsSize().getWidth(), 100.f, 1.f );
+	EXPECT_NEAR( next->getPixelsPosition().x, 100.f, 1.f );
+	ASSERT_TRUE( words->getRichTextPtr() != nullptr );
+	EXPECT_LE( words->getRichTextPtr()->getSize().getWidth(), 100.f );
+	// Several lines: taller than one line of 16px text.
+	EXPECT_GT( words->getPixelsSize().getHeight(), 30.f );
+
+	Engine::destroySingleton();
+}
+
 UTEST( UIHTML, BoxSizingAppliesToGridAndTableContainers ) {
 	Engine::instance()->createWindow( WindowSettings( 1024, 653, "Grid Table Box Sizing Test",
 													  WindowStyle::Default, WindowBackend::Default,
@@ -8793,5 +8885,41 @@ UTEST( UIHTMLInput, checkBoxAndRadioSitOnTheBaseline ) {
 		EXPECT_NEAR( indicator->getScreenRect().Bottom, baseline, 1.f );
 	}
 
+	Engine::destroySingleton();
+}
+
+// A block inside a flex item that keeps the width its basis gave it fills that width, as in an
+// inline block of the same width: centered text around it does not move it.
+UTEST( UIHTML, BlockFillsAFlexItemWithDefiniteBasis ) {
+	Engine::instance()->createWindow( WindowSettings( 1024, 653, "Flex Item Block Fill Test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	UISceneNode* sceneNode = init_test_inline_block();
+	const std::string html = R"html(
+<!DOCTYPE html>
+<html><head><style>
+	html, body { margin: 0; padding: 0; }
+	#parent { text-align: center; }
+	#row { display: flex; width: 600px; }
+	.item { display: inline-block; flex: 0 0 25%; padding: 0 15px; box-sizing: border-box; }
+	.fixed { display: inline-block; width: 150px; padding: 0 15px; box-sizing: border-box; }
+	ul { text-align: left; margin: 0; padding: 0; list-style: none; }
+</style></head><body><div id="parent">
+	<div id="row"><div class="item"><ul id="flex_list"><li>blog</li><li>advertising</li></ul></div></div>
+	<div class="fixed"><ul id="fixed_list"><li>blog</li><li>advertising</li></ul></div>
+</div></body></html>
+)html";
+	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( html ) );
+	sceneNode->update( Seconds( 1 ) );
+	sceneNode->updateDirtyLayouts();
+	auto* flexList = sceneNode->getRoot()->find( "flex_list" )->asType<UIWidget>();
+	auto* fixedList = sceneNode->getRoot()->find( "fixed_list" )->asType<UIWidget>();
+	ASSERT_TRUE( flexList != nullptr );
+	ASSERT_TRUE( fixedList != nullptr );
+	EXPECT_NEAR( 120.f, fixedList->getPixelsSize().getWidth(), 0.5f );
+	EXPECT_NEAR( 15.f, fixedList->getPixelsPosition().x, 0.5f );
+	EXPECT_NEAR( 120.f, flexList->getPixelsSize().getWidth(), 0.5f );
+	EXPECT_NEAR( 15.f, flexList->getPixelsPosition().x, 0.5f );
 	Engine::destroySingleton();
 }

@@ -243,8 +243,9 @@ void BlockLayouter::updateLayout() {
 		}
 	}
 
-	bool preserveStretchedWidth = mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent &&
-								  isStretchedFlexItemInAxis( widget, true );
+	bool preserveStretchedWidth =
+		mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent &&
+		( isStretchedFlexItemInAxis( widget, true ) || FlexLayouter::keepsResolvedWidth( widget ) );
 	if ( !preserveStretchedWidth &&
 		 ( totW != mContainer->getPixelsSize().getWidth() ||
 		   mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent ) )

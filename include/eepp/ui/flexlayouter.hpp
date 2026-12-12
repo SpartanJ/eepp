@@ -15,6 +15,9 @@ class UIWidget;
 class UIHTMLWidget;
 
 class EE_API FlexLayouter : public UILayouter {
+	friend class BlockLayouter;
+	friend class UIRichText;
+
   public:
 	struct FlexItem {
 		UIWidget* widget;
@@ -151,6 +154,15 @@ class EE_API FlexLayouter : public UILayouter {
 	SmallVector<FlexItem, 16> mItems;
 	Float mContainerBaseline{ 0.f };
 	bool mMeasuringItems{ false };
+	// From when the items' main sizes are resolved until the pass ends, while the container
+	// still counts as measuring its items: an item's own layout keeps the main size it was given.
+	bool mAssigningMainSizes{ false };
+
+	/** Whether the item, sized to its content, keeps the width its flex container resolved for
+	 * it instead: a flex basis that is a length or a percentage, in a row of definite width, sets
+	 * it apart from the content, once resolved, outside the measuring of the items. Its content
+	 * is then laid out at that width. */
+	static bool keepsResolvedWidth( UIWidget* item );
 	CSSFlexDirection mDirection{ CSSFlexDirection::Row };
 	CSSFlexWrap mWrap{ CSSFlexWrap::NoWrap };
 	CSSJustifyContent mJustify{ CSSJustifyContent::FlexStart };
