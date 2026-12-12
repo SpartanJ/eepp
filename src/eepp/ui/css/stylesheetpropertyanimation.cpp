@@ -5,6 +5,7 @@
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <limits>
 
 #include <eepp/scene/realtimeupdate.hpp>
 
@@ -179,10 +180,13 @@ StyleSheetPropertyAnimation* StyleSheetPropertyAnimation::fromAnimationKeyframes
 	const AnimationDefinition& animation, const KeyframesDefinition& keyframes,
 	const PropertyDefinition* propertyDef, UIWidget* widget, const Uint32& propertyIndex,
 	const AnimationOrigin& ) {
-	std::vector<std::string> properties;
-	std::vector<Float> times;
+	const auto& blocks = keyframes.getKeyframeBlocks();
+	SmallVector<std::string, 4> properties;
+	SmallVector<Float, 4> times;
+	properties.reserve( blocks.size() );
+	times.reserve( blocks.size() );
 
-	for ( auto& blockIt : keyframes.getKeyframeBlocks() ) {
+	for ( const auto& blockIt : blocks ) {
 		const KeyframesDefinition::KeyframeBlock& block = blockIt.second;
 		auto propIt = block.properties.find( propertyDef->getId() );
 
@@ -201,8 +205,9 @@ StyleSheetPropertyAnimation* StyleSheetPropertyAnimation::fromAnimationKeyframes
 		times.push_back( block.normalizedTime );
 	}
 
-	return New( animation, propertyDef, properties, times, propertyIndex,
-				AnimationOrigin::Animation );
+	return eeNew( StyleSheetPropertyAnimation,
+				  ( animation, propertyDef, std::move( properties ), std::move( times ),
+					propertyIndex, AnimationOrigin::Animation ) );
 }
 
 bool StyleSheetPropertyAnimation::animationSupported( const PropertyType& type ) {
@@ -225,8 +230,9 @@ StyleSheetPropertyAnimation* StyleSheetPropertyAnimation::New(
 	const AnimationDefinition& animation, const PropertyDefinition* propertyDef,
 	std::vector<std::string> states, std::vector<Float> animationStepsTime,
 	const Uint32& propertyIndex, const AnimationOrigin& animationOrigin ) {
-	return eeNew( StyleSheetPropertyAnimation, ( animation, propertyDef, states, animationStepsTime,
-												 propertyIndex, animationOrigin ) );
+	return eeNew( StyleSheetPropertyAnimation,
+				  ( animation, propertyDef, std::move( states ), std::move( animationStepsTime ),
+					propertyIndex, animationOrigin ) );
 }
 
 StyleSheetPropertyAnimation* StyleSheetPropertyAnimation::New(
@@ -312,7 +318,7 @@ void StyleSheetPropertyAnimation::update( const Time& elapsed ) {
 	// only the part after it counts, as for an action added then. Clamped, not subtracted:
 	// ActionManager may already have cut the delta to when the animation was added, and the
 	// later of the two times bounds it (see RealTimeUpdate::timeSince()).
-	Time time = elapsed;
+	Time time = eemax( elapsed, Time::Zero );
 	if ( mResumedAtUs != 0 ) {
 		if ( const auto since = Scene::Private::RealTimeUpdate::timeSince( mResumedAtUs );
 			 since && *since < time )
@@ -321,61 +327,72 @@ void StyleSheetPropertyAnimation::update( const Time& elapsed ) {
 	}
 
 	const Time delay = mAnimation.getDelay();
-	const bool wasDelayed = mRealElapsed < delay;
-	mRealElapsed += time;
+	const Time remainingDelay = mRealElapsed < delay ? delay - mRealElapsed : Time::Zero;
+	mRealElapsed += eemin( time, Microseconds( std::numeric_limits<Int64>::max() ) - mRealElapsed );
+	if ( time < remainingDelay )
+		return;
 
-	bool wasDone = false;
-
-	if ( mRealElapsed >= delay ) {
-		// Only the part of the step after the delay is active time: an update that spans the
-		// whole delay (the loop slept through it) must not advance the animation by it.
-		mElapsed += wasDelayed ? mRealElapsed - delay : time;
-
-		if ( mPendingIterations > 0 ) {
-			while ( mElapsed > mAnimation.getDuration() ) {
-				if ( mPendingIterations > 0 ) {
-					mPendingIterations--;
-
-					if ( mPendingIterations > 0 ) {
-						wasDone = true;
-						mElapsed -= mAnimation.getDuration();
-					} else {
-						mElapsed = mAnimation.getDuration();
-					}
-				} else {
-					break;
-				}
-			}
-		} else if ( mPendingIterations == -1 ) {
-			while ( mElapsed > mAnimation.getDuration() ) {
-				mElapsed -= mAnimation.getDuration();
-				wasDone = true;
-			}
-		}
-
-		if ( wasDone && ( mPendingIterations > 0 || mPendingIterations == -1 ) ) {
-			if ( mAnimation.getDirection() == AnimationDefinition::AnimationDirection::Alternate ||
-				 mAnimation.getDirection() ==
-					 AnimationDefinition::AnimationDirection::AlternateReverse ) {
-				reverseAnimation();
-			}
-		}
-
-		onUpdate( time );
-
-		if ( isDone() ) {
-			notifyClose();
-		}
+	// An animation with no active time completes as soon as its delay has elapsed.
+	if ( isInstantaneous() ) {
+		finishInstantaneous( time );
+		return;
 	}
+
+	advanceIterations( time - remainingDelay );
+	onUpdate( time );
+	if ( isDone() )
+		notifyClose();
+}
+
+void StyleSheetPropertyAnimation::advanceIterations( const Time& elapsed ) {
+	const auto duration = static_cast<Uint64>( mAnimation.getDuration().asMicroseconds() );
+	// Both terms are non-negative signed durations. Their sum fits in Uint64.
+	const auto position = static_cast<Uint64>( mElapsed.asMicroseconds() ) +
+						  static_cast<Uint64>( elapsed.asMicroseconds() );
+	if ( position <= duration ) {
+		mElapsed = Microseconds( static_cast<Int64>( position ) );
+		return;
+	}
+
+	// Sample the end of the current iteration at an exact boundary. The next iteration
+	// begins when more time elapses, matching the existing behavior of infinite animations.
+	auto skipped = ( position - 1 ) / duration;
+	auto iterationElapsed = ( position - 1 ) % duration + 1;
+	if ( mPendingIterations != -1 ) {
+		const auto beforeLast = static_cast<Uint64>( eemax( mPendingIterations, 1 ) - 1 );
+		if ( skipped > beforeLast ) {
+			skipped = beforeLast;
+			iterationElapsed = duration;
+		}
+		mPendingIterations -= static_cast<Int32>( skipped );
+	}
+	if ( skipped % 2 != 0 )
+		mOddIteration = !mOddIteration;
+	mElapsed = Microseconds( static_cast<Int64>( iterationElapsed ) );
+}
+
+bool StyleSheetPropertyAnimation::isInstantaneous() const {
+	return mAnimation.getDuration() <= Time::Zero || mAnimation.getIterations() == 0;
 }
 
 bool StyleSheetPropertyAnimation::isDone() {
-	return mElapsed.asMicroseconds() >= mAnimation.getDuration().asMicroseconds() &&
-		   ( mPendingIterations == 0 || mPendingIterations != -1 );
+	if ( isInstantaneous() )
+		return !mPaused && mRealElapsed >= mAnimation.getDelay();
+	return mPendingIterations != -1 && mPendingIterations <= 1 &&
+		   mElapsed >= mAnimation.getDuration();
 }
 
 Float StyleSheetPropertyAnimation::getCurrentProgress() {
-	return eemin( mElapsed.asMilliseconds() / mAnimation.getDuration().asMilliseconds(), 1. );
+	return getIterationProgress( false );
+}
+
+Float StyleSheetPropertyAnimation::getIterationProgress( bool reversed ) {
+	if ( isInstantaneous() )
+		return isDone() != reversed ? 1.f : 0.f;
+	const auto duration = mAnimation.getDuration().asMicroseconds();
+	const auto elapsed = mElapsed.asMicroseconds();
+	const auto position = reversed ? duration - elapsed : elapsed;
+	return eemin( static_cast<double>( position ) / duration, 1. );
 }
 
 Time StyleSheetPropertyAnimation::getTotalTime() {
@@ -409,106 +426,114 @@ const std::string& StyleSheetPropertyAnimation::getEndValue() const {
 }
 
 void StyleSheetPropertyAnimation::onStart() {
+	if ( mAnimationOrigin == AnimationOrigin::Animation && isInstantaneous() ) {
+		const auto fill = mAnimation.getFillMode();
+		if ( mRealElapsed < mAnimation.getDelay() &&
+			 ( fill == AnimationDefinition::Backwards || fill == AnimationDefinition::Both ) &&
+			 mNode && mNode->isWidget() && !mStates.empty() ) {
+			mNode->asType<UIWidget>()->applyProperty(
+				StyleSheetProperty( mPropertyDef, getFirstFillValue(), mPropertyIndex ) );
+		}
+		return;
+	}
 	if ( mRealElapsed >= mAnimation.getDelay() ) {
 		onUpdate( Time::Zero );
 	}
 }
 
 void StyleSheetPropertyAnimation::onUpdate( const Time& ) {
-	if ( NULL != mNode && mNode->isWidget() ) {
-		UIWidget* widget = mNode->asType<UIWidget>();
+	if ( !mNode || !mNode->isWidget() || mStates.empty() )
+		return;
+	auto* widget = mNode->asType<UIWidget>();
+	const bool done = isDone();
+	// Don't advance what nobody can see: a new step invalidates the scene even under a
+	// hidden parent. Held steps need no such care, since unchanged values don't redraw,
+	// and they must still apply: relative values depend on more than the progress.
+	if ( mAnimation.getTimingFunction() == Ease::Interpolation::Steps && !done &&
+		 !widget->isMeOrParentTreeVisible() )
+		return;
 
-		Int32 curPos = 1;
-		Float normalizedProgress = getCurrentProgress();
+	const bool reversed = isReversedIteration( mOddIteration );
+	if ( reversed && done ) {
+		// The generic tween applies its end keyframe on completion for some property types.
+		widget->applyProperty(
+			StyleSheetProperty( mPropertyDef, mStates.front(), mPropertyIndex ) );
+		return;
+	}
 
-		for ( size_t i = 1; i < mAnimationStepsTime.size(); i++ ) {
-			if ( normalizedProgress >= mAnimationStepsTime[i - 1] &&
-				 normalizedProgress <= mAnimationStepsTime[i] ) {
-				curPos = i;
-				break;
-			}
+	const Float normalizedProgress = reversed ? getIterationProgress( true ) : getCurrentProgress();
+	size_t curPos = 1;
+	for ( size_t i = 1; i < mAnimationStepsTime.size(); ++i ) {
+		if ( normalizedProgress >= mAnimationStepsTime[i - 1] &&
+			 normalizedProgress <= mAnimationStepsTime[i] ) {
+			curPos = i;
+			break;
 		}
+	}
+	if ( curPos < mStates.size() && curPos < mAnimationStepsTime.size() ) {
+		const Float start = mAnimationStepsTime[curPos - 1];
+		const Float relativeProgress =
+			( normalizedProgress - start ) / ( mAnimationStepsTime[curPos] - start );
+		tweenProperty( widget, relativeProgress, mPropertyDef, mStates[curPos - 1], mStates[curPos],
+					   mAnimation.getTimingFunction(),
+					   mAnimation.getTimingFunctionParametersInline(), mPropertyIndex, done );
+	}
+}
 
-		if ( curPos - 1 >= 0 && curPos < static_cast<Int32>( mStates.size() ) ) {
-			Float relTime = mAnimationStepsTime[curPos] - mAnimationStepsTime[curPos - 1];
-			Float curTime = normalizedProgress - mAnimationStepsTime[curPos - 1];
-			Float relativeProgress = curTime / relTime;
-			// Don't advance what nobody can see: a new step invalidates the scene even under a
-			// hidden parent. Held steps need no such care, since unchanged values don't redraw,
-			// and they must still apply: relative values depend on more than the progress.
-			if ( mAnimation.getTimingFunction() == Ease::Interpolation::Steps && !isDone() &&
-				 !widget->isMeOrParentTreeVisible() )
-				return;
-			tweenProperty( widget, relativeProgress, mPropertyDef, mStates[curPos - 1],
-						   mStates[curPos], mAnimation.getTimingFunction(),
-						   mAnimation.getTimingFunctionParametersInline(), mPropertyIndex,
-						   isDone() );
-		}
+bool StyleSheetPropertyAnimation::isReversedIteration( bool oddIteration ) const {
+	const auto direction = mAnimation.getDirection();
+	return direction == AnimationDefinition::Reverse ||
+		   ( direction == AnimationDefinition::Alternate && oddIteration ) ||
+		   ( direction == AnimationDefinition::AlternateReverse && !oddIteration );
+}
+
+const std::string& StyleSheetPropertyAnimation::getFirstFillValue() const {
+	return isReversedIteration( false ) ? mStates.back() : mStates.front();
+}
+
+const std::string& StyleSheetPropertyAnimation::getLastFillValue() const {
+	const auto iterations = mAnimation.getIterations();
+	if ( iterations == 0 )
+		return getFirstFillValue();
+	return isReversedIteration( iterations % 2 == 0 ) ? mStates.front() : mStates.back();
+}
+
+void StyleSheetPropertyAnimation::finishInstantaneous( const Time& time ) {
+	if ( mAnimationOrigin != AnimationOrigin::Animation ) {
+		onUpdate( time );
+		return;
+	}
+	const auto fill = mAnimation.getFillMode();
+	if ( fill != AnimationDefinition::Forwards && fill != AnimationDefinition::Both ) {
+		notifyClose();
+		return;
+	}
+	if ( mNode && mNode->isWidget() && !mStates.empty() ) {
+		mNode->asType<UIWidget>()->applyProperty(
+			StyleSheetProperty( mPropertyDef, getLastFillValue(), mPropertyIndex ) );
 	}
 }
 
 void StyleSheetPropertyAnimation::onTargetChange() {
-	if ( NULL != mNode && mNode->isWidget() && mAnimationOrigin == AnimationOrigin::Animation ) {
-		if ( mAnimation.getFillMode() == AnimationDefinition::AnimationFillMode::None ) {
-			UIWidget* widget = mNode->asType<UIWidget>();
-			mFillModeValue = widget->getPropertyString( mPropertyDef, mPropertyIndex );
-		} else if ( mAnimation.getFillMode() == AnimationDefinition::AnimationFillMode::Forwards ) {
-			if ( mStates.empty() )
-				return;
-			switch ( mAnimation.getDirection() ) {
-				case AnimationDefinition::AnimationDirection::Normal: {
-					mFillModeValue = mStates[mStates.size() - 1];
-					break;
-				}
-				case AnimationDefinition::AnimationDirection::Reverse: {
-					mFillModeValue = mStates[0];
-					break;
-				}
-				case AnimationDefinition::AnimationDirection::Alternate: {
-					if ( mAnimation.getIterations() % 2 == 0 ) {
-						mFillModeValue = mStates[0];
-					} else {
-						mFillModeValue = mStates[mStates.size() - 1];
-					}
-					break;
-				}
-				case AnimationDefinition::AnimationDirection::AlternateReverse: {
-					if ( mAnimation.getIterations() % 2 == 0 ) {
-						mFillModeValue = mStates[mStates.size() - 1];
-					} else {
-
-						mFillModeValue = mStates[0];
-					}
-					break;
-				}
-			}
-		} else if ( mAnimation.getFillMode() ==
-					AnimationDefinition::AnimationFillMode::Backwards ) {
-			if ( mStates.empty() )
-				return;
-			if ( mAnimation.getDirection() == AnimationDefinition::AnimationDirection::Normal ||
-				 mAnimation.getDirection() == AnimationDefinition::AnimationDirection::Alternate ) {
-				mFillModeValue = mStates[0];
-			} else {
-				mFillModeValue = mStates[mStates.size() - 1];
-			}
-		}
+	if ( !mNode || !mNode->isWidget() || mAnimationOrigin != AnimationOrigin::Animation )
+		return;
+	const auto fill = mAnimation.getFillMode();
+	if ( isInstantaneous() || fill == AnimationDefinition::None ) {
+		mFillModeValue =
+			mNode->asType<UIWidget>()->getPropertyString( mPropertyDef, mPropertyIndex );
+	} else if ( !mStates.empty() && fill == AnimationDefinition::Forwards ) {
+		mFillModeValue = getLastFillValue();
+	} else if ( !mStates.empty() && fill == AnimationDefinition::Backwards ) {
+		mFillModeValue = getFirstFillValue();
 	}
 }
 
 void StyleSheetPropertyAnimation::setElapsed( const Time& elapsed ) {
-	mElapsed = elapsed;
-
-	if ( mPendingIterations > 0 ) {
-		while ( mElapsed > mAnimation.getDuration() ) {
-			if ( mPendingIterations > 0 ) {
-				mPendingIterations--;
-				mElapsed = mAnimation.getDuration() - mElapsed;
-			} else {
-				break;
-			}
-		}
-	}
+	mElapsed = Time::Zero;
+	mPendingIterations = mAnimation.getIterations();
+	mOddIteration = false;
+	if ( !isInstantaneous() )
+		advanceIterations( eemax( elapsed, Time::Zero ) );
 }
 
 const AnimationOrigin& StyleSheetPropertyAnimation::getAnimationOrigin() const {
@@ -523,24 +548,31 @@ void StyleSheetPropertyAnimation::setRunning( const bool& running ) {
 	if ( mPaused && running )
 		onResume();
 	mPaused = !running;
+	mAnimation.setPaused( mPaused );
 }
 
 void StyleSheetPropertyAnimation::setPaused( const bool& paused ) {
-	if ( mPaused && !paused )
-		onResume();
-	mPaused = paused;
-	if ( !mPaused )
+	setRunning( !paused );
+	if ( !mPaused && mRealElapsed >= mAnimation.getDelay() &&
+		 ( mAnimationOrigin != AnimationOrigin::Animation || !isInstantaneous() ) ) {
 		onUpdate( Time::Zero );
+	}
 }
 
 void StyleSheetPropertyAnimation::notifyClose() {
-	if ( mAnimationOrigin == AnimationOrigin::Animation && NULL != mNode && mNode->isWidget() ) {
-		if ( mAnimation.getFillMode() != AnimationDefinition::AnimationFillMode::Both ) {
-			UIWidget* widget = mNode->asType<UIWidget>();
-			widget->applyProperty(
-				StyleSheetProperty( mPropertyDef, mFillModeValue, mPropertyIndex ) );
-		}
+	if ( mAnimationOrigin != AnimationOrigin::Animation || !mNode || !mNode->isWidget() )
+		return;
+	const auto fill = mAnimation.getFillMode();
+	if ( isInstantaneous() ) {
+		// The only temporary effect of an instantaneous animation is its backwards fill.
+		if ( mAnimation.getDelay() <= Time::Zero ||
+			 ( fill != AnimationDefinition::Backwards && fill != AnimationDefinition::Both ) )
+			return;
+	} else if ( fill == AnimationDefinition::Both ) {
+		return;
 	}
+	mNode->asType<UIWidget>()->applyProperty(
+		StyleSheetProperty( mPropertyDef, mFillModeValue, mPropertyIndex ) );
 }
 
 const AnimationDefinition& StyleSheetPropertyAnimation::getAnimation() const {
@@ -552,23 +584,14 @@ const Time& StyleSheetPropertyAnimation::getElapsed() const {
 }
 
 void StyleSheetPropertyAnimation::prepareDirection() {
-	if ( mAnimation.getDirection() == AnimationDefinition::AnimationDirection::Reverse ||
-		 mAnimation.getDirection() == AnimationDefinition::AnimationDirection::AlternateReverse ) {
-		reverseAnimation();
-	}
+	// Kept for subclasses. Playback applies the iteration's direction when sampling keyframes.
 }
 
 void StyleSheetPropertyAnimation::reverseAnimation() {
-	SmallVector<std::string, 4> reverseCopy( mStates );
-	std::reverse( reverseCopy.begin(), reverseCopy.end() );
-	mStates = std::move( reverseCopy );
-
-	SmallVector<Float, 4> reverseTimes( mAnimationStepsTime );
-	std::reverse( reverseTimes.begin(), reverseTimes.end() );
-	for ( size_t i = 0; i < reverseTimes.size(); i++ ) {
-		reverseTimes[i] = 1.f - reverseTimes[i];
-	}
-	mAnimationStepsTime = std::move( reverseTimes );
+	std::reverse( mStates.begin(), mStates.end() );
+	std::reverse( mAnimationStepsTime.begin(), mAnimationStepsTime.end() );
+	for ( auto& time : mAnimationStepsTime )
+		time = 1.f - time;
 }
 
 UpdateSchedule StyleSheetPropertyAnimation::getNextUpdateTime() {

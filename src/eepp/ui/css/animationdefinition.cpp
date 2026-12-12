@@ -1,6 +1,6 @@
+#include <array>
 #include <eepp/ui/css/animationdefinition.hpp>
 #include <eepp/ui/css/declarationparser.hpp>
-#include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/css/timingfunction.hpp>
 
 namespace EE { namespace UI { namespace CSS {
@@ -33,8 +33,89 @@ bool isTime( std::string_view value ) {
 
 UnorderedMap<std::string, AnimationDefinition> AnimationDefinition::parseAnimationProperties(
 	const std::vector<const StyleSheetProperty*>& stylesheetProperties ) {
-	AnimationsMap animations;
-	SmallVector<std::string_view, 4> names;
+	constexpr auto firstId = static_cast<size_t>( PropertyId::Animation );
+	constexpr auto lastId = static_cast<size_t>( PropertyId::AnimationTimingFunction );
+	std::array<const StyleSheetProperty*, lastId - firstId + 1> winners{};
+
+	// The shorthand sets every field, including those omitted from its value. Visit
+	// declarations in cascade order so an equal-specificity declaration replaces an earlier one.
+	for ( const auto* property : stylesheetProperties ) {
+		const auto id = static_cast<size_t>( property->getPropertyId() );
+		if ( id == firstId ) {
+			for ( auto& winner : winners ) {
+				if ( !winner || property->getSpecificity() >= winner->getSpecificity() )
+					winner = property;
+			}
+		} else if ( id > firstId && id <= lastId ) {
+			auto& winner = winners[id - firstId];
+			if ( !winner || property->getSpecificity() >= winner->getSpecificity() )
+				winner = property;
+		}
+	}
+
+	const auto* shorthand = winners.front();
+	const auto* names = winners[static_cast<size_t>( PropertyId::AnimationName ) - firstId];
+	if ( names == shorthand )
+		names = nullptr;
+
+	SmallVector<AnimationDefinition, 4> definitions;
+	if ( shorthand ) {
+		for ( size_t i = 0; i < shorthand->getPropertyIndexCount(); ++i ) {
+			auto parts = DeclarationParser::splitWhitespaceTokens<8>(
+				shorthand->getPropertyIndex( i ).getValue() );
+			auto& definition = definitions.emplace_back();
+			bool durationSet = false;
+			std::string_view name;
+
+			for ( std::string_view part : parts ) {
+				const auto hash = DeclarationParser::lowerHash( part );
+				if ( isDirectionStringView( part ) ) {
+					definition.setDirection( directionFromStringView( part ) );
+				} else if ( isAnimationFillModeStringView( part ) ) {
+					definition.setFillMode( fillModeFromStringView( part ) );
+				} else if ( hash == String::hash( "infinite" ) ) {
+					definition.setIterations( -1 );
+				} else if ( hash == String::hash( "paused" ) ) {
+					definition.setPaused( true );
+				} else if ( hash == String::hash( "running" ) ) {
+					definition.setPaused( false );
+				} else if ( TimingFunction tf = TimingFunction::parse( part );
+							Ease::Interpolation::None != tf.interpolation ) {
+					definition.setTimingFunction( tf.interpolation );
+					definition.setTimingFunctionParameters( tf.parameters );
+				} else if ( isTime( part ) ) {
+					if ( durationSet ) {
+						definition.setDelay( DeclarationParser::parseTime( part ) );
+					} else {
+						definition.setDuration( DeclarationParser::parseTime( part ) );
+						durationSet = true;
+					}
+				} else if ( int iterations = 1; String::fromString( iterations, part ) ) {
+					definition.setIterations( iterations );
+				} else {
+					name = part;
+				}
+			}
+			definition.setNameView( names ? std::string_view{} : name );
+		}
+	}
+
+	if ( names ) {
+		const size_t nameCount = names->getPropertyIndexCount();
+		const size_t shorthandCount = definitions.size();
+		// The winning name list sets the number of animations. Repeat the shorthand's
+		// other values if there are more names, and discard excess values if there are fewer.
+		if ( shorthandCount != 0 && nameCount > shorthandCount ) {
+			definitions.reserve( nameCount );
+			for ( size_t i = shorthandCount; i < nameCount; ++i )
+				definitions.push_back( definitions[i % shorthandCount] );
+		} else {
+			definitions.resize( nameCount );
+		}
+		for ( size_t i = 0; i < nameCount; ++i )
+			definitions[i].setNameView( names->getPropertyIndex( i ).getValue() );
+	}
+
 	SmallVector<Time, 4> durations;
 	SmallVector<Time, 4> delays;
 	SmallVector<Int32, 4> iterations;
@@ -43,147 +124,73 @@ UnorderedMap<std::string, AnimationDefinition> AnimationDefinition::parseAnimati
 	SmallVector<AnimationFillMode, 4> fillModes;
 	SmallVector<Uint8, 4> pausedStates;
 
-	for ( auto& prop : stylesheetProperties ) {
-		if ( prop->getPropertyDefinition() == NULL )
+	for ( const auto* property : winners ) {
+		if ( !property || property == shorthand || property == names )
 			continue;
 
-		const PropertyDefinition* propDef = prop->getPropertyDefinition();
-
-		switch ( propDef->getPropertyId() ) {
-			case PropertyId::Animation: {
-				for ( size_t i = 0; i < prop->getPropertyIndexCount(); i++ ) {
-					const StyleSheetProperty& iProp = prop->getPropertyIndex( i );
-					auto parts = DeclarationParser::splitWhitespaceTokens<8>( iProp.getValue() );
-
-					if ( parts.size() >= 2 ) {
-						AnimationDefinition animationDef;
-						bool durationSet = false;
-
-						for ( std::string_view part : parts ) {
-							const auto hash = DeclarationParser::lowerHash( part );
-
-							if ( isDirectionStringView( part ) ) {
-								animationDef.setDirection( directionFromStringView( part ) );
-							} else if ( isAnimationFillModeStringView( part ) ) {
-								animationDef.setFillMode( fillModeFromStringView( part ) );
-							} else if ( hash == String::hash( "infinite" ) ) {
-								animationDef.setIterations( -1 );
-							} else if ( hash == String::hash( "paused" ) ) {
-								animationDef.setPaused( true );
-							} else if ( hash == String::hash( "running" ) ) {
-								animationDef.setPaused( false );
-							} else if ( TimingFunction tf = TimingFunction::parse( part );
-										Ease::Interpolation::None != tf.interpolation ) {
-								animationDef.setTimingFunction( tf.interpolation );
-								animationDef.setTimingFunctionParameters( tf.parameters );
-							} else if ( isTime( part ) ) {
-								if ( durationSet ) {
-									animationDef.setDelay( DeclarationParser::parseTime( part ) );
-								} else {
-									animationDef.setDuration(
-										DeclarationParser::parseTime( part ) );
-									durationSet = true;
-								}
-							} else if ( int iterations = 1;
-										String::fromString( iterations, part ) ) {
-								animationDef.setIterations( iterations );
-							} else {
-								animationDef.setNameView( part );
-							}
-						}
-
-						animations.insert_or_assign( animationDef.getName(),
-													 std::move( animationDef ) );
+		const auto id = property->getPropertyId();
+		for ( size_t i = 0; i < property->getPropertyIndexCount(); ++i ) {
+			const auto value = String::trim(
+				std::string_view{ property->getPropertyIndex( i ).getValue() }, " \t\n\r\f\v" );
+			switch ( id ) {
+				case PropertyId::AnimationDelay:
+					delays.emplace_back( DeclarationParser::parseTime( value ) );
+					break;
+				case PropertyId::AnimationDuration:
+					durations.emplace_back( DeclarationParser::parseTime( value ) );
+					break;
+				case PropertyId::AnimationFillMode:
+					fillModes.emplace_back( fillModeFromStringView( value ) );
+					break;
+				case PropertyId::AnimationPlayState:
+					pausedStates.emplace_back( DeclarationParser::lowerHash( value ) ==
+											   String::hash( "paused" ) );
+					break;
+				case PropertyId::AnimationDirection:
+					directions.emplace_back( directionFromStringView( value ) );
+					break;
+				case PropertyId::AnimationIterationCount: {
+					int count;
+					if ( DeclarationParser::lowerHash( value ) == String::hash( "infinite" ) ) {
+						iterations.emplace_back( -1 );
+					} else if ( String::fromString( count, value ) && count >= -1 ) {
+						iterations.emplace_back( count );
 					}
+					break;
 				}
-				return animations;
-				break;
+				case PropertyId::AnimationTimingFunction:
+					timingFunctions.emplace_back( TimingFunction::parse( value ) );
+					break;
+				default:
+					break;
 			}
-			case PropertyId::AnimationName:
-			case PropertyId::AnimationDelay:
-			case PropertyId::AnimationDuration:
-			case PropertyId::AnimationFillMode:
-			case PropertyId::AnimationPlayState:
-			case PropertyId::AnimationDirection:
-			case PropertyId::AnimationIterationCount:
-			case PropertyId::AnimationTimingFunction: {
-				for ( size_t i = 0; i < prop->getPropertyIndexCount(); i++ ) {
-					const StyleSheetProperty& iProp = prop->getPropertyIndex( i );
-					const std::string_view val =
-						String::trim( std::string_view{ iProp.getValue() }, " \t\n\r\f\v" );
-					const auto hash = DeclarationParser::lowerHash( val );
-					switch ( propDef->getPropertyId() ) {
-						case PropertyId::AnimationName:
-							names.emplace_back( iProp.getValue() );
-							break;
-						case PropertyId::AnimationDelay:
-							delays.emplace_back( DeclarationParser::parseTime( val ) );
-							break;
-						case PropertyId::AnimationDuration:
-							durations.emplace_back( DeclarationParser::parseTime( val ) );
-							break;
-						case PropertyId::AnimationFillMode:
-							fillModes.emplace_back( fillModeFromStringView( val ) );
-							break;
-						case PropertyId::AnimationPlayState:
-							pausedStates.emplace_back( hash == String::hash( "paused" ) );
-							break;
-						case PropertyId::AnimationDirection:
-							directions.emplace_back( directionFromStringView( val ) );
-							break;
-						case PropertyId::AnimationIterationCount: {
-							int iVal;
-							if ( hash == String::hash( "infinite" ) ) {
-								iterations.emplace_back( -1 );
-							} else if ( String::fromString( iVal, val ) && iVal >= -1 ) {
-								iterations.emplace_back( iVal );
-							}
-							break;
-						}
-						case PropertyId::AnimationTimingFunction: {
-							timingFunctions.emplace_back( TimingFunction::parse( val ) );
-							break;
-						}
-						default:
-							break;
-					}
-				}
-				break;
-			}
-			default:
-				break;
 		}
 	}
 
-	for ( size_t i = 0; i < names.size(); i++ ) {
-		AnimationDefinition animationDef;
-		animationDef.setNameView( names[i] );
-
+	AnimationsMap animations;
+	for ( size_t i = 0; i < definitions.size(); ++i ) {
+		auto& definition = definitions[i];
+		if ( definition.getName().empty() ||
+			 DeclarationParser::lowerHash( definition.getName() ) == String::hash( "none" ) )
+			continue;
 		if ( !delays.empty() )
-			animationDef.setDelay( delays[i % delays.size()] );
-
+			definition.setDelay( delays[i % delays.size()] );
 		if ( !durations.empty() )
-			animationDef.setDuration( durations[i % durations.size()] );
-
+			definition.setDuration( durations[i % durations.size()] );
 		if ( !fillModes.empty() )
-			animationDef.setFillMode( fillModes[i % fillModes.size()] );
-
+			definition.setFillMode( fillModes[i % fillModes.size()] );
 		if ( !directions.empty() )
-			animationDef.setDirection( directions[i % directions.size()] );
-
+			definition.setDirection( directions[i % directions.size()] );
 		if ( !pausedStates.empty() )
-			animationDef.setPaused( pausedStates[i % pausedStates.size()] );
-
+			definition.setPaused( pausedStates[i % pausedStates.size()] );
 		if ( !iterations.empty() )
-			animationDef.setIterations( iterations[i % iterations.size()] );
-
+			definition.setIterations( iterations[i % iterations.size()] );
 		if ( !timingFunctions.empty() ) {
-			const TimingFunction& timing = timingFunctions[i % timingFunctions.size()];
-			animationDef.setTimingFunction( timing.interpolation );
-			animationDef.setTimingFunctionParameters( timing.parameters );
+			const auto& timing = timingFunctions[i % timingFunctions.size()];
+			definition.setTimingFunction( timing.interpolation );
+			definition.setTimingFunctionParameters( timing.parameters );
 		}
-
-		animations.insert_or_assign( animationDef.getName(), std::move( animationDef ) );
+		animations.insert_or_assign( definition.getName(), std::move( definition ) );
 	}
 
 	return animations;

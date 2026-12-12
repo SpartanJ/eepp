@@ -14,6 +14,7 @@ namespace EE { namespace UI { namespace CSS {
 
 class EE_API AnimationDefinition {
   public:
+	/// Parses declarations in matched-rule and declaration order, with later entries winning ties.
 	static UnorderedMap<std::string, AnimationDefinition>
 	parseAnimationProperties( const std::vector<const StyleSheetProperty*>& stylesheetProperties );
 
@@ -108,12 +109,16 @@ class EE_API AnimationDefinition {
 	void setNameView( std::string_view value );
 };
 
-inline bool operator==( const AnimationDefinition& a, const AnimationDefinition& b ) {
+inline bool hasEqualPlaybackParameters( const AnimationDefinition& a,
+										const AnimationDefinition& b ) {
 	return a.getDuration() == b.getDuration() && a.getTimingFunction() == b.getTimingFunction() &&
 		   a.getDelay() == b.getDelay() && a.getDirection() == b.getDirection() &&
-		   a.isPaused() == b.isPaused() && a.getIterations() == b.getIterations() &&
-		   a.getName() == b.getName() &&
+		   a.getIterations() == b.getIterations() && a.getName() == b.getName() &&
 		   a.getTimingFunctionParametersInline() == b.getTimingFunctionParametersInline();
+}
+
+inline bool operator==( const AnimationDefinition& a, const AnimationDefinition& b ) {
+	return a.isPaused() == b.isPaused() && hasEqualPlaybackParameters( a, b );
 }
 
 inline bool operator!=( const AnimationDefinition& a, const AnimationDefinition& b ) {

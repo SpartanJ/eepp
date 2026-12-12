@@ -1041,10 +1041,7 @@ void UIStyle::applyStyleSheetProperty( const StyleSheetProperty& originalPropert
 }
 
 void UIStyle::updateAnimations() {
-	if ( nullptr == mDefinition )
-		return;
-
-	if ( mDefinition->getAnimationProperties().empty() ) {
+	if ( !mDefinition || mDefinition->getAnimationProperties().empty() ) {
 		if ( !mAnimations.empty() ) {
 			mAnimations.clear();
 			removeAllAnimations();
@@ -1052,76 +1049,55 @@ void UIStyle::updateAnimations() {
 		return;
 	}
 
-	bool isDifferent = false;
-	CSS::AnimationsMap animations =
-		AnimationDefinition::parseAnimationProperties( mDefinition->getAnimationProperties() );
-	if ( animations.size() == mAnimations.size() ) {
-		for ( auto& animation : animations ) {
-			auto animIt = mAnimations.find( animation.second.getName() );
-			if ( animIt == mAnimations.end() || animIt->second != animation.second ) {
-				isDifferent = true;
-				break;
-			}
-		}
+	const auto& properties = mDefinition->getAnimationProperties();
+	const auto substitutionCount =
+		std::count_if( properties.begin(), properties.end(),
+					   []( const auto* property ) { return property->needsValueSubstitution(); } );
+	AnimationsMap animations;
+	if ( substitutionCount == 0 ) {
+		animations = AnimationDefinition::parseAnimationProperties( properties );
 	} else {
-		isDifferent = true;
+		SmallVector<StyleSheetProperty, 4> substitutions;
+		substitutions.reserve( substitutionCount );
+		auto resolved = properties;
+		for ( auto*& property : resolved ) {
+			if ( !property->needsValueSubstitution() )
+				continue;
+			auto& substitution = substitutions.emplace_back( *property );
+			// Resolve the whole declaration so a variable can expand into multiple list entries.
+			setVariableFromValue( &substitution );
+			property = &substitution;
+		}
+		animations = AnimationDefinition::parseAnimationProperties( resolved );
 	}
+	const bool needsRestart =
+		animations.size() != mAnimations.size() ||
+		std::any_of( animations.begin(), animations.end(), [&]( const auto& entry ) {
+			const auto previous = mAnimations.find( entry.first );
+			return previous == mAnimations.end() ||
+				   !hasEqualPlaybackParameters( previous->second, entry.second ) ||
+				   previous->second.getFillMode() != entry.second.getFillMode();
+		} );
 
-	if ( isDifferent ) {
+	if ( needsRestart ) {
 		mAnimations.clear();
-
 		removeAllAnimations();
-
 		startAnimations( animations );
-	} else {
-		updateAnimationsPlayState();
-	}
-}
-
-void UIStyle::updateAnimationsPlayState() {
-	if ( mAnimations.empty() || nullptr == mDefinition )
 		return;
-	std::vector<Action*> actions = mWidget->getActions();
-	for ( auto& action : actions ) {
-		if ( action->getId() == StyleSheetPropertyAnimation::ID ) {
-			StyleSheetPropertyAnimation* animation =
-				static_cast<StyleSheetPropertyAnimation*>( action );
-			if ( animation->getAnimationOrigin() == AnimationOrigin::Animation ) {
-				// Check all the active animations.
-				size_t animPos = 0;
-				for ( auto anim = mAnimations.begin(); anim != mAnimations.end(); anim++ ) {
-					// Find the animation index by iterating over them...
-					if ( anim->first == animation->getAnimation().getName() ) {
-						// Once found the iteration index of the corresponding keyframe animation
-						// First check if in the current animation properties is there any
-						// "animation-play-state" definition.
-						bool isSet = false;
-						for ( auto& animProp : mDefinition->getAnimationProperties() ) {
-							if ( NULL != animProp->getPropertyDefinition() &&
-								 animProp->getPropertyDefinition()->getPropertyId() ==
-									 PropertyId::AnimationPlayState ) {
-								// If found, get the pause/running state of the property, using the
-								// index of the current animation, and set the animation.play-state.
-								size_t animPropCount = animProp->getPropertyIndexCount();
-								bool paused = animProp->getPropertyIndex( animPos % animPropCount )
-														  .getValue() == "paused"
-												  ? true
-												  : false;
-								animation->setPaused( paused );
-								isSet = true;
-								break;
-							}
-						}
-						// If animation-play-state if set, continue with the next action.
-						if ( isSet )
-							break;
-						// Otherwise set the animation-play-state defined on the animation.
-						animation->setPaused( animation->getAnimation().isPaused() );
-					}
-					animPos++;
-				}
-			}
-		}
+	}
+
+	if ( animations.empty() )
+		return;
+
+	for ( auto* action : mWidget->getActions() ) {
+		if ( action->getId() != StyleSheetPropertyAnimation::ID )
+			continue;
+		auto* animation = static_cast<StyleSheetPropertyAnimation*>( action );
+		if ( animation->getAnimationOrigin() != AnimationOrigin::Animation )
+			continue;
+		const auto definition = animations.find( animation->getAnimation().getName() );
+		if ( definition != animations.end() )
+			animation->setPaused( definition->second.isPaused() );
 	}
 }
 

@@ -39,6 +39,7 @@ struct VariableFunctionCache {
 
 class EE_API StyleSheetProperty {
 	friend class EE::UI::UIStyle;
+	friend class StyleSheetStyle;
 
   public:
 	StyleSheetProperty();

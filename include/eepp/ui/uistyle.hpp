@@ -229,8 +229,6 @@ class EE_API UIStyle : public UIState {
 
 	void clearPropertyFallbacks( PropertyId propertyId );
 
-	void updateAnimationsPlayState();
-
 	void updateAnimations();
 
 	void startAnimations( const AnimationsMap& animations );

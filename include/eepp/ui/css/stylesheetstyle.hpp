@@ -84,6 +84,12 @@ class EE_API StyleSheetStyle {
 	AtRuleType mAtRuleType;
 
 	AtRuleType checkAtRule();
+
+  private:
+	friend class ElementDefinition;
+
+	static bool declarationOrderLess( const StyleSheetProperty* lhs,
+									  const StyleSheetProperty* rhs );
 };
 
 typedef std::vector<StyleSheetStyle*> StyleSheetStyleVector;

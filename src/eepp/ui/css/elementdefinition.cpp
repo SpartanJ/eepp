@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <eepp/system/functionstring.hpp>
 #include <eepp/ui/css/elementdefinition.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
@@ -62,6 +63,7 @@ void ElementDefinition::refresh() {
 	mStructurallyVolatile = false;
 	for ( auto& styleSheetStyle : mStyles ) {
 		const StyleSheetProperties& properties = styleSheetStyle->getProperties();
+		const auto firstAnimation = mAnimationProperties.size();
 
 		if ( styleSheetStyle->getSelector().isStructurallyVolatile() )
 			mStructurallyVolatile = true;
@@ -79,6 +81,12 @@ void ElementDefinition::refresh() {
 				mTransitionProperties.push_back( &property );
 			else if ( String::startsWith( property.getName(), "animation" ) )
 				mAnimationProperties.push_back( &property );
+		}
+
+		// Preserve matched-rule order, then recover the declaration order within each rule.
+		if ( mAnimationProperties.size() - firstAnimation > 1 ) {
+			std::sort( mAnimationProperties.begin() + firstAnimation, mAnimationProperties.end(),
+					   StyleSheetStyle::declarationOrderLess );
 		}
 
 		findVariables( styleSheetStyle );

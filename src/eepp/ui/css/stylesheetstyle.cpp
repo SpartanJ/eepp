@@ -32,6 +32,15 @@ void StyleSheetStyle::setSelectorSpecificity( const Int64& specificity ) {
 		it.second.setSpecificity( specificity );
 }
 
+bool StyleSheetStyle::declarationOrderLess( const StyleSheetProperty* lhs,
+											const StyleSheetProperty* rhs ) {
+	if ( lhs->getDeclarationOrder() != rhs->getDeclarationOrder() )
+		return lhs->getDeclarationOrder() < rhs->getDeclarationOrder();
+	// Programmatic styles can omit declaration order. Let an animation longhand win ties.
+	return lhs->getPropertyId() == PropertyId::Animation &&
+		   rhs->getPropertyId() != PropertyId::Animation;
+}
+
 std::string StyleSheetStyle::build( bool emitMediaQueryStart, bool emitMediaQueryEnd ) {
 	std::string css;
 
@@ -43,10 +52,16 @@ std::string StyleSheetStyle::build( bool emitMediaQueryStart, bool emitMediaQuer
 	for ( auto& it : mVariables )
 		css += "\t" + it.second.getName() + ": " + it.second.getValue() + ";\n";
 
-	for ( auto& it : mProperties ) {
-		StyleSheetProperty& prop = it.second;
-
-		css += "\t" + prop.getName() + ": " + prop.getValue() + ";\n";
+	SmallVector<const StyleSheetProperty*, 16> declarations;
+	declarations.reserve( mProperties.size() );
+	for ( const auto& entry : mProperties )
+		declarations.push_back( &entry.second );
+	std::stable_sort( declarations.begin(), declarations.end(), declarationOrderLess );
+	for ( const auto* property : declarations ) {
+		css += "\t" + property->getName() + ": " + property->getValue();
+		if ( property->mImportant )
+			css += " !important";
+		css += ";\n";
 	}
 
 	css += "}\n\n";

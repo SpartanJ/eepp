@@ -105,6 +105,7 @@ class EE_API StyleSheetPropertyAnimation : public Action {
 	std::string mFillModeValue;
 	AnimationOrigin mAnimationOrigin;
 	bool mPaused;
+	bool mOddIteration{ false };
 	/** When a paused animation resumed (steady clock, microseconds), until its next update; 0
 	 * otherwise. */
 	Int64 mResumedAtUs{ 0 };
@@ -133,6 +134,21 @@ class EE_API StyleSheetPropertyAnimation : public Action {
 	void prepareDirection();
 
 	void reverseAnimation();
+
+  private:
+	void advanceIterations( const Time& elapsed );
+
+	bool isInstantaneous() const;
+
+	bool isReversedIteration( bool oddIteration ) const;
+
+	Float getIterationProgress( bool reversed );
+
+	const std::string& getFirstFillValue() const;
+
+	const std::string& getLastFillValue() const;
+
+	void finishInstantaneous( const Time& time );
 };
 
 }}} // namespace EE::UI::CSS
