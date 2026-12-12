@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <cmath>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -288,11 +289,10 @@ void UIScrollView::containerUpdate() {
 	mHScroll->setPosition( mPadding.Left, getSize().getHeight() - mHScroll->getSize().getHeight() -
 											  mPadding.Bottom );
 
-	mVScroll->setSize( mVScroll->getSize().getWidth(),
-					   getSize().getHeight() - mPadding.Top - mPadding.Bottom );
-	mHScroll->setSize( getSize().getWidth() - mPadding.Left - mPadding.Right -
-						   ( mVScroll->isVisible() ? mVScroll->getSize().getWidth() : 0 ),
-					   mHScroll->getSize().getHeight() );
+	UISizeAxis::setHeight( mVScroll, getSize().getHeight() - mPadding.Top - mPadding.Bottom );
+	UISizeAxis::setWidth( mHScroll,
+						  getSize().getWidth() - mPadding.Left - mPadding.Right -
+							  ( mVScroll->isVisible() ? mVScroll->getSize().getWidth() : 0 ) );
 
 	if ( mVScroll->isVisible() && 0 != mScrollView->getPixelsSize().getHeight() ) {
 		mVScroll->setPageStep( mContainer->getPixelsSize().getHeight() /

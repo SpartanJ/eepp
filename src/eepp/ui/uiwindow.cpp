@@ -717,9 +717,9 @@ void UIWindow::applyMinWinSize() {
 	if ( getSize().getWidth() < size.getWidth() && getSize().getHeight() < size.getHeight() ) {
 		setSize( mStyleConfig.MinWindowSize );
 	} else if ( getSize().getWidth() < size.getWidth() ) {
-		setSize( Sizef( mStyleConfig.MinWindowSize.getWidth(), getSize().getHeight() ) );
+		resizeWidth( mStyleConfig.MinWindowSize.getWidth() );
 	} else if ( getSize().getHeight() < size.getHeight() ) {
-		setSize( Sizef( getSize().getWidth(), mStyleConfig.MinWindowSize.getHeight() ) );
+		resizeHeight( mStyleConfig.MinWindowSize.getHeight() );
 	}
 }
 
@@ -1834,10 +1834,10 @@ bool UIWindow::applyProperty( const StyleSheetProperty& attribute ) {
 
 	switch ( attribute.getPropertyDefinition()->getPropertyId() ) {
 		case PropertyId::Width:
-			setSize( attribute.asDpDimension(), getSize().getHeight() );
+			resizeWidth( attribute.asDpDimension() );
 			break;
 		case PropertyId::Height:
-			setSize( getSize().getWidth(), attribute.asDpDimension( this ) );
+			resizeHeight( attribute.asDpDimension( this ) );
 			break;
 		case PropertyId::WindowTitle:
 			setTitle( getUISceneNode()->getTranslatorString( attribute.value() ) );

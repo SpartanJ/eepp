@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
@@ -173,13 +174,13 @@ void UISlider::adjustChildren() {
 				( (Float)( getSize().getWidth() - mPadding.Left - mPadding.Right ) * percent ),
 				mSlider->getMinSize().getWidth() ) );
 
-			mSlider->setSize( size, mSlider->getSize().getHeight() );
+			UISizeAxis::setWidth( mSlider, size );
 		} else {
 			Float size = eeceil( eemax(
 				( (Float)( getSize().getHeight() - mPadding.Top - mPadding.Bottom ) * percent ),
 				mSlider->getMinSize().getHeight() ) );
 
-			mSlider->setSize( mSlider->getSize().getWidth(), size );
+			UISizeAxis::setHeight( mSlider, size );
 		}
 	}
 

@@ -11,6 +11,7 @@
 #include <eepp/scene/actions/scale.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/scene/scenenode.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/uiborderdrawable.hpp>
 #include <eepp/ui/uihtmlwidget.hpp>
@@ -187,12 +188,25 @@ const Vector2f& UINode::getPixelsPosition() const {
 }
 
 void UINode::setInternalSize( const Sizef& size ) {
-	mPhysicalGeometry &= ~PhysicalSize;
 	Sizef s( fitMinMaxSizeDp( size ) );
+	// The axes being set are in dp from now on, whatever their size: both, unless one alone is
+	// being resized. That resize is this call only: a size set from its events sets both.
+	const Uint8 sizedAxes = mSizedAxes;
+	mSizedAxes = PhysicalSize;
+	mPhysicalGeometry &= ~sizedAxes;
+	// An axis that stays in pixels is not set here: its size, in dp too, is left as it is.
+	if ( mPhysicalGeometry & PhysicalWidth )
+		s.x = mDpSize.x;
+	if ( mPhysicalGeometry & PhysicalHeight )
+		s.y = mDpSize.y;
 
-	if ( s != mDpSize ) {
+	const Sizef logicalPixels( PixelDensity::dpToPx( s ) );
+	const Sizef pixels( ( mPhysicalGeometry & PhysicalWidth ) ? mSize.x : logicalPixels.x,
+						( mPhysicalGeometry & PhysicalHeight ) ? mSize.y : logicalPixels.y );
+	// The pixels too: an axis that stops being in pixels can keep its dp and change size.
+	if ( s != mDpSize || pixels != mSize ) {
 		mDpSize = s;
-		mSize = PixelDensity::dpToPx( s );
+		mSize = pixels;
 		mNodeFlags |= NODE_FLAG_POLYGON_DIRTY;
 		updateCenter();
 		onSizeChange();
@@ -229,17 +243,17 @@ void UINode::setInternalPixelsSize( const Sizef& size, Uint8 physicalAxes ) {
 }
 
 Node* UINode::setSize( const Sizef& size ) {
-	mPhysicalGeometry &= ~PhysicalSize;
-	Sizef s( fitMinMaxSizeDp( size ) );
+	const Sizef previousDp( mDpSize );
+	const Sizef previousPx( mSize );
+	// The units change even where the size stays; only a size that changes is reported.
+	setInternalSize( size );
 
-	if ( s != mDpSize ) {
-		Vector2f sizeChange( s.x - mDpSize.x, s.y - mDpSize.y );
-
-		setInternalSize( s );
-
-		if ( reportSizeChangeToChildren() ) {
-			sendParentSizeChange( sizeChange );
-		}
+	if ( reportSizeChangeToChildren() ) {
+		if ( mDpSize != previousDp )
+			sendParentSizeChange( Vector2f( mDpSize.x - previousDp.x, mDpSize.y - previousDp.y ) );
+		else if ( mSize != previousPx )
+			sendParentSizeChange( PixelDensity::pxToDp(
+				Vector2f( mSize.x - previousPx.x, mSize.y - previousPx.y ) ) );
 	}
 
 	return this;
@@ -250,18 +264,16 @@ Node* UINode::setSize( const Float& Width, const Float& Height ) {
 }
 
 UINode* UINode::setPixelsSize( const Sizef& size ) {
-	mPhysicalGeometry |= PhysicalSize;
-	Sizef s( fitMinMaxSizePx( size ) );
+	const Sizef previous( mSize );
+	// The units change even where the size stays; only a size that changes is reported. A resize
+	// of one axis is this call only: a size set from its events sets both.
+	const Uint8 sizedAxes = mSizedAxes;
+	mSizedAxes = PhysicalSize;
+	setInternalPixelsSize( size, sizedAxes );
 
-	if ( s != mSize ) {
-		Vector2f sizeChange( s.x - mSize.x, s.y - mSize.y );
-
-		setInternalPixelsSize( s );
-
-		if ( reportSizeChangeToChildren() ) {
-			sendParentSizeChange( PixelDensity::pxToDp( sizeChange ) );
-		}
-	}
+	if ( mSize != previous && reportSizeChangeToChildren() )
+		sendParentSizeChange(
+			PixelDensity::pxToDp( Vector2f( mSize.x - previous.x, mSize.y - previous.y ) ) );
 
 	return this;
 }
@@ -278,24 +290,98 @@ void UINode::setInternalPixelsHeight( const Float& height ) {
 	setInternalPixelsSize( Sizef( mSize.x, height ), PhysicalHeight );
 }
 
+void UINode::setInternalWidth( const Float& width ) {
+	ScopedOp sized( [this] { mSizedAxes = PhysicalWidth; }, [this] { mSizedAxes = PhysicalSize; } );
+	setInternalSize( Sizef( width, mDpSize.y ) );
+}
+
+void UINode::setInternalHeight( const Float& height ) {
+	ScopedOp sized( [this] { mSizedAxes = PhysicalHeight; },
+					[this] { mSizedAxes = PhysicalSize; } );
+	setInternalSize( Sizef( mDpSize.x, height ) );
+}
+
+void UINode::resizeWidth( Float width ) {
+	ScopedOp sized( [this] { mSizedAxes = PhysicalWidth; }, [this] { mSizedAxes = PhysicalSize; } );
+	setSize( Sizef( width, mDpSize.y ) );
+}
+
+void UINode::resizeHeight( Float height ) {
+	ScopedOp sized( [this] { mSizedAxes = PhysicalHeight; },
+					[this] { mSizedAxes = PhysicalSize; } );
+	setSize( Sizef( mDpSize.x, height ) );
+}
+
+void UINode::resizePixelsWidth( Float width ) {
+	ScopedOp sized( [this] { mSizedAxes = PhysicalWidth; }, [this] { mSizedAxes = PhysicalSize; } );
+	setPixelsSize( Sizef( width, mSize.y ) );
+}
+
+void UINode::resizePixelsHeight( Float height ) {
+	ScopedOp sized( [this] { mSizedAxes = PhysicalHeight; },
+					[this] { mSizedAxes = PhysicalSize; } );
+	setPixelsSize( Sizef( mSize.x, height ) );
+}
+
+void UINode::fitSizeToLimits() {
+	// A minimum or maximum changes no unit: each axis is fitted in its own, and the size changes
+	// once, both axes at a time. A size all in dp is set again, as any other.
+	if ( !( mPhysicalGeometry & PhysicalSize ) ) {
+		setSize( mDpSize );
+		return;
+	}
+	const Sizef dp( fitMinMaxSizeDp( mDpSize ) );
+	const Sizef px( fitMinMaxSizePx( mSize ) );
+	Sizef newDp( dp );
+	Sizef newPx( PixelDensity::dpToPx( dp ) );
+	if ( mPhysicalGeometry & PhysicalWidth ) {
+		newPx.x = px.x;
+		newDp.x = eeceil( PixelDensity::pxToDp( px.x ) );
+	}
+	if ( mPhysicalGeometry & PhysicalHeight ) {
+		newPx.y = px.y;
+		newDp.y = eeceil( PixelDensity::pxToDp( px.y ) );
+	}
+	if ( newDp == mDpSize && newPx == mSize )
+		return;
+
+	const Sizef previousDp( mDpSize );
+	const Sizef previousPx( mSize );
+	mDpSize = newDp;
+	mSize = newPx;
+	mNodeFlags |= NODE_FLAG_POLYGON_DIRTY;
+	updateCenter();
+	onSizeChange();
+	sendCommonEvent( Event::OnSizeChange );
+	invalidateDraw();
+
+	if ( reportSizeChangeToChildren() ) {
+		if ( mDpSize != previousDp )
+			sendParentSizeChange( Vector2f( mDpSize.x - previousDp.x, mDpSize.y - previousDp.y ) );
+		else
+			sendParentSizeChange( PixelDensity::pxToDp(
+				Vector2f( mSize.x - previousPx.x, mSize.y - previousPx.y ) ) );
+	}
+}
+
 void UINode::setMinSize( const Sizef& size ) {
 	if ( size != mMinSize ) {
 		mMinSize = size;
-		setSize( getSize() );
+		fitSizeToLimits();
 	}
 }
 
 void UINode::setMinWidth( const Float& width ) {
 	if ( width != mMinSize.x ) {
 		mMinSize.x = width;
-		setSize( getSize() );
+		fitSizeToLimits();
 	}
 }
 
 void UINode::setMinHeight( const Float& height ) {
 	if ( height != mMinSize.y ) {
 		mMinSize.y = height;
-		setSize( getSize() );
+		fitSizeToLimits();
 	}
 }
 
@@ -322,7 +408,7 @@ void UINode::setMinSizeEq( const std::string& minWidthEq, const std::string& min
 				lengthFromValueAsDp( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
 		}
 
-		setSize( mDpSize );
+		fitSizeToLimits();
 	}
 }
 
@@ -335,7 +421,7 @@ void UINode::setMinWidthEq( const std::string& minWidthEq ) {
 				lengthFromValueAsDp( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
 		}
 
-		setSize( mDpSize );
+		fitSizeToLimits();
 	}
 }
 
@@ -352,7 +438,7 @@ void UINode::setMinHeightEq( const std::string& minHeightEq ) {
 				lengthFromValueAsDp( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
 		}
 
-		setSize( mDpSize );
+		fitSizeToLimits();
 	}
 }
 
@@ -368,7 +454,7 @@ void UINode::setMaxSizeEq( const std::string& maxWidthEq, const std::string& max
 			mMaxWidthEq.clear();
 		if ( mMaxHeightEq == "none" )
 			mMaxHeightEq.clear();
-		setSize( mDpSize );
+		fitSizeToLimits();
 	}
 }
 

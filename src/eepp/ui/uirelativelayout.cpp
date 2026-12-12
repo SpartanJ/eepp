@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <eepp/ui/uirelativelayout.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 
@@ -141,9 +142,9 @@ void UIRelativeLayout::fixChildSize( UIWidget* widget ) {
 			break;
 		}
 		case SizePolicy::MatchParent: {
-			widget->setSize( getSize().getWidth() - widget->getLayoutMargin().Left -
-								 widget->getLayoutMargin().Right - mPadding.Left - mPadding.Right,
-							 widget->getSize().getHeight() );
+			UISizeAxis::setWidth( widget, getSize().getWidth() - widget->getLayoutMargin().Left -
+											  widget->getLayoutMargin().Right - mPadding.Left -
+											  mPadding.Right );
 			break;
 		}
 		case SizePolicy::Fixed:
@@ -157,10 +158,9 @@ void UIRelativeLayout::fixChildSize( UIWidget* widget ) {
 			break;
 		}
 		case SizePolicy::MatchParent: {
-			widget->setSize( widget->getSize().getWidth(), getSize().getHeight() -
-															   widget->getLayoutMargin().Top -
-															   widget->getLayoutMargin().Bottom -
-															   mPadding.Top - mPadding.Bottom );
+			UISizeAxis::setHeight( widget, getSize().getHeight() - widget->getLayoutMargin().Top -
+											   widget->getLayoutMargin().Bottom - mPadding.Top -
+											   mPadding.Bottom );
 			break;
 		}
 		case SizePolicy::Fixed:

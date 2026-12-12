@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <eepp/graphics/text.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiicon.hpp>
@@ -238,7 +239,7 @@ Vector2f UIPushButton::packLayout( const std::array<UIWidget*, 3>& logicalWidget
 		Float textWidth = eemax( 0.f, availableWidth - usedWidth );
 
 		if ( textWidth != mTextBox->getPixelsSize().getWidth() )
-			mTextBox->setPixelsSize( { textWidth, mTextBox->getPixelsSize().getHeight() } );
+			UISizeAxis::setPixelsWidth( mTextBox, textWidth );
 	}
 
 	std::array<Vector2f, 3> pos;

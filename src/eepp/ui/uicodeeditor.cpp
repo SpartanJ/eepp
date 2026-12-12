@@ -1,5 +1,6 @@
 #include "eepp/ui/uistyle.hpp"
 #include "primaryselection.hpp"
+#include "uisizeaxis.hpp"
 #include <algorithm>
 #include <cmath>
 #include <eepp/graphics/fonttruetype.hpp>
@@ -2359,17 +2360,16 @@ void UICodeEditor::updateScrollBar() {
 	mHScrollBar->setEnabled( false );
 	mHScrollBar->setVisible( false );
 
-	mVScrollBar->setPixelsSize( mVScrollBar->getPixelsSize().getWidth(), editorHeight() );
+	UISizeAxis::setPixelsHeight( mVScrollBar, editorHeight() );
 
 	if ( mHorizontalScrollBarEnabled ) {
 		mHScrollBar->setPixelsPosition( mPaddingPx.Left,
 										mSize.getHeight() - mPaddingPx.Bottom -
 											mHScrollBar->getPixelsSize().getHeight() );
-		mHScrollBar->setPixelsSize( editorWidth() -
-										( mVerticalScrollBarEnabled && notVisibleLineCount > 0
-											  ? mVScrollBar->getPixelsSize().getWidth()
-											  : 0 ),
-									mHScrollBar->getPixelsSize().getHeight() );
+		UISizeAxis::setPixelsWidth(
+			mHScrollBar, editorWidth() - ( mVerticalScrollBarEnabled && notVisibleLineCount > 0
+											   ? mVScrollBar->getPixelsSize().getWidth()
+											   : 0 ) );
 		Float viewPortWidth = getViewportWidth();
 		mHScrollBar->setPageStep( viewPortWidth / mLongestLineWidth );
 		mHScrollBar->setClickStep( 0.2f );
@@ -6218,7 +6218,7 @@ void UICodeEditor::onAutoSize() {
 		if ( mHorizontalScrollBarEnabled && mHScrollBar->isVisible() ) {
 			height += std::ceil( mHScrollBar->getPixelsSize().getHeight() );
 		}
-		setPixelsSize( getPixelsSize().getWidth(), height );
+		resizePixelsHeight( height );
 	}
 }
 

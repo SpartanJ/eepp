@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uisplitter.hpp>
@@ -306,8 +307,8 @@ void UISplitter::updateFromDrag() {
 		if ( mSplitter->getPosition().x < mPadding.Left )
 			mSplitter->setPosition( mPadding.Left, mSplitter->getPosition().y );
 
-		mSplitter->setPixelsSize( mSplitter->getPixelsSize().getWidth(),
-								  mSize.getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
+		UISizeAxis::setPixelsHeight( mSplitter,
+									 mSize.getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
 	} else {
 		Float fMinSize = mFirstWidget ? mFirstWidget->getMinSize().getHeight() : 0.f;
 
@@ -327,8 +328,8 @@ void UISplitter::updateFromDrag() {
 		if ( mSplitter->getPosition().y < mPadding.Top )
 			mSplitter->setPosition( mSplitter->getPosition().x, mPadding.Top );
 
-		mSplitter->setPixelsSize( mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right,
-								  mSplitter->getPixelsSize().getHeight() );
+		UISizeAxis::setPixelsWidth( mSplitter,
+									mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right );
 	}
 
 	if ( mFirstWidget ) {
@@ -453,8 +454,8 @@ void UISplitter::updateLayout() {
 			mSplitter->setPixelsPosition( mFirstWidget->getPixelsPosition().x +
 											  mFirstWidget->getPixelsSize().getWidth(),
 										  mPaddingPx.Top );
-			mSplitter->setPixelsSize( mSplitter->getPixelsSize().getWidth(),
-									  mSize.getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
+			UISizeAxis::setPixelsHeight( mSplitter,
+										 mSize.getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
 		} else {
 			mFirstWidget->setPixelsSize( mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right,
 										 firstSplit );
@@ -462,8 +463,8 @@ void UISplitter::updateLayout() {
 			mSplitter->setPixelsPosition( mPaddingPx.Left,
 										  mFirstWidget->getPixelsPosition().y +
 											  mFirstWidget->getPixelsSize().getHeight() );
-			mSplitter->setPixelsSize( mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right,
-									  mSplitter->getPixelsSize().getHeight() );
+			UISizeAxis::setPixelsWidth( mSplitter,
+										mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right );
 		}
 	}
 

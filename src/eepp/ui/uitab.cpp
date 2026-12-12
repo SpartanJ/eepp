@@ -246,7 +246,7 @@ void UITab::onStateChange() {
 			skinSize = getSkinSize().getHeight();
 		}
 
-		setSize( getSize().getWidth(), skinSize );
+		resizeHeight( skinSize );
 	}
 }
 
@@ -526,7 +526,7 @@ void UITab::setVerticalRow( bool verticalRow ) {
 	if ( mVerticalRow ) {
 		mHorizontalHeight = getSize().getHeight();
 	} else {
-		setSize( getSize().getWidth(), mHorizontalHeight );
+		resizeHeight( mHorizontalHeight );
 	}
 	getTextView()->setMaxWidthEq( "" );
 	if ( mVerticalRow ) {

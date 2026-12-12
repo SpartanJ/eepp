@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <algorithm>
 #include <cctype>
 #include <eepp/core/string.hpp>
@@ -793,7 +794,7 @@ void GridLayouter::preSizeItemsForRowSizing() {
 
 		auto oldWidthPolicy = item.widget->getLayoutWidthPolicy();
 		item.widget->setLayoutWidthPolicy( SizePolicy::Fixed );
-		item.widget->setPixelsSize( cellW, item.widget->getPixelsSize().getHeight() );
+		UISizeAxis::setPixelsWidth( item.widget, cellW );
 
 		if ( item.widget->isType( UI_TYPE_HTML_WIDGET ) ) {
 			auto* childHtml = item.widget->asType<UIHTMLWidget>();

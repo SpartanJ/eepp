@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uidensityreflow.hpp>
 #include <eepp/ui/uiwidgettable.hpp>
@@ -226,11 +227,10 @@ void UIWidgetTable::setHScrollStep() {
 
 void UIWidgetTable::updateScrollBar() {
 	mVScrollBar->setPosition( getSize().getWidth() - mVScrollBar->getSize().getWidth(), 0 );
-	mVScrollBar->setSize( mVScrollBar->getSize().getWidth(), getSize().getHeight() );
+	UISizeAxis::setHeight( mVScrollBar, getSize().getHeight() );
 
 	mHScrollBar->setPosition( 0, getSize().getHeight() - mHScrollBar->getSize().getHeight() );
-	mHScrollBar->setSize( getSize().getWidth() - mVScrollBar->getSize().getWidth(),
-						  mHScrollBar->getSize().getHeight() );
+	UISizeAxis::setWidth( mHScrollBar, getSize().getWidth() - mVScrollBar->getSize().getWidth() );
 
 	if ( mContainer->isClipped() && ScrollBarMode::Auto == mHScrollMode ) {
 		if ( (Int32)mTotalWidth <= mContainer->getSize().getWidth() ) {
@@ -341,11 +341,11 @@ void UIWidgetTable::updateScroll( bool FromScrollChange ) {
 
 	if ( mHScrollBar->isVisible() && !mVScrollBar->isVisible() ) {
 		mHScrollBar->setPosition( 0, getSize().getHeight() - mHScrollBar->getSize().getHeight() );
-		mHScrollBar->setSize( getSize().getWidth(), mHScrollBar->getSize().getHeight() );
+		UISizeAxis::setWidth( mHScrollBar, getSize().getWidth() );
 	} else {
 		mHScrollBar->setPosition( 0, getSize().getHeight() - mHScrollBar->getSize().getHeight() );
-		mHScrollBar->setSize( getSize().getWidth() - mVScrollBar->getSize().getWidth(),
-							  mHScrollBar->getSize().getHeight() );
+		UISizeAxis::setWidth( mHScrollBar,
+							  getSize().getWidth() - mVScrollBar->getSize().getWidth() );
 	}
 
 	setHScrollStep();

@@ -259,7 +259,7 @@ Uint32 UITableHeaderColumn::onDrag( const Vector2f& position, const Uint32&,
 		const Float width = eemax( requestedWidth, mView->columnData( mColIndex ).minWidth );
 		if ( width != mView->columnData( mColIndex ).width ) {
 			if ( freeWidths ) {
-				setPixelsSize( width, mSize.getHeight() );
+				resizePixelsWidth( width );
 				mView->columnData( mColIndex ).setWidth( mSize.getWidth(), true );
 				mView->updateHeaderSize();
 			} else {

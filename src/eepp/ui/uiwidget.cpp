@@ -2959,7 +2959,7 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 											StyleSheetSelectorRule::SpecificityImportant ) );
 				}
 				setLayoutWidthPolicy( SizePolicy::Fixed );
-				setSize( eefloor( lengthFromValueAsDp( attribute ) ), mDpSize.getHeight() );
+				resizeWidth( eefloor( lengthFromValueAsDp( attribute ) ) );
 				notifyLayoutAttrChange( LayoutInvalidation::Self );
 			}
 			break;
@@ -2975,7 +2975,7 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 											StyleSheetSelectorRule::SpecificityImportant ) );
 				}
 				setLayoutHeightPolicy( SizePolicy::Fixed );
-				setSize( mDpSize.getWidth(), eefloor( lengthFromValueAsDp( attribute ) ) );
+				resizeHeight( eefloor( lengthFromValueAsDp( attribute ) ) );
 				notifyLayoutAttrChange( LayoutInvalidation::Self );
 			}
 			break;

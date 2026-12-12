@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <eepp/graphics/primitives.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
@@ -768,8 +769,7 @@ void UITabWidget::posTabs() {
 		x += mTabs[i]->getPixelsSize().getWidth() + mStyleConfig.TabSeparation;
 
 		if ( mStyleConfig.TabHeight != 0 && mTabs[i]->getPixelsSize().getHeight() == 0 ) {
-			mTabs[i]->setPixelsSize( mTabs[i]->getPixelsSize().getWidth(),
-									 PixelDensity::dpToPx( mStyleConfig.TabHeight ) );
+			UISizeAxis::setPixelsHeight( mTabs[i], PixelDensity::dpToPx( mStyleConfig.TabHeight ) );
 		}
 	}
 
@@ -1606,8 +1606,7 @@ void UITabWidget::onDirectionChanged() {
 void UITabWidget::updateVerticalScrollBar() {
 	const Sizef viewportSize( mTabBarViewport->getPixelsSize() );
 
-	mTabScroll->setPixelsSize(
-		{ mTabScroll->getPixelsSize().getWidth(), viewportSize.getHeight() } );
+	UISizeAxis::setPixelsHeight( mTabScroll, viewportSize.getHeight() );
 	mTabScroll->setPixelsPosition(
 		{ viewportSize.getWidth() - mTabScroll->getPixelsSize().getWidth(),
 		  -mTabBar->getPixelsPosition().y } );
@@ -1629,8 +1628,7 @@ void UITabWidget::updateScrollBar() {
 		return;
 	}
 
-	mTabScroll->setPixelsSize(
-		{ getPixelsSize().getWidth(), mTabScroll->getPixelsSize().getHeight() } );
+	UISizeAxis::setPixelsWidth( mTabScroll, getPixelsSize().getWidth() );
 	mTabScroll->setPixelsPosition(
 		{ -mTabBar->getPixelsPosition().x,
 		  mTabBar->getPixelsSize().getHeight() - mTabScroll->getPixelsSize().getHeight() } );

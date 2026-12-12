@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/ui/uicombobox.hpp>
 
@@ -107,10 +108,8 @@ void UIComboBox::updateWidgets() {
 		}
 
 		mDropDownList->setPosition( 0, 0 );
-		mDropDownList->setSize( getSize().getWidth() - mButton->getSize().getWidth(),
-								mDropDownList->getSize().getHeight() );
-		mDropDownList->getListBox()->setSize( getSize().getWidth(),
-											  mDropDownList->getListBox()->getSize().getHeight() );
+		UISizeAxis::setWidth( mDropDownList, getSize().getWidth() - mButton->getSize().getWidth() );
+		UISizeAxis::setWidth( mDropDownList->getListBox(), getSize().getWidth() );
 		mDropDownList->centerVertical();
 	}
 

@@ -135,8 +135,17 @@ template <typename Base> class PasswordInputProbe : public Base {
 class PixelSetterWidget : public UIWidget {
   public:
 	PixelSetterWidget() : UIWidget( "pixel-setter-test" ) {}
+	using UIWidget::resizePixelsHeight;
+	using UIWidget::resizePixelsWidth;
 	using UIWidget::setInternalPixelsHeight;
 	using UIWidget::setInternalPixelsWidth;
+
+	int sizeChanges{ 0 };
+
+	void onSizeChange() override {
+		++sizeChanges;
+		UIWidget::onSizeChange();
+	}
 
 	int paddingChanges{ 0 };
 	int marginChanges{ 0 };
@@ -1283,6 +1292,94 @@ UTEST( UISceneDensity, InternalPixelSettersPreserveTheOtherLogicalAxis ) {
 	EXPECT_EQ( width->getPixelsSize().y, 41.f );
 	EXPECT_EQ( height->getPixelsSize().x, 201.f );
 	EXPECT_EQ( height->getPixelsSize().y, 30.f );
+}
+
+// The public setters give both axes their unit, even where the size stays: a size set in pixels
+// after the same one in dp is in pixels, and the other way around.
+UTEST( UISceneDensity, PublicSizeSettersSetTheUnitOfBothAxes ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* pixels = eeNew( PixelSetterWidget, () );
+	auto* dp = eeNew( PixelSetterWidget, () );
+	pixels->setSize( 100, 40 );
+	dp->setPixelsSize( 100, 40 );
+	const int pixelsChanges = pixels->sizeChanges;
+	const int dpChanges = dp->sizeChanges;
+	pixels->setPixelsSize( 100, 40 );
+	dp->setSize( 100, 40 );
+	// Only the unit changed: no size change is reported.
+	EXPECT_EQ( pixelsChanges, pixels->sizeChanges );
+	EXPECT_EQ( dpChanges, dp->sizeChanges );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 100.f, pixels->getPixelsSize().getWidth() );
+	EXPECT_EQ( 40.f, pixels->getPixelsSize().getHeight() );
+	EXPECT_EQ( 200.f, dp->getPixelsSize().getWidth() );
+	EXPECT_EQ( 80.f, dp->getPixelsSize().getHeight() );
+}
+
+// Resizing one axis in pixels leaves the other in dp.
+UTEST( UISceneDensity, OneAxisResizeKeepsTheOtherAxisUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* width = eeNew( PixelSetterWidget, () );
+	auto* height = eeNew( PixelSetterWidget, () );
+	width->setSize( 100, 40 );
+	height->setSize( 100, 40 );
+	width->resizePixelsWidth( 120 );
+	height->resizePixelsHeight( 50 );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 120.f, width->getPixelsSize().getWidth() );
+	EXPECT_EQ( 80.f, width->getPixelsSize().getHeight() );
+	EXPECT_EQ( 200.f, height->getPixelsSize().getWidth() );
+	EXPECT_EQ( 50.f, height->getPixelsSize().getHeight() );
+}
+
+// The resize of one axis is that call only: a size set from its size-change event, in dp, puts
+// both axes in dp.
+UTEST( UISceneDensity, SizeSetFromAOneAxisResizeEventSetsBothAxes ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* widget = eeNew( PixelSetterWidget, () );
+	widget->setPixelsSize( 100, 40 );
+	bool reentered = false;
+	widget->on( Event::OnSizeChange, [&]( const Event* ) {
+		if ( reentered )
+			return;
+		reentered = true;
+		widget->setSize( widget->getSize() );
+	} );
+	widget->resizePixelsWidth( 120 );
+	EXPECT_TRUE( reentered );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 240.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 80.f, widget->getPixelsSize().getHeight() );
+}
+
+// A minimum that grows both axes of a size with one axis in pixels changes the size once, each
+// axis keeping its unit.
+UTEST( UISceneDensity, MinimumGrowsAMixedUnitSizeOnce ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* widget = eeNew( PixelSetterWidget, () );
+	widget->setSize( 100, 40 );
+	widget->resizePixelsWidth( 100 );
+	widget->sizeChanges = 0;
+	widget->setMinSize( Sizef( 150, 60 ) );
+	EXPECT_EQ( 1, widget->sizeChanges );
+	EXPECT_EQ( 150.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 60.f, widget->getPixelsSize().getHeight() );
+	widget->setMinSize( Sizef( 0, 0 ) );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 150.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 120.f, widget->getPixelsSize().getHeight() );
 }
 
 UTEST( UISceneDensity, WindowViewportMinimumResolvesBeforeDensitySizeEnforcement ) {

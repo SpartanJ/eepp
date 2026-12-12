@@ -138,10 +138,10 @@ void UIScrollBar::onAutoSize() {
 		if ( mFlags & UI_AUTO_SIZE ) {
 			if ( mSlider->isVertical() ) {
 				mSlider->setSize( size.getWidth(), getSize().getHeight() );
-				setSize( size.getWidth(), getSize().getHeight() );
+				resizeWidth( size.getWidth() );
 			} else {
 				mSlider->setSize( getSize().getWidth(), size.getHeight() );
-				setSize( getSize().getWidth(), size.getHeight() );
+				resizeHeight( size.getHeight() );
 			}
 		}
 	} else if ( NULL != mSlider->getSliderButton() ) {
@@ -154,9 +154,9 @@ void UIScrollBar::onAutoSize() {
 
 			if ( mFlags & UI_AUTO_SIZE ) {
 				if ( mSlider->isVertical() ) {
-					setSize( size.getWidth(), getSize().getHeight() );
+					resizeWidth( size.getWidth() );
 				} else {
-					setSize( getSize().getWidth(), size.getHeight() );
+					resizeHeight( size.getHeight() );
 				}
 			}
 		}

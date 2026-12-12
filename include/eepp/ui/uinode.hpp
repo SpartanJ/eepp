@@ -39,6 +39,7 @@ class EE_API UINode : public Node {
 	friend class GridLayouter;
 	friend class InlineLayouter;
 	friend class TableLayouter;
+	friend class UISizeAxis;
 	/**
 	 * @brief Creates a new UINode instance.
 	 *
@@ -198,7 +199,8 @@ class EE_API UINode : public Node {
 	 * @brief Sets the node size in density-independent pixels (dp).
 	 *
 	 * Sets the size of the node using dp units. The size will be constrained
-	 * by minimum size requirements.
+	 * by minimum size requirements. Both axes are in dp from then on, even when their size does
+	 * not change.
 	 *
 	 * @param size The new size in dp.
 	 * @return Pointer to this node for method chaining.
@@ -220,7 +222,8 @@ class EE_API UINode : public Node {
 	 * @brief Sets the node size in actual screen pixels.
 	 *
 	 * Sets the size of the node using raw pixel units. The size will be
-	 * constrained by minimum size requirements.
+	 * constrained by minimum size requirements. Both axes are kept in pixels from then on,
+	 * through pixel density changes, even when their size does not change.
 	 *
 	 * @param size The new size in pixels.
 	 * @return Pointer to this node for method chaining.
@@ -1688,6 +1691,8 @@ class EE_API UINode : public Node {
 	static constexpr Uint8 PhysicalPosition = PhysicalPositionX | PhysicalPositionY;
 	static constexpr Uint8 PhysicalSize = PhysicalWidth | PhysicalHeight;
 	Uint8 mPhysicalGeometry{ 0 };
+	// The axes a size setter sets the unit of: both, but while one axis alone is resized.
+	Uint8 mSizedAxes{ PhysicalSize };
 
 	/**
 	 * @brief Default constructor.
@@ -2115,6 +2120,24 @@ class EE_API UINode : public Node {
 	 * @param height The new height in pixels.
 	 */
 	void setInternalPixelsHeight( const Float& height );
+
+	/** Internal: sets the width in dp, unconstrained, leaving the height and its unit as they
+	 * are. */
+	void setInternalWidth( const Float& width );
+
+	/** Internal: sets the height in dp, unconstrained, leaving the width and its unit as they
+	 * are. */
+	void setInternalHeight( const Float& height );
+
+	/** Internal: resizes one axis as setSize() or setPixelsSize() does, constrained and telling
+	 * the children, leaving the other axis and its unit as they are. */
+	void resizeWidth( Float width );
+	void resizeHeight( Float height );
+	void resizePixelsWidth( Float width );
+	void resizePixelsHeight( Float height );
+
+	/** Internal: fits the size to a minimum or maximum that changed, each axis in its own unit. */
+	void fitSizeToLimits();
 
 	/**
 	 * @brief Updates the origin point for transformations.

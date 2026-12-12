@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -115,7 +116,7 @@ void UILinearLayout::applyWidthPolicyOnChildren() {
 							mPaddingPx.Right;
 
 					if ( (int)widget->getPixelsSize().getWidth() != w && w > 0 )
-						widget->setPixelsSize( w, widget->getPixelsSize().getHeight() );
+						UISizeAxis::setPixelsWidth( widget, w );
 
 					break;
 				}
@@ -130,11 +131,10 @@ void UILinearLayout::applyWidthPolicyOnChildren() {
 															widget->getLayoutPixelsMargin().Top -
 															widget->getLayoutPixelsMargin().Bottom -
 															mPaddingPx.Top - mPaddingPx.Bottom ) {
-				widget->setPixelsSize( widget->getPixelsSize().getWidth(),
-									   getPixelsSize().getHeight() -
-										   widget->getLayoutPixelsMargin().Top -
-										   widget->getLayoutPixelsMargin().Bottom - mPaddingPx.Top -
-										   mPaddingPx.Bottom );
+				UISizeAxis::setPixelsHeight( widget, getPixelsSize().getHeight() -
+														 widget->getLayoutPixelsMargin().Top -
+														 widget->getLayoutPixelsMargin().Bottom -
+														 mPaddingPx.Top - mPaddingPx.Bottom );
 			}
 		}
 
@@ -164,7 +164,7 @@ void UILinearLayout::applyHeightPolicyOnChildren() {
 							mPaddingPx.Bottom;
 
 					if ( h != (int)widget->getPixelsSize().getHeight() && h > 0 )
-						widget->setPixelsSize( widget->getPixelsSize().getWidth(), h );
+						UISizeAxis::setPixelsHeight( widget, h );
 
 					break;
 				}
@@ -179,10 +179,10 @@ void UILinearLayout::applyHeightPolicyOnChildren() {
 														   widget->getLayoutPixelsMargin().Left -
 														   widget->getLayoutPixelsMargin().Right -
 														   mPaddingPx.Left - mPaddingPx.Right ) {
-				widget->setPixelsSize(
-					getPixelsSize().getWidth() - widget->getLayoutPixelsMargin().Left -
-						widget->getLayoutPixelsMargin().Right - mPaddingPx.Left - mPaddingPx.Right,
-					widget->getPixelsSize().getHeight() );
+				UISizeAxis::setPixelsWidth( widget, getPixelsSize().getWidth() -
+														widget->getLayoutPixelsMargin().Left -
+														widget->getLayoutPixelsMargin().Right -
+														mPaddingPx.Left - mPaddingPx.Right );
 			}
 		}
 
@@ -225,7 +225,7 @@ void UILinearLayout::packVertical() {
 			if ( widget->getLayoutWeight() > 0 && totalWeight > 0 ) {
 				const Float newSize = weighted.next( widget->getLayoutWeight() );
 
-				widget->setPixelsSize( widget->getPixelsSize().getWidth(), newSize );
+				UISizeAxis::setPixelsHeight( widget, newSize );
 			}
 
 			switch ( Font::getHorizontalAlign( widget->getLayoutGravity() ) ) {
@@ -366,7 +366,7 @@ void UILinearLayout::packHorizontal() {
 			if ( widget->getLayoutWeight() > 0 && totalWeight > 0 ) {
 				const Float newSize = weighted.next( widget->getLayoutWeight() );
 
-				widget->setPixelsSize( newSize, widget->getPixelsSize().getHeight() );
+				UISizeAxis::setPixelsWidth( widget, newSize );
 			}
 
 			switch ( Font::getVerticalAlign( widget->getLayoutGravity() ) ) {

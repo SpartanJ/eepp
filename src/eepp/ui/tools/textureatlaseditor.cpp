@@ -1,3 +1,4 @@
+#include "../uisizeaxis.hpp"
 #include <algorithm>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
@@ -256,8 +257,7 @@ void TextureAtlasEditor::onDestWChange( const Event* ) {
 	if ( NULL != mCurTextureRegion ) {
 		mCurTextureRegion->setOriDestSize(
 			Sizef( (Int32)mSpinDestW->getValue(), mCurTextureRegion->getDpSize().y ) );
-		mTextureRegionEditor->getGfx()->setSize(
-			(Int32)mSpinDestW->getValue(), mTextureRegionEditor->getGfx()->getSize().getHeight() );
+		UISizeAxis::setWidth( mTextureRegionEditor->getGfx(), (Int32)mSpinDestW->getValue() );
 		mEdited = true;
 	}
 }
@@ -266,8 +266,7 @@ void TextureAtlasEditor::onDestHChange( const Event* ) {
 	if ( NULL != mCurTextureRegion ) {
 		mCurTextureRegion->setOriDestSize(
 			Sizef( mCurTextureRegion->getDpSize().x, (Int32)mSpinDestH->getValue() ) );
-		mTextureRegionEditor->getGfx()->setSize(
-			mTextureRegionEditor->getGfx()->getSize().getWidth(), (Int32)mSpinDestH->getValue() );
+		UISizeAxis::setHeight( mTextureRegionEditor->getGfx(), (Int32)mSpinDestH->getValue() );
 		mEdited = true;
 	}
 }

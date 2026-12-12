@@ -1,3 +1,4 @@
+#include "../uisizeaxis.hpp"
 #include <eepp/ui/tools/uikeybindingseditor.hpp>
 
 #include <algorithm>
@@ -355,9 +356,8 @@ keybindingseditor .kb_note { margin-top: 8dp; }
 	p.details = layout->find<UILinearLayout>( "kb_details" );
 	auto* detailsScroll = layout->find<UIScrollView>( "kb_details_scroll" );
 	p.details->on( Event::OnSizeChange, [details = p.details, detailsScroll]( const Event* ) {
-		detailsScroll->setPixelsSize(
-			detailsScroll->getPixelsSize().getWidth(),
-			std::min( details->getPixelsSize().getHeight(), PixelDensity::dpToPx( 170 ) ) );
+		UISizeAxis::setPixelsHeight( detailsScroll, std::min( details->getPixelsSize().getHeight(),
+															  PixelDensity::dpToPx( 170 ) ) );
 	} );
 	p.symbolic = layout->find<UICheckBox>( "kb_symbolic" );
 	p.symbolic->setText( p.tr( "kb_symbolic", "Use default modifier when recording" ) );

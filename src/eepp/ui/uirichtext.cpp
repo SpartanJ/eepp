@@ -1,4 +1,5 @@
 #include "primaryselection.hpp"
+#include "uisizeaxis.hpp"
 #include <algorithm>
 #include <cmath>
 #include <eepp/core/debug.hpp>
@@ -335,7 +336,7 @@ bool UIHTMLBody::updateDocumentMinHeight() {
 		 getPixelsSize().getHeight() > PixelDensity::dpToPx( minHeight ) ) {
 		// Lowering min-height does not shrink the current box by itself. Reapply size through
 		// min/max fitting so the body can settle at the new floor.
-		setPixelsSize( { getPixelsSize().getWidth(), 0 } );
+		resizePixelsHeight( 0 );
 		sizeForced = true;
 	}
 
@@ -2170,8 +2171,7 @@ void UIRichText::rebuildRichText( UILayout* container, RichText& richText, Intri
 												container->getPixelsContentOffset().Left -
 												container->getPixelsContentOffset().Right -
 												margin.Left - margin.Right );
-							widget->setPixelsSize( eemax( 0.f, maxSize ),
-												   widget->getPixelsSize().getHeight() );
+							UISizeAxis::setPixelsWidth( widget, eemax( 0.f, maxSize ) );
 						} else {
 							container->onAutoSizeChild( widget );
 						}
@@ -2191,7 +2191,7 @@ void UIRichText::rebuildRichText( UILayout* container, RichText& richText, Intri
 						if ( wprop && StyleSheetLength::isPercentage( wprop->value() ) &&
 							 !( widget->getFlags() & UI_HTML_ELEMENT ) ) {
 							Float width = widget->cssWidthPropertyToBorderBoxWidth( *wprop );
-							widget->setPixelsSize( { width, widget->getPixelsSize().getHeight() } );
+							UISizeAxis::setPixelsWidth( widget, width );
 						}
 					}
 					if ( widget->getLayoutHeightPolicy() == SizePolicy::Fixed &&
@@ -2201,7 +2201,7 @@ void UIRichText::rebuildRichText( UILayout* container, RichText& richText, Intri
 						if ( hprop && StyleSheetLength::isPercentage( hprop->value() ) &&
 							 !( widget->getFlags() & UI_HTML_ELEMENT ) ) {
 							Float height = widget->cssHeightPropertyToBorderBoxHeight( *hprop );
-							widget->setPixelsSize( { widget->getPixelsSize().getWidth(), height } );
+							UISizeAxis::setPixelsHeight( widget, height );
 						}
 					}
 				}
@@ -2255,7 +2255,7 @@ void UIRichText::rebuildRichText( UILayout* container, RichText& richText, Intri
 					Float shrinkWidth = preferred;
 					if ( availableWidth > 0 )
 						shrinkWidth = eemin( eemax( preferredMin, availableWidth ), preferred );
-					widget->setPixelsSize( shrinkWidth, widget->getPixelsSize().getHeight() );
+					UISizeAxis::setPixelsWidth( widget, shrinkWidth );
 					size = widget->getPixelsSize();
 					w = shrinkWidth;
 				}
