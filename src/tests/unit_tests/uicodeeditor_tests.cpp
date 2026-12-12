@@ -164,9 +164,10 @@ UTEST( UICodeEditor, WorkerNotificationIsDroppedWhenTheEditorIsDestroyedInAnothe
 	UIApplication app(
 		WindowSettings{ 320, 240, "Deferred document events lifetime", WindowStyle::Hidden } );
 	ASSERT_TRUE( app.getUI() != nullptr );
-	auto* secondary = app.createWindow(
-		WindowSettings{ 320, 240, "Deferred document events target", WindowStyle::Hidden } );
-	ASSERT_TRUE( secondary != nullptr );
+	// Another scene in the same window, as an embedded document's: a widget may move between
+	// those, never between windows.
+	auto* secondary = UISceneNode::New();
+	secondary->setParent( app.getUI()->getRoot() );
 	auto document = std::make_shared<TextDocument>();
 	auto* editor = UICodeEditor::New();
 	editor->setParent( app.getUI()->getRoot() );

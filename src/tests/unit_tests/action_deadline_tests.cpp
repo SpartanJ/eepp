@@ -63,6 +63,21 @@ class StepAction : public Action {
 	Time getTotalTime() override { return Seconds( 1 ); }
 };
 
+/** Done once updated, counting every update it gets. */
+class CountingAction : public Action {
+  public:
+	explicit CountingAction( int& updates ) : mUpdates( updates ) {}
+	void start() override {}
+	void stop() override {}
+	void update( const Time& ) override { ++mUpdates; }
+	bool isDone() override { return mUpdates > 0; }
+	Float getCurrentProgress() override { return isDone() ? 1.f : 0.f; }
+	Time getTotalTime() override { return Time::Zero; }
+
+  private:
+	int& mUpdates;
+};
+
 } // namespace
 
 UTEST( ActionDeadline, delayAndRunnableReportTheTimeLeft ) {
@@ -379,7 +394,10 @@ UTEST( ActionDeadline, actionAddedAfterAWaitCountsFromItsStart ) {
 	auto* secondary = app.createWindow(
 		WindowSettings( 320, 240, "eepp - Action start secondary", WindowStyle::Hidden ) );
 	ASSERT_TRUE( secondary != nullptr );
+	// Built with its window's scene current: widgets are not moved between windows.
+	SceneNode* previousScene = manager->setCurrentSceneNode( secondary );
 	auto* secondaryWidget = UIWidget::New();
+	manager->setCurrentSceneNode( previousScene );
 	secondaryWidget->setParent( secondary->getRoot() );
 	manager->update();
 	sleepFor( Milliseconds( 300 ) );
@@ -404,4 +422,390 @@ UTEST( ActionDeadline, actionAddedAfterAWaitCountsFromItsStart ) {
 	scene->update( Seconds( 1 ) );
 	EXPECT_GE( fadeOut->getCurrentProgress(), 1.f );
 	widget->removeAction( fadeOut );
+}
+
+// A node's pending actions move with it to another scene: the scene it left would otherwise run
+// them, also after the node is destroyed. Also when one of its actions moves it.
+UTEST( ActionDeadline, actionsMoveWithTheirNodeToAnotherScene ) {
+	UIApplication app( WindowSettings( 320, 240, "eepp - Moving actions", WindowStyle::Hidden ),
+					   testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* embedded = UISceneNode::New();
+	embedded->setParent( scene->getRoot() );
+	settle( scene );
+	settle( embedded );
+
+	int ran = 0;
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	node->debounce( [&] { ++ran; }, Time::Zero, 1 );
+	node->setParent( embedded->getRoot() );
+	EXPECT_TRUE( scene->getActionManager()->getActionsFromTarget( node ).empty() );
+	EXPECT_EQ( 1u, embedded->getActionManager()->getActionsFromTarget( node ).size() );
+	embedded->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, ran );
+
+	// Destroyed in its new scene before the action is due: nothing is left to run it.
+	node->setParent( scene->getRoot() );
+	node->debounce( [&] { ++ran; }, Time::Zero, 1 );
+	node->setParent( embedded->getRoot() );
+	eeDelete( node );
+	embedded->update( Milliseconds( 16 ) );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, ran );
+	EXPECT_TRUE( scene->getActionManager()->isEmpty() );
+
+	// An action that moves its node hands the node's other actions over during the update; they
+	// run once, in the new scene.
+	auto* mover = UIWidget::New();
+	mover->setParent( scene->getRoot() );
+	mover->debounce( [&] { mover->setParent( embedded->getRoot() ); }, Time::Zero, 2 );
+	mover->debounce( [&] { ++ran; }, Time::Zero, 3 );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( mover->getSceneNode(), embedded );
+	EXPECT_EQ( 1, ran );
+	EXPECT_TRUE( scene->getActionManager()->getActionsFromTarget( mover ).empty() );
+	embedded->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 2, ran );
+	embedded->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 2, ran );
+}
+
+// An action that moves its node finishes once: one OnDone, from the update that ran it. One that
+// also removes itself is deleted after its callback returns, not while it runs.
+UTEST( ActionDeadline, actionMovingItsNodeFinishesOnce ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Moving actions finish", WindowStyle::Hidden ),
+		testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* embedded = UISceneNode::New();
+	embedded->setParent( scene->getRoot() );
+	settle( scene );
+	settle( embedded );
+
+	auto* mover = UIWidget::New();
+	mover->setParent( scene->getRoot() );
+	int done = 0;
+	bool deleted = false;
+	Action* moving = Actions::Runnable::New( [&] { mover->setParent( embedded->getRoot() ); } );
+	moving->on( Action::OnDone, [&]( Action*, const Action::ActionType& ) { ++done; } );
+	moving->on( Action::OnDelete, [&]( Action*, const Action::ActionType& ) { deleted = true; } );
+	mover->runAction( moving );
+	scene->update( Milliseconds( 16 ) );
+	embedded->update( Milliseconds( 16 ) );
+	embedded->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, done );
+	EXPECT_TRUE( deleted );
+	EXPECT_TRUE( embedded->getActionManager()->getActionsFromTarget( mover ).empty() );
+
+	// Moves back, removing itself: alive until its callback returns, then deleted once.
+	bool deletedInCallback = false;
+	deleted = false;
+	Action* removing = nullptr;
+	removing = Actions::Runnable::New( [&] {
+		mover->setParent( scene->getRoot() );
+		mover->removeAction( removing );
+		deletedInCallback = deleted;
+	} );
+	removing->on( Action::OnDelete, [&]( Action*, const Action::ActionType& ) { deleted = true; } );
+	mover->runAction( removing );
+	embedded->update( Milliseconds( 16 ) );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_FALSE( deletedInCallback );
+	EXPECT_TRUE( deleted );
+	EXPECT_TRUE( scene->getActionManager()->getActionsFromTarget( mover ).empty() );
+}
+
+// An action done in an update stays with that update when another action moves its node, and an
+// action removed by an earlier one in the same update takes no further step.
+UTEST( ActionDeadline, sameUpdateFinishesAndRemovalsHold ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Same update actions", WindowStyle::Hidden ),
+		testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* embedded = UISceneNode::New();
+	embedded->setParent( scene->getRoot() );
+	settle( scene );
+	settle( embedded );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	int done = 0;
+	Action* first = Actions::Runnable::New( [] {} );
+	first->on( Action::OnDone, [&]( Action*, const Action::ActionType& ) { ++done; } );
+	node->runAction( first );
+	node->runAction( Actions::Runnable::New( [&] { node->setParent( embedded->getRoot() ); } ) );
+	scene->update( Milliseconds( 16 ) );
+	embedded->update( Milliseconds( 16 ) );
+	embedded->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, done );
+
+	// The second action is removed by the first before its turn: it does not run.
+	int ran = 0;
+	Action* later = Actions::Runnable::New( [&] { ++ran; } );
+	node->runAction( Actions::Runnable::New( [&] { node->removeAction( later ); } ) );
+	node->runAction( later );
+	embedded->update( Milliseconds( 16 ) );
+	embedded->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 0, ran );
+}
+
+// An action that moves its node away and back while it runs finishes once, in its own scene.
+UTEST( ActionDeadline, actionMovingItsNodeAwayAndBackFinishesOnce ) {
+	UIApplication app( WindowSettings( 320, 240, "eepp - Away and back", WindowStyle::Hidden ),
+					   testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* embedded = UISceneNode::New();
+	embedded->setParent( scene->getRoot() );
+	settle( scene );
+	settle( embedded );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	int done = 0;
+	int ran = 0;
+	Action* action = Actions::Runnable::New( [&] {
+		++ran;
+		node->setParent( embedded->getRoot() );
+		node->setParent( scene->getRoot() );
+	} );
+	action->on( Action::OnDone, [&]( Action*, const Action::ActionType& ) { ++done; } );
+	node->runAction( action );
+	for ( int i = 0; i < 3; ++i ) {
+		scene->update( Milliseconds( 16 ) );
+		embedded->update( Milliseconds( 16 ) );
+	}
+	EXPECT_EQ( 1, ran );
+	EXPECT_EQ( 1, done );
+	EXPECT_TRUE( node->getActions().empty() );
+}
+
+// An action that moves its node through two other scenes while it runs finishes once.
+UTEST( ActionDeadline, actionMovingItsNodeThroughScenesFinishesOnce ) {
+	UIApplication app( WindowSettings( 320, 240, "eepp - Through scenes", WindowStyle::Hidden ),
+					   testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* second = UISceneNode::New();
+	second->setParent( scene->getRoot() );
+	auto* third = UISceneNode::New();
+	third->setParent( scene->getRoot() );
+	settle( scene );
+	settle( second );
+	settle( third );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	int done = 0;
+	Action* action = Actions::Runnable::New( [&] {
+		node->setParent( second->getRoot() );
+		node->setParent( third->getRoot() );
+	} );
+	action->on( Action::OnDone, [&]( Action*, const Action::ActionType& ) { ++done; } );
+	node->runAction( action );
+	for ( int i = 0; i < 3; ++i ) {
+		scene->update( Milliseconds( 16 ) );
+		second->update( Milliseconds( 16 ) );
+		third->update( Milliseconds( 16 ) );
+	}
+	EXPECT_EQ( 1, done );
+	EXPECT_TRUE( node->getActions().empty() );
+}
+
+// An action that has not run yet goes with its node even when it would finish at once: a
+// zero-length delay queued behind the action that moves the node runs in the node's new scene.
+UTEST( ActionDeadline, unstartedActionGoesWithItsNode ) {
+	UIApplication app( WindowSettings( 320, 240, "eepp - Unstarted goes", WindowStyle::Hidden ),
+					   testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* second = UISceneNode::New();
+	second->setParent( scene->getRoot() );
+	settle( scene );
+	settle( second );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	int done = 0;
+	node->runAction( Actions::Runnable::New( [&] { node->setParent( second->getRoot() ); } ) );
+	Action* delay = Actions::Delay::New( Time::Zero );
+	delay->on( Action::OnDone, [&]( Action*, const Action::ActionType& ) { ++done; } );
+	node->runAction( delay );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 0, done );
+	second->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, done );
+	second->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, done );
+}
+
+// An action running while its node's new scene updates is not run again by it.
+UTEST( ActionDeadline, runningActionIsNotRunAgainByTheNewScene ) {
+	UIApplication app( WindowSettings( 320, 240, "eepp - Nested update", WindowStyle::Hidden ),
+					   testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* second = UISceneNode::New();
+	second->setParent( scene->getRoot() );
+	settle( scene );
+	settle( second );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	int calls = 0;
+	int done = 0;
+	Action* action = Actions::Runnable::New( [&] {
+		++calls;
+		node->setParent( second->getRoot() );
+		second->update( Milliseconds( 16 ) );
+	} );
+	action->on( Action::OnDone, [&]( Action*, const Action::ActionType& ) { ++done; } );
+	node->runAction( action );
+	for ( int i = 0; i < 3; ++i ) {
+		scene->update( Milliseconds( 16 ) );
+		second->update( Milliseconds( 16 ) );
+	}
+	EXPECT_EQ( 1, calls );
+	EXPECT_EQ( 1, done );
+	EXPECT_TRUE( node->getActions().empty() );
+}
+
+// An action removed while it runs, after its node moved to a scene that is not updating, is
+// deleted once it returns: the new scene has no update due to finish the removal.
+UTEST( ActionDeadline, actionRemovedAfterItsNodeMovedIsDeleted ) {
+	UIApplication app( WindowSettings( 320, 240, "eepp - Removed after move", WindowStyle::Hidden ),
+					   testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* second = UISceneNode::New();
+	second->setParent( scene->getRoot() );
+	settle( scene );
+	settle( second );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	int deleted = 0;
+	Action* sequence = nullptr;
+	sequence = Actions::Sequence::New( { Actions::Runnable::New( [&] {
+											 node->setParent( second->getRoot() );
+											 node->removeAction( sequence );
+										 } ),
+										 Actions::Delay::New( Seconds( 1 ) ) } );
+	sequence->on( Action::OnDelete, [&]( Action*, const Action::ActionType& ) { ++deleted; } );
+	node->runAction( sequence );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, deleted );
+	EXPECT_TRUE( node->getActions().empty() );
+}
+
+// The scene a running action's node moved to can destroy the node before the action returns:
+// the action is then deleted once, without reaching for its node.
+UTEST( ActionDeadline, actionWhoseNodeTheNewSceneDestroyedIsDeletedOnce ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Destroyed after move", WindowStyle::Hidden ),
+		testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* second = UISceneNode::New();
+	second->setParent( scene->getRoot() );
+	settle( scene );
+	settle( second );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	int deleted = 0;
+	Action* sequence = Actions::Sequence::New( { Actions::Runnable::New( [&] {
+													 node->setParent( second->getRoot() );
+													 node->close();
+													 second->update( Milliseconds( 16 ) );
+												 } ),
+												 Actions::Delay::New( Seconds( 1 ) ) } );
+	sequence->on( Action::OnDelete, [&]( Action*, const Action::ActionType& ) { ++deleted; } );
+	node->runAction( sequence );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, deleted );
+	scene->update( Milliseconds( 16 ) );
+	second->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, deleted );
+}
+
+// An update of a manager from inside one of its own actions leaves the outer update's records to
+// it: an action the outer update still has to visit, moved to another scene and deleted there,
+// is skipped, and actions the inner update finished are removed once, by the outer one.
+UTEST( ActionDeadline, nestedUpdateKeepsTheOuterUpdatesRecords ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Nested action update", WindowStyle::Hidden ),
+		testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	auto* embedded = UISceneNode::New();
+	embedded->setParent( scene->getRoot() );
+	settle( scene );
+	settle( embedded );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	auto* other = UIWidget::New();
+	other->setParent( scene->getRoot() );
+	int ran = 0;
+	int deleted = 0;
+	int finishedDeleted = 0;
+	Action* later = Actions::Runnable::New( [&] { ++ran; } );
+	later->on( Action::OnDelete, [&]( Action*, const Action::ActionType& ) { ++deleted; } );
+	Action* finished = Actions::Runnable::New( [] {} );
+	finished->on( Action::OnDelete,
+				  [&]( Action*, const Action::ActionType& ) { ++finishedDeleted; } );
+	node->runAction( Actions::Runnable::New( [&] {
+		node->setParent( embedded->getRoot() );
+		embedded->getActionManager()->removeAction( later );
+		other->runAction( finished );
+		scene->getActionManager()->update( Milliseconds( 16 ) );
+	} ) );
+	node->runAction( later );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 0, ran );
+	EXPECT_EQ( 1, deleted );
+	EXPECT_EQ( 1, finishedDeleted );
+	scene->update( Milliseconds( 16 ) );
+	embedded->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 0, ran );
+	EXPECT_EQ( 1, deleted );
+	EXPECT_EQ( 1, finishedDeleted );
+	EXPECT_TRUE( scene->getActionManager()->getActionsFromTarget( other ).empty() );
+}
+
+// An action finished by an update is not run again by an update of the same manager nested in
+// a later action: it steps once, finishes once and is deleted once.
+UTEST( ActionDeadline, nestedUpdateDoesNotRunAFinishedActionAgain ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Nested update finished action", WindowStyle::Hidden ),
+		testSettings() );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	settle( scene );
+
+	auto* node = UIWidget::New();
+	node->setParent( scene->getRoot() );
+	int ran = 0;
+	int done = 0;
+	int deleted = 0;
+	Action* first = eeNew( CountingAction, ( ran ) );
+	first->on( Action::OnDone, [&]( Action*, const Action::ActionType& ) { ++done; } );
+	first->on( Action::OnDelete, [&]( Action*, const Action::ActionType& ) { ++deleted; } );
+	node->runAction( first );
+	node->runAction( Actions::Runnable::New(
+		[&] { scene->getActionManager()->update( Milliseconds( 16 ) ); } ) );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, ran );
+	EXPECT_EQ( 1, done );
+	EXPECT_EQ( 1, deleted );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 1, ran );
+	EXPECT_EQ( 1, done );
+	EXPECT_EQ( 1, deleted );
+	EXPECT_TRUE( scene->getActionManager()->getActionsFromTarget( node ).empty() );
 }

@@ -105,6 +105,10 @@ SceneNode::~SceneNode() {
 
 	onClose();
 
+	// The children leave this scene's queues and action manager as they go: they must still be
+	// alive, as they no longer are when the Node destructor deletes the children.
+	childDeleteAll();
+
 	eeSAFE_DELETE( mActionManager );
 
 	if ( !mParentNode )
@@ -303,6 +307,12 @@ void SceneNode::addToCloseQueue( Node* node ) {
 	mCloseList.insert( node );
 }
 
+void SceneNode::forgetClose( Node* node ) {
+	mCloseList.erase( node );
+	for ( ClosingBatch* batch = mClosingBatch; batch; batch = batch->outer )
+		batch->nodes.erase( node );
+}
+
 bool SceneNode::removeFromCloseQueue( Node* node ) {
 	auto it = mCloseList.find( node );
 	if ( it != mCloseList.end() ) {
@@ -313,18 +323,20 @@ bool SceneNode::removeFromCloseQueue( Node* node ) {
 }
 
 void SceneNode::checkClose() {
-	if ( !mCloseList.empty() ) {
-		// First we need to create a temporal copy of the close list because it can change its
-		// content while deleting the elements, since the elements can call to any node close()
-		// at any moment (and in this case during the deletion of a node).
-		// Once copied we need to clear the close list and start the new close list for the next
-		// check.
-		CloseList closeListCopy( mCloseList );
-		mCloseList.clear();
-
-		for ( Node* node : closeListCopy )
-			eeSAFE_DELETE( node );
+	if ( mCloseList.empty() )
+		return;
+	// The closes so far, one at a time: a node deletes its closed descendants with it, and they
+	// leave the batch as they go. One closed meanwhile waits for the next check.
+	ClosingBatch batch;
+	batch.nodes.swap( mCloseList );
+	batch.outer = mClosingBatch;
+	mClosingBatch = &batch;
+	while ( !batch.nodes.empty() ) {
+		Node* node = *batch.nodes.begin();
+		forgetClose( node );
+		eeDelete( node );
 	}
+	mClosingBatch = batch.outer;
 }
 
 Sizei SceneNode::getFrameBufferSize() {

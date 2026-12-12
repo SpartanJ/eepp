@@ -39,6 +39,7 @@
 #include <eepp/window/engine.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/runtime.hpp>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <thread>
@@ -2099,4 +2100,140 @@ UTEST( UISceneNode, CookieJarIsPrivateByDefaultAndReplaceable ) {
 	EXPECT_TRUE( first->getCookieManager().getCookieHeader( "example.com" ).empty() );
 	EXPECT_TRUE( second->getCookieManager().getCookieHeader( "example.com" ) == "shared=value" );
 	eeDelete( second );
+}
+
+namespace {
+
+// Reads a scene's close queue through a pointer to its protected member.
+struct CloseQueueProbe : SceneNode {
+	static bool holds( SceneNode* scene, Node* node ) {
+		auto queue = &CloseQueueProbe::mCloseList;
+		return ( scene->*queue ).count( node ) > 0;
+	}
+};
+
+struct CountedNode : Node {
+	int* deletions;
+	explicit CountedNode( int* deletions ) : deletions( deletions ) {}
+	~CountedNode() override { ++*deletions; }
+};
+
+} // namespace
+
+// A closed node is deleted once, by the scene it is in when the scene checks its closes: deleted
+// before that with its parent, it leaves the queue; moved, its close goes with it.
+UTEST( UISceneNode, ClosedNodeLeavesTheQueueOfTheSceneItLeft ) {
+	UIApplication app( WindowSettings( 320, 240, "Close queue", WindowStyle::Hidden ) );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+
+	// Deleted with its parent before the scene checked its closes.
+	Node* parent = Node::New();
+	parent->setParent( scene->getRoot() );
+	Node* child = Node::New();
+	child->setParent( parent );
+	child->close();
+	EXPECT_TRUE( CloseQueueProbe::holds( scene, child ) );
+	eeDelete( parent );
+	EXPECT_FALSE( CloseQueueProbe::holds( scene, child ) );
+
+	// A parent and its child closed in one frame are each deleted once.
+	int deletions = 0;
+	Node* closingParent = eeNew( CountedNode, ( &deletions ) );
+	closingParent->setParent( scene->getRoot() );
+	Node* closingChild = eeNew( CountedNode, ( &deletions ) );
+	closingChild->setParent( closingParent );
+	closingChild->close();
+	closingParent->close();
+	app.runFrame();
+	EXPECT_EQ( 2, deletions );
+
+	// Moved to another window's scene, its close goes with it.
+	auto* secondary =
+		app.createWindow( WindowSettings( 320, 240, "Close queue target", WindowStyle::Hidden ) );
+	ASSERT_TRUE( secondary != nullptr );
+	Node* moved = Node::New();
+	moved->setParent( scene->getRoot() );
+	moved->close();
+	moved->setParent( secondary->getRoot() );
+	EXPECT_FALSE( CloseQueueProbe::holds( scene, moved ) );
+	EXPECT_TRUE( CloseQueueProbe::holds( secondary, moved ) );
+
+	// Out of any scene, no scene deletes it; back in one, that scene does.
+	Node* detached = Node::New();
+	Node* wanderer = Node::New();
+	wanderer->setParent( scene->getRoot() );
+	wanderer->close();
+	wanderer->setParent( detached );
+	EXPECT_FALSE( CloseQueueProbe::holds( scene, wanderer ) );
+	wanderer->setParent( scene->getRoot() );
+	EXPECT_TRUE( CloseQueueProbe::holds( scene, wanderer ) );
+	app.runFrame();
+	eeDelete( detached );
+}
+
+// A node closed while the scene deletes the closed ones waits for the next check: a close that
+// closes a successor every time cannot keep the update from returning.
+UTEST( UISceneNode, NodeClosedWhileClosesAreDeletedWaitsForTheNextUpdate ) {
+	// Outlive the application: its teardown deletes the last widget queued.
+	int closed = 0;
+	bool tearingDown = false;
+	std::function<void()> closeOne;
+	UIApplication app( WindowSettings( 320, 240, "Close chain", WindowStyle::Hidden ) );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	closeOne = [&, scene] {
+		// A widget sends OnClose as it is deleted.
+		UIWidget* node = UIWidget::New();
+		node->setParent( scene->getRoot() );
+		node->on( Event::OnClose, [&]( const Event* ) {
+			++closed;
+			if ( !tearingDown )
+				closeOne();
+		} );
+		node->close();
+	};
+	closeOne();
+	app.runFrame();
+	EXPECT_EQ( 1, closed );
+	app.runFrame();
+	EXPECT_EQ( 2, closed );
+	tearingDown = true;
+}
+
+// An update of the scene from inside a close callback can delete a node the outer check was about
+// to delete: it is deleted once.
+UTEST( UISceneNode, NodeDeletedByANestedCloseCheckIsDeletedOnce ) {
+	UIApplication app( WindowSettings( 320, 240, "Nested close", WindowStyle::Hidden ) );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	std::map<UIWidget*, int> closes;
+	UIWidget* siblings[2] = { UIWidget::New(), UIWidget::New() };
+	bool nested = false;
+	for ( int i = 0; i < 2; ++i ) {
+		UIWidget* self = siblings[i];
+		UIWidget* other = siblings[1 - i];
+		self->setParent( scene->getRoot() );
+		self->on( Event::OnClose, [&, self, other]( const Event* ) {
+			++closes[self];
+			if ( nested )
+				return;
+			nested = true;
+			UIWidget* third = UIWidget::New();
+			third->setParent( scene->getRoot() );
+			third->on( Event::OnClose, [&, third, other]( const Event* ) {
+				++closes[third];
+				eeDelete( other );
+			} );
+			third->close();
+			scene->update( Milliseconds( 16 ) );
+		} );
+	}
+	siblings[0]->close();
+	siblings[1]->close();
+	app.runFrame();
+	app.runFrame();
+	EXPECT_EQ( 3u, closes.size() );
+	for ( const auto& closed : closes )
+		EXPECT_EQ( 1, closed.second );
 }

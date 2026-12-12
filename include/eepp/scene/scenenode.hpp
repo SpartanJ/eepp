@@ -451,6 +451,16 @@ class EE_API SceneNode : public Node {
 	Graphics::FrameBufferUniquePtr mFrameBuffer;
 	EventDispatcher* mEventDispatcher;
 	CloseList mCloseList;
+	//! The closes being processed by checkClose(), innermost first (an update can run inside
+	//! one of their callbacks): the ones closed meanwhile wait in mCloseList.
+	struct EE_API ClosingBatch {
+		CloseList nodes;
+		ClosingBatch* outer{ nullptr };
+	};
+	ClosingBatch* mClosingBatch{ nullptr };
+
+	//! A node deleted, or gone to another scene, leaves the queue and every batch being processed.
+	void forgetClose( Node* node );
 	Clock mClock;
 	bool mFrameBufferBound;
 	bool mUseInvalidation;

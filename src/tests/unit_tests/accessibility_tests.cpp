@@ -3695,6 +3695,11 @@ UTEST( Accessibility, SuppressedTextChangesStayWithinTheirWindow ) {
 	AccessibilityNodeRef refs[2];
 	UICodeEditor* editors[2]{};
 	auto addEditor = [&]( size_t i ) {
+		// A widget is built for the current scene's window: one for the secondary window is
+		// built with that scene current, never moved there from the main one.
+		SceneNode* previous = SceneManager::instance()->setCurrentSceneNode( scenes[i] );
+		ScopedOp restore(
+			nullptr, [previous] { SceneManager::instance()->setCurrentSceneNode( previous ); } );
 		editors[i] = UICodeEditor::New();
 		editors[i]->setParent( scenes[i]->getRoot() );
 		editors[i]->setDocument( document );

@@ -52,6 +52,13 @@ Node::~Node() {
 
 	childDeleteAll();
 
+	// Deleted before its scene checked its closes, as with its parent: the scene must not delete
+	// it again. After the children, which may have closed it while they went.
+	if ( ( mNodeFlags & NODE_FLAG_CLOSE ) && NULL != mSceneNode && mSceneNode != this &&
+		 !SceneManager::instance()->isShuttingDown() ) {
+		mSceneNode->forgetClose( this );
+	}
+
 	if ( NULL != mParentNode )
 		mParentNode->childRemove( this );
 
@@ -1077,9 +1084,24 @@ void Node::forEachChild( std::function<void( Node* )> func ) {
 void Node::onSceneChange() {
 	auto* previousScene = mSceneNode;
 	mSceneNode = findSceneNode();
-	eeASSERT( !mSceneNode->removeFromCloseQueue( this ) );
+	// A closed node is deleted by the scene it is in: its close leaves the scene it left, which
+	// would otherwise delete it under its new owner, and joins the one it enters.
+	if ( previousScene != mSceneNode && ( mNodeFlags & NODE_FLAG_CLOSE ) ) {
+		if ( previousScene && previousScene != this ) {
+			previousScene->forgetClose( this );
+		}
+		if ( mSceneNode && mSceneNode != this )
+			mSceneNode->mCloseList.insert( this );
+	}
 	// The previous scene would keep calling scheduledUpdate() on the node, even after another
 	// scene destroys it.
+	// Its actions too, which the previous scene would keep running after another scene destroys
+	// the node: they move with it.
+	if ( previousScene && previousScene != mSceneNode && previousScene != this &&
+		 previousScene->getActionManager() ) {
+		previousScene->getActionManager()->moveActionsFromTarget(
+			this, mSceneNode ? mSceneNode->getActionManager() : nullptr );
+	}
 	if ( previousScene != mSceneNode && ( mNodeFlags & NODE_FLAG_SCHEDULED_UPDATE ) ) {
 		if ( previousScene )
 			previousScene->unsubscribeScheduledUpdate( this );

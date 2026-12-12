@@ -61,12 +61,40 @@ class EE_API ActionManager {
 	void clear();
 
   protected:
+	friend class Node;
+
 	using ActionList = SmallVector<Action*, 32>;
 
 	ActionList mActions;
 	ActionList mActionsRemoveList;
+	// Handed over to another manager, or to none, while this one updates: skipped for the rest of
+	// the update, and finished by it when the move happened during the action's own update.
+	struct EE_API MovedAction {
+		Action* action;
+		ActionManager* destination;
+	};
+	SmallVector<MovedAction, 4> mActionsMovedList;
 	mutable Mutex mMutex;
 	std::atomic<bool> mUpdating;
+	std::atomic<bool> mHasMovedActions{ false };
+	// The actions the update running now finished: they stay to be removed by it even when their
+	// node moves to another scene.
+	ActionList mFinishedInUpdate;
+	// Counts removals deferred to the update, so that one running sees those queued after it began.
+	std::atomic<Uint64> mDeferredRemovals{ 0 };
+	// Updates running now, an action's own update of this manager inside another: only the
+	// outermost one ends the update, as the records it clears are the outer one's too.
+	Uint32 mUpdateDepth{ 0 };
+
+	/** Hands the target's pending actions over to destination, which updates and owns them from
+	 * then on, as when the target moves to another scene. */
+	void moveActionsFromTarget( Node* target, ActionManager* destination );
+
+	/** Whether a removal of the action waits for this manager's next update. */
+	bool isRemovalPending( Action* action );
+
+	/** Whether the action is one of this manager's. */
+	bool ownsAction( Action* action );
 
 	void update( const Time& time, Action** actions, size_t count );
 };

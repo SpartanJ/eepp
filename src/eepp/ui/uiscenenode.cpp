@@ -596,7 +596,7 @@ void UISceneNode::onParentChange() {
 
 void UISceneNode::onSceneChange() {
 	mSceneNode = this;
-	eeASSERT( !removeFromCloseQueue( this ) );
+	eeASSERT( mCloseList.find( this ) == mCloseList.end() );
 	updateHostUISceneNode();
 	initializeEmbeddedFromHost( mHostUISceneNode );
 
