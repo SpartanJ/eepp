@@ -364,7 +364,7 @@ std::vector<Uint32>& VertexBuffer::getIndices() {
 }
 
 std::vector<Vector2f>& VertexBuffer::getTextureCoordArray( const Uint32& textureLevel ) {
-	eeASSERT( textureLevel < mTexCoordArray->size() );
+	eeASSERT( textureLevel < EE_MAX_TEXTURE_UNITS );
 	return mTexCoordArray[textureLevel];
 }
 

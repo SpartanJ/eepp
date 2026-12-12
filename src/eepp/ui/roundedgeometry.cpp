@@ -81,6 +81,9 @@ void RoundedGeometry::background( VertexBuffer* vbo, const BorderRadiuses& radiu
 }
 
 void RoundedGeometry::drawAt( VertexBuffer* vbo, const Vector2f& position ) {
+	// A fully transparent shape, such as one in a popup fading in, tessellates to nothing.
+	if ( vbo->getIndexCount() == 0 )
+		return;
 	const bool polygonSmooth = GLi->isPolygonSmooth();
 	// bind() flushes the pending batch first, so the state change only affects this draw.
 	vbo->bind();

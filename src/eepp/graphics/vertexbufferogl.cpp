@@ -26,6 +26,11 @@ void VertexBufferOGL::draw() {
 		if ( mElemDraw < 0 )
 			lSize = getIndexCount();
 
+		// An empty buffer, such as the mesh of a fully transparent shape, draws nothing: its
+		// index array has no first element to point at.
+		if ( lSize <= 0 || mIndexArray.empty() )
+			return;
+
 #if EE_PLATFORM == EE_PLATFORM_EMSCRIPTEN
 		// Emscripten's client-side array emulation (FULL_ES2) reads only 8 and 16-bit indices:
 		// it drops a 32-bit indexed draw with a GL_INVALID_OPERATION that only glGetError sees.

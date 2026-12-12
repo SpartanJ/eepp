@@ -511,3 +511,42 @@ UTEST( AntialiasedShapes, primitivesGradientsMatchTheGpu ) {
 		EXPECT_LE( std::abs( pixel.b - colors[i].b ), 40 );
 	}
 }
+
+#include "../../eepp/ui/roundedgeometry.hpp"
+
+// A fully transparent rounded border, as in a popup fading in, tessellates to nothing: drawing it
+// draws nothing, and does not reach for the first of no indices (a debug build asserts on it).
+UTEST( AntialiasedShapes, transparentRoundedBorderDrawsNothing ) {
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		Borders borders;
+		for ( Border* border : { &borders.top, &borders.right, &borders.bottom, &borders.left } ) {
+			border->width = 1;
+			border->color = Color( 107, 111, 115, 0 );
+			border->style = BorderStyle::Solid;
+		}
+		borders.radius.topLeft = borders.radius.topRight = borders.radius.bottomRight =
+			borders.radius.bottomLeft = Sizef( 2, 2 );
+		auto vbo( VertexBuffer::NewVertexArray( VERTEX_FLAGS_PRIMITIVE |
+													VERTEX_FLAG_GET( VERTEX_FLAG_USE_INDICES ),
+												PRIMITIVE_TRIANGLES ) );
+		EXPECT_TRUE(
+			RoundedGeometry::uniformBorder( vbo.get(), borders, Vector2f::Zero, Sizef( 60, 40 ) ) );
+		EXPECT_EQ( 0u, vbo->getIndexCount() );
+		RoundedGeometry::drawAt( vbo.get(), Vector2f( 20, 20 ) );
+		vbo->bind();
+		vbo->draw();
+		vbo->unbind();
+	} );
+	const Color pixel = image.getPixel( 20, 40 );
+	EXPECT_EQ( 0, (int)pixel.r );
+}
+
+// A buffer has a texture coordinate array at every texture level, empty while it holds none:
+// reading one is in bounds (a debug build asserted on any level of a buffer without coordinates).
+UTEST( AntialiasedShapes, textureCoordArrayOfAnyLevelIsReadable ) {
+	auto vbo( VertexBuffer::NewVertexArray( VERTEX_FLAGS_PRIMITIVE, PRIMITIVE_TRIANGLES ) );
+	EXPECT_TRUE( vbo->getTextureCoordArray( 0 ).empty() );
+	EXPECT_TRUE( vbo->getTextureCoordArray( EE_MAX_TEXTURE_UNITS - 1 ).empty() );
+	vbo->addTextureCoord( Vector2f( 0.5f, 0.5f ), 1 );
+	EXPECT_EQ( (size_t)1, vbo->getTextureCoordArray( 1 ).size() );
+}
