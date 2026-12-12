@@ -1,3 +1,5 @@
+#include "css/cssfunctionbounds.hpp"
+#include "layerinitialvalue.hpp"
 #include <algorithm>
 #include <eepp/core/small_vector.hpp>
 #include <eepp/scene/actions/actions.hpp>
@@ -10,6 +12,7 @@
 #include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <limits>
 
 using namespace EE::UI::CSS;
 using namespace EE::Scene;
@@ -17,6 +20,15 @@ using namespace EE::Scene;
 namespace EE { namespace UI {
 
 namespace {
+
+// A value read back from the widget, kept to be given back to it as a declaration would: free
+// text is a string, which read as a declaration would lose a trailing "!important" or its quotes.
+std::string asDeclaredValue( const PropertyDefinition* definition, std::string value ) {
+	const PropertyId id = definition->getPropertyId();
+	if ( id == PropertyId::Tooltip || id == PropertyId::Text )
+		return CSS::quoteString( value );
+	return value;
+}
 
 enum class VisibilityProperty : Uint8 { Visible, Enabled, Display, Visibility, Untracked };
 
@@ -94,6 +106,7 @@ bool UIStyle::stateExists( const EE::Uint32& ) const {
 }
 
 void UIStyle::setStyleSheetProperty( const StyleSheetProperty& property ) {
+	mCountedStateless = nullptr;
 	if ( StyleSheetSpecification::instance()->isShorthand( property.getName() ) ) {
 		std::vector<StyleSheetProperty> properties;
 
@@ -101,10 +114,26 @@ void UIStyle::setStyleSheetProperty( const StyleSheetProperty& property ) {
 						 ->getShorthand( property.getName() )
 						 ->parse( property.getValue() );
 
+		// Each longhand is declared where, and when, the shorthand is.
 		for ( auto& prop : properties ) {
+			prop.setSpecificity( property.getSpecificity() );
+			prop.setDeclarationOrder( property.getDeclarationOrder() );
 			mElementStyle->setProperty( prop );
 		}
 	} else {
+		const PropertyId id = property.getPropertyId();
+		if ( ( id == PropertyId::LayoutWidth || id == PropertyId::LayoutHeight ) &&
+			 property.getSpecificity() == StyleSheetSelectorRule::SpecificityImportant ) {
+			const StyleSheetProperty* replaced = mElementStyle->getPropertyById( id );
+			if ( replaced &&
+				 replaced->getSpecificity() != StyleSheetSelectorRule::SpecificityImportant &&
+				 std::none_of( mReplacedLayoutSizes.begin(), mReplacedLayoutSizes.end(),
+							   [id]( const auto& kept ) { return kept.getPropertyId() == id; } ) )
+				mReplacedLayoutSizes.push_back( *replaced );
+			else if ( !replaced )
+				// The widget's own layout size, which it returns to when no rule sizes it.
+				captureBaseValue( id );
+		}
 		mElementStyle->setProperty( property );
 		const auto kind = visibilityProperty( property.getPropertyId() );
 		if ( kind != VisibilityProperty::Untracked && !property.needsValueSubstitution() )
@@ -114,6 +143,7 @@ void UIStyle::setStyleSheetProperty( const StyleSheetProperty& property ) {
 }
 
 void UIStyle::setStyleSheetVariable( const StyleSheetVariable& variable ) {
+	mCountedStateless = nullptr;
 	StyleSheetVariable inlineVariable( variable );
 	inlineVariable.setSpecificity( StyleSheetSelectorRule::SpecificityInline );
 	mElementStyle->setVariable( inlineVariable, false );
@@ -406,21 +436,41 @@ void UIStyle::applyLightDarkValue( std::string& value ) {
 	std::string::size_type tokenEnd = 0;
 
 	while ( true ) {
-		tokenStart = value.find( "light-dark(", tokenStart );
+		tokenStart = CSS::findFunction( value, "light-dark(", tokenStart );
 		if ( tokenStart != std::string::npos ) {
-			tokenEnd = String::findCloseBracket( value, tokenStart, '(', ')' );
+			tokenEnd = CSS::findFunctionEnd( value, tokenStart );
 			if ( tokenEnd != std::string::npos ) {
 				auto fn( value.substr( tokenStart, tokenEnd - tokenStart + 1 ) );
 				auto function( FunctionString::parse( fn ) );
 				auto size = function.getParameters().size();
 				if ( size > 0 ) {
-					String::replaceAll(
-						value, fn,
-						function.getParameters()
-							[size == 1 || mWidget->getUISceneNode()->getColorSchemePreference() ==
-											  ColorSchemePreference::Light
-								 ? 0
-								 : 1] );
+					const Uint32 index =
+						size == 1 || mWidget->getUISceneNode()->getColorSchemePreference() ==
+										 ColorSchemePreference::Light
+							? 0
+							: 1;
+					std::string chosen( function.getParameters()[index] );
+					// A string stays one, its text never read as a function.
+					if ( function.parameterWasString( index ) ) {
+						// The parameter keeps its escapes but those of its quotes: quoted again
+						// with those, the rest decoded once, when the property unquotes it.
+						std::string quoted( "\"" );
+						for ( std::size_t c = 0; c < chosen.size(); ++c ) {
+							if ( chosen[c] == '\\' && c + 1 < chosen.size() ) {
+								quoted += chosen[c];
+								quoted += chosen[++c];
+							} else {
+								if ( chosen[c] == '"' )
+									quoted += '\\';
+								quoted += chosen[c];
+							}
+						}
+						quoted += '"';
+						chosen = std::move( quoted );
+					}
+					CSS::replaceOutsideQuotes( value, fn, chosen );
+					tokenStart += chosen.size();
+					continue;
 				}
 				tokenStart = tokenEnd;
 			} else {
@@ -457,15 +507,26 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property ) {
 			}
 			for ( const auto* var : ordered ) {
 				for ( const auto& val : var->variableList ) {
-					// A fallback that is not a custom property name is a literal value.
+					// A fallback that is not a custom property name is a literal value. A quoted
+					// one in a string property keeps its quotes, so it stays one string, read as
+					// text, also as another function's parameter; elsewhere it is given without
+					// them, as a parameter is.
 					if ( !String::startsWith( val, "--" ) ) {
-						String::replaceAll( value, var->definition, val );
+						const bool keepQuotes =
+							property->getPropertyDefinition() &&
+							property->getPropertyDefinition()->getType() == PropertyType::String;
+						const bool quoted = CSS::isWholeQuoted( val );
+						CSS::replaceOutsideQuotes(
+							value, var->definition,
+							quoted && !keepQuotes
+								? std::string_view( val ).substr( 1, val.size() - 2 )
+								: std::string_view( val ) );
 						changed = true;
 						break;
 					}
 					const StyleSheetVariable* variable = getVariableRef( val );
 					if ( nullptr != variable ) {
-						String::replaceAll( value, var->definition, variable->getValue() );
+						CSS::replaceOutsideQuotes( value, var->definition, variable->getValue() );
 						changed = true;
 						break;
 					}
@@ -487,18 +548,19 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property ) {
 void UIStyle::applyLightDarkValues( CSS::StyleSheetProperty* style ) {}
 
 void UIStyle::applyVarValues( StyleSheetProperty* property ) {
-	if ( property->needsValueSubstitution() ) {
-		if ( NULL != property->getPropertyDefinition() &&
-			 property->getPropertyDefinition()->isIndexed() &&
-			 property->getPropertyIndexCount() > 0 ) {
-			for ( size_t i = 0; i < property->getPropertyIndexCount(); i++ ) {
-				StyleSheetProperty* realProperty = property->getPropertyIndexRef( i );
-				setVariableFromValue( realProperty );
-			}
-		} else {
-			setVariableFromValue( property );
-		}
+	if ( !property->needsValueSubstitution() )
+		return;
+
+	// Substitute in the whole value, as CSS substitutes before parsing. Setting the value splits
+	// a layered property into its layers again, so one variable can hold several layers, and a
+	// layer's own var() is part of the whole value too.
+	if ( property->isVarValue() || property->isLightDarkValue() ) {
+		setVariableFromValue( property );
+		return;
 	}
+
+	for ( size_t i = 0; i < property->getPropertyIndexCount(); i++ )
+		setVariableFromValue( property->getPropertyIndexRef( i ) );
 }
 
 void UIStyle::onStateChange() {
@@ -545,21 +607,77 @@ void UIStyle::onStateChange() {
 			// from the logical size, and the declared value can be stale. An owning layout can
 			// replace it (UITabWidget fixes its pages' policies, UISplitter sizes lw="0" panes),
 			// and re-applying it would undo that.
+			// The exception is a length in device pixels, px or a rounded dp unit, which the
+			// logical size cannot keep: it is a different logical size at each density.
 			const bool reapplyLiterals =
 				mForceReapplyProperties && mWidget->getUISceneNode()->isReflowingPixelDensity();
+			const auto isDevicePixelLength = []( const std::string& value ) {
+				// A keyword parses as px too: only a number has a unit.
+				if ( value.empty() || !( std::isdigit( static_cast<unsigned char>( value[0] ) ) ||
+										 value[0] == '.' ) )
+					return false;
+				switch ( StyleSheetLength::fromString( value ).getUnit() ) {
+					case StyleSheetLength::Unit::Px:
+					case StyleSheetLength::Unit::Dpr:
+					case StyleSheetLength::Unit::Dprd:
+					case StyleSheetLength::Unit::Dpru:
+						return true;
+					default:
+						return false;
+				}
+			};
 			for ( const auto& localProperty : mElementStyle->getProperties() ) {
 				const auto* definition = localProperty.second.getPropertyDefinition();
 				if ( !definition )
 					continue;
 				const PropertyId id = definition->getPropertyId();
+				const bool layoutSize =
+					id == PropertyId::LayoutWidth || id == PropertyId::LayoutHeight;
 				if ( localProperty.second.needsValueSubstitution() ||
-					 ( reapplyLiterals && id != PropertyId::LayoutWidth &&
-					   id != PropertyId::LayoutHeight ) )
+					 ( reapplyLiterals &&
+					   ( !layoutSize || isDevicePixelLength( localProperty.second.getValue() ) ) ) )
 					changedProperties.insert( id );
 			}
 		}
 
+		// A stylesheet width or height sets the layout size through an important inline
+		// declaration. Once no rule declares it, as after the stylesheet is replaced, that
+		// declaration must go too, or it would outrank the new stylesheet's layout size forever.
+		if ( mElementStyle && prevDefinition ) {
+			const std::pair<PropertyId, PropertyId> sizes[] = {
+				{ PropertyId::Width, PropertyId::LayoutWidth },
+				{ PropertyId::Height, PropertyId::LayoutHeight } };
+			for ( const auto& [sizeId, layoutId] : sizes ) {
+				const StyleSheetProperty* previous = prevDefinition->getProperty( sizeId );
+				if ( nullptr == previous ||
+					 ( newDefinition && newDefinition->getProperty( sizeId ) ) )
+					continue;
+				// Only a stylesheet width or height makes an inline layout size exactly this
+				// specific; an !important declaration adds to its own specificity. Its value can
+				// differ from the rule's, resolved from a variable or stepped by a transition.
+				const StyleSheetProperty* layout = mElementStyle->getPropertyById( layoutId );
+				if ( nullptr == layout ||
+					 layout->getSpecificity() != StyleSheetSelectorRule::SpecificityImportant ) {
+					// Nothing injected, as for auto, which only sets the policy: the widget's
+					// own layout size, or the one it had before, applies again.
+					changedProperties.insert( layoutId );
+					continue;
+				}
+				mElementStyle->getPropertiesRef().erase( layout->getPropertyDefinition()->getId() );
+				for ( auto it = mReplacedLayoutSizes.begin(); it != mReplacedLayoutSizes.end();
+					  ++it ) {
+					if ( it->getPropertyId() == layoutId ) {
+						mElementStyle->setProperty( *it );
+						mReplacedLayoutSizes.erase( it );
+						break;
+					}
+				}
+				changedProperties.insert( layoutId );
+			}
+		}
+
 		mDefinition = newDefinition;
+		mCountedStateless = nullptr;
 
 		mForceReapplyProperties = false;
 
@@ -589,11 +707,25 @@ void UIStyle::onStateChange() {
 
 			if ( nullptr == property || NULL == property->getPropertyDefinition() ) {
 				const auto def = StyleSheetSpecification::instance()->getProperty( prop );
+				// No rule declares it any longer: a transition toward a declared value is over.
+				stopTransition( def, 0, true );
+				// An image no longer declared, as after a stylesheet is replaced, means no image,
+				// except for the layers the widget had of its own, which their fallbacks restore.
+				// Those layers stay, keeping their own size and position; the rest go.
+				removeUndeclaredLayers( prop, ownLayersEnd( prop, 0 ) );
+				resetUndeclaredLayerProperty( def, prevDefinition );
 				if ( restorePropertyFallbacks( prop, prevDefinition ) ) {
+					// The widget's own value is back: one captured before the state set it is no
+					// longer, and the application may change it before a rule declares it next.
+					mBaseValues.erase( std::remove_if( mBaseValues.begin(), mBaseValues.end(),
+													   [prop]( const BaseValue& base ) {
+														   return base.propertyId == prop;
+													   } ),
+									   mBaseValues.end() );
 					continue;
 				}
-				// An image no longer declared, as after a stylesheet is replaced, means no image.
-				removeUndeclaredLayers( prop, 0 );
+				// An inherited property takes an ancestor's value; with no ancestor declaring it,
+				// like any other, the value the widget had before the style set one.
 				if ( def && def->isInherited() ) {
 					UIStyle* inheritedStyle = nullptr;
 					StyleSheetProperty* inheritedProp =
@@ -601,12 +733,24 @@ void UIStyle::onStateChange() {
 					if ( inheritedProp ) {
 						auto resolvedInheritedProperty =
 							inheritedStyle->resolveProperty( inheritedProp );
-						mWidget->applyProperty( *resolvedInheritedProperty.get() );
+						// Applied as any declared value is, so a transition toward the old one
+						// can't overwrite it later.
+						applyStyleSheetProperty( *resolvedInheritedProperty.get(), prevDefinition,
+												 false );
 						mWidget->propagateInheritedProperty( *resolvedInheritedProperty.get() );
+						continue;
 					}
 				}
+				restoreBaseValue( prop, prevDefinition );
 				continue;
 			}
+
+			captureBaseValue( prop );
+			// A width or height sets the layout size, which goes back to its own value with them.
+			if ( prop == PropertyId::Width )
+				captureBaseValue( PropertyId::LayoutWidth );
+			else if ( prop == PropertyId::Height )
+				captureBaseValue( PropertyId::LayoutHeight );
 
 			// Resolve "inherit" keyword to parent's value
 			// Direction inheritance is cached by UINode; preserve the specified inherit value
@@ -645,20 +789,35 @@ void UIStyle::onStateChange() {
 						for ( size_t i = 0; i < property->getPropertyIndexCount(); i++ ) {
 							capturePropertyFallback( property->getPropertyIndex( i ) );
 						}
+					} else {
+						captureLayerBaseValues( *property );
 					}
 					for ( size_t i = 0; i < property->getPropertyIndexCount(); i++ ) {
 						applyStyleSheetProperty( property->getPropertyIndex( i ), prevDefinition,
 												 false );
 					}
 					// A shorter transient declaration can leave higher indexes without a
-					// winner even while another state remains active.
-					restorePropertyFallbacks(
-						prop, prevDefinition,
-						static_cast<Uint32>( property->getPropertyIndexCount() ) );
+					// winner even while another state remains active: the widget's own layers
+					// return, and those another state added go.
+					const Uint32 count = static_cast<Uint32>( property->getPropertyIndexCount() );
+					// Layers the previous declaration reached past this one go back to their
+					// initial value.
+					resetUndeclaredLayerProperty( property->getPropertyDefinition(), prevDefinition,
+												  static_cast<int>( count ) );
+					auto applied =
+						std::find_if( mAppliedLayerCounts.begin(), mAppliedLayerCounts.end(),
+									  [prop]( const auto& entry ) { return entry.first == prop; } );
+					if ( applied != mAppliedLayerCounts.end() )
+						applied->second = count;
+					else
+						mAppliedLayerCounts.emplace_back( prop, count );
+					const Uint32 ownEnd = ownLayersEnd( prop, count );
+					restorePropertyFallbacks( prop, prevDefinition, count );
 					if ( !transient ) {
 						clearPropertyFallbacks( prop );
-						removeUndeclaredLayers(
-							prop, static_cast<int>( property->getPropertyIndexCount() ) );
+						removeUndeclaredLayers( prop, static_cast<int>( count ) );
+					} else {
+						removeUndeclaredLayers( prop, static_cast<int>( ownEnd ) );
 					}
 				} else {
 					applyStyleSheetProperty( *property, prevDefinition );
@@ -761,11 +920,19 @@ void UIStyle::capturePropertyFallback( const StyleSheetProperty& property ) {
 	const PropertyDefinition* definition = property.getPropertyDefinition();
 	if ( nullptr == definition )
 		return;
+	// Count the stateless layers after substitution: a variable can hold several of them.
 	const StyleSheetProperty* stateless =
 		getStatelessStyleSheetProperty( property.getPropertyId() );
-	if ( stateless &&
-		 ( !definition->isIndexed() || property.getIndex() < stateless->getPropertyIndexCount() ) )
-		return;
+	if ( stateless ) {
+		if ( !definition->isIndexed() )
+			return;
+		if ( stateless != mCountedStateless ) {
+			mCountedStateless = stateless;
+			mCountedStatelessLayers = resolveProperty( stateless ).get()->getPropertyIndexCount();
+		}
+		if ( property.getIndex() < mCountedStatelessLayers )
+			return;
+	}
 
 	for ( const auto& fallback : mPropertyFallbacks ) {
 		if ( fallback.propertyId == property.getPropertyId() &&
@@ -773,26 +940,139 @@ void UIStyle::capturePropertyFallback( const StyleSheetProperty& property ) {
 			return;
 	}
 
+	// A layer the widget does not have has nothing of its own to restore, and reading it would
+	// create it: removing the state's layers is all that is left to do.
+	if ( definition->isIndexed() ) {
+		const bool background = String::startsWith( definition->getName(), "background-" );
+		if ( background || String::startsWith( definition->getName(), "foreground-" ) ) {
+			const bool hasLayers = background ? mWidget->hasBackground() : mWidget->hasForeground();
+			UINodeDrawable* layers =
+				!hasLayers ? nullptr
+						   : ( background ? mWidget->getBackground() : mWidget->getForeground() );
+			if ( nullptr == layers || !layers->layerExists( property.getIndex() ) )
+				return;
+		}
+	}
+
 	const bool inherited =
 		definition->isInherited() && getInheritedProperty( property.getPropertyId() );
+	// A width or height is where layout put the widget, not what it was given: its layout size is,
+	// a policy such as match_parent included.
+	if ( property.getPropertyId() == PropertyId::Width ||
+		 property.getPropertyId() == PropertyId::Height )
+		definition = StyleSheetSpecification::instance()->getProperty(
+			property.getPropertyId() == PropertyId::Width ? PropertyId::LayoutWidth
+														  : PropertyId::LayoutHeight );
 	// Keep a serialized value in case the inherited declaration disappears before rollback.
 	std::string value = mWidget->getPropertyString( definition, property.getIndex() );
 	if ( inherited || !value.empty() ) {
 		mPropertyFallbacks.push_back( { property.getPropertyId(), property.getIndex(), definition,
-										std::move( value ), inherited } );
+										asDeclaredValue( definition, std::move( value ) ),
+										inherited } );
 	}
 }
 
 // Layers exist per image. A declaration with fewer images than the widget holds, such as a
 // stylesheet replaced at runtime, must drop the layers it no longer declares.
 void UIStyle::removeUndeclaredLayers( PropertyId propertyId, int count ) {
-	if ( propertyId == PropertyId::BackgroundImage ) {
-		if ( mWidget->hasBackground() )
-			mWidget->getBackground()->removeLayersFrom( count );
+	static const PropertyId backgroundLayer[] = {
+		PropertyId::BackgroundImage,	 PropertyId::BackgroundTint,
+		PropertyId::BackgroundPositionX, PropertyId::BackgroundPositionY,
+		PropertyId::BackgroundRepeat,	 PropertyId::BackgroundSize,
+		PropertyId::BackgroundOrigin,	 PropertyId::BackgroundClip,
+		PropertyId::BackgroundAttachment };
+	static const PropertyId foregroundLayer[] = {
+		PropertyId::ForegroundImage,	 PropertyId::ForegroundTint,
+		PropertyId::ForegroundPositionX, PropertyId::ForegroundPositionY,
+		PropertyId::ForegroundRepeat,	 PropertyId::ForegroundSize };
+	bool removed = false;
+	const bool background = propertyId == PropertyId::BackgroundImage;
+	if ( background ) {
+		removed = mWidget->hasBackground() && mWidget->getBackground()->removeLayersFrom( count );
 	} else if ( propertyId == PropertyId::ForegroundImage ) {
-		if ( mWidget->hasForeground() )
-			mWidget->getForeground()->removeLayersFrom( count );
+		removed = mWidget->hasForeground() && mWidget->getForeground()->removeLayersFrom( count );
 	}
+	if ( !removed || !mRunningTransitions || 0 == *mRunningTransitions )
+		return;
+	// A transition still running on a removed layer would create it again on its next step.
+	const auto stopFrom = [&]( const auto& ids ) {
+		for ( PropertyId id : ids ) {
+			const auto* definition = StyleSheetSpecification::instance()->getProperty( id );
+			if ( definition && definition->isIndexed() )
+				stopTransition( definition, count, true );
+		}
+	};
+	if ( background )
+		stopFrom( backgroundLayer );
+	else
+		stopFrom( foregroundLayer );
+}
+
+// A layer property no rule declares any longer, such as a size, goes back to its initial value on
+// the layers the rules declared it for that remain, as on a layer a new image declares, except
+// where a fallback restores the layer's own value. From fromIndex: past a shorter declaration.
+void UIStyle::resetUndeclaredLayerProperty( const PropertyDefinition* definition,
+											std::shared_ptr<ElementDefinition> prevDefinition,
+											int fromIndex ) {
+	if ( nullptr == definition || !definition->isIndexed() )
+		return;
+	const PropertyId id = definition->getPropertyId();
+	if ( id == PropertyId::BackgroundImage || id == PropertyId::ForegroundImage )
+		return;
+	const bool background = String::startsWith( definition->getName(), "background-" );
+	if ( !background && !String::startsWith( definition->getName(), "foreground-" ) )
+		return;
+	if ( background ? !mWidget->hasBackground() : !mWidget->hasForeground() )
+		return;
+	UINodeDrawable* layers = background ? mWidget->getBackground() : mWidget->getForeground();
+	const StyleSheetProperty* declared =
+		prevDefinition ? prevDefinition->getProperty( id ) : nullptr;
+	if ( nullptr == declared )
+		return;
+	// The layers the style last applied it to: the previous declaration can be the same one, its
+	// variables now holding fewer layers, or gone with them.
+	auto applied = std::find_if( mAppliedLayerCounts.begin(), mAppliedLayerCounts.end(),
+								 [id]( const auto& count ) { return count.first == id; } );
+	int declaredLayers = 0;
+	if ( applied != mAppliedLayerCounts.end() ) {
+		declaredLayers = static_cast<int>( applied->second );
+		// Gone, it reaches none from now on.
+		if ( fromIndex == 0 )
+			mAppliedLayerCounts.erase( applied );
+	} else {
+		declaredLayers =
+			static_cast<int>( resolveProperty( declared ).get()->getPropertyIndexCount() );
+	}
+	const std::string initial( layerInitialValue( definition, layers ) );
+	for ( int index = fromIndex; index < declaredLayers && layers->layerExists( index ); ++index ) {
+		if ( std::any_of( mPropertyFallbacks.begin(), mPropertyFallbacks.end(),
+						  [id, index]( const PropertyFallback& fallback ) {
+							  return fallback.propertyId == id &&
+									 fallback.index == static_cast<Uint32>( index );
+						  } ) )
+			continue;
+		// The widget's own value for a layer it had, or the initial one.
+		auto base = std::find_if(
+			mBaseValues.begin(), mBaseValues.end(), [id, index]( const BaseValue& value ) {
+				return value.propertyId == id && value.index == static_cast<Uint32>( index );
+			} );
+		const std::string restored = base != mBaseValues.end() ? base->value : initial;
+		if ( base != mBaseValues.end() )
+			mBaseValues.erase( base );
+		if ( mWidget->getPropertyString( definition, index ) == restored )
+			continue;
+		StyleSheetProperty value( definition, restored, index );
+		applyStyleSheetProperty( value, prevDefinition, false );
+	}
+}
+
+Uint32 UIStyle::ownLayersEnd( PropertyId propertyId, Uint32 index ) const {
+	while ( std::any_of( mPropertyFallbacks.begin(), mPropertyFallbacks.end(),
+						 [propertyId, index]( const PropertyFallback& fallback ) {
+							 return fallback.propertyId == propertyId && fallback.index == index;
+						 } ) )
+		++index;
+	return index;
 }
 
 bool UIStyle::isTransientProperty( PropertyId propertyId ) const {
@@ -824,9 +1104,31 @@ bool UIStyle::restorePropertyFallbacks( PropertyId propertyId,
 										std::shared_ptr<ElementDefinition> prevDefinition,
 										Uint32 firstIndex ) {
 	bool restored = false;
+	bool handled = false;
 	for ( const auto& fallback : mPropertyFallbacks ) {
 		if ( fallback.propertyId != propertyId || fallback.index < firstIndex )
 			continue;
+		handled = true;
+
+		// A layer removed with the images that made it has nothing left to restore: setting the
+		// value would create the layer again.
+		if ( fallback.definition->isIndexed() && fallback.index > 0 &&
+			 propertyId != PropertyId::BackgroundImage &&
+			 propertyId != PropertyId::ForegroundImage ) {
+			const bool background =
+				String::startsWith( fallback.definition->getName(), "background-" );
+			if ( background ||
+				 String::startsWith( fallback.definition->getName(), "foreground-" ) ) {
+				const bool exists =
+					background
+						? mWidget->hasBackground() && mWidget->getBackground()->layerExists(
+														  static_cast<int>( fallback.index ) )
+						: mWidget->hasForeground() && mWidget->getForeground()->layerExists(
+														  static_cast<int>( fallback.index ) );
+				if ( !exists )
+					continue;
+			}
+		}
 
 		if ( fallback.inherited ) {
 			UIStyle* ownerStyle = nullptr;
@@ -846,10 +1148,13 @@ bool UIStyle::restorePropertyFallbacks( PropertyId propertyId,
 		} else {
 			StyleSheetProperty value( fallback.definition, fallback.nativeValue, fallback.index );
 			applyStyleSheetProperty( value, prevDefinition, false );
+			// Descendants that inherited the state's value inherit the widget's own instead.
+			if ( fallback.definition->isInherited() )
+				mWidget->propagateInheritedProperty( value );
 		}
 		restored = true;
 	}
-	if ( restored ) {
+	if ( handled ) {
 		mPropertyFallbacks.erase(
 			std::remove_if( mPropertyFallbacks.begin(), mPropertyFallbacks.end(),
 							[propertyId, firstIndex]( const PropertyFallback& fallback ) {
@@ -859,6 +1164,137 @@ bool UIStyle::restorePropertyFallbacks( PropertyId propertyId,
 			mPropertyFallbacks.end() );
 	}
 	return restored;
+}
+
+void UIStyle::captureBaseValue( PropertyId propertyId ) {
+	const PropertyDefinition* definition =
+		StyleSheetSpecification::instance()->getProperty( propertyId );
+	// Layers that stop being declared are removed instead. An inline declaration stays declared
+	// for as long as the element lives.
+	if ( nullptr == definition || definition->isIndexed() ||
+		 ( mElementStyle && mElementStyle->getPropertyById( propertyId ) ) )
+		return;
+
+	// The position and size a widget reports are where layout put it, not the values it was given:
+	// a width read back before layout would pin an element that sizes itself to its content. Its
+	// layout size is the policy it was given instead, or its size where that is fixed.
+	switch ( propertyId ) {
+		case PropertyId::X:
+		case PropertyId::Y:
+		case PropertyId::Width:
+		case PropertyId::Height:
+			return;
+		default:
+			break;
+	}
+
+	for ( const auto& base : mBaseValues ) {
+		if ( base.propertyId == propertyId )
+			return;
+	}
+
+	// visible and visibility are one state: the second captured while a rule declares the first
+	// is what the widget was before that rule, not what the rule made it.
+	if ( propertyId == PropertyId::Visible || propertyId == PropertyId::Visibility ) {
+		const PropertyId other =
+			propertyId == PropertyId::Visible ? PropertyId::Visibility : PropertyId::Visible;
+		for ( const auto& base : mBaseValues ) {
+			if ( base.propertyId != other )
+				continue;
+			const bool visible =
+				other == PropertyId::Visible ? base.value == "true" : base.value != "hidden";
+			mBaseValues.push_back( { propertyId, definition,
+									 propertyId == PropertyId::Visible
+										 ? ( visible ? "true" : "false" )
+										 : ( visible ? "visible" : "hidden" ) } );
+			return;
+		}
+	}
+
+	// A minimum size given from code, not by the style, goes back to being one from code: as a
+	// style minimum it would outlive the code's next change to it.
+	const bool fromCode =
+		( propertyId == PropertyId::MinWidth && mWidget->getMinWidthEq().empty() ) ||
+		( propertyId == PropertyId::MinHeight && mWidget->getMinHeightEq().empty() );
+
+	// An edge a logical declaration holds has the widget's own value under it.
+	mBaseValues.push_back(
+		{ propertyId, definition, mWidget->getOwnEdgeValue( definition ), fromCode } );
+}
+
+void UIStyle::captureLayerBaseValues( const StyleSheetProperty& property ) {
+	const PropertyDefinition* definition = property.getPropertyDefinition();
+	const PropertyId id = definition->getPropertyId();
+	// A layer goes with its image: an image no longer declared is no layer of its own.
+	if ( id == PropertyId::BackgroundImage || id == PropertyId::ForegroundImage )
+		return;
+	const bool background = String::startsWith( definition->getName(), "background-" );
+	if ( !background && !String::startsWith( definition->getName(), "foreground-" ) )
+		return;
+	if ( background ? !mWidget->hasBackground() : !mWidget->hasForeground() )
+		return;
+	UINodeDrawable* layers = background ? mWidget->getBackground() : mWidget->getForeground();
+	// The layers the style already reached hold its values, not the widget's.
+	Uint32 reached = 0;
+	for ( const auto& applied : mAppliedLayerCounts )
+		if ( applied.first == id )
+			reached = applied.second;
+	// The layers the style's own images make hold nothing of the widget's either.
+	const StyleSheetProperty* images = getStatelessStyleSheetProperty(
+		background ? PropertyId::BackgroundImage : PropertyId::ForegroundImage );
+	if ( images )
+		reached = eemax( reached, static_cast<Uint32>(
+									  resolveProperty( images ).get()->getPropertyIndexCount() ) );
+	const Uint32 count = static_cast<Uint32>( property.getPropertyIndexCount() );
+	for ( Uint32 index = reached; index < count && layers->layerExists( index ); ++index ) {
+		const bool captured =
+			std::any_of( mBaseValues.begin(), mBaseValues.end(), [id, index]( const auto& base ) {
+				return base.propertyId == id && base.index == index;
+			} );
+		if ( !captured )
+			mBaseValues.push_back(
+				{ id, definition, mWidget->getPropertyString( definition, index ), false, index } );
+	}
+}
+
+bool UIStyle::restoreBaseValue( PropertyId propertyId,
+								std::shared_ptr<ElementDefinition> prevDefinition ) {
+	// Each layer that stays got its own value back with its layer (resetUndeclaredLayerProperty):
+	// the values left are those of layers that went, which go with them.
+	const PropertyDefinition* definition =
+		StyleSheetSpecification::instance()->getProperty( propertyId );
+	if ( definition && definition->isIndexed() ) {
+		mBaseValues.erase( std::remove_if( mBaseValues.begin(), mBaseValues.end(),
+										   [propertyId]( const BaseValue& base ) {
+											   return base.propertyId == propertyId;
+										   } ),
+						   mBaseValues.end() );
+		return false;
+	}
+	for ( auto it = mBaseValues.begin(); it != mBaseValues.end(); ++it ) {
+		if ( it->propertyId == propertyId ) {
+			// The widget's own value, never CSS: a string is quoted, so it is read as it is.
+			StyleSheetProperty value( it->definition,
+									  it->definition->getType() == PropertyType::String
+										  ? CSS::quoteString( it->value )
+										  : it->value );
+			const bool fromCode = it->fromCode;
+			// Restored, the value is the widget's own again, which the application may change
+			// before a rule declares the property next: that rule captures it anew.
+			mBaseValues.erase( it );
+			applyStyleSheetProperty( value, prevDefinition, false );
+			// A minimum from code keeps the size it sets, no longer as the style's.
+			if ( fromCode && propertyId == PropertyId::MinWidth )
+				mWidget->setMinWidthEq( "" );
+			else if ( fromCode && propertyId == PropertyId::MinHeight )
+				mWidget->setMinHeightEq( "" );
+			// Descendants that inherited the value going away inherit this one instead.
+			if ( value.getPropertyDefinition()->isInherited() )
+				mWidget->propagateInheritedProperty( value );
+			return true;
+		}
+	}
+	return false;
 }
 
 void UIStyle::clearPropertyFallbacks( PropertyId propertyId ) {
@@ -971,6 +1407,7 @@ void UIStyle::applyStyleSheetProperty( const StyleSheetProperty& originalPropert
 				mDefinition ? mDefinition->getTransitions().get( propertyDefinition->getId() )
 							: nullptr;
 			if ( nullptr == transitionInfo ) {
+				stopTransition( propertyDefinition, property->getIndex() );
 				mWidget->applyProperty( *property );
 				return;
 			}
@@ -1031,12 +1468,38 @@ void UIStyle::applyStyleSheetProperty( const StyleSheetProperty& originalPropert
 				transitionInfo->timingFunctionParameters, AnimationOrigin::Transition );
 			newTransition->setElapsed( elapsed );
 			newTransition->setTag( propertyDefinition->getId() );
+			if ( !mRunningTransitions )
+				mRunningTransitions = std::make_shared<Uint32>( 0 );
+			++*mRunningTransitions;
+			newTransition->on( Action::OnDelete,
+							   [running = mRunningTransitions](
+								   Action*, const Action::ActionType& ) { --*running; } );
 			mWidget->runAction( newTransition );
 		} else {
+			stopTransition( propertyDefinition, property->getIndex() );
 			mWidget->applyProperty( *property );
 		}
 	} else {
+		stopTransition( propertyDefinition, property->getIndex() );
 		mWidget->applyProperty( *property );
+	}
+}
+
+void UIStyle::stopTransition( const PropertyDefinition* definition, Uint32 index, bool andAbove ) {
+	// A value applied at once, as while a theme replaces another, is the value: a transition still
+	// running toward an older one would otherwise overwrite it as it finishes.
+	if ( !mRunningTransitions || 0 == *mRunningTransitions || nullptr == definition )
+		return;
+	SmallVector<Action*, 4> actions;
+	mWidget->getActionsByTag( definition->getId(), actions );
+	for ( Action* action : actions ) {
+		if ( action->getId() != StyleSheetPropertyAnimation::ID )
+			continue;
+		auto* transition = static_cast<StyleSheetPropertyAnimation*>( action );
+		if ( transition->getAnimationOrigin() == AnimationOrigin::Transition &&
+			 ( !definition->isIndexed() || transition->getPropertyIndex() == index ||
+			   ( andAbove && transition->getPropertyIndex() > index ) ) )
+			mWidget->removeAction( transition );
 	}
 }
 
@@ -1121,8 +1584,10 @@ void UIStyle::startAnimations( const CSS::AnimationsMap& animations ) {
 
 				if ( StyleSheetPropertyAnimation::animationSupported( propDef->getType() ) ) {
 					if ( propDef->isIndexed() ) {
-						StyleSheetProperty* prop =
-							mDefinition->getProperty( propDef->getPropertyId() );
+						// One animation per layer, counted after substitution.
+						auto resolvedProp =
+							resolveProperty( mDefinition->getProperty( propDef->getPropertyId() ) );
+						const StyleSheetProperty* prop = resolvedProp.get();
 						if ( nullptr != prop ) {
 							for ( size_t i = 0; i < prop->getPropertyIndexCount(); i++ ) {
 								removeAnimation( propDef, i );

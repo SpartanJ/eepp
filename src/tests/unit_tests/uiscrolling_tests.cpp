@@ -775,3 +775,226 @@ UTEST( UIScrolling, XmlOffModesHideScrollBarsEvenWhenContentOverflows ) {
 	EXPECT_FALSE( list->getHorizontalScrollBar()->isVisible() );
 	EXPECT_FALSE( list->getVerticalScrollBar()->isVisible() );
 }
+
+// A list's scroll bars span its edges whatever their padding. The padding insets the scroll bar's
+// own buttons and track; adding it to the bar's size on every layout grew the bar without end.
+// A row wide enough for the horizontal bar takes the height that bar needs from the rows, which
+// can leave one hidden: the vertical bar shows for it.
+UTEST( UIScrolling, ListBoxHorizontalBarCanBringTheVerticalOne ) {
+	UIApplication app(
+		WindowSettings( 400, 300, "eepp - list box bars" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<style>#bars_list ScrollBar { min-width: 10dp; min-height: 10dp; }</style>
+			<ListBox id="bars_list" lw="100dp" lh="60dp" />
+		</vbox>
+	)xml" );
+	auto* list = ui->find<UIListBox>( "bars_list" );
+	ASSERT_TRUE( list != nullptr );
+	list->setRowHeight( 20 );
+	list->addListBoxItem( "a" );
+	list->addListBoxItem( "b" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_FALSE( list->getVerticalScrollBar()->isVisible() );
+	EXPECT_FALSE( list->getHorizontalScrollBar()->isVisible() );
+
+	list->addListBoxItem( "A row far wider than the whole list box is" );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( list->getHorizontalScrollBar()->isVisible() );
+	EXPECT_TRUE( list->getVerticalScrollBar()->isVisible() );
+	// The two bars share the corner without overlapping.
+	auto* hbar = list->getHorizontalScrollBar();
+	auto* vbar = list->getVerticalScrollBar();
+	EXPECT_NEAR( list->getPixelsSize().getWidth() - vbar->getPixelsSize().getWidth(),
+				 hbar->getPixelsSize().getWidth(), 0.01f );
+	EXPECT_LE( hbar->getPixelsPosition().x + hbar->getPixelsSize().getWidth(),
+			   vbar->getPixelsPosition().x );
+}
+
+// A wider vertical bar can leave a row that fitted beside the old one too wide: the horizontal bar
+// comes.
+UTEST( UIScrolling, ListBoxWiderVerticalBarBringsTheHorizontalOne ) {
+	UIApplication app(
+		WindowSettings( 400, 300, "eepp - list box wider bar" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#wide_bar_list ScrollBar { min-width: 10dp; min-height: 10dp; }" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox><ListBox id="wide_bar_list" lw="160dp" lh="60dp" /></vbox>
+	)xml" );
+	auto* list = ui->find<UIListBox>( "wide_bar_list" );
+	ASSERT_TRUE( list != nullptr );
+	list->setRowHeight( 20 );
+	for ( const char* text : { "Row text width", "a", "b", "c", "d" } )
+		list->addListBoxItem( text );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( list->getVerticalScrollBar()->isVisible() );
+	ASSERT_FALSE( list->getHorizontalScrollBar()->isVisible() );
+
+	ui->setStyleSheet( "#wide_bar_list ScrollBar { min-width: 100dp; min-height: 10dp; }" );
+	ui->getRoot()->reloadStyle( true, true, true, true, true );
+	for ( int i = 0; i < 3; ++i )
+		ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 100.f, list->getVerticalScrollBar()->getPixelsSize().getWidth(), 0.01f );
+	EXPECT_TRUE( list->getHorizontalScrollBar()->isVisible() );
+
+	// Scrolled sideways, then a narrower bar leaves room again: the rows come back in place.
+	list->getHorizontalScrollBar()->setValue( 1 );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_LT( list->getItem( 0 )->getPixelsPosition().x, 0.f );
+	ui->setStyleSheet( "#wide_bar_list ScrollBar { min-width: 10dp; min-height: 10dp; }" );
+	ui->getRoot()->reloadStyle( true, true, true, true, true );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_FALSE( list->getHorizontalScrollBar()->isVisible() );
+	EXPECT_EQ( 0.f, list->getItem( 0 )->getPixelsPosition().x );
+}
+
+// A taller horizontal bar leaves less room for the rows: the vertical bar comes for the ones it
+// covers.
+UTEST( UIScrolling, ListBoxTallerHorizontalBarBringsTheVerticalOne ) {
+	UIApplication app(
+		WindowSettings( 400, 300, "eepp - list box taller bar" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#tall_bar_list ScrollBar { min-width: 8dp; min-height: 8dp; }" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox><ListBox id="tall_bar_list" lw="100dp" lh="100dp" /></vbox>
+	)xml" );
+	auto* list = ui->find<UIListBox>( "tall_bar_list" );
+	ASSERT_TRUE( list != nullptr );
+	list->setRowHeight( 20 );
+	list->setVerticalScrollMode( ScrollBarMode::Auto );
+	list->setHorizontalScrollMode( ScrollBarMode::AlwaysOn );
+	for ( const char* text : { "a", "b", "c", "d" } )
+		list->addListBoxItem( text );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( list->getHorizontalScrollBar()->isVisible() );
+	ASSERT_FALSE( list->getVerticalScrollBar()->isVisible() );
+
+	ui->setStyleSheet( "#tall_bar_list ScrollBar { min-width: 8dp; min-height: 30dp; }" );
+	ui->getRoot()->reloadStyle( true, true, true, true, true );
+	for ( int i = 0; i < 3; ++i )
+		ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 30.f, list->getHorizontalScrollBar()->getPixelsSize().getHeight(), 0.01f );
+	EXPECT_TRUE( list->getVerticalScrollBar()->isVisible() );
+}
+
+UTEST( UIScrolling, ListBoxScrollBarPaddingDoesNotGrowTheScrollBar ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - ListBox scroll bar padding", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString( R"xml(
+		<vbox lw="mp" lh="mp">
+			<style>
+				#padded_list ScrollBar { padding: 1dp; min-width: 14dp; min-height: 14dp; }
+			</style>
+			<ListBox id="padded_list" lw="200dp" lh="100dp" />
+		</vbox>
+	)xml" );
+	auto* list = ui->find<UIListBox>( "padded_list" );
+	ASSERT_TRUE( list != nullptr );
+	for ( int i = 0; i < 40; ++i )
+		list->addListBoxItem( "A row long enough to need horizontal scrolling in this list" );
+	ui->update( Milliseconds( 16 ) );
+
+	auto* vbar = list->getVerticalScrollBar();
+	auto* hbar = list->getHorizontalScrollBar();
+	ASSERT_TRUE( vbar->isVisible() );
+	const Float width = vbar->getSize().getWidth();
+	EXPECT_LT( width, 20.f );
+	EXPECT_NEAR( list->getSize().getWidth() - width, vbar->getPosition().x, 0.01f );
+	EXPECT_NEAR( 0.f, vbar->getPosition().y, 0.01f );
+	EXPECT_NEAR( list->getSize().getHeight(), vbar->getSize().getHeight(), 0.01f );
+
+	list->setSize( 180, 90 );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( width, vbar->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 180.f - width, vbar->getPosition().x, 0.01f );
+	ASSERT_TRUE( hbar->isVisible() );
+	EXPECT_NEAR( 0.f, hbar->getPosition().x, 0.01f );
+	EXPECT_NEAR( 180.f - width, hbar->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 90.f - hbar->getSize().getHeight(), hbar->getPosition().y, 0.01f );
+
+	// With one row only the horizontal bar shows, and it spans the whole list.
+	list->clear();
+	list->addListBoxItem( "A row long enough to need horizontal scrolling in this list" );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_FALSE( vbar->isVisible() );
+	ASSERT_TRUE( hbar->isVisible() );
+	EXPECT_NEAR( 0.f, hbar->getPosition().x, 0.01f );
+	EXPECT_NEAR( 180.f, hbar->getSize().getWidth(), 0.01f );
+	list->setSize( 170, 90 );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 170.f, hbar->getSize().getWidth(), 0.01f );
+}
+
+// Two automatic bars hide once everything fits without either: each one shown only takes room
+// from the other, so neither keeps the other.
+UTEST( UIScrolling, ListBoxBarsHideWhenEverythingFitsWithoutThem ) {
+	UIApplication app(
+		WindowSettings( 400, 300, "eepp - list box bars hide" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#both_bars_list ScrollBar { min-width: 10dp; min-height: 10dp; }" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox><ListBox id="both_bars_list" lw="60dp" lh="60dp" /></vbox>
+	)xml" );
+	auto* list = ui->find<UIListBox>( "both_bars_list" );
+	ASSERT_TRUE( list != nullptr );
+	list->setRowHeight( 20 );
+	list->setVerticalScrollMode( ScrollBarMode::Auto );
+	list->setHorizontalScrollMode( ScrollBarMode::Auto );
+	for ( int i = 0; i < 5; ++i )
+		list->addListBoxItem( "wwwwwwwwwwww" );
+	for ( int i = 0; i < 3; ++i )
+		ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( list->getVerticalScrollBar()->isVisible() );
+	ASSERT_TRUE( list->getHorizontalScrollBar()->isVisible() );
+
+	// Exactly the five rows and the widest text: all fits with no bar, nothing with either.
+	const Rectf padding = list->getContainerPadding();
+	list->setPixelsSize( list->getMaxTextWidth() + padding.Left + padding.Right,
+						 5 * 20 + padding.Top + padding.Bottom );
+	for ( int i = 0; i < 3; ++i )
+		ui->update( Milliseconds( 16 ) );
+	EXPECT_FALSE( list->getVerticalScrollBar()->isVisible() );
+	EXPECT_FALSE( list->getHorizontalScrollBar()->isVisible() );
+}
+
+// A list's scroll bars reach its edges at any density: placed in pixels, a bar whose width in
+// pixels is odd leaves no strip after it.
+UTEST( UIScrolling, ListBoxBarsReachTheEdgesInPixels ) {
+	UIApplication app(
+		WindowSettings( 400, 300, "eepp - list box bars in pixels" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 2 ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#px_bars_list ScrollBar { min-width: 15px; min-height: 15px; width: 15px; "
+					   "height: 15px; }" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox><ListBox id="px_bars_list" lw="100dp" lh="60dp" /></vbox>
+	)xml" );
+	auto* list = ui->find<UIListBox>( "px_bars_list" );
+	ASSERT_TRUE( list != nullptr );
+	list->setRowHeight( 20 );
+	list->setVerticalScrollMode( ScrollBarMode::AlwaysOn );
+	list->setHorizontalScrollMode( ScrollBarMode::AlwaysOn );
+	for ( int i = 0; i < 10; ++i )
+		list->addListBoxItem( "wwwwwwwwwwwwwwwwwwwwwwwwwwww" );
+	for ( int i = 0; i < 3; ++i )
+		ui->update( Milliseconds( 16 ) );
+	UIScrollBar* vbar = list->getVerticalScrollBar();
+	UIScrollBar* hbar = list->getHorizontalScrollBar();
+	ASSERT_TRUE( vbar->isVisible() );
+	ASSERT_TRUE( hbar->isVisible() );
+	EXPECT_NEAR( 15.f, vbar->getPixelsSize().getWidth(), 0.01f );
+	EXPECT_NEAR( list->getPixelsSize().getWidth(),
+				 vbar->getPixelsPosition().x + vbar->getPixelsSize().getWidth(), 0.01f );
+	EXPECT_NEAR( list->getPixelsSize().getHeight(),
+				 hbar->getPixelsPosition().y + hbar->getPixelsSize().getHeight(), 0.01f );
+	EXPECT_NEAR( vbar->getPixelsPosition().x,
+				 hbar->getPixelsPosition().x + hbar->getPixelsSize().getWidth(), 0.01f );
+}

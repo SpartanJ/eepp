@@ -178,3 +178,136 @@ UTEST( SpinBoxSizing, WrappedWidthFollowsTheValue ) {
 	EXPECT_GT( spin->getPixelsSize().getWidth(), shortWidth );
 	EXPECT_NEAR( spin->getPixelsSize().getWidth(), spin->getMinIntrinsicWidth(), 0.5f );
 }
+
+// Buttons that share the spin box's height never overlap: the lower one starts where the upper one
+// ends, also when their minimum height is more than half the field. A spin box that sizes itself
+// makes room for both.
+UTEST( SpinBoxSizing, SharedHeightButtonsKeepTheirMinimumWithoutOverlapping ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Spinbox button minimums" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		SpinBox::btnup, SpinBox::btndown {
+			width: 15dp; layout-height: match_parent; min-height: 18dp;
+		}
+	)css" );
+	auto* fixed = UISpinBox::New();
+	fixed->setParent( ui );
+	fixed->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	fixed->setSize( 120, 28 );
+	auto* wrapped = UISpinBox::New();
+	wrapped->setParent( ui );
+	wrapped->setPosition( 0, 100 );
+	updateSpinBoxLayout( app );
+
+	for ( auto* spin : { fixed, wrapped } ) {
+		const auto* up = spin->getButtonPushUp();
+		const auto* down = spin->getButtonPushDown();
+		EXPECT_EQ( up->getPixelsSize().getHeight(), 18.f );
+		EXPECT_EQ( down->getPixelsPosition().y,
+				   up->getPixelsPosition().y + up->getPixelsSize().getHeight() );
+	}
+	EXPECT_GE( wrapped->getPixelsSize().getHeight(), 36.f );
+	EXPECT_EQ( wrapped->getButtonPushDown()->getPixelsSize().getHeight(), 18.f );
+	EXPECT_LE( wrapped->getButtonPushDown()->getPixelsPosition().y +
+				   wrapped->getButtonPushDown()->getPixelsSize().getHeight(),
+			   wrapped->getPixelsSize().getHeight() );
+
+	// Unequal minimums that fit together: both buttons fit in the field.
+	ui->setStyleSheet( R"css(
+		SpinBox::btnup, SpinBox::btndown { width: 15dp; layout-height: match_parent; }
+		SpinBox::btnup { min-height: 8dp; }
+		SpinBox::btndown { min-height: 30dp; }
+	)css" );
+	fixed->setSize( 120, 40 );
+	updateSpinBoxLayout( app );
+	const auto* up = fixed->getButtonPushUp();
+	const auto* down = fixed->getButtonPushDown();
+	EXPECT_EQ( down->getPixelsPosition().y,
+			   up->getPixelsPosition().y + up->getPixelsSize().getHeight() );
+	EXPECT_GE( up->getPixelsSize().getHeight(), 8.f );
+	EXPECT_EQ( down->getPixelsSize().getHeight(), 30.f );
+	EXPECT_LE( down->getPixelsPosition().y + down->getPixelsSize().getHeight(), 40.f );
+}
+
+// The input ends where the button reaching furthest into the field starts, margins included.
+UTEST( SpinBoxSizing, InputLeavesRoomForEitherButton ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Spinbox button margins" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		SpinBox::btnup, SpinBox::btndown { width: 15dp; layout-height: match_parent; }
+		SpinBox::btndown { margin-right: 8dp; }
+	)css" );
+	auto* fixed = UISpinBox::New();
+	fixed->setParent( ui );
+	fixed->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	fixed->setSize( 120, 28 );
+	auto* wrapped = UISpinBox::New();
+	wrapped->setParent( ui );
+	wrapped->setPosition( 0, 100 );
+	updateSpinBoxLayout( app );
+
+	for ( auto* spin : { fixed, wrapped } ) {
+		auto* input = spin->getTextInput();
+		for ( const auto* button : { spin->getButtonPushUp(), spin->getButtonPushDown() } )
+			EXPECT_LE( input->getPixelsPosition().x + input->getPixelsSize().getWidth(),
+					   button->getPixelsPosition().x );
+		const auto& padding = input->getPixelsPadding();
+		EXPECT_GE( input->getPixelsSize().getWidth(),
+				   eeceil( input->getTextWidth() ) + padding.Left + padding.Right );
+	}
+	EXPECT_EQ( 97.f, fixed->getTextInput()->getPixelsSize().getWidth() );
+}
+
+// A minimum given to the buttons from code reaches the spin box as one from the style does.
+UTEST( SpinBoxSizing, ButtonMinimumsFromCodeGrowTheField ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Spinbox button minimums from code" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		SpinBox::btnup, SpinBox::btndown { width: 15dp; layout-height: match_parent; }
+	)css" );
+	auto* spin = UISpinBox::New();
+	spin->setParent( ui );
+	updateSpinBoxLayout( app );
+	spin->getButtonPushUp()->setMinHeight( 20 );
+	spin->getButtonPushDown()->setMinHeight( 20 );
+	updateSpinBoxLayout( app );
+	EXPECT_GE( spin->getPixelsSize().getHeight(), 40.f );
+	const auto* down = spin->getButtonPushDown();
+	EXPECT_LE( down->getPixelsPosition().y + down->getPixelsSize().getHeight(),
+			   spin->getPixelsSize().getHeight() );
+}
+
+// Buttons that share the field's height are mirrors of each other: an odd pixel left over goes
+// between them, not to one of them.
+UTEST( SpinBoxSizing, SharedHeightButtonsAreEqual ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Spinbox equal buttons" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		SpinBox::btnup, SpinBox::btndown { width: 15dp; layout-height: match_parent; }
+		SpinBox::btnup { margin-top: 2dp; }
+		SpinBox::btndown { margin-bottom: 2dp; }
+	)css" );
+	auto* spin = UISpinBox::New();
+	spin->setParent( ui );
+	spin->setLayoutHeightPolicy( SizePolicy::Fixed );
+	for ( Float height : { 37.f, 38.f } ) {
+		spin->setPixelsSize( 80, height );
+		updateSpinBoxLayout( app );
+		const auto* up = spin->getButtonPushUp();
+		const auto* down = spin->getButtonPushDown();
+		EXPECT_EQ( up->getPixelsSize().getHeight(), down->getPixelsSize().getHeight() );
+		// Mirrored: as far from the top as the lower one is from the bottom.
+		EXPECT_EQ( up->getPixelsPosition().y,
+				   height - down->getPixelsPosition().y - down->getPixelsSize().getHeight() );
+		EXPECT_LE( up->getPixelsPosition().y + up->getPixelsSize().getHeight(),
+				   down->getPixelsPosition().y );
+	}
+}

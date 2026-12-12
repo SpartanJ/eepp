@@ -2038,6 +2038,82 @@ UTEST( UISceneDensity, DefaultMetricsScaleAndExplicitPixelMetricsStayFixed ) {
 	}
 }
 
+// Rounded units are whole device pixels, so a declaration in one of them means a different dp
+// length at each density, though its text stays the same.
+UTEST( UISceneDensity, RoundedUnitsFollowTheDensity ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	scene->setStyleSheet( "#rounded { width: 15dprd; height: 7dpru; padding-left: 5dpr; }" );
+	UIWidget* widget = nullptr;
+	{
+		auto context = scene->makeCurrent();
+		widget = UIWidget::New();
+		widget->setId( "rounded" );
+		widget->setParent( scene->getRoot() );
+	}
+	scene->setPixelDensity( 1.f );
+	for ( Float density : { 1.25f, 1.5f, 1.f, 1.75f } ) {
+		scene->setPixelDensity( density );
+		EXPECT_NEAR( widget->getPixelsSize().getWidth(), Math::roundDown( 15.f * density ),
+					 0.001f );
+		EXPECT_NEAR( widget->getPixelsSize().getHeight(), Math::roundUp( 7.f * density ), 0.001f );
+		EXPECT_EQ( widget->getPixelsPadding().Left, std::round( 5.f * density ) );
+	}
+}
+
+// Markup sizes in device pixels follow the density the same way: px stays, rounded dp re-rounds.
+UTEST( UISceneDensity, MarkupDevicePixelSizesFollowTheDensity ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	scene->setStyleSheet( "" );
+	UIWidget* widget = nullptr;
+	{
+		auto context = scene->makeCurrent();
+		widget =
+			scene
+				->loadLayoutFromString(
+					R"xml(<Widget id="marked" layout_width="15px" layout_height="15dprd" />)xml" )
+				->asType<UIWidget>();
+	}
+	ASSERT_TRUE( widget != nullptr );
+	for ( Float density : { 1.25f, 1.5f, 1.f, 1.75f } ) {
+		scene->setPixelDensity( density );
+		EXPECT_NEAR( widget->getPixelsSize().getWidth(), 15.f, 0.001f );
+		EXPECT_NEAR( widget->getPixelsSize().getHeight(), Math::roundDown( 15.f * density ),
+					 0.001f );
+	}
+}
+
+// A part's margin in px moves it by the pixel it gives, also where two px margins round to the
+// same dp: the owner places the part again.
+UTEST( UISceneDensity, PartMarginInPixelsMovesThePart ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.5f );
+	const auto sheet = []( int margin ) {
+		return String::format( "ComboBox::button { margin-right: %dpx; width: 15px; }", margin );
+	};
+	scene->setStyleSheet( sheet( 8 ) );
+	UIComboBox* combo = nullptr;
+	{
+		auto context = scene->makeCurrent();
+		combo = scene->loadLayoutFromString( R"xml(<ComboBox lw="150dp" lh="24dp" />)xml" )
+					->asType<UIComboBox>();
+	}
+	ASSERT_TRUE( combo != nullptr );
+	scene->update( Milliseconds( 16 ) );
+	const Float x8 = combo->getButton()->getPixelsPosition().x;
+	// Only the part's margin changes.
+	{
+		auto context = scene->makeCurrent();
+		combo->getButton()->setStyleSheetInlineProperty( "margin-right", "9px" );
+	}
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( x8 - 1.f, combo->getButton()->getPixelsPosition().x, 0.001f );
+}
+
 UTEST( UISceneDensity, HooksCanCreateControlsAndDeletePendingPeers ) {
 	DensityApplication fixture;
 	auto* scene = fixture.app.getUI();

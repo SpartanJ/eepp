@@ -1,6 +1,9 @@
+#include "uilayoutpart.hpp"
+#include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
+#include <eepp/ui/uistyle.hpp>
 
 namespace EE { namespace UI {
 
@@ -40,18 +43,26 @@ UIScrollBar::UIScrollBar( const std::string& tag, const UIOrientation& orientati
 
 	setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 
+	// The step buttons are as large as their minimum sizes.
+	const auto onButtonMinSizeChange = [this]() { fitButtonsToMinSize(); };
 	if ( orientation == UIOrientation::Vertical ) {
-		mBtnDown = UIWidget::NewWithTag( mTag + "::btndown" );
-		mBtnUp = UIWidget::NewWithTag( mTag + "::btnup" );
+		mBtnDown = UILayoutPart::NewWithTag( mTag + "::btndown", onButtonMinSizeChange );
+		mBtnUp = UILayoutPart::NewWithTag( mTag + "::btnup", onButtonMinSizeChange );
 	} else {
 		// mBtnUp steps back, so in a horizontal bar it is the left button.
-		mBtnDown = UIWidget::NewWithTag( mTag + "::btnright" );
-		mBtnUp = UIWidget::NewWithTag( mTag + "::btnleft" );
+		mBtnDown = UILayoutPart::NewWithTag( mTag + "::btnright", onButtonMinSizeChange );
+		mBtnUp = UILayoutPart::NewWithTag( mTag + "::btnleft", onButtonMinSizeChange );
 	}
 	mBtnUp->setParent( this );
 	mBtnUp->setSize( 8, 8 );
 	mBtnDown->setParent( this );
 	mBtnDown->setSize( 8, 8 );
+	for ( int i = 0; i < 2; ++i )
+		mButtonFitted[i] = mButtonOwn[i] = Sizef( 8, 8 );
+	// The buttons take their size from the style after the bar has laid them out; the slider sits
+	// between them, so lay out again whenever they change.
+	mBtnUp->on( Event::OnSizeChange, [this]( const Event* ) { adjustChildren(); } );
+	mBtnDown->on( Event::OnSizeChange, [this]( const Event* ) { adjustChildren(); } );
 
 	mSlider = UISlider::NewWithTag( orientation == UIOrientation::Vertical ? mTag + "::vslider"
 																		   : mTag + "::hslider",
@@ -73,6 +84,9 @@ UIScrollBar::UIScrollBar( const std::string& tag, const UIOrientation& orientati
 	}
 
 	applyDefaultTheme();
+	// The thickness the bar starts with is its own; one given before any style fits it stays.
+	mFittedThickness = isVertical() ? getSize().getWidth() : getSize().getHeight();
+	mOwnThickness = mFittedThickness;
 }
 
 UIScrollBar::~UIScrollBar() {}
@@ -187,6 +201,13 @@ void UIScrollBar::onAutoSize() {
 }
 
 void UIScrollBar::onSizeChange() {
+	// A thickness given to the bar, not one a minimum holds it at, is its own.
+	if ( mFittedThickness >= 0 ) {
+		const Float current = isVertical() ? getSize().getWidth() : getSize().getHeight();
+		const Float minimum = isVertical() ? getMinSize().getWidth() : getMinSize().getHeight();
+		if ( current != mFittedThickness && current > minimum )
+			mOwnThickness = current;
+	}
 	onAutoSize();
 
 	adjustChildren();
@@ -259,6 +280,22 @@ void UIScrollBar::adjustChildren() {
 
 	mSlider->adjustChildren();
 
+	// Laying out its parts can thin the slider, whose old minimum size kept it from fitting the bar
+	// when it was sized above, as when a theme with thinner scroll bars replaces another.
+	if ( isVertical() ) {
+		const Float width = getSize().getWidth() - mPadding.Left - mPadding.Right;
+		if ( mSlider->getSize().getWidth() > width ) {
+			UISizeAxis::setWidth( mSlider, width );
+			mSlider->centerHorizontal();
+		}
+	} else {
+		const Float height = getSize().getHeight() - mPadding.Top - mPadding.Bottom;
+		if ( mSlider->getSize().getHeight() > height ) {
+			UISizeAxis::setHeight( mSlider, height );
+			mSlider->centerVertical();
+		}
+	}
+
 	mNodeFlags &= ~NODE_FLAG_FREE_USE;
 }
 
@@ -271,6 +308,14 @@ Uint32 UIScrollBar::onMessage( const NodeMessage* Msg ) {
 		case NodeMessage::DragStop: {
 			removeClass( "dragging" );
 			return 1;
+		}
+		case NodeMessage::LayoutAttributeChange: {
+			// The slider thinned: size it to the bar again, which its old minimum size prevented.
+			if ( Msg->getSender() == mSlider ) {
+				adjustChildren();
+				return 1;
+			}
+			break;
 		}
 		case NodeMessage::MouseClick: {
 			if ( Msg->getFlags() & EE_BUTTON_LMASK ) {
@@ -439,11 +484,90 @@ bool UIScrollBar::applyProperty( const StyleSheetProperty& attribute ) {
 		case PropertyId::BackgroundExpand:
 			setExpandBackground( attribute.asBool() );
 			break;
+		case PropertyId::MinWidth:
+		case PropertyId::MinHeight: {
+			const bool applied = UIWidget::applyProperty( attribute );
+			fitThicknessToMinSize();
+			return applied;
+		}
 		default:
 			return UIWidget::applyProperty( attribute );
 	}
 
 	return true;
+}
+
+void UIScrollBar::fitButtonsToMinSize() {
+	UIWidget* buttons[2] = { mBtnUp, mBtnDown };
+	for ( int i = 0; i < 2; ++i ) {
+		UIWidget* button = buttons[i];
+		if ( NULL == button || NULL != button->getSkin() )
+			continue;
+		const Sizef minSize( button->getMinSize() );
+		const Sizef current( button->getSize() );
+		// A size given since the last fit, above any minimum that would have grown it to it, is
+		// the button's own.
+		if ( current != mButtonFitted[i] && current.getWidth() > minSize.getWidth() &&
+			 current.getHeight() > minSize.getHeight() ) {
+			mButtonOwn[i] = current;
+			mButtonFitted[i] = current;
+		}
+		Sizef size( current );
+		if ( minSize.getWidth() > 0 && minSize.getHeight() > 0 )
+			size = minSize;
+		else if ( current == mButtonFitted[i] )
+			// No minimum any longer: back to its own size, as far as a minimum left allows.
+			size = Sizef( eemax( mButtonOwn[i].getWidth(), minSize.getWidth() ),
+						  eemax( mButtonOwn[i].getHeight(), minSize.getHeight() ) );
+		mButtonFitted[i] = size;
+		if ( size != current )
+			button->setSize( size );
+	}
+}
+
+void UIScrollBar::fitThicknessToMinSize() {
+	// A styled bar is as thick as its minimum size, which only ever grows a widget: follow it when
+	// it shrinks too, as when a theme with thinner scroll bars replaces another. A skin sets the
+	// thickness of skinned bars instead.
+	if ( !( mFlags & UI_AUTO_SIZE ) || NULL != mSlider->getBackSlider()->getSkin() ||
+		 NULL != mSlider->getSliderButton()->getSkin() )
+		return;
+
+	const Sizef minSize( getMinSize() );
+
+	// A thickness the style sets, with a width or height, is not the bar's to change.
+	if ( mStyle && ( isVertical() ? ( mStyle->hasLocalProperty( PropertyId::Width ) ||
+									  mStyle->hasLocalProperty( PropertyId::LayoutWidth ) )
+								  : ( mStyle->hasLocalProperty( PropertyId::Height ) ||
+									  mStyle->hasLocalProperty( PropertyId::LayoutHeight ) ) ) )
+		return;
+
+	const Float minimum = isVertical() ? minSize.getWidth() : minSize.getHeight();
+	const Float current = isVertical() ? getSize().getWidth() : getSize().getHeight();
+	// A thickness given since the last fit, by the owner or the application, stays, and is the
+	// bar's own from then on. One at the minimum is the fit's: a minimum that grows resizes the
+	// bar itself.
+	const bool given = mFittedThickness >= 0 && current != mFittedThickness && current != minimum;
+	if ( given || mFittedThickness < 0 )
+		mOwnThickness = current;
+	Float thickness = minimum;
+	if ( minimum <= 0 ) {
+		// No minimum: a bar a minimum made thicker goes back to its own thickness.
+		if ( given || mOwnThickness <= 0 ) {
+			mFittedThickness = current;
+			return;
+		}
+		thickness = mOwnThickness;
+	} else if ( given ) {
+		return;
+	}
+	mFittedThickness = thickness;
+	if ( thickness == current )
+		return;
+	if ( isVertical() )
+		resizeWidth( thickness );
+	else
+		resizeHeight( thickness );
 }
 
 UIScrollBar::ScrollBarType UIScrollBar::getScrollBarType() const {

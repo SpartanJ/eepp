@@ -818,7 +818,9 @@ bool UIPushButton::applyProperty( const StyleSheetProperty& attribute ) {
 
 void UIPushButton::loadFromXmlNode( const pugi::xml_node& node ) {
 	UIWidget::loadFromXmlNode( node );
-	if ( !node.text().empty() )
+	// Content that is only the space around child elements is not a text.
+	const std::string_view content( node.text().as_string() );
+	if ( content.find_first_not_of( " \t\r\n" ) != std::string_view::npos )
 		setText( node.text().as_string() );
 }
 

@@ -228,7 +228,7 @@ class EE_API UINode : public Node {
 	 * @param size The new size in pixels.
 	 * @return Pointer to this node for method chaining.
 	 */
-	UINode* setPixelsSize( const Sizef& size );
+	virtual UINode* setPixelsSize( const Sizef& size );
 
 	/**
 	 * @brief Sets the node size in actual screen pixels.

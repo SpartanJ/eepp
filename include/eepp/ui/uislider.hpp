@@ -106,6 +106,13 @@ class EE_API UISlider : public UIWidget {
 
 	virtual void onPaddingChange();
 
+	void fitThicknessToParts( Float trackThickness );
+
+	// The minimum thickness fitThicknessToParts() last set, and one set by anyone else since,
+	// which is kept as a floor.
+	Float mFittedThickness{ 0 };
+	Float mOwnMinThickness{ 0 };
+
 	virtual Uint32 onMouseDown( const Vector2i& position, const Uint32& flags );
 
 	virtual Uint32 onMouseWheel( const Vector2f& offset, bool flipped );

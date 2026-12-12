@@ -1696,6 +1696,10 @@ class EE_API UIWidget : public UINode {
 
 	void refreshLogicalBoxProperties();
 
+	/** The value of a physical edge as the widget's own: where a logical declaration holds the
+	 * edge, the one it had before, which it gets back once that declaration leaves. */
+	std::string getOwnEdgeValue( const PropertyDefinition* physicalEdge ) const;
+
 	/** Parses a gravity list ("start|center_vertical"), returning physical bits. */
 	Uint32 parseGravity( std::string_view gravity, UIHorizontalAlignment& horizontal,
 						 bool& hasHorizontal, bool& hasVertical ) const;
@@ -1851,6 +1855,18 @@ class EE_API UIWidget : public UINode {
 	virtual void onAttributesTransactionEnd();
 
 	bool isInAttributesTransaction() const { return mAttributesTransactionCount > 0; }
+
+	/** Applies the element style declaration of a property when it wins the cascade. */
+	void applyInlinePropertyIfItWins( const PropertyDefinition* definition );
+
+	/** Sets one axis of the size from a CSS length, in pixels when it is given in px, keeping the
+	 * other axis as it was given. */
+	void setSizeAxisFromLength( const StyleSheetProperty& length, bool horizontal );
+
+	/** Lays out again a widget that wraps its content along an axis and sits at its old minimum
+	 * size there, after that minimum shrinks. With resize, for a widget that sizes itself, it
+	 * also takes the new minimum size, to grow back from to its content. */
+	void shrinkToMinSize( Float previous, Float minimum, bool horizontal, bool resize );
 
 	/**
 	 * @brief Handles auto-size events.

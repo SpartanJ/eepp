@@ -1,3 +1,4 @@
+#include "layerinitialvalue.hpp"
 #include <algorithm>
 #include <eepp/graphics/text.hpp>
 #include <eepp/scene/actions/actions.hpp>
@@ -7,6 +8,7 @@
 #include <eepp/ui/css/shorthanddefinition.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
 #include <eepp/ui/css/stylesheetproperty.hpp>
+#include <eepp/ui/css/stylesheetpropertyanimation.hpp>
 #include <eepp/ui/css/stylesheetselector.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/css/transitiondefinition.hpp>
@@ -77,6 +79,33 @@ static bool hasDefiniteCSSHeight( UIWidget* widget ) {
 	auto* style = widget->getUIStyle();
 	const auto* height = style ? style->getProperty( PropertyId::Height ) : nullptr;
 	return !( height && StyleSheetLength::isPercentage( height->value() ) );
+}
+
+// The logical length of a width or height. Lengths are whole dp, except those already whole
+// device pixels, px and the rounded dp units: flooring them in dp would lose the pixel they round
+// to wherever the density is fractional, as 15dprd is 18px at 1.25 but 14dp only 17.5px.
+// A length given in pixels, which a widget keeps in pixels at any density, as it does when given
+// one in code.
+static bool isPixelLength( const StyleSheetProperty& property ) {
+	const std::string& value = property.getValue();
+	// A number, signed or not: a keyword parses as px too.
+	const size_t first = !value.empty() && ( value[0] == '-' || value[0] == '+' ) ? 1 : 0;
+	return first < value.size() &&
+		   ( std::isdigit( static_cast<unsigned char>( value[first] ) ) || value[first] == '.' ) &&
+		   StyleSheetLength::fromString( value ).getUnit() == StyleSheetLength::Unit::Px;
+}
+
+static Float sizeLengthAsDp( const UIWidget* widget, const StyleSheetProperty& property ) {
+	const Float length = widget->lengthFromValueAsDp( property );
+	switch ( StyleSheetLength::fromString( property.getValue() ).getUnit() ) {
+		case StyleSheetLength::Unit::Px:
+		case StyleSheetLength::Unit::Dpr:
+		case StyleSheetLength::Unit::Dprd:
+		case StyleSheetLength::Unit::Dpru:
+			return length;
+		default:
+			return eefloor( length );
+	}
 }
 
 static bool isUnresolvableHTMLPercentageHeight( const UIWidget* widget,
@@ -780,13 +809,12 @@ struct UIWidget::LogicalBoxEdges {
 	// Styles already own their declarations. Only direct applications and intermediate animation
 	// values need widget-owned copies; never retain pointers into replaceable style definitions.
 	std::unique_ptr<StyleSheetProperty> ownedDeclarations[4];
-	// Native dp value of each physical edge before a logical declaration claimed it, restored
-	// when the claim moves to the opposite edge and no physical declaration remains. Auto margins
-	// need a separate flag because their numeric value may have been assigned by layout.
-	Float fallbacks[4]{};
+	// Value of each physical edge before a logical declaration claimed it, as its getter gives it
+	// (auto, px or dp), restored when the claim moves to the opposite edge and no physical
+	// declaration remains.
+	std::string fallbacks[4];
 	Uint8 claimed{ 0 };
 	Uint8 styled{ 0 };
-	Uint8 fallbackAuto{ 0 };
 
 	const StyleSheetProperty* getDeclaration( UIStyle* style, int slot ) const {
 		if ( ownedDeclarations[slot] )
@@ -840,8 +868,14 @@ bool UIWidget::isPhysicalEdgeOverriddenByLogical( const StyleSheetProperty& prop
 		return false;
 	const auto* logical =
 		mLogicalBox->getDeclaration( mStyle, logicalSlotForEdge( edge, isRTL() ) );
-	if ( logical && declarationWins( mStyle, *logical, property ) )
+	if ( logical && declarationWins( mStyle, *logical, property ) ) {
+		// No rule declares the physical edge any longer: the value is the widget's own, as its
+		// base value restored, and the edge gets it once the logical declaration leaves.
+		if ( ( mLogicalBox->claimed & ( 1 << edge ) ) &&
+			 ( !mStyle || !mStyle->getCascadedProperty( property.getPropertyId() ) ) )
+			mLogicalBox->fallbacks[edge] = property.getValue();
 		return true;
+	}
 	// The physical declaration wins: it owns the edge from now on.
 	mLogicalBox->claimed &= ~( 1 << edge );
 	return false;
@@ -871,14 +905,8 @@ void UIWidget::resolveLogicalBoxEdges() {
 		if ( logical && ( !physical || declarationWins( mStyle, *logical, *physical ) ) ) {
 			if ( !( mLogicalBox->claimed & bit ) ) {
 				mLogicalBox->claimed |= bit;
-				const Rectf& values = edge < 2 ? getLayoutMargin() : getPadding();
-				mLogicalBox->fallbacks[edge] = ( edge & 1 ) == 0 ? values.Left : values.Right;
-				if ( edge < 2 &&
-					 ( mMarginAuto & ( edge == 0 ? MarginAuto::Left : MarginAuto::Right ) ) ) {
-					mLogicalBox->fallbackAuto |= bit;
-				} else {
-					mLogicalBox->fallbackAuto &= ~bit;
-				}
+				mLogicalBox->fallbacks[edge] = getPropertyString(
+					StyleSheetSpecification::instance()->getProperty( sPhysicalEdgeIds[edge] ) );
 			}
 			if ( logical->needsValueSubstitution() && mStyle ) {
 				StyleSheetProperty resolved( *logical );
@@ -898,11 +926,7 @@ void UIWidget::resolveLogicalBoxEdges() {
 			} else if ( physical ) {
 				applyEdge( edge, physical->value(), physical->getSpecificity() );
 			} else {
-				applyEdge( edge,
-						   ( mLogicalBox->fallbackAuto & bit )
-							   ? "auto"
-							   : String::fromFloat( mLogicalBox->fallbacks[edge], "dp" ),
-						   0 );
+				applyEdge( edge, mLogicalBox->fallbacks[edge], 0 );
 			}
 		}
 	}
@@ -913,6 +937,15 @@ void UIWidget::resolveLogicalBoxEdges() {
 					   []( const auto& property ) { return property != nullptr; } ) ) {
 		mLogicalBox.reset();
 	}
+}
+
+std::string UIWidget::getOwnEdgeValue( const PropertyDefinition* physicalEdge ) const {
+	if ( mLogicalBox ) {
+		const int edge = physicalEdgeSlot( physicalEdge->getPropertyId() );
+		if ( edge >= 0 && ( mLogicalBox->claimed & ( 1 << edge ) ) )
+			return mLogicalBox->fallbacks[edge];
+	}
+	return getPropertyString( physicalEdge );
 }
 
 void UIWidget::refreshLogicalBoxProperties() {
@@ -2306,6 +2339,26 @@ void UIWidget::beginAttributesTransaction() {
 
 void UIWidget::onAttributesTransactionEnd() {}
 
+void UIWidget::shrinkToMinSize( Float previous, Float minimum, bool horizontal, bool resize ) {
+	// A minimum size only ever grows a widget, so one at the old minimum would keep that size when
+	// the minimum shrinks, as when a theme replaces another. Its layout sizes it again from its
+	// content. Only a widget that sizes itself is brought down to the new minimum here, to grow
+	// back from: any other may have been given exactly the old minimum, which is not its to undo.
+	if ( minimum >= previous )
+		return;
+	const SizePolicy policy = horizontal ? mWidthPolicy : mHeightPolicy;
+	const Float size = horizontal ? getSize().getWidth() : getSize().getHeight();
+	if ( policy != SizePolicy::WrapContent || std::abs( size - previous ) > 0.01f )
+		return;
+	if ( resize ) {
+		if ( horizontal )
+			resizeWidth( minimum );
+		else
+			resizeHeight( minimum );
+	}
+	notifyLayoutAttrChange();
+}
+
 void UIWidget::endAttributesTransaction() {
 	eeASSERT( mAttributesTransactionCount > 0 );
 	mAttributesTransactionCount--;
@@ -2539,6 +2592,7 @@ std::vector<PropertyId> UIWidget::getPropertiesImplemented() const {
 			 PropertyId::Opacity,
 			 PropertyId::Cursor,
 			 PropertyId::Visible,
+			 PropertyId::Visibility,
 			 PropertyId::Enabled,
 			 PropertyId::AccessibilityLabel,
 			 PropertyId::AccessibilityDescription,
@@ -2553,6 +2607,8 @@ std::vector<PropertyId> UIWidget::getPropertiesImplemented() const {
 			 PropertyId::ForegroundImage,
 			 PropertyId::BackgroundSize,
 			 PropertyId::ForegroundSize,
+			 PropertyId::BackgroundRepeat,
+			 PropertyId::ForegroundRepeat,
 			 PropertyId::LayoutWeight,
 			 PropertyId::LayoutGravity,
 			 PropertyId::LayoutWidth,
@@ -2599,6 +2655,32 @@ std::string UIWidget::getPropertyString( const std::string& property ) const {
 	return getPropertyString( StyleSheetSpecification::instance()->getProperty( property ) );
 }
 
+static std::string getLayerRepeat( UINodeDrawable::LayerDrawable* layer ) {
+	using RepeatX = UINodeDrawable::RepeatX;
+	using RepeatY = UINodeDrawable::RepeatY;
+	const auto keyword = []( int repeat ) -> std::string {
+		switch ( repeat ) {
+			case 1:
+				return "repeat";
+			case 2:
+				return "space";
+			case 3:
+				return "round";
+			default:
+				return "no-repeat";
+		}
+	};
+	const RepeatX x = layer->getRepeatX();
+	const RepeatY y = layer->getRepeatY();
+	if ( x == RepeatX::Repeat && y == RepeatY::NoRepeat )
+		return "repeat-x";
+	if ( x == RepeatX::NoRepeat && y == RepeatY::Repeat )
+		return "repeat-y";
+	if ( static_cast<int>( x ) == static_cast<int>( y ) )
+		return keyword( static_cast<int>( x ) );
+	return keyword( static_cast<int>( x ) ) + " " + keyword( static_cast<int>( y ) );
+}
+
 static std::string getLayerImage( UINodeDrawable* drawable, Uint32 index ) {
 	if ( !drawable->layerExists( index ) )
 		return "none";
@@ -2610,8 +2692,14 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 										 const Uint32& propertyIndex ) const {
 	if ( NULL == propertyDef )
 		return "";
+	const auto edgeString = [this]( Float dp, Float px, Uint8 physicalBit ) {
+		return ( mPhysicalEdges & physicalBit ) ? String::fromFloat( px, "px" )
+												: String::fromFloat( dp, "dp" );
+	};
 
 	switch ( propertyDef->getPropertyId() ) {
+		case PropertyId::Tooltip:
+			return getTooltipText().toUtf8();
 		case PropertyId::X:
 			return String::fromFloat( getPosition().x, "dp" );
 		case PropertyId::Y:
@@ -2620,22 +2708,32 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return String::fromFloat( getSize().getWidth(), "dp" );
 		case PropertyId::Height:
 			return String::fromFloat( getSize().getHeight(), "dp" );
+		// An edge reads as it was given: auto, in pixels where it was given in pixels, or in dp,
+		// so that it can be given back as it was at any density.
 		case PropertyId::MarginLeft:
-			return String::fromFloat( getLayoutMargin().Left, "dp" );
+			return ( mMarginAuto & MarginAuto::Left )
+					   ? std::string( "auto" )
+					   : edgeString( mLayoutMargin.Left, mLayoutMarginPx.Left, 0x10 );
 		case PropertyId::MarginTop:
-			return String::fromFloat( getLayoutMargin().Top, "dp" );
+			return ( mMarginAuto & MarginAuto::Top )
+					   ? std::string( "auto" )
+					   : edgeString( mLayoutMargin.Top, mLayoutMarginPx.Top, 0x40 );
 		case PropertyId::MarginRight:
-			return String::fromFloat( getLayoutMargin().Right, "dp" );
+			return ( mMarginAuto & MarginAuto::Right )
+					   ? std::string( "auto" )
+					   : edgeString( mLayoutMargin.Right, mLayoutMarginPx.Right, 0x20 );
 		case PropertyId::MarginBottom:
-			return String::fromFloat( getLayoutMargin().Bottom, "dp" );
+			return ( mMarginAuto & MarginAuto::Bottom )
+					   ? std::string( "auto" )
+					   : edgeString( mLayoutMargin.Bottom, mLayoutMarginPx.Bottom, 0x80 );
 		case PropertyId::PaddingLeft:
-			return String::fromFloat( getPadding().Left, "dp" );
+			return edgeString( mPadding.Left, mPaddingPx.Left, 0x01 );
 		case PropertyId::PaddingTop:
-			return String::fromFloat( getPadding().Top, "dp" );
+			return edgeString( mPadding.Top, mPaddingPx.Top, 0x04 );
 		case PropertyId::PaddingRight:
-			return String::fromFloat( getPadding().Right, "dp" );
+			return edgeString( mPadding.Right, mPaddingPx.Right, 0x02 );
 		case PropertyId::PaddingBottom:
-			return String::fromFloat( getPadding().Bottom, "dp" );
+			return edgeString( mPadding.Bottom, mPaddingPx.Bottom, 0x08 );
 		case PropertyId::MarginInlineStart:
 			return String::fromFloat( isRTL() ? getLayoutMargin().Right : getLayoutMargin().Left,
 									  "dp" );
@@ -2689,6 +2787,8 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return Cursor::toName( getCursor() );
 		case PropertyId::Visible:
 			return isVisible() ? "true" : "false";
+		case PropertyId::Visibility:
+			return isVisible() ? "visible" : "hidden";
 		case PropertyId::Enabled:
 			return isEnabled() ? "true" : "false";
 		case PropertyId::Theme:
@@ -2701,6 +2801,10 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return getBackground()->getLayer( propertyIndex )->getSizeEq();
 		case PropertyId::ForegroundSize:
 			return getForeground()->getLayer( propertyIndex )->getSizeEq();
+		case PropertyId::BackgroundRepeat:
+			return getLayerRepeat( getBackground()->getLayer( propertyIndex ) );
+		case PropertyId::ForegroundRepeat:
+			return getLayerRepeat( getForeground()->getLayer( propertyIndex ) );
 		case PropertyId::LayoutWeight:
 			return String::fromFloat( getLayoutWeight() );
 		case PropertyId::LayoutGravity:
@@ -2742,12 +2846,12 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return "";
 		case PropertyId::MinWidth:
 			return !mMinWidthEq.empty() ? mMinWidthEq
-										: String::fromFloat( mMinSize.getWidth(), "px" );
+										: String::fromFloat( mMinSize.getWidth(), "dp" );
 		case PropertyId::MaxWidth:
 			return mMaxWidthEq;
 		case PropertyId::MinHeight:
 			return !mMinHeightEq.empty() ? mMinHeightEq
-										 : String::fromFloat( mMinSize.getHeight(), "px" );
+										 : String::fromFloat( mMinSize.getHeight(), "dp" );
 		case PropertyId::MaxHeight:
 			return mMaxHeightEq;
 		case PropertyId::BorderLeftColor:
@@ -2821,7 +2925,7 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 					   ? ( mBackground->getBackgroundDrawable().isSmooth() ? "true" : "false" )
 					   : "false";
 		case PropertyId::ForegroundSmooth:
-			return mBackground
+			return mForeground
 					   ? ( mForeground->getBackgroundDrawable().isSmooth() ? "true" : "false" )
 					   : "false";
 		case PropertyId::Focusable:
@@ -2847,9 +2951,141 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 
 void UIWidget::setStyleSheetInlineProperty( const std::string& name, const std::string& value,
 											const Uint32& specificity ) {
-	if ( mStyle != NULL )
-		mStyle->setStyleSheetProperty(
-			CSS::StyleSheetProperty( name, value, specificity, false, 0 ) );
+	if ( mStyle == NULL )
+		return;
+	CSS::StyleSheetProperty property( name, value, specificity, false, 0 );
+	// Later than every declaration before it: one that competes with it at the same specificity,
+	// as a logical edge does with a physical one, gives way.
+	property.assignNextDeclarationOrder();
+	mStyle->setStyleSheetProperty( property );
+	// Applied now, as the style attribute is, when it is the declaration that wins: no restyle
+	// would apply it otherwise, an unchanged cascade being skipped. A shorthand applies each of
+	// its longhands that wins.
+	if ( const auto* shorthand = property.getShorthandDefinition() ) {
+		for ( const auto& longhand : shorthand->parse( property.getValue() ) )
+			applyInlinePropertyIfItWins( longhand.getPropertyDefinition() );
+	} else {
+		applyInlinePropertyIfItWins( property.getPropertyDefinition() );
+	}
+}
+
+void UIWidget::applyInlinePropertyIfItWins( const PropertyDefinition* definition ) {
+	if ( NULL == definition )
+		return;
+	// The declaration as stored, its specificity raised by !important, against the one that wins
+	// in the widget's current state.
+	const CSS::StyleSheetProperty* stored =
+		mStyle->getElementStyle()
+			? mStyle->getElementStyle()->getPropertyById( definition->getPropertyId() )
+			: NULL;
+	if ( NULL == stored || mStyle->getCascadedProperty( definition->getPropertyId() ) != stored )
+		return;
+	// A transition still running toward the value it replaces would overwrite it as it finishes.
+	SmallVector<Action*, 4> transitions;
+	getActionsByTag( definition->getId(), transitions );
+	for ( Action* action : transitions ) {
+		if ( action->getId() != StyleSheetPropertyAnimation::ID )
+			continue;
+		auto* transition = static_cast<StyleSheetPropertyAnimation*>( action );
+		if ( transition->getAnimationOrigin() == AnimationOrigin::Transition )
+			removeAction( transition );
+	}
+	CSS::StyleSheetProperty resolved( *stored );
+	if ( stored->needsValueSubstitution() )
+		mStyle->applyVarValues( &resolved );
+	// inherit is the ancestor's declared value, as the cascade takes it, or else the parent's
+	// computed one. A font size is the parent's computed one always: a relative one declared would
+	// be resolved again against the parent.
+	// direction takes inherit itself, following the parent's from then on.
+	if ( !definition->isIndexed() && definition->getPropertyId() != PropertyId::Direction &&
+		 resolved.getValue() == "inherit" ) {
+		UIStyle* owner = nullptr;
+		if ( definition->getPropertyId() == PropertyId::FontSize ) {
+			if ( NULL == getParent() || !getParent()->isWidget() )
+				return;
+			resolved = CSS::StyleSheetProperty(
+				definition, String::fromFloat( PixelDensity::pxToDp( getAbsoluteFontSize(
+												   getParent()->asType<UIWidget>() ) ),
+											   "dp" ) );
+		} else if ( const auto* inherited =
+						mStyle->getInheritedProperty( definition->getPropertyId(), &owner ) ) {
+			CSS::StyleSheetProperty value( definition, inherited->getValue() );
+			if ( value.needsValueSubstitution() && owner )
+				owner->applyVarValues( &value );
+			resolved = value;
+		} else if ( NULL != getParent() && getParent()->isWidget() ) {
+			resolved = CSS::StyleSheetProperty(
+				definition, getParent()->asType<UIWidget>()->getPropertyString( definition ) );
+		} else {
+			return;
+		}
+	}
+	// Every layer of a list, and no image layer past it.
+	if ( definition->isIndexed() && resolved.getPropertyIndexCount() > 1 ) {
+		for ( size_t i = 0; i < resolved.getPropertyIndexCount(); ++i )
+			applyProperty( resolved.getPropertyIndex( i ) );
+	} else {
+		applyProperty( resolved );
+	}
+	const int layers = static_cast<int>( eemax<size_t>( 1, resolved.getPropertyIndexCount() ) );
+	const PropertyId id = definition->getPropertyId();
+	// A transition still running on a removed layer would create it again on its next step.
+	const auto stopLayerTransitions = [this, layers]( bool background ) {
+		static const PropertyId backgroundLayer[] = {
+			PropertyId::BackgroundTint,		 PropertyId::BackgroundPositionX,
+			PropertyId::BackgroundPositionY, PropertyId::BackgroundRepeat,
+			PropertyId::BackgroundSize,		 PropertyId::BackgroundOrigin,
+			PropertyId::BackgroundClip,		 PropertyId::BackgroundAttachment };
+		static const PropertyId foregroundLayer[] = {
+			PropertyId::ForegroundTint, PropertyId::ForegroundPositionX,
+			PropertyId::ForegroundPositionY, PropertyId::ForegroundRepeat,
+			PropertyId::ForegroundSize };
+		const auto stop = [&]( const auto& ids ) {
+			for ( PropertyId layerId : ids ) {
+				const auto* layerProperty =
+					StyleSheetSpecification::instance()->getProperty( layerId );
+				if ( NULL == layerProperty )
+					continue;
+				SmallVector<Action*, 4> running;
+				getActionsByTag( layerProperty->getId(), running );
+				for ( Action* action : running ) {
+					if ( action->getId() != StyleSheetPropertyAnimation::ID )
+						continue;
+					auto* transition = static_cast<StyleSheetPropertyAnimation*>( action );
+					if ( transition->getAnimationOrigin() == AnimationOrigin::Transition &&
+						 transition->getPropertyIndex() >= static_cast<Uint32>( layers ) )
+						removeAction( transition );
+				}
+			}
+		};
+		if ( background )
+			stop( backgroundLayer );
+		else
+			stop( foregroundLayer );
+	};
+	if ( id == PropertyId::BackgroundImage && hasBackground() ) {
+		if ( getBackground()->removeLayersFrom( layers ) )
+			stopLayerTransitions( true );
+	} else if ( id == PropertyId::ForegroundImage && hasForeground() ) {
+		if ( getForeground()->removeLayersFrom( layers ) )
+			stopLayerTransitions( false );
+	} else if ( definition->isIndexed() ) {
+		// The layers past a shorter list go back to their initial value.
+		const bool background = String::startsWith( definition->getName(), "background-" );
+		if ( background
+				 ? hasBackground()
+				 : String::startsWith( definition->getName(), "foreground-" ) && hasForeground() ) {
+			UINodeDrawable* drawable = background ? getBackground() : getForeground();
+			const std::string initial( layerInitialValue( definition, drawable ) );
+			for ( int index = layers; drawable->layerExists( index ); ++index ) {
+				if ( getPropertyString( definition, index ) != initial )
+					applyProperty( StyleSheetProperty( definition, initial, index ) );
+			}
+		}
+	}
+	// The children inheriting it get it now too.
+	if ( definition->isInherited() )
+		propagateInheritedProperty( resolved );
 }
 
 void UIWidget::propagateInheritedProperty( const CSS::StyleSheetProperty& property ) {
@@ -2914,9 +3150,17 @@ void UIWidget::propagateInheritedPropertyResolved( const CSS::StyleSheetProperty
 		if ( child->isWidget() ) {
 			UIWidget* childWidget = child->asType<UIWidget>();
 			UIStyle* childStyle = childWidget->getUIStyle();
-			// Only propagate if the child doesn't explicitly override it
-			if ( childStyle && !childStyle->hasLocalProperty(
-								   property.getPropertyDefinition()->getPropertyId() ) ) {
+			// Only propagate if the child doesn't explicitly override it: one that declares
+			// inherit takes it too.
+			const PropertyId id = property.getPropertyDefinition()->getPropertyId();
+			const CSS::StyleSheetProperty* own = childStyle && childStyle->hasLocalProperty( id )
+													 ? childStyle->getCascadedProperty( id )
+													 : nullptr;
+			if ( childStyle && ( !childStyle->hasLocalProperty( id ) ||
+								 ( own && own->getValue() == "inherit" ) ) ) {
+				// The child's own value, before an inherited one first replaces it: the one it
+				// gets back once neither an ancestor nor a rule of its own declares the property.
+				childStyle->captureBaseValue( id );
 				childWidget->applyProperty( property );
 				childWidget->propagateInheritedPropertyResolved( property );
 			}
@@ -2951,6 +3195,13 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 			break;
 		case PropertyId::Width:
 			if ( attribute.value() == "auto" ) {
+				// Declared like any other size, so that it leaves with its rule and a density
+				// change does not bring back a size it replaced.
+				if ( mStyle ) {
+					mStyle->setStyleSheetProperty(
+						StyleSheetProperty( "layout-width", "wrap_content", true,
+											StyleSheetSelectorRule::SpecificityImportant ) );
+				}
 				setLayoutWidthPolicy( SizePolicy::WrapContent );
 			} else {
 				if ( mStyle ) {
@@ -2959,12 +3210,19 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 											StyleSheetSelectorRule::SpecificityImportant ) );
 				}
 				setLayoutWidthPolicy( SizePolicy::Fixed );
-				resizeWidth( eefloor( lengthFromValueAsDp( attribute ) ) );
+				setSizeAxisFromLength( attribute, true );
 				notifyLayoutAttrChange( LayoutInvalidation::Self );
 			}
 			break;
 		case PropertyId::Height:
 			if ( attribute.value() == "auto" ) {
+				// Declared like any other size, so that it leaves with its rule and a density
+				// change does not bring back a size it replaced.
+				if ( mStyle ) {
+					mStyle->setStyleSheetProperty(
+						StyleSheetProperty( "layout-height", "wrap_content", true,
+											StyleSheetSelectorRule::SpecificityImportant ) );
+				}
 				setLayoutHeightPolicy( SizePolicy::WrapContent );
 			} else if ( isUnresolvableHTMLPercentageHeight( this, attribute ) ) {
 				setLayoutHeightPolicy( SizePolicy::WrapContent );
@@ -2975,7 +3233,7 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 											StyleSheetSelectorRule::SpecificityImportant ) );
 				}
 				setLayoutHeightPolicy( SizePolicy::Fixed );
-				resizeHeight( eefloor( lengthFromValueAsDp( attribute ) ) );
+				setSizeAxisFromLength( attribute, false );
 				notifyLayoutAttrChange( LayoutInvalidation::Self );
 			}
 			break;
@@ -3026,6 +3284,9 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 			break;
 		case PropertyId::ForegroundSize:
 			setForegroundSize( attribute.value(), attribute.getIndex() );
+			break;
+		case PropertyId::ForegroundRepeat:
+			setForegroundRepeat( attribute.value(), attribute.getIndex() );
 			break;
 		case PropertyId::BorderType:
 			setBorderEnabled( true )->setBorderType(
@@ -3105,7 +3366,10 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 				calculateAutoMargin();
 			} else {
 				mMarginAuto &= ~MarginAuto::Left;
-				setLayoutMarginLeft( lengthFromValueAsDp( attribute ) );
+				if ( isPixelLength( attribute ) )
+					setLayoutPixelsMarginLeft( lengthFromValue( attribute ) );
+				else
+					setLayoutMarginLeft( lengthFromValueAsDp( attribute ) );
 			}
 			break;
 		}
@@ -3117,7 +3381,10 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 				calculateAutoMargin();
 			} else {
 				mMarginAuto &= ~MarginAuto::Right;
-				setLayoutMarginRight( lengthFromValueAsDp( attribute ) );
+				if ( isPixelLength( attribute ) )
+					setLayoutPixelsMarginRight( lengthFromValue( attribute ) );
+				else
+					setLayoutMarginRight( lengthFromValueAsDp( attribute ) );
 			}
 			break;
 		}
@@ -3127,7 +3394,10 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 				calculateAutoMargin();
 			} else {
 				mMarginAuto &= ~MarginAuto::Top;
-				setLayoutMarginTop( lengthFromValueAsDp( attribute ) );
+				if ( isPixelLength( attribute ) )
+					setLayoutPixelsMarginTop( lengthFromValue( attribute ) );
+				else
+					setLayoutMarginTop( lengthFromValueAsDp( attribute ) );
 			}
 			break;
 		}
@@ -3137,7 +3407,10 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 				calculateAutoMargin();
 			} else {
 				mMarginAuto &= ~MarginAuto::Bottom;
-				setLayoutMarginBottom( lengthFromValueAsDp( attribute ) );
+				if ( isPixelLength( attribute ) )
+					setLayoutPixelsMarginBottom( lengthFromValue( attribute ) );
+				else
+					setLayoutMarginBottom( lengthFromValueAsDp( attribute ) );
 			}
 			break;
 		}
@@ -3218,10 +3491,10 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 			} else {
 				unsetFlags( UI_AUTO_SIZE );
 				setLayoutWidthPolicy( SizePolicy::Fixed );
-				Float newVal = eefloor( lengthFromValueAsDp( attribute ) );
+				Float newVal = sizeLengthAsDp( this, attribute );
 				if ( !( newVal == 0 && getLayoutWeight() != 0 &&
 						getParent()->isType( UI_TYPE_LINEAR_LAYOUT ) ) ) {
-					setInternalWidth( newVal );
+					setSizeAxisFromLength( attribute, true );
 					onSizeChange();
 				}
 			}
@@ -3241,10 +3514,10 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 			} else {
 				unsetFlags( UI_AUTO_SIZE );
 				setLayoutHeightPolicy( SizePolicy::Fixed );
-				Float newVal = eefloor( lengthFromValueAsDp( attribute ) );
+				Float newVal = sizeLengthAsDp( this, attribute );
 				if ( !( newVal == 0 && getLayoutWeight() != 0 &&
 						getParent()->isType( UI_TYPE_LINEAR_LAYOUT ) ) ) {
-					setInternalHeight( newVal );
+					setSizeAxisFromLength( attribute, false );
 					onSizeChange();
 				}
 			}
@@ -3302,18 +3575,30 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 		case PropertyId::PaddingLeft:
 			if ( isPhysicalEdgeOverriddenByLogical( attribute ) )
 				break;
-			setPaddingLeft( lengthFromValueAsDp( attribute ) );
+			if ( isPixelLength( attribute ) )
+				setPaddingPixelsLeft( lengthFromValue( attribute ) );
+			else
+				setPaddingLeft( lengthFromValueAsDp( attribute ) );
 			break;
 		case PropertyId::PaddingRight:
 			if ( isPhysicalEdgeOverriddenByLogical( attribute ) )
 				break;
-			setPaddingRight( lengthFromValueAsDp( attribute ) );
+			if ( isPixelLength( attribute ) )
+				setPaddingPixelsRight( lengthFromValue( attribute ) );
+			else
+				setPaddingRight( lengthFromValueAsDp( attribute ) );
 			break;
 		case PropertyId::PaddingTop:
-			setPaddingTop( lengthFromValueAsDp( attribute ) );
+			if ( isPixelLength( attribute ) )
+				setPaddingPixelsTop( lengthFromValue( attribute ) );
+			else
+				setPaddingTop( lengthFromValueAsDp( attribute ) );
 			break;
 		case PropertyId::PaddingBottom:
-			setPaddingBottom( lengthFromValueAsDp( attribute ) );
+			if ( isPixelLength( attribute ) )
+				setPaddingPixelsBottom( lengthFromValue( attribute ) );
+			else
+				setPaddingBottom( lengthFromValueAsDp( attribute ) );
 			break;
 		case PropertyId::Opacity: {
 			Float alpha = eemin( attribute.asFloat() * 255.f, 255.f );
@@ -3351,15 +3636,21 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 		case PropertyId::ScaleOriginPointY:
 			setScaleOriginPointY( attribute.value() );
 			break;
-		case PropertyId::MinWidth:
+		case PropertyId::MinWidth: {
+			const Float previous = getMinSize().getWidth();
 			setMinWidthEq( attribute.getValue() );
+			shrinkToMinSize( previous, getMinSize().getWidth(), true, mFlags & UI_AUTO_SIZE );
 			break;
+		}
 		case PropertyId::MaxWidth:
 			setMaxWidthEq( attribute.getValue() );
 			break;
-		case PropertyId::MinHeight:
+		case PropertyId::MinHeight: {
+			const Float previous = getMinSize().getHeight();
 			setMinHeightEq( attribute.getValue() );
+			shrinkToMinSize( previous, getMinSize().getHeight(), false, mFlags & UI_AUTO_SIZE );
 			break;
+		}
 		case PropertyId::MaxHeight:
 			setMaxHeightEq( attribute.getValue() );
 			break;
@@ -3504,6 +3795,28 @@ bool UIWidget::loadsItsChildren() const {
 	return ( mFlags & UI_LOADS_ITS_CHILDREN ) != 0;
 }
 
+void UIWidget::setSizeAxisFromLength( const StyleSheetProperty& length, bool horizontal ) {
+	// Only the given axis: the other keeps its size as it was given, in pixels or not. A length
+	// in pixels stays in pixels, at any density. Compared in pixels: a size in pixels reads in dp
+	// rounded, the same for neighboring pixel sizes.
+	const Sizef before( getPixelsSize() );
+	if ( isPixelLength( length ) ) {
+		if ( horizontal )
+			setInternalPixelsWidth( lengthFromValue( length ) );
+		else
+			setInternalPixelsHeight( lengthFromValue( length ) );
+	} else if ( horizontal ) {
+		// In dp from now on, even where the dp it had is the same.
+		mPhysicalGeometry &= ~PhysicalWidth;
+		setInternalWidth( sizeLengthAsDp( this, length ) );
+	} else {
+		mPhysicalGeometry &= ~PhysicalHeight;
+		setInternalHeight( sizeLengthAsDp( this, length ) );
+	}
+	if ( before != getPixelsSize() && reportSizeChangeToChildren() )
+		sendParentSizeChange( PixelDensity::pxToDp( getPixelsSize() - before ) );
+}
+
 std::string UIWidget::getLayoutWidthPolicyString() const {
 	SizePolicy rules = getLayoutWidthPolicy();
 
@@ -3511,6 +3824,9 @@ std::string UIWidget::getLayoutWidthPolicyString() const {
 		return "match_parent";
 	else if ( rules == SizePolicy::WrapContent )
 		return "wrap_content";
+	// A size given in pixels reads in pixels, so that it is given back as it was at any density.
+	if ( mPhysicalGeometry & PhysicalWidth )
+		return String::fromFloat( getPixelsSize().getWidth(), "px" );
 	return String::fromFloat( getSize().getWidth(), "dp" );
 }
 
@@ -3521,6 +3837,8 @@ std::string UIWidget::getLayoutHeightPolicyString() const {
 		return "match_parent";
 	else if ( rules == SizePolicy::WrapContent )
 		return "wrap_content";
+	if ( mPhysicalGeometry & PhysicalHeight )
+		return String::fromFloat( getPixelsSize().getHeight(), "px" );
 	return String::fromFloat( getSize().getHeight(), "dp" );
 }
 

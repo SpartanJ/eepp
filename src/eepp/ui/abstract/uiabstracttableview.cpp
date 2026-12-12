@@ -1,3 +1,4 @@
+#include <eepp/system/scopedop.hpp>
 #include <eepp/ui/abstract/uiabstracttableview.hpp>
 
 #include <algorithm>
@@ -148,6 +149,8 @@ Uint32 UIAbstractTableView::onMessage( const NodeMessage* msg ) {
 				scheduleRowHeightUpdate();
 			return 1;
 		case NodeMessage::TableHeaderMetricsChange:
+			if ( !mMeasuringHeaders )
+				mHeaderMetricsChanged = true;
 			scheduleRowHeightUpdate();
 			return 1;
 	}
@@ -167,8 +170,12 @@ void UIAbstractTableView::scheduleRowHeightUpdate() {
 			const Float previousRowHeight = getRowHeight();
 			const Float previousHeaderHeight = getHeaderHeight();
 			updateRowHeight();
-			if ( previousRowHeight != getRowHeight() ||
-				 previousHeaderHeight != getHeaderHeight() ) {
+			if ( mHeaderMetricsChanged ) {
+				mHeaderMetricsChanged = false;
+				remeasureColumns();
+				invalidateDraw();
+			} else if ( previousRowHeight != getRowHeight() ||
+						previousHeaderHeight != getHeaderHeight() ) {
 				createOrUpdateColumns( false );
 				invalidateDraw();
 			}
@@ -252,8 +259,12 @@ void UIAbstractTableView::setColumnWidth( const size_t& colIndex, const Float& w
 	auto* layout = static_cast<TableHeaderLayout*>( mHeader );
 	const bool stretched =
 		layout->stretchedColumn >= 0 && colIndex == static_cast<size_t>( layout->stretchedColumn );
-	if ( !columnData( colIndex ).manuallySet ||
-		 ( stretched ? layout->stretchBaseWidth : columnData( colIndex ).width ) != width ) {
+	// Against the width asked for before, which a minimum can have widened: given again only
+	// when it differs, or a cap held the column narrower than it.
+	const auto& col = columnData( colIndex );
+	if ( !col.manuallySet ||
+		 ( stretched ? layout->stretchBaseWidth : col.requestedWidth ) != width ||
+		 ( !stretched && col.width < width ) ) {
 		if ( stretched )
 			restoreStretchedColumn();
 		columnData( colIndex ).setWidth( width, true );
@@ -640,15 +651,15 @@ void UIAbstractTableView::createOrUpdateColumns( bool resetColumnData ) {
 		if ( !col.visible )
 			continue;
 		if ( col.minWidth == 0 ) {
+			ScopedOp measuring( [this] { mMeasuringHeaders = true; },
+								[this] { mMeasuringHeaders = false; } );
 			col.widget->setLayoutSizePolicy( SizePolicy::WrapContent, SizePolicy::WrapContent );
 			col.widget->setText( model->columnName( i ) );
 			col.widget->reloadStyle( true, true, true );
-			col.minWidth = col.widget->getPixelsSize().getWidth();
+			col.minWidth = col.headerWidth = col.widget->getPixelsSize().getWidth();
 			col.minHeight = col.widget->getPixelsSize().getHeight();
 		}
-		col.setWidth( eeceil( col.maxWidth != 0 ? eeclamp( col.width, col.minWidth, col.maxWidth )
-												: eemax( col.width, col.minWidth ) ),
-					  col.manuallySet );
+		col.fitWidth();
 		col.widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 		col.widget->setPixelsSize( col.width, getHeaderHeight() );
 	}
@@ -712,10 +723,7 @@ void UIAbstractTableView::createOrUpdateColumns( bool resetColumnData ) {
 		if ( !col.visible )
 			continue;
 		if ( mColumnWidthMode == ColumnWidthMode::Pixels ) {
-			col.setWidth( eeceil( col.maxWidth != 0
-									  ? eeclamp( col.width, col.minWidth, col.maxWidth )
-									  : eemax( col.width, col.minWidth ) ),
-						  col.manuallySet );
+			col.fitWidth();
 		}
 		if ( col.widget ) {
 			col.widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
@@ -1060,6 +1068,52 @@ Float UIAbstractTableView::getContentSpaceWidth() const {
 												 mVScroll->getAlpha() != 0.f )
 						  ? mVScroll->getPixelsSize().getWidth()
 						  : 0 ) );
+}
+
+void UIAbstractTableView::setTheme( UITheme* theme ) {
+	UIAbstractView::setTheme( theme );
+	// Columns are at least as wide as their headers, which the theme's padding and fonts size,
+	// and automatic widths only grow, to keep columns steady as rows scroll by. Both would keep
+	// what the previous theme measured: measure them again once the new theme's styles apply,
+	// which happens after the theme is set. The same theme counts too: applying it again, as a
+	// switch between its light and dark variants does, restyles the headers. Outside a scene there
+	// is nothing to defer to: the columns are measured on joining one.
+	if ( NULL == getSceneNode() ) {
+		mRemeasureColumnsInScene = true;
+		return;
+	}
+	debounce( [this] { remeasureColumns(); }, Time::Zero,
+			  String::hash( "UIAbstractTableView::setTheme" ) );
+}
+
+void UIAbstractTableView::remeasureColumns() {
+	// The column stretched over the free width gets back its own width first, which is the one
+	// to measure again; the stretch is redone after.
+	restoreStretchedColumn();
+	for ( auto& col : mColumn ) {
+		// A minimum the application gave stays; the one the header gave is measured again, as is
+		// a width that only the header gave, or any automatic one.
+		const bool fromHeader = col.minWidth == col.headerWidth;
+		if ( !col.manuallySet &&
+			 ( mAutoColumnsWidth || ( fromHeader && col.width <= eeceil( col.headerWidth ) ) ) )
+			col.setWidth( 0 );
+		// A width given by hand that only a header widened goes back to what was asked for, 0
+		// leaving the header to decide it.
+		else if ( col.manuallySet && fromHeader )
+			col.width = col.requestedWidth;
+		if ( fromHeader )
+			col.minWidth = 0;
+	}
+	createOrUpdateColumns( false );
+}
+
+void UIAbstractTableView::onSceneChange() {
+	UIAbstractView::onSceneChange();
+	if ( mRemeasureColumnsInScene && NULL != getSceneNode() ) {
+		mRemeasureColumnsInScene = false;
+		debounce( [this] { remeasureColumns(); }, Time::Zero,
+				  String::hash( "UIAbstractTableView::setTheme" ) );
+	}
 }
 
 void UIAbstractTableView::updateColumnsWidth() {

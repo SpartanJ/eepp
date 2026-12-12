@@ -1588,6 +1588,11 @@ void UINode::updateLogicalDirectionState() {
 }
 
 void UINode::onDirectionChanged() {
+	// Layers placed at start or end move to the other edge.
+	if ( mBackground )
+		mBackground->invalidate();
+	if ( mForeground )
+		mForeground->invalidate();
 	invalidateDraw();
 	sendCommonEvent( Event::OnDirectionChange );
 }

@@ -2733,12 +2733,12 @@ void UISceneNode::setColorSchemePreference( const ColorSchemePreference& colorSc
 	}
 	if ( mColorSchemePreference != effective ) {
 		mColorSchemePreference = effective;
-		if ( !mStyleSheet.isMediaQueryListEmpty() ) {
-			if ( mStyleSheet.updateMediaLists( getMediaFeatures() ) ) {
-				mStyleSheet.invalidateCache();
-				mRoot->reloadStyle( true, true, true, true, true );
-			}
-		}
+		if ( !mStyleSheet.isMediaQueryListEmpty() &&
+			 mStyleSheet.updateMediaLists( getMediaFeatures() ) )
+			mStyleSheet.invalidateCache();
+		// light-dark() values follow the scheme too, with no media rule to change.
+		if ( mRoot )
+			mRoot->reloadStyle( true, true, true, true, true );
 	}
 }
 

@@ -8676,8 +8676,8 @@ UTEST( UIHTML, ImageHeightAutoMaxWidthStyleStateTransition ) {
 	const std::string html = R"html(
 		<!doctype html>
 		<html>
-		<head><style>body { margin: 0; } div { width: 800px; }</style></head>
-		<body><div><img src="image_width_3.webp" width="2560" height="1436"></div></body>
+		<head><style>body { margin: 0; }</style></head>
+		<body><div style="width: 800px"><img src="image_width_3.webp" width="2560" height="1436"></div></body>
 		</html>
 	)html";
 	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( html ) );
@@ -8711,6 +8711,75 @@ UTEST( UIHTML, ImageHeightAutoMaxWidthStyleStateTransition ) {
 	sceneNode->updateDirtyLayouts();
 	EXPECT_NEAR( img->getPixelsSize().getWidth(), constrainedWidth, 1.f );
 	EXPECT_NEAR( img->getPixelsSize().getHeight(), constrainedHeight, 1.f );
+
+	Engine::destroySingleton();
+}
+
+// An image limited by max-width grows back with its containing block, up to its own width.
+UTEST( UIHTML, ImageHeightAutoMaxWidthFollowsTheContainingBlock ) {
+	Engine::instance()->createWindow(
+		WindowSettings( 1024, 768, "img max-width follows its container", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+
+	UISceneNode* sceneNode = init_test_inline_block();
+	sceneNode->setURI( "file://" + Sys::getProcessPath() + "assets/html/" );
+	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( R"html(
+		<!doctype html>
+		<html>
+		<head><style>body { margin: 0; } img { height: auto; max-width: 100%; }</style></head>
+		<body><div id="box" style="width: 800px"><img src="image_width_3.webp" width="1000" height="500"></div></body>
+		</html>
+	)html" ) );
+	const auto settle = [&] {
+		for ( int i = 0; i < 3; i++ ) {
+			SceneManager::instance()->update();
+			sceneNode->updateDirtyLayouts();
+		}
+	};
+	settle();
+	auto images = sceneNode->getRoot()->findAllByTag( "img" );
+	ASSERT_EQ( images.size(), (size_t)1 );
+	auto* img = images[0]->asType<UIHTMLImage>();
+	auto* box = img->getParent()->asType<UIWidget>();
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 800.f, 1.f );
+	// The height follows the picture's own proportions.
+	const Float aspect = 1436.f / 2560.f;
+	const auto setWidth = [&]( const std::string& width ) {
+		box->setStyleSheetInlineProperty( "width", width );
+		settle();
+	};
+
+	setWidth( "600px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 600.f, 1.f );
+	EXPECT_NEAR( img->getPixelsSize().getHeight(), 600.f * aspect, 1.f );
+	setWidth( "900px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 900.f, 1.f );
+	EXPECT_NEAR( img->getPixelsSize().getHeight(), 900.f * aspect, 1.f );
+	// No wider than its own width.
+	setWidth( "1020px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 1000.f, 1.f );
+
+	// Given in code exactly the width max-width limited it to, that is its width from then on,
+	// in dp as in pixels.
+	setWidth( "800px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 800.f, 1.f );
+	img->setSize( img->getSize() );
+	setWidth( "1020px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 800.f, 1.f );
+	setWidth( "700px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 700.f, 1.f );
+	setWidth( "800px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 800.f, 1.f );
+	img->setPixelsSize( img->getPixelsSize() );
+	setWidth( "1020px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 800.f, 1.f );
+
+	// A width given in code holds, the height following it.
+	img->setPixelsSize( 160, 50 );
+	settle();
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 160.f, 1.f );
+	EXPECT_NEAR( img->getPixelsSize().getHeight(), 160.f * aspect, 1.f );
 
 	Engine::destroySingleton();
 }
@@ -8885,6 +8954,41 @@ UTEST( UIHTMLInput, checkBoxAndRadioSitOnTheBaseline ) {
 		EXPECT_NEAR( indicator->getScreenRect().Bottom, baseline, 1.f );
 	}
 
+	Engine::destroySingleton();
+}
+
+// An inline font-size: inherit takes the parent's computed size, not its declared one resolved
+// again against the parent.
+UTEST( UIHTML, InlineFontSizeInheritTakesTheParentsSize ) {
+	Engine::instance()->createWindow( WindowSettings( 1024, 653, "Inline Inherit Font Size Test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	UISceneNode* sceneNode = init_test_inline_block();
+	const std::string html = R"html(
+<!DOCTYPE html>
+<html><head><style>
+	#grand { font-size: 20px; }
+	#mid { font-size: 150%; }
+</style></head><body>
+	<div id="grand"><div id="mid"><div id="leaf">text</div></div></div>
+</body></html>
+)html";
+	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( html ) );
+	sceneNode->update( Seconds( 1 ) );
+	sceneNode->updateDirtyLayouts();
+	auto* mid = sceneNode->getRoot()->find( "mid" )->asType<UIWidget>();
+	auto* leaf = sceneNode->getRoot()->find( "leaf" )->asType<UIWidget>();
+	ASSERT_TRUE( mid != nullptr );
+	ASSERT_TRUE( leaf != nullptr );
+	const PropertyDefinition* fontSize =
+		StyleSheetSpecification::instance()->getProperty( "font-size" );
+	const std::string parentSize = mid->getPropertyString( fontSize );
+	EXPECT_STDSTREQ( parentSize, leaf->getPropertyString( fontSize ) );
+	leaf->setStyleSheetInlineProperty( "font-size", "inherit" );
+	sceneNode->update( Seconds( 1 ) );
+	sceneNode->updateDirtyLayouts();
+	EXPECT_STDSTREQ( parentSize, leaf->getPropertyString( fontSize ) );
 	Engine::destroySingleton();
 }
 

@@ -249,6 +249,8 @@ class EE_API StyleSheetProperty {
 	Uint64 mIsVarValue : 1 { false };
 	Uint64 mIsLightDarkValue : 1 { false };
 	Uint64 mCachedProperty : 1 { false };
+	// A string value given whole in quotes: text, in which no function is called.
+	Uint64 mIsLiteralString : 1 { false };
 	Uint64 mDeclarationOrder : 59 { 0 };
 	const PropertyDefinition* mPropertyDefinition{ nullptr };
 	const ShorthandDefinition* mShorthandDefinition{ nullptr };

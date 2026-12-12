@@ -12,6 +12,16 @@ class VectorRaster;
 /** HTML replaced image element. CSS box/layout behavior comes from UIHTMLWidget. */
 class EE_API UIHTMLImage : public UIHTMLWidget {
   public:
+	using UINode::setPixelsSize;
+	using UINode::setSize;
+
+	/** A size given in code, outside a layout pass, is the image's own, even one equal to what
+	 * max-width limited it to. */
+	UINode* setPixelsSize( const Sizef& size ) override;
+
+	/** As setPixelsSize, for a size in dp. */
+	Node* setSize( const Sizef& size ) override;
+
 	static UIHTMLImage* New();
 
 	virtual ~UIHTMLImage();
@@ -106,6 +116,10 @@ class EE_API UIHTMLImage : public UIHTMLWidget {
 	Uint32 mSpriteChangeCb{ 0 };
 	bool mDeferLoad{ false };
 	bool mNeedsStyleSizeReconciliation{ false };
+	// The width max-width last limited, and the width it limited it to: an image still that wide
+	// starts from the width it had before, to grow back with its containing block.
+	Float mWidthBeforeMaxWidth{ -1 };
+	Float mMaxWidthLimited{ -1 };
 	std::string mAlt;
 };
 

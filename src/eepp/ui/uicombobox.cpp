@@ -1,3 +1,4 @@
+#include "uilayoutpart.hpp"
 #include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/ui/uicombobox.hpp>
@@ -25,7 +26,11 @@ UIComboBox::UIComboBox() : UIWidget( "combobox" ), mDropDownList( NULL ), mButto
 		sendCommonEvent( Event::OnValueChange );
 		notifyAccessibilityEvent( AccessibilityEvent::ValueChanged );
 	} );
-	mButton = UIWidget::NewWithTag( "combobox::button" );
+	// The button follows its margins and size policies, which a theme can change.
+	mButton = UILayoutPart::NewWithTag( "combobox::button", [this]() {
+		if ( mDropDownList && mButton )
+			updateWidgets();
+	} );
 	mButton->setParent( this );
 	mButton->setVisible( true );
 	mButton->setEnabled( true );
@@ -108,14 +113,31 @@ void UIComboBox::updateWidgets() {
 		}
 
 		mDropDownList->setPosition( 0, 0 );
-		UISizeAxis::setWidth( mDropDownList, getSize().getWidth() - mButton->getSize().getWidth() );
+		UISizeAxis::setPixelsWidth( mDropDownList,
+									eemax( 0.f, getPixelsSize().getWidth() -
+													mButton->getPixelsSize().getWidth() -
+													mButton->getLayoutPixelsMargin().Right ) );
 		UISizeAxis::setWidth( mDropDownList->getListBox(), getSize().getWidth() );
 		mDropDownList->centerVertical();
 	}
 
 	if ( NULL != mButton ) {
-		mButton->setPosition( getSize().getWidth() - mButton->getSize().getWidth(), 0 );
-		mButton->centerVertical();
+		const Rectf& margin = mButton->getLayoutPixelsMargin();
+		// A button that matches the combo box's height fills it inside its margins; otherwise it
+		// keeps its own height and is centered.
+		if ( mButton->getLayoutHeightPolicy() == SizePolicy::MatchParent ) {
+			UISizeAxis::setPixelsHeight(
+				mButton,
+				eemax( 0.f, eefloor( getPixelsSize().getHeight() - margin.Top - margin.Bottom ) ) );
+			mButton->setPixelsPosition( getPixelsSize().getWidth() -
+											mButton->getPixelsSize().getWidth() - margin.Right,
+										eefloor( margin.Top ) );
+		} else {
+			mButton->setPixelsPosition( getPixelsSize().getWidth() -
+											mButton->getPixelsSize().getWidth() - margin.Right,
+										0 );
+			mButton->centerVertical();
+		}
 	}
 }
 

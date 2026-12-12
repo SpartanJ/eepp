@@ -187,6 +187,10 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 
 	void setAutoColumnsWidth( bool autoColumnsWidth );
 
+	/** Measures the automatic column widths again under the new theme, as they only grow with
+	 *  their content otherwise. */
+	void setTheme( UITheme* theme ) override;
+
 	/** Sorts @p colIndex through the model and reflects it in the header indicator, as if the user
 	 *  had clicked that column header. */
 	virtual void sortByColumn( const size_t& colIndex, const SortOrder& sortOrder );
@@ -246,6 +250,11 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 	void resetSearchText();
 
   protected:
+	/** Measures the columns again from their headers, as after their theme changes. */
+	void remeasureColumns();
+
+	void onSceneChange() override;
+
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
 	/** Where range selections start, and where the last one ended. */
@@ -260,10 +269,14 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 
 	struct ColumnData {
 		Float minWidth{ 0 };
+		// The minimum width the header's text and padding gave, as last measured.
+		Float headerWidth{ 0 };
 		Float minHeight{ 0 };
 		Float maxWidth{ 0 };
 		Float width{ 0 };
 		Float percentage{ 0 };
+		// The width the application or the user gave, before a minimum widened it.
+		Float requestedWidth{ 0 };
 		bool visible{ true };
 		bool manuallySet{ false };
 		UIPushButton* widget{ nullptr };
@@ -271,6 +284,14 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 		void setWidth( Float w, bool manuallySet = false ) {
 			width = w;
 			this->manuallySet = manuallySet;
+			if ( manuallySet )
+				requestedWidth = w;
+		}
+
+		/** Fits the width between the minimum and maximum, keeping the requested one. */
+		void fitWidth() {
+			width = eeceil( maxWidth != 0 ? eeclamp( width, minWidth, maxWidth )
+										  : eemax( width, minWidth ) );
 		}
 	};
 
@@ -292,6 +313,12 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 	Uint8 mDensityDefaultMetrics{ 7 };
 	bool mAutoExpandOnSingleColumn{ false };
 	bool mAutoColumnsWidth{ false };
+	// A theme changed while the table was outside any scene: measure its columns on joining one.
+	bool mRemeasureColumnsInScene{ false };
+	// A header's padding or font changed, as a theme, color scheme or density change does: the
+	// widths it gave its column are stale. Not while the table itself measures its headers.
+	bool mHeaderMetricsChanged{ false };
+	bool mMeasuringHeaders{ false };
 	bool mRowSearchByName{ true };
 	bool mSingleClickNavigation{ false };
 	bool mFitAllColumnsToWidget{ false };

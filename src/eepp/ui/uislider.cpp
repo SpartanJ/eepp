@@ -1,9 +1,11 @@
+#include "uilayoutpart.hpp"
 #include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uislider.hpp>
+#include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uithememanager.hpp>
 
 namespace EE { namespace UI {
@@ -49,12 +51,17 @@ UISlider::UISlider( const std::string& tag, const UIOrientation& orientation ) :
 	mLastTickMove( 0 ) {
 	mFlags |= UI_TAB_FOCUSABLE | UI_SCROLLABLE;
 
+	// The thumb and the track take their thickness from their minimum sizes.
+	const auto onPartMinSizeChange = [this]() {
+		if ( !mUpdating && mSlider && mBackSlider )
+			adjustChildren();
+	};
 	if ( UIOrientation::Horizontal == mOrientation ) {
-		mBackSlider = UIWidget::NewWithTag( mTag + "::hback" );
-		mSlider = UIWidget::NewWithTag( mTag + "::hbutton" );
+		mBackSlider = UILayoutPart::NewWithTag( mTag + "::hback", onPartMinSizeChange );
+		mSlider = UILayoutPart::NewWithTag( mTag + "::hbutton", onPartMinSizeChange );
 	} else {
-		mBackSlider = UIWidget::NewWithTag( mTag + "::vback" );
-		mSlider = UIWidget::NewWithTag( mTag + "::vbutton" );
+		mBackSlider = UILayoutPart::NewWithTag( mTag + "::vback", onPartMinSizeChange );
+		mSlider = UILayoutPart::NewWithTag( mTag + "::vbutton", onPartMinSizeChange );
 	}
 
 	auto cb = [this]( const Event* ) {
@@ -164,35 +171,52 @@ void UISlider::adjustChildren() {
 	if ( NULL != tSkin )
 		mSlider->setMinSize( tSkin->getSize() );
 
+	// Across the slider the thumb is as thick as its minimum size, from its style or its skin.
+	// Following it both ways keeps a thinner thumb thin after a thicker one, as when a theme
+	// replaces another.
+	Sizef thumbMinSize( mSlider->getMinSize() );
+	if ( NULL != tSkin ) {
+		thumbMinSize.x = eemax( thumbMinSize.x, tSkin->getSize().getWidth() );
+		thumbMinSize.y = eemax( thumbMinSize.y, tSkin->getSize().getHeight() );
+	}
+
+	const auto thumbDeclares = [this]( PropertyId id ) {
+		const UIStyle* style = mSlider->getUIStyle();
+		const StyleSheetProperty* property = style ? style->getProperty( id ) : nullptr;
+		return property && property->value() != "auto";
+	};
+
 	if ( mPageStep == 0 ) {
-		mSlider->setSize( mSlider->getMinSize() );
+		mSlider->setSize( thumbMinSize );
 	} else {
 		Float percent = ( mPageStep / ( mMaxValue - mMinValue ) );
 
 		if ( UIOrientation::Horizontal == mOrientation ) {
 			Float size = eeceil( eemax(
 				( (Float)( getSize().getWidth() - mPadding.Left - mPadding.Right ) * percent ),
-				mSlider->getMinSize().getWidth() ) );
+				thumbMinSize.getWidth() ) );
 
-			UISizeAxis::setWidth( mSlider, size );
+			// With no minimum across, or a height of its own from its style, the thumb keeps the
+			// height it has, in its unit.
+			if ( thumbMinSize.getHeight() > 0 && !thumbDeclares( PropertyId::Height ) )
+				mSlider->setSize( size, thumbMinSize.getHeight() );
+			else
+				UISizeAxis::setWidth( mSlider, size );
 		} else {
 			Float size = eeceil( eemax(
 				( (Float)( getSize().getHeight() - mPadding.Top - mPadding.Bottom ) * percent ),
-				mSlider->getMinSize().getHeight() ) );
+				thumbMinSize.getHeight() ) );
 
-			UISizeAxis::setHeight( mSlider, size );
+			if ( thumbMinSize.getWidth() > 0 && !thumbDeclares( PropertyId::Width ) )
+				mSlider->setSize( thumbMinSize.getWidth(), size );
+			else
+				UISizeAxis::setHeight( mSlider, size );
 		}
 	}
 
 	if ( UIOrientation::Horizontal == mOrientation ) {
-		if ( mSlider->getSize().getHeight() > getMinSize().getHeight() )
-			setMinHeight( mSlider->getSize().getHeight() );
-
 		mSlider->centerVertical();
 	} else {
-		if ( mSlider->getSize().getWidth() > getMinimumSize().getWidth() )
-			setMinWidth( mSlider->getSize().getWidth() );
-
 		mSlider->centerHorizontal();
 	}
 
@@ -218,8 +242,7 @@ void UISlider::adjustChildren() {
 				Sizef( getSize().getWidth() - mPadding.Left - mPadding.Right, Height ) );
 		}
 
-		if ( Height > getMinSize().getHeight() )
-			setMinHeight( Height );
+		fitThicknessToParts( mExpandBackground ? 0 : Height );
 	} else {
 		Float Width;
 
@@ -238,8 +261,7 @@ void UISlider::adjustChildren() {
 				Sizef( Width, getSize().getHeight() - mPadding.Top - mPadding.Bottom ) );
 		}
 
-		if ( Width > getMinimumSize().getWidth() )
-			setMinWidth( Width );
+		fitThicknessToParts( mExpandBackground ? 0 : Width );
 	}
 
 	mBackSlider->center();
@@ -647,6 +669,38 @@ bool UISlider::applyProperty( const StyleSheetProperty& attribute ) {
 	}
 
 	return true;
+}
+
+void UISlider::fitThicknessToParts( Float trackThickness ) {
+	// The slider is as thick as the thickest of its declared minimum size, its thumb and its track,
+	// whose sizes include their skins, recomputed every time so that it thins again when its parts
+	// do. The minimum size this sets is not a floor for the next time, or the slider could only
+	// ever grow; only a minimum declared in the style is. A track that fills the slider takes its
+	// thickness from the slider and does not count.
+	const bool horizontal = UIOrientation::Horizontal == mOrientation;
+	// The stored minimum, which getMinSize() hides behind a declared one. If it is not what this
+	// set last time, the application set it, and it stays a floor as a declared one does.
+	const Float previous = horizontal ? mMinSize.getHeight() : mMinSize.getWidth();
+	if ( previous != mFittedThickness )
+		mOwnMinThickness = previous;
+	const bool hasDeclared = !( horizontal ? getMinHeightEq() : getMinWidthEq() ).empty();
+	const Float declared = eemax(
+		mOwnMinThickness,
+		hasDeclared ? ( horizontal ? getMinSize().getHeight() : getMinSize().getWidth() ) : 0.f );
+	const Float thickness = eemax( declared, eemax( horizontal ? mSlider->getSize().getHeight()
+															   : mSlider->getSize().getWidth(),
+													trackThickness ) );
+	mFittedThickness = thickness;
+	if ( horizontal )
+		setMinHeight( thickness );
+	else
+		setMinWidth( thickness );
+	// A minimum size only grows a widget: when it shrinks, the slider thins itself if it wraps its
+	// parts, and otherwise whoever sizes it must size it again.
+	if ( thickness < previous ) {
+		shrinkToMinSize( eemax( previous, declared ), thickness, !horizontal, true );
+		notifyLayoutAttrChangeParent();
+	}
 }
 
 Sizef UISlider::getMinimumSize() {

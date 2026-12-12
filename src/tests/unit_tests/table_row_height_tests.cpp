@@ -657,3 +657,222 @@ UTEST( TableRowHeight, HiddenHeaderFontChangesApplyWhenHeaderIsShown ) {
 	EXPECT_EQ( table->getHeaderHeight(), header->getPixelsSize().getHeight() );
 	EXPECT_EQ( table->getRowHeight(), rowHeight );
 }
+
+namespace {
+
+class LongHeaderModel : public RowHeightModel {
+  public:
+	std::string columnName( const size_t& column ) const override {
+		return column == 0 ? "A very long column header" : "Another long header";
+	}
+
+	Variant data( const ModelIndex&, ModelRole = ModelRole::Display ) const override { return "x"; }
+};
+
+} // namespace
+
+// Header widths depend on the theme's header padding and font, so a theme switch measures them
+// again: columns as wide as their headers follow the new theme's headers, narrower or wider.
+UTEST( TableColumns, HeaderWidthsFollowTheTheme ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Header widths follow the theme" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "tableview::header::column { padding-left: 40dp; padding-right: 40dp; }" );
+	auto model = std::make_shared<LongHeaderModel>();
+	auto* table = UITableView::New();
+	table->setParent( ui );
+	table->setPixelsSize( 760, 300 );
+	table->setAutoColumnsWidth( true );
+	table->setModel( model );
+	renderRows( app );
+	// The first column stretches over the free width; the second is as wide as its header.
+	const Float wide = table->getColumnWidth( 1 );
+	EXPECT_GT( wide, table->getHeaderColumn( 1 )->getTextView()->getPixelsSize().getWidth() + 79 );
+
+	// What UIApplication::applyUITheme does: the new theme's stylesheet, then the theme itself.
+	UIThemePtr theme = UITheme::New( "narrow-headers", "narrow-headers" );
+	ui->setStyleSheet( "tableview::header::column { padding-left: 2dp; padding-right: 2dp; }" );
+	table->setTheme( theme.get() );
+	ui->reloadStyle( true, true, true );
+	renderRows( app );
+	EXPECT_LT( table->getColumnWidth( 1 ), wide - 70 );
+	table->setTheme( nullptr );
+}
+
+// A table can change theme while outside any scene, as while it is being moved between windows.
+UTEST( TableColumns, ThemeChangeOutsideASceneIsSafe ) {
+	UIApplication app(
+		WindowSettings( 400, 300, "Theme change outside a scene" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto model = std::make_shared<LongHeaderModel>();
+	auto* table = UITableView::New();
+	table->setParent( app.getUI() );
+	table->setPixelsSize( 360, 200 );
+	table->setAutoColumnsWidth( true );
+	table->setModel( model );
+	renderRows( app );
+	Node* detached = Node::New();
+	table->setParent( detached );
+	UIThemePtr theme = UITheme::New( "detached-theme", "detached-theme" );
+	table->setTheme( theme.get() );
+	table->setParent( app.getUI() );
+	renderRows( app );
+	EXPECT_GT( table->getColumnWidth( 1 ), 0.f );
+	table->setTheme( nullptr );
+	eeDelete( detached );
+}
+
+// The last column stretched over the free width measures its own width again too, and the same
+// theme applied again, as its other color scheme is, measures them all again.
+UTEST( TableColumns, StretchedColumnAndSameThemeFollowTheHeaders ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Stretched header widths follow the theme" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "tableview::header::column { padding-left: 40dp; padding-right: 40dp; }" );
+	auto model = std::make_shared<LongHeaderModel>();
+	auto* table = UITableView::New();
+	table->setParent( ui );
+	// Narrower than the columns in both themes, so the last one keeps its own width.
+	table->setPixelsSize( 200, 300 );
+	table->setAutoColumnsWidth( true );
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
+	table->setModel( model );
+	UIThemePtr theme = UITheme::New( "stretch-theme", "stretch-theme" );
+	table->setTheme( theme.get() );
+	renderRows( app );
+	const Float wide = table->getColumnWidth( 1 );
+	EXPECT_GT( wide, table->getHeaderColumn( 1 )->getTextView()->getPixelsSize().getWidth() + 79 );
+
+	// The same theme object, applied again with narrower headers.
+	ui->setStyleSheet( "tableview::header::column { padding-left: 2dp; padding-right: 2dp; }" );
+	table->setTheme( theme.get() );
+	ui->reloadStyle( true, true, true );
+	renderRows( app );
+	EXPECT_LT( table->getColumnWidth( 1 ), wide - 70 );
+	table->setTheme( nullptr );
+}
+
+// Headers styled by the color scheme follow it with no theme change: switching the scheme
+// measures the columns again, the stretched last one included.
+UTEST( TableColumns, HeaderWidthsFollowTheColorScheme ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Header widths follow the color scheme" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	ui->setColorSchemePreference( ColorSchemePreference::Dark );
+	ui->setStyleSheet( R"css(
+		tableview::header::column { padding-left: 40dp; padding-right: 40dp; }
+		@media (prefers-color-scheme: light) {
+			tableview::header::column { padding-left: 2dp; padding-right: 2dp; }
+		}
+	)css" );
+	auto model = std::make_shared<LongHeaderModel>();
+	auto* table = UITableView::New();
+	table->setParent( ui );
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
+	table->setModel( model );
+	auto* narrow = UITableView::New();
+	narrow->setParent( ui );
+	narrow->setPixelsPosition( 0, 300 );
+	narrow->setPixelsSize( 200, 200 );
+	narrow->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::StretchLast );
+	narrow->setModel( model );
+	// Wide enough for the last column to stretch in both schemes.
+	table->setPixelsSize( 700, 200 );
+	renderRows( app );
+	const Float first = table->getColumnWidth( 0 );
+	const Float last = narrow->getColumnWidth( 1 );
+	EXPECT_NEAR( 700.f, table->getColumnWidth( 0 ) + table->getColumnWidth( 1 ), 1.f );
+
+	ui->setColorSchemePreference( ColorSchemePreference::Light );
+	renderRows( app );
+	EXPECT_LT( table->getColumnWidth( 0 ), first - 70 );
+	EXPECT_NEAR( 700.f, table->getColumnWidth( 0 ) + table->getColumnWidth( 1 ), 1.f );
+	EXPECT_LT( narrow->getColumnWidth( 1 ), last - 70 );
+
+	ui->setColorSchemePreference( ColorSchemePreference::Dark );
+	renderRows( app );
+	EXPECT_NEAR( first, table->getColumnWidth( 0 ), 1.f );
+	EXPECT_NEAR( last, narrow->getColumnWidth( 1 ), 1.f );
+}
+
+// A width the application set comes back once a header that needed more leaves.
+UTEST( TableColumns, ManualWidthComesBackAfterAWiderHeader ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Manual width after a wider header" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	ui->setColorSchemePreference( ColorSchemePreference::Light );
+	ui->setStyleSheet( R"css(
+		tableview::header::column { padding-left: 2dp; padding-right: 2dp; }
+		@media (prefers-color-scheme: dark) {
+			tableview::header::column { padding-left: 200dp; padding-right: 200dp; }
+		}
+	)css" );
+	auto model = std::make_shared<LongHeaderModel>();
+	auto* table = UITableView::New();
+	table->setParent( ui );
+	table->setPixelsSize( 700, 200 );
+	table->setModel( model );
+	renderRows( app );
+	table->setColumnWidth( 0, 300 );
+	// A width of 0 leaves the header to decide it.
+	auto* headerSized = UITableView::New();
+	headerSized->setParent( ui );
+	headerSized->setPixelsPosition( 0, 300 );
+	headerSized->setPixelsSize( 700, 200 );
+	headerSized->setModel( model );
+	headerSized->setColumnWidth( 0, 0 );
+	renderRows( app );
+	EXPECT_NEAR( 300.f, table->getColumnWidth( 0 ), 0.5f );
+	const Float narrow = headerSized->getColumnWidth( 0 );
+	EXPECT_LT( narrow, 300.f );
+
+	ui->setColorSchemePreference( ColorSchemePreference::Dark );
+	renderRows( app );
+	EXPECT_GT( table->getColumnWidth( 0 ), 400.f );
+	EXPECT_GT( headerSized->getColumnWidth( 0 ), 400.f );
+
+	ui->setColorSchemePreference( ColorSchemePreference::Light );
+	renderRows( app );
+	EXPECT_NEAR( 300.f, table->getColumnWidth( 0 ), 0.5f );
+	EXPECT_NEAR( narrow, headerSized->getColumnWidth( 0 ), 0.5f );
+
+	// Asked for less than the header needs, then for exactly what it shows: the second request
+	// is the one kept.
+	ui->setColorSchemePreference( ColorSchemePreference::Dark );
+	renderRows( app );
+	const Float wide = headerSized->getColumnWidth( 0 );
+	headerSized->setColumnWidth( 0, 60 );
+	renderRows( app );
+	EXPECT_NEAR( wide, headerSized->getColumnWidth( 0 ), 0.5f );
+	headerSized->setColumnWidth( 0, wide );
+	ui->setColorSchemePreference( ColorSchemePreference::Light );
+	renderRows( app );
+	EXPECT_NEAR( wide, headerSized->getColumnWidth( 0 ), 0.5f );
+}
+
+// A width asked for again, after the cap that held it narrower was raised, is given.
+UTEST( TableColumns, RepeatedWidthGrowsPastARaisedCap ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "Repeated width after a raised cap" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto model = std::make_shared<LongHeaderModel>();
+	auto* table = UITableView::New();
+	table->setParent( app.getUI() );
+	table->setPixelsSize( 700, 300 );
+	table->setColumnWidthMode( UIAbstractTableView::ColumnWidthMode::Pixels );
+	table->setModel( model );
+	renderRows( app );
+	// Above the width its header needs.
+	table->setColumnMaxWidth( 0, 200 );
+	table->setColumnWidth( 0, 300 );
+	renderRows( app );
+	EXPECT_NEAR( 200.f, table->getColumnWidth( 0 ), 0.5f );
+	table->setColumnMaxWidth( 0, 400 );
+	table->setColumnWidth( 0, 300 );
+	renderRows( app );
+	EXPECT_NEAR( 300.f, table->getColumnWidth( 0 ), 0.5f );
+}

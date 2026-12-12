@@ -1,3 +1,4 @@
+#include "cssfunctionbounds.hpp"
 #include <atomic>
 #include <eepp/core/string.hpp>
 #include <eepp/graphics/pixeldensity.hpp>
@@ -171,6 +172,9 @@ void StyleSheetProperty::setValue( const std::string& value, bool updateHash ) {
 		mValueHash = String::hash( value );
 	mIsVarValue = false;
 	mIsLightDarkValue = false;
+	// A string given whole in quotes means the string, as when the property is declared, also
+	// once a var() has substituted it.
+	cleanValue();
 	createIndexed();
 	checkVars();
 }
@@ -216,6 +220,10 @@ const String::HashType& StyleSheetProperty::getNameHash() const {
 }
 
 void StyleSheetProperty::checkImportant() {
+	// A value that was one quoted string is its text, decoded: nothing follows it to mark it
+	// important, even text ending in "!important".
+	if ( mIsLiteralString )
+		return;
 	if ( String::endsWith( mValue, "!important" ) ) {
 		mImportant = true;
 		mSpecificity += StyleSheetSelectorRule::SpecificityImportant;
@@ -241,34 +249,67 @@ void StyleSheetProperty::createIndexed() {
 void StyleSheetProperty::checkVars() {
 	mVarCacheSize = 0;
 	mIsVarValue = false;
+	// var(--name, fallback): the fallback is everything after the first comma, commas included,
+	// as a list of layers has. One that is only another var() offers that one's candidates.
 	auto varToVal = []( auto&& self, VariableFunctionCache& varCache,
 						std::string_view varDef ) -> void {
-		auto function = FunctionString::parseView( varDef );
-		if ( function.isEmpty() )
+		const auto open = varDef.find( '(' );
+		if ( open == std::string_view::npos || varDef.back() != ')' )
 			return;
-		bool foundVar = false;
-		function.forEachParameter( [&]( std::string_view val, bool ) {
-			if ( String::startsWith( val, "--" ) ) {
-				varCache.addVariable( val );
-				foundVar = true;
-			} else if ( String::startsWith( val, "var(" ) ) {
-				self( self, varCache, val );
-				foundVar = true;
-			} else if ( foundVar ) {
-				// This is a fallback value (comes after the variable name)
-				varCache.addVariable( val );
+		const std::string_view parameters = varDef.substr( open + 1, varDef.size() - open - 2 );
+		std::size_t comma = std::string_view::npos;
+		int depth = 0;
+		char quote = 0;
+		for ( std::size_t i = 0; i < parameters.size() && comma == std::string_view::npos; ++i ) {
+			const char c = parameters[i];
+			if ( quote ) {
+				if ( c == '\\' )
+					++i;
+				else if ( c == quote )
+					quote = 0;
+			} else if ( c == '"' || c == '\'' ) {
+				quote = c;
+			} else if ( c == '(' ) {
+				++depth;
+			} else if ( c == ')' ) {
+				--depth;
+			} else if ( c == ',' && depth == 0 ) {
+				comma = i;
 			}
-			return true;
-		} );
+		}
+		const std::string_view name = String::trim( parameters.substr( 0, comma ), " \t\n\r\f\v" );
+		if ( String::startsWith( name, "--" ) )
+			varCache.addVariable( name );
+		else if ( String::startsWith( name, "var(" ) )
+			self( self, varCache, name );
+		else
+			return;
+		if ( comma == std::string_view::npos )
+			return;
+		const std::string_view fallback =
+			String::trim( parameters.substr( comma + 1 ), " \t\n\r\f\v" );
+		if ( fallback.empty() )
+			return;
+		// A single quoted fallback keeps its quotes, its escapes kept as they are: the style
+		// gives it without them, as a parameter is, but where it is the whole string value.
+		if ( isWholeQuoted( fallback ) ) {
+			varCache.addVariable( fallback );
+			return;
+		}
+		if ( String::startsWith( fallback, "var(" ) &&
+			 findFunctionEnd( std::string( fallback ), 0 ) == fallback.size() - 1 )
+			self( self, varCache, fallback );
+		else
+			varCache.addVariable( fallback );
 	};
 
 	std::string::size_type tokenStart = 0;
 
 	while ( true ) {
-		tokenStart = mValue.find( "var(", tokenStart );
+		tokenStart =
+			mIsLiteralString ? std::string::npos : findFunction( mValue, "var(", tokenStart );
 		if ( tokenStart != std::string::npos ) {
-			const std::string::size_type tokenEnd =
-				String::findCloseBracket( mValue, tokenStart, '(', ')' );
+			const std::string::size_type tokenEnd = findFunctionEnd( mValue, tokenStart );
 			if ( tokenEnd != std::string::npos ) {
 				mIsVarValue = true;
 				if ( mVarCacheSize >= mVarCache.size() )
@@ -287,7 +328,8 @@ void StyleSheetProperty::checkVars() {
 		}
 	};
 
-	mIsLightDarkValue = mValue.find( "light-dark(" ) != std::string::npos;
+	mIsLightDarkValue =
+		!mIsLiteralString && findFunction( mValue, "light-dark(" ) != std::string::npos;
 }
 
 std::string StyleSheetProperty::asString( const std::string& defaultValue ) const {
@@ -664,6 +706,7 @@ static bool isWholeQuotedString( const std::string& value ) {
 }
 
 void StyleSheetProperty::cleanValue() {
+	mIsLiteralString = false;
 	if ( NULL == mPropertyDefinition )
 		return;
 
@@ -673,8 +716,10 @@ void StyleSheetProperty::cleanValue() {
 	if ( !isWholeQuotedString( mValue ) )
 		return;
 
-	if ( mValue.size() >= 2 )
-		mValue = mValue.substr( 1, mValue.size() - 2 );
+	if ( mValue.size() >= 2 ) {
+		mValue = unquoteString( mValue );
+		mIsLiteralString = true;
+	}
 }
 
 Float StyleSheetProperty::asDpDimension( UINode* node, const std::string& defaultValue ) const {

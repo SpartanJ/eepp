@@ -40,6 +40,20 @@ but the layout model depends on the type of UI being styled.
 * eepp CSS supports the `dp` device-independent pixel unit, together with the eepp-specific rounded
   variants `dpr`, `dprd`, and `dpru`.
 
+* A size is limited by `min-width`, `max-width`, `min-height` and `max-height` when it is set, and
+  eepp keeps the limited size, not the one requested: a widget given 500px under `max-width: 300px`
+  is 300px wide, and stays 300px wide when the `max-width` goes away. Layout containers size their
+  children again whenever they lay them out, so this only shows for sizes set directly, from code
+  or by a property such as `width` that nothing sets again. Keeping the requested size is planned.
+
+* A value the application sets on a property that a theme declares is the theme's to replace:
+  when the theme changes, the widget gets back the value it had before that theme declared the
+  property, not the one set while it did.
+
+* The `:dir()` pseudo-class is not supported yet (planned). Background and foreground positions
+  take the `start` and `end` keywords, resolved against the element's direction, for layers that
+  must follow it, such as a selection mark at the start of a list row.
+
 * CSS files should always be UTF-8 encoded.
 
 ### Flow-relative box properties
@@ -371,6 +385,13 @@ Read [background-image](https://developer.mozilla.org/en-US/docs/Web/CSS/backgro
 ### background-position-x
 
 Read [background-position-x](https://developer.mozilla.org/en-US/docs/Web/CSS/background-position-x) documentation.
+
+**Differences with documentation:**
+
+* eepp adds the `start` and `end` keywords: the left edge in a left-to-right element and the right
+  one in a right-to-left element, and the opposite for `end`. An offset after them is measured from
+  that edge (`end 2dp`), and the layer moves when the direction changes. They are also accepted in
+  the `background-position` and `background` shorthands.
 
 ---
 
@@ -3596,8 +3617,19 @@ Read [color](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value) docum
 
 **Differences with documentation:**
 
-* Only CSS Level 1 color keywords supported.
+* The CSS Color Level 3 named colors and `transparent` are supported; `rebeccapurple` is not.
 * eepp adds hsv and hsva functions with the same syntax that hsl and hsla.
+* [`color-mix()`](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value/color-mix) supports
+  the `srgb` and `hsl` color spaces. `hsl` accepts the `shorter` (default), `longer`, `increasing`
+  and `decreasing` hue interpolation methods. A mix in any other color space produces
+  `transparent`. The colors may come from `var()`:
+
+  ```css
+  /* The theme's list background, 10% darker. */
+  background-color: color-mix(in srgb, var(--list-back), black 10%);
+  /* Halfway between red and blue along the longer hue arc: green. */
+  color: color-mix(in hsl longer hue, red, blue);
+  ```
 * System colors not support.
 * New global color keywords can be registered to eepp by calling the static function:
   EE::System::Color::registerColor.

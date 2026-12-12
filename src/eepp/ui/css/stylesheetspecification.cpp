@@ -1268,7 +1268,8 @@ static int getIndexEndingWith( const std::vector<std::string>& vec, const std::s
 }
 
 static bool isKeywordPosition( const std::string& str ) {
-	return str == "center" || str == "top" || str == "bottom" || str == "left" || str == "right";
+	return str == "center" || str == "top" || str == "bottom" || str == "left" || str == "right" ||
+		   str == "start" || str == "end";
 }
 
 void StyleSheetSpecification::registerDefaultShorthandParsers() {
@@ -1428,7 +1429,8 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 
 		// Helper to identify keywords that can actually take an offset
 		auto isDirectionalKeyword = []( const std::string& s ) {
-			return s == "left" || s == "right" || s == "top" || s == "bottom";
+			return s == "left" || s == "right" || s == "top" || s == "bottom" || s == "start" ||
+				   s == "end";
 		};
 
 		// Helper to identify explicit axis direction
@@ -1436,8 +1438,10 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 			return String::startsWith( s, "top" ) || String::startsWith( s, "bottom" );
 		};
 
+		// start and end are the inline edges of the element's direction, alone or with an offset.
 		auto isXAxis = []( const std::string& s ) {
-			return String::startsWith( s, "left" ) || String::startsWith( s, "right" );
+			const std::string word = s.substr( 0, s.find( ' ' ) );
+			return word == "left" || word == "right" || word == "start" || word == "end";
 		};
 
 		for ( auto& val : values ) {
@@ -1558,7 +1562,8 @@ void StyleSheetSpecification::registerDefaultShorthandParsers() {
 		};
 
 		auto isPositionKeyword = []( const std::string& s ) {
-			return s == "left" || s == "right" || s == "top" || s == "bottom" || s == "center";
+			return s == "left" || s == "right" || s == "top" || s == "bottom" || s == "center" ||
+				   s == "start" || s == "end";
 		};
 
 		// Split by comma for multi-layer support, while strictly ignoring

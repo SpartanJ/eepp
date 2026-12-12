@@ -133,6 +133,9 @@ class EE_API UIStyle : public UIState {
 	const UnorderedSet<UIWidget*>& getRelatedWidgets() const { return mRelatedWidgets; }
 
   protected:
+	// Saves a descendant's own value before an inherited one reaches it.
+	friend class UIWidget;
+
 	class EE_API PropertyResolution {
 	  public:
 		PropertyResolution( const PropertyResolution& ) = delete;
@@ -182,10 +185,36 @@ class EE_API UIStyle : public UIState {
 		bool inherited;
 	};
 	SmallVector<PropertyFallback, 0> mPropertyFallbacks;
+	/** The widget's own values of the properties stylesheets declare, as they were before the
+	 * first declaration applied, restored once no rule declares them, as after a theme change. */
+	struct EE_API BaseValue {
+		PropertyId propertyId;
+		const PropertyDefinition* definition;
+		std::string value;
+		// A minimum size given from code, not by the style: restored as one from code.
+		bool fromCode{ false };
+		// For a layer property, the layer: a layer the widget had of its own keeps it.
+		Uint32 index{ 0 };
+	};
+	SmallVector<BaseValue, 0> mBaseValues;
+	// For each layer property, how many layers the style last applied it to: the layers past a
+	// shorter declaration, or all of them once it leaves, go back to their initial value, and no
+	// layer it never reached does.
+	SmallVector<std::pair<PropertyId, Uint32>, 0> mAppliedLayerCounts;
+	// Inline layout sizes, as from markup, that a stylesheet width or height replaced with its
+	// important declaration; they return when no rule declares that width or height any more.
+	SmallVector<StyleSheetProperty, 0> mReplacedLayoutSizes;
 	bool mChangingState;
 	bool mForceReapplyProperties;
 	bool mDisableAnimations;
 	bool mFirstState;
+	// Transitions of this style still running, counted by the transitions themselves, which can
+	// outlive the style: stopTransition() looks for them only while there are any.
+	std::shared_ptr<Uint32> mRunningTransitions;
+	// The stateless declaration capturePropertyFallback() last counted the layers of, after
+	// substitution, so the layers of one declaration resolve it once. Cleared each state change.
+	const StyleSheetProperty* mCountedStateless{ nullptr };
+	size_t mCountedStatelessLayers{ 0 };
 	// Last resolved declarations for visible, enabled, display and visibility. Zero is absent.
 	Uint8 mResolvedVisibilityState[4]{};
 
@@ -223,11 +252,33 @@ class EE_API UIStyle : public UIState {
 
 	void removeUndeclaredLayers( PropertyId propertyId, int count );
 
+	void resetUndeclaredLayerProperty( const PropertyDefinition* definition,
+									   std::shared_ptr<ElementDefinition> prevDefinition,
+									   int fromIndex = 0 );
+
+	/** Stops the running transitions of a property at index, or with andAbove at index and every
+	 * one after it. */
+	void stopTransition( const PropertyDefinition* definition, Uint32 index,
+						 bool andAbove = false );
+
+	/** The first layer from index on with no fallback to restore: the layers below it from index
+	 * are the widget's own, the ones from it on a state's. */
+	Uint32 ownLayersEnd( PropertyId propertyId, Uint32 index ) const;
+
 	bool restorePropertyFallbacks( PropertyId propertyId,
 								   std::shared_ptr<ElementDefinition> prevDefinition,
 								   Uint32 firstIndex = 0 );
 
 	void clearPropertyFallbacks( PropertyId propertyId );
+
+	void captureBaseValue( PropertyId propertyId );
+
+	/** Saves the values a layer property had on the layers the widget already has, before a
+	 * rule first sets it there: they come back once no rule declares it. */
+	void captureLayerBaseValues( const StyleSheetProperty& property );
+
+	bool restoreBaseValue( PropertyId propertyId,
+						   std::shared_ptr<ElementDefinition> prevDefinition );
 
 	void updateAnimations();
 

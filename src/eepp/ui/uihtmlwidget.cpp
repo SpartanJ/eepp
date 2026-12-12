@@ -381,8 +381,10 @@ void UIHTMLWidget::updateCSSContentBoxFixedSize() {
 		}
 	}
 
+	// The element's own CSS box, not a size given to it: past what an override of the setter
+	// takes as one.
 	if ( changed )
-		setPixelsSize( size );
+		UINode::setPixelsSize( size );
 }
 
 void UIHTMLWidget::setBoxSizing( CSSBoxSizing boxSizing ) {

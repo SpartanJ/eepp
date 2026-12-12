@@ -18,6 +18,7 @@
 #include <eepp/ui/uimenubar.hpp>
 #include <eepp/ui/uimenuitem.hpp>
 #include <eepp/ui/uimenusubmenu.hpp>
+#include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiradiobutton.hpp>
@@ -1355,4 +1356,54 @@ UTEST( UIRTLControls, popupInheritsOwnerDirectionAfterReparenting ) {
 	EXPECT_TRUE( menu->isLTR() );
 	menu->clearDirectionOverride();
 	EXPECT_TRUE( menu->isRTL() );
+}
+
+// A layer placed at start or end sits against that edge of the widget for its direction, and
+// moves when the direction changes; with an offset, it is measured from that edge.
+UTEST( UIDirection, layerPositionStartAndEndFollowTheDirection ) {
+	UIApplication app( rtlWindowSettings(), rtlTestSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#layer_start {
+			background-image: rectangle(solid, red), rectangle(solid, blue);
+			background-size: 3dp 100%, 4dp 100%;
+			background-position-x: start, end 2dp;
+		}
+		#layer_short { background: rectangle(solid, red) start center / 3dp 100% no-repeat; }
+		#layer_offset {
+			background-image: rectangle(solid, red);
+			background-size: 4dp 100%;
+			background-repeat: no-repeat;
+			background-position: center end 2dp;
+		}
+	)css" );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<Widget id="layer_start" layout_width="100dp" layout_height="20dp" />
+		<Widget id="layer_short" layout_width="100dp" layout_height="20dp" />
+		<Widget id="layer_offset" layout_width="100dp" layout_height="20dp" />
+	</vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "layer_start" );
+	auto* shorthand = ui->find<UIWidget>( "layer_short" );
+	auto* offset = ui->find<UIWidget>( "layer_offset" );
+	ASSERT_TRUE( widget != nullptr && shorthand != nullptr && offset != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	// Layers take their size from the box they are drawn in.
+	const auto offsetX = [&]( UIWidget* w, int index ) {
+		ui->draw();
+		return w->getBackground()->getLayer( index )->getOffset().x;
+	};
+	EXPECT_NEAR( 0.f, offsetX( widget, 0 ), 0.01f );
+	EXPECT_NEAR( 94.f, offsetX( widget, 1 ), 0.01f );
+	EXPECT_NEAR( 0.f, offsetX( shorthand, 0 ), 0.01f );
+	// In the shorthand too, end with an offset is horizontal: 2dp from the end edge.
+	EXPECT_NEAR( 94.f, offsetX( offset, 0 ), 0.01f );
+	ui->setDirection( UIDirection::RightToLeft );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 97.f, offsetX( widget, 0 ), 0.01f );
+	EXPECT_NEAR( 2.f, offsetX( widget, 1 ), 0.01f );
+	EXPECT_NEAR( 97.f, offsetX( shorthand, 0 ), 0.01f );
+	EXPECT_NEAR( 2.f, offsetX( offset, 0 ), 0.01f );
+	ui->setDirection( UIDirection::LeftToRight );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 0.f, offsetX( widget, 0 ), 0.01f );
 }

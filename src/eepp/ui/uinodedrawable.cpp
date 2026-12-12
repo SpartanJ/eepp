@@ -1145,6 +1145,15 @@ Vector2f UINodeDrawable::LayerDrawable::calcPosition( const std::string& positio
 	if ( posX.empty() || posY.empty() )
 		return position;
 
+	// start and end are the edges of the owner's direction.
+	const bool rtl = mContainer->getOwner()->isRTL();
+	for ( std::size_t i = 0; i < posX.count; ++i ) {
+		if ( posX.values[i] == "start" )
+			posX.values[i] = rtl ? "right" : "left";
+		else if ( posX.values[i] == "end" )
+			posX.values[i] = rtl ? "left" : "right";
+	}
+
 	bool needsRoundingX = positionX.back() == '%';
 	bool needsRoundingY = positionY.back() == '%';
 

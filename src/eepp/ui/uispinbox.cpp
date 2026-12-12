@@ -1,3 +1,5 @@
+#include "uilayoutpart.hpp"
+#include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/scene/scenenode.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
@@ -28,14 +30,15 @@ UISpinBox::UISpinBox() :
 
 	auto cb = [this]( const Event* ) { adjustChildren(); };
 
-	mPushUp = UIWidget::NewWithTag( "spinbox::btnup" );
+	// The buttons follow their margins and size policies, which a theme can change.
+	mPushUp = UILayoutPart::NewWithTag( "spinbox::btnup", [this]() { adjustChildren(); } );
 	mPushUp->setVisible( true );
 	mPushUp->setEnabled( true );
 	mPushUp->setParent( this );
 	mPushUp->setSize( 8, 8 );
 	mPushUp->on( Event::OnSizeChange, cb );
 
-	mPushDown = UIWidget::NewWithTag( "spinbox::btndown" );
+	mPushDown = UILayoutPart::NewWithTag( "spinbox::btndown", [this]() { adjustChildren(); } );
 	mPushDown->setVisible( true );
 	mPushDown->setEnabled( true );
 	mPushDown->setParent( this );
@@ -109,6 +112,18 @@ void UISpinBox::setTheme( UITheme* Theme ) {
 	onThemeLoaded();
 }
 
+// How far into the field the buttons reach from its right edge: the one that reaches furthest,
+// with its right margin.
+static Float buttonsExtent( const UIWidget* up, const UIWidget* down ) {
+	return eemax( up->getPixelsSize().getWidth() + up->getLayoutPixelsMargin().Right,
+				  down->getPixelsSize().getWidth() + down->getLayoutPixelsMargin().Right );
+}
+
+// The buttons' minimum size in pixels, given by the style or from code.
+static Sizef buttonMinSizePx( const UIWidget* button ) {
+	return static_cast<const UILayoutPart*>( button )->getLayoutMinSizePx();
+}
+
 Float UISpinBox::getMinIntrinsicWidth() const {
 	// The content width, whatever the size policy: hosts such as HTML inputs measure it after
 	// fixing the widget to its used size.
@@ -117,7 +132,7 @@ Float UISpinBox::getMinIntrinsicWidth() const {
 	const auto& padding = mInput->getPixelsPadding();
 	// Text metrics lazily refresh their existing cache.
 	return eeceil( mInput->getTextWidth() ) + padding.Left + padding.Right +
-		   eemax( mPushUp->getPixelsSize().getWidth(), mPushDown->getPixelsSize().getWidth() );
+		   buttonsExtent( mPushUp, mPushDown );
 }
 
 Float UISpinBox::getMaxIntrinsicWidth() const {
@@ -132,28 +147,67 @@ void UISpinBox::adjustChildren() {
 	if ( mWidthPolicy == SizePolicy::WrapContent )
 		setInternalPixelsWidth( getMinIntrinsicWidth() );
 
+	const Rectf& upMargin = mPushUp->getLayoutPixelsMargin();
+	const Rectf& downMargin = mPushDown->getLayoutPixelsMargin();
+	const bool buttonsFill = mPushUp->getLayoutHeightPolicy() == SizePolicy::MatchParent &&
+							 mPushDown->getLayoutHeightPolicy() == SizePolicy::MatchParent;
+
 	if ( mHeightPolicy == SizePolicy::WrapContent ) {
 		// Measure the line, not the assigned input height, so live font/padding changes can
 		// grow and shrink the spinbox without the child competing with a fixed parent height.
 		const auto& padding = mInput->getPixelsPadding();
-		const Float height =
-			eemax<int>( mInput->getTextCache()->getLineSpacing(),
-						PixelDensity::dpToPxI( mInput->getSkinSize().getHeight() ) ) +
-			padding.Top + padding.Bottom;
-		setInternalPixelsHeight(
-			mInput->fitMinMaxSizePx( { mInput->getPixelsSize().getWidth(), height } ).getHeight() );
+		Float height =
+			mInput
+				->fitMinMaxSizePx(
+					{ mInput->getPixelsSize().getWidth(),
+					  eemax<int>( mInput->getTextCache()->getLineSpacing(),
+								  PixelDensity::dpToPxI( mInput->getSkinSize().getHeight() ) ) +
+						  padding.Top + padding.Bottom } )
+				.getHeight();
+		// Buttons that share its height need room for their minimum heights.
+		if ( buttonsFill )
+			height = eemax( height, eeceil( buttonMinSizePx( mPushUp ).getHeight() +
+											buttonMinSizePx( mPushDown ).getHeight() +
+											upMargin.Top + downMargin.Bottom ) );
+		setInternalPixelsHeight( height );
 	}
 
-	mInput->setPixelsSize( eemax( 0.f, mSize.getWidth() - mPushUp->getPixelsSize().getWidth() ),
+	// Buttons that match the spin box's height share it, inside their outer margins, so they
+	// fill a field of any height; others keep their own height and are centered.
+	if ( buttonsFill ) {
+		const Float available =
+			eemax( 0.f, eefloor( mSize.getHeight() - upMargin.Top - downMargin.Bottom ) );
+		// Equal halves, mirrors of each other, an odd pixel left between them; but for what the
+		// lower button's minimum height needs from the upper half.
+		const Float half = eefloor( available * 0.5f );
+		const Float downMin = eeceil( buttonMinSizePx( mPushDown ).getHeight() );
+		UISizeAxis::setPixelsHeight( mPushUp, eemax( 0.f, eemin( half, available - downMin ) ) );
+		// The lower button ends at the bottom; one that its minimum height made start past the
+		// middle takes everything under the upper one, and none starts above its end.
+		const Float upHeight = mPushUp->getPixelsSize().getHeight();
+		UISizeAxis::setPixelsHeight( mPushDown,
+									 eemax( 0.f, upHeight < half ? available - upHeight : half ) );
+		const Float downHeight = mPushDown->getPixelsSize().getHeight();
+		mPushUp->setPixelsPosition( mSize.getWidth() - mPushUp->getPixelsSize().getWidth() -
+										upMargin.Right,
+									eefloor( upMargin.Top ) );
+		mPushDown->setPixelsPosition(
+			mSize.getWidth() - mPushDown->getPixelsSize().getWidth() - downMargin.Right,
+			eefloor( upMargin.Top ) + eemax( upHeight, available - downHeight ) );
+	} else {
+		const Float posY = eefloor( ( mSize.getHeight() - mPushUp->getPixelsSize().getHeight() -
+									  mPushDown->getPixelsSize().getHeight() ) *
+									0.5f );
+		mPushUp->setPixelsPosition(
+			mSize.getWidth() - mPushUp->getPixelsSize().getWidth() - upMargin.Right, posY );
+		mPushDown->setPixelsPosition( mSize.getWidth() - mPushDown->getPixelsSize().getWidth() -
+										  downMargin.Right,
+									  posY + mPushUp->getPixelsSize().getHeight() );
+	}
+
+	mInput->setPixelsSize( eemax( 0.f, mSize.getWidth() - buttonsExtent( mPushUp, mPushDown ) ),
 						   mSize.getHeight() );
 	mInput->setPixelsPosition( 0, 0 );
-
-	const Float posY = eefloor( ( mSize.getHeight() - mPushUp->getPixelsSize().getHeight() -
-								  mPushDown->getPixelsSize().getHeight() ) *
-								0.5f );
-	mPushUp->setPixelsPosition( mSize.getWidth() - mPushUp->getPixelsSize().getWidth(), posY );
-	mPushDown->setPixelsPosition( mSize.getWidth() - mPushDown->getPixelsSize().getWidth(),
-								  posY + mPushUp->getPixelsSize().getHeight() );
 }
 
 void UISpinBox::onAutoSize() {

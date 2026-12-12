@@ -68,6 +68,13 @@ void UISplitter::setOrientation( const UIOrientation& orientation ) {
 		mOrientation = orientation;
 		updateSplitterDragFlags();
 		setLayoutDirty( LayoutInvalidation::ContainerLayout );
+		// Rules can match the orientation, as Splitter[orientation="vertical"] does.
+		if ( getUISceneNode() && !isSceneNodeLoading() && !isLoadingState() ) {
+			getUISceneNode()->invalidateStyle( this );
+			getUISceneNode()->invalidateStyleState( this );
+			getUISceneNode()->invalidateStyle( mSplitter );
+			getUISceneNode()->invalidateStyleState( mSplitter );
+		}
 	}
 }
 

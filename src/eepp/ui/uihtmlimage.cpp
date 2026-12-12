@@ -318,6 +318,19 @@ Sizef UIHTMLImage::layoutDrawableSize() const {
 		   ( PixelDensity::getPixelDensity() / mDrawable->getRasterScale() );
 }
 
+UINode* UIHTMLImage::setPixelsSize( const Sizef& size ) {
+	// Given in code, not by a layout pass, it is no longer the width max-width limited it to.
+	if ( nullptr == getUISceneNode() || !getUISceneNode()->isUpdatingLayouts() )
+		mMaxWidthLimited = -1.f;
+	return UIHTMLWidget::setPixelsSize( size );
+}
+
+Node* UIHTMLImage::setSize( const Sizef& size ) {
+	if ( nullptr == getUISceneNode() || !getUISceneNode()->isUpdatingLayouts() )
+		mMaxWidthLimited = -1.f;
+	return UIHTMLWidget::setSize( size );
+}
+
 void UIHTMLImage::autoSizeImage() {
 	Sizef drawableSize = layoutDrawableSize();
 	if ( drawableSize.x <= 0.f || drawableSize.y <= 0.f )
@@ -353,6 +366,11 @@ void UIHTMLImage::autoSizeImage() {
 				size.x = eemin( size.x, maxWidth );
 		}
 	} else if ( mHeightPolicy == SizePolicy::WrapContent ) {
+		// max-width limits the width the image was given, not the one it last limited it to.
+		if ( mMaxWidthLimited >= 0.f && size.x == mMaxWidthLimited )
+			size.x = mWidthBeforeMaxWidth;
+		mMaxWidthLimited = -1.f;
+		const Float givenWidth = size.x;
 		Float contentWidth = eemax( 0.f, size.x - mPaddingPx.Left - mPaddingPx.Right );
 		if ( !mMaxWidthEq.empty() ) {
 			Float maxWidth =
@@ -361,6 +379,8 @@ void UIHTMLImage::autoSizeImage() {
 			if ( maxWidth > 0.f && contentWidth > maxContent ) {
 				contentWidth = maxContent;
 				size.x = maxWidth;
+				mWidthBeforeMaxWidth = givenWidth;
+				mMaxWidthLimited = eefloor( maxWidth );
 			}
 		}
 		size.y =

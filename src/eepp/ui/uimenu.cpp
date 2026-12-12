@@ -593,7 +593,17 @@ static DrawablePtr getIconDrawable( const std::string& name, UISceneNode* sceneN
 void UIMenu::loadFromXmlNode( const pugi::xml_node& node ) {
 	beginAttributesTransaction();
 	UIWidget::loadFromXmlNode( node );
+	loadEntriesFromXmlNode( node );
+	endAttributesTransaction();
+}
 
+void UIMenu::loadEntriesFromXmlNode( const pugi::xml_node& node ) {
+	// An entry takes the rest of its attributes, such as enabled, id or style, as any element
+	// does.
+	const auto loadAttributes = []( UIWidget* entry, const pugi::xml_node& item ) {
+		if ( nullptr != entry )
+			entry->loadFromXmlNode( item );
+	};
 	for ( pugi::xml_node item = node.first_child(); item; item = item.next_sibling() ) {
 		std::string name( item.name() );
 		String::toLowerInPlace( name );
@@ -601,29 +611,32 @@ void UIMenu::loadFromXmlNode( const pugi::xml_node& node ) {
 			std::string text( item.attribute( "text" ).as_string() );
 			std::string icon( item.attribute( "icon" ).as_string() );
 			if ( nullptr != mSceneNode && mSceneNode->isUISceneNode() )
-				add( getTranslatorString( text ), getIconDrawable( icon, getUISceneNode() ) );
+				loadAttributes(
+					add( getTranslatorString( text ), getIconDrawable( icon, getUISceneNode() ) ),
+					item );
 		} else if ( name == "menuseparator" || name == "separator" ) {
-			addSeparator();
+			loadAttributes( addSeparator(), item );
 		} else if ( name == "menucheckbox" || name == "checkbox" ) {
 			std::string text( item.attribute( "text" ).as_string() );
 			bool active( item.attribute( "active" ).as_bool() );
-			addCheckBox( getTranslatorString( text ), active );
+			loadAttributes( addCheckBox( getTranslatorString( text ), active ), item );
 		} else if ( name == "menuradiobutton" || name == "radiobutton" ) {
 			std::string text( item.attribute( "text" ).as_string() );
 			bool active( item.attribute( "active" ).as_bool() );
-			addRadioButton( getTranslatorString( text ), active );
+			loadAttributes( addRadioButton( getTranslatorString( text ), active ), item );
 		} else if ( name == "menusubmenu" || name == "submenu" ) {
 			std::string text( item.attribute( "text" ).as_string() );
 			std::string icon( item.attribute( "icon" ).as_string() );
 			UIPopUpMenu* subMenu = UIPopUpMenu::New();
 			if ( nullptr != getDrawInvalidator() )
 				subMenu->setParent( getDrawInvalidator() );
-			subMenu->loadFromXmlNode( item );
-			addSubMenu( getTranslatorString( text ), getIconDrawable( icon, getUISceneNode() ),
-						subMenu );
+			// The element's attributes are its entry's; the menu it opens holds its entries.
+			static_cast<UIMenu*>( subMenu )->loadEntriesFromXmlNode( item );
+			loadAttributes( addSubMenu( getTranslatorString( text ),
+										getIconDrawable( icon, getUISceneNode() ), subMenu ),
+							item );
 		}
 	}
-	endAttributesTransaction();
 }
 
 std::string UIMenu::getPropertyString( const PropertyDefinition* propertyDef,

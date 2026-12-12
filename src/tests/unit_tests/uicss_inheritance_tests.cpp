@@ -1,3 +1,4 @@
+#include "../../eepp/ui/css/cssfunctionbounds.hpp"
 #include "utest.hpp"
 #include <eepp/graphics/font.hpp>
 #include <eepp/graphics/pixeldensity.hpp>
@@ -15,13 +16,17 @@
 #include <eepp/ui/models/itemlistmodel.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
 #include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiborderdrawable.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
+#include <eepp/ui/uicombobox.hpp>
 #include <eepp/ui/uiconsole.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uilistview.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uirichtext.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uiscrollbar.hpp>
+#include <eepp/ui/uislider.hpp>
 #include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uitabwidget.hpp>
 #include <eepp/ui/uitextedit.hpp>
@@ -72,6 +77,10 @@ class ResolutionStorageTestStyle : public UIStyle {
 			probe.reusedAddress = reusedResolution.get();
 		}
 		return probe;
+	}
+
+	PropertyResolution resolveForTest( const StyleSheetProperty& property ) {
+		return resolveProperty( &property );
 	}
 
 	// The resolved value of a property, or of its first layer when the property is indexed.
@@ -621,6 +630,115 @@ UTEST( CSSVariables, FallbacksResolveInStyleSheets ) {
 	// Reading an image property must not create the drawable it reads.
 	EXPECT_STDSTREQ( "none", widget->getPropertyString( "background-image" ) );
 	EXPECT_FALSE( widget->hasBackground() );
+}
+
+// A variable can hold several layers of a layered property: substitution comes before the value is
+// split into layers, as in CSS.
+UTEST( CSSVariables, VariableHoldsSeveralLayers ) {
+	ResolutionStorageTestStyle style;
+	style.setStyleSheetVariable( StyleSheetVariable( "--line", "#123456" ) );
+	style.setStyleSheetVariable( StyleSheetVariable(
+		"--layers", "rectangle(solid, var(--line)), linear-gradient(#000, #fff)" ) );
+	style.setStyleSheetVariable( StyleSheetVariable( "--positions", "1dp, right 2dp" ) );
+
+	const StyleSheetProperty layers( "background-image", "var(--layers), circle(solid, red)" );
+	auto resolution = style.resolveForTest( layers );
+	const StyleSheetProperty* resolved = resolution.get();
+	ASSERT_EQ( (size_t)3, resolved->getPropertyIndexCount() );
+	EXPECT_STDSTREQ( "rectangle(solid, #123456)", resolved->getPropertyIndex( 0 ).getValue() );
+	EXPECT_STDSTREQ( "linear-gradient(#000, #fff)", resolved->getPropertyIndex( 1 ).getValue() );
+	EXPECT_STDSTREQ( "circle(solid, red)", resolved->getPropertyIndex( 2 ).getValue() );
+	EXPECT_EQ( (Uint32)2, resolved->getPropertyIndex( 2 ).getIndex() );
+
+	// A fallback runs to the end of var(), commas included: here two layers.
+	auto fallback = style.resolveForTest( StyleSheetProperty(
+		"background-image",
+		"var(--missing, rectangle(solid, red), rectangle(solid, blue)), circle(solid, green)" ) );
+	ASSERT_EQ( (size_t)3, fallback.get()->getPropertyIndexCount() );
+	EXPECT_STDSTREQ( "rectangle(solid, red)", fallback.get()->getPropertyIndex( 0 ).getValue() );
+	EXPECT_STDSTREQ( "rectangle(solid, blue)", fallback.get()->getPropertyIndex( 1 ).getValue() );
+	EXPECT_STDSTREQ( "circle(solid, green)", fallback.get()->getPropertyIndex( 2 ).getValue() );
+	// A fallback that is another var() offers that one's value, then its fallback.
+	auto nested = style.resolveForTest(
+		StyleSheetProperty( "background-position-x", "var(--missing, var(--positions))" ) );
+	ASSERT_EQ( (size_t)2, nested.get()->getPropertyIndexCount() );
+	EXPECT_STDSTREQ( "1dp", nested.get()->getPropertyIndex( 0 ).getValue() );
+	auto nestedFallback = style.resolveForTest(
+		StyleSheetProperty( "background-position-x", "var(--missing, var(--absent, 3dp, 4dp))" ) );
+	ASSERT_EQ( (size_t)2, nestedFallback.get()->getPropertyIndexCount() );
+	EXPECT_STDSTREQ( "4dp", nestedFallback.get()->getPropertyIndex( 1 ).getValue() );
+	// A quoted fallback is given without its quotes, its escapes resolved.
+	auto quoted =
+		style.resolveForTest( StyleSheetProperty( "text", R"(var(--missing, "Say \"hi\""))" ) );
+	EXPECT_STDSTREQ( R"(Say "hi")", quoted.get()->getValue() );
+	auto plainQuoted =
+		style.resolveForTest( StyleSheetProperty( "text", "var(--missing, 'plain')" ) );
+	EXPECT_STDSTREQ( "plain", plainQuoted.get()->getValue() );
+	// A parenthesis inside quotes does not end the function.
+	auto parenthesis =
+		style.resolveForTest( StyleSheetProperty( "text", R"(var(--missing, "A)B"))" ) );
+	EXPECT_STDSTREQ( "A)B", parenthesis.get()->getValue() );
+	auto quotedUrl = style.resolveForTest(
+		StyleSheetProperty( "background-image", R"(var(--missing, url("a)b.png")))" ) );
+	EXPECT_STDSTREQ( R"(url("a)b.png"))", quotedUrl.get()->getValue() );
+
+	auto positions =
+		style.resolveForTest( StyleSheetProperty( "background-position-x", "var(--positions)" ) );
+	ASSERT_EQ( (size_t)2, positions.get()->getPropertyIndexCount() );
+	EXPECT_STDSTREQ( "right 2dp", positions.get()->getPropertyIndex( 1 ).getValue() );
+}
+
+UTEST( CSSVariables, VariableHoldsSeveralLayersInStyleSheets ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - var layers test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<style>
+				:root {
+					--vl-line: #123456;
+					--vl-layers: rectangle(solid, var(--vl-line)),
+						linear-gradient(#000000, #ffffff);
+					--vl-layers-on: rectangle(solid, #abcdef), linear-gradient(#ffffff, #000000);
+					--vl-x: right 1dp, 0;
+				}
+				#vl_widget {
+					background-image: var(--vl-layers);
+					background-position-x: var(--vl-x);
+					background-size: 1dp 100%, 100% 100%;
+				}
+				#vl_widget.on {
+					background-image: var(--vl-layers-on);
+				}
+			</style>
+			<Widget id="vl_widget" layout_width="20dp" layout_height="20dp" />
+		</vbox>
+	)xml" );
+	auto* widget = ui->find<UIWidget>( "vl_widget" );
+	ASSERT_TRUE( widget != nullptr );
+	const PropertyDefinition* image =
+		StyleSheetSpecification::instance()->getProperty( "background-image" );
+	const auto layer = [widget, image]( Uint32 index ) {
+		return widget->getPropertyString( image, index );
+	};
+	ASSERT_TRUE( widget->hasBackground() );
+	ASSERT_TRUE( widget->getBackground()->layerExists( 1 ) );
+	EXPECT_FALSE( widget->getBackground()->layerExists( 2 ) );
+	EXPECT_STDSTREQ( "rectangle(solid, #123456)", layer( 0 ) );
+	EXPECT_STDSTREQ( "linear-gradient(#000000, #ffffff)", layer( 1 ) );
+	EXPECT_STDSTREQ( "right 1dp", widget->getBackground()->getLayer( 0 )->getPositionX() );
+	EXPECT_STDSTREQ( "0", widget->getBackground()->getLayer( 1 )->getPositionX() );
+
+	widget->addClass( "on" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "rectangle(solid, #abcdef)", layer( 0 ) );
+	EXPECT_STDSTREQ( "linear-gradient(#ffffff, #000000)", layer( 1 ) );
+
+	widget->removeClass( "on" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "rectangle(solid, #123456)", layer( 0 ) );
 }
 
 // color-mix() mixes colors held in variables, as eefm derives its inactive pane from the theme.
@@ -2483,4 +2601,1423 @@ UTEST( CSSInheritance, ApplicationThemeKeepsAppStylesAndFixedColorScheme ) {
 	EXPECT_TRUE( rootVariable( "--primary-fill-end" ).empty() );
 	EXPECT_TRUE( ui->getColorSchemePreference() == ColorSchemePreference::Dark );
 	EXPECT_TRUE( label->getFontColor() == Color( "#123456" ) );
+}
+
+namespace {
+
+// Replaces the scene's stylesheet the way a theme switch does and lets the scene settle.
+void switchStyleSheet( UISceneNode* ui, const std::string& css ) {
+	// In the scene's own density, as its window applies a theme.
+	auto context = ui->makeCurrent();
+	ui->setStyleSheet( css );
+	ui->reloadStyle( true, true, true );
+	ui->update( Milliseconds( 16 ) );
+	ui->update( Milliseconds( 16 ) );
+}
+
+UIApplication::Settings themeSwitchSettings() {
+	return UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 );
+}
+
+WindowSettings themeSwitchWindow() {
+	return WindowSettings( 320, 240, "eepp - theme switch test", WindowStyle::Default,
+						   WindowBackend::Default, 32 );
+}
+
+} // namespace
+
+UTEST( ThemeSwitch, StateLayerOfReplacedStyleSheetIsRemoved ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	// As a theme does: no image unless selected, then several layers held by a variable.
+	ui->setStyleSheet( R"css(
+		:root { --ts-layers: rectangle(solid, #ff0000), rectangle(solid, #0000ff); }
+		#ts_item { background-color: transparent; background-image: none; }
+		#ts_item:selected { background-color: #0000ff; background-image: var(--ts-layers); }
+	)css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_item" layout_width="20dp" layout_height="20dp" /></vbox>)xml" );
+	auto* item = ui->find<UIWidget>( "ts_item" );
+	ASSERT_TRUE( item != nullptr );
+	item->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	const PropertyDefinition* image =
+		StyleSheetSpecification::instance()->getProperty( "background-image" );
+	EXPECT_STDSTREQ( "rectangle(solid, #ff0000)", item->getPropertyString( image, 0 ) );
+
+	// The new theme styles the state with a color alone: the old theme's image must not linger.
+	switchStyleSheet( ui, R"css(
+		#ts_item:selected { background-color: #00ff00; }
+	)css" );
+	EXPECT_STDSTREQ( "none", item->getPropertyString( image, 0 ) );
+	EXPECT_FALSE( item->hasBackground() && item->getBackground()->layerExists( 1 ) );
+	EXPECT_TRUE( item->getBackgroundColor() == Color( "#00ff00" ) );
+}
+
+UTEST( ThemeSwitch, UndeclaredBoxPropertiesReturnToTheWidgetsOwn ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet(
+		R"css( #ts_box { padding: 3dp; border-width: 2dp; border-color: #ff0000; } )css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_box" layout_width="20dp" layout_height="20dp" /></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* box = ui->find<UIWidget>( "ts_box" );
+	ASSERT_TRUE( box != nullptr );
+	EXPECT_NEAR( 3.f, box->getPadding().Left, 0.01f );
+	EXPECT_NEAR( 2.f, box->getBorder()->getBorders().left.width, 0.01f );
+
+	switchStyleSheet( ui, R"css( #ts_box { background-color: #00ff00; } )css" );
+	EXPECT_NEAR( 0.f, box->getPadding().Left, 0.01f );
+	EXPECT_NEAR( 0.f, box->getPadding().Top, 0.01f );
+	EXPECT_TRUE( !box->hasBorder() || box->getBorder()->getBorders().left.width == 0.f );
+}
+
+// A stylesheet width or height is applied as an important inline layout size. It must leave
+// with the stylesheet: a new theme's layout size applies, and markup's own size comes back.
+UTEST( ThemeSwitch, StyleSheetSizeLeavesWithItsTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_part { width: 30dp; height: 16dp; }
+		#ts_marked { height: 16dp; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(
+		<RelativeLayout layout_width="200dp" layout_height="100dp">
+			<Widget id="ts_part" />
+			<Widget id="ts_marked" layout_width="10dp" layout_height="24dp" />
+		</RelativeLayout>
+	)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* part = ui->find<UIWidget>( "ts_part" );
+	auto* marked = ui->find<UIWidget>( "ts_marked" );
+	ASSERT_TRUE( part != nullptr && marked != nullptr );
+	EXPECT_NEAR( 16.f, part->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( 16.f, marked->getSize().getHeight(), 0.01f );
+
+	switchStyleSheet( ui, R"css(
+		#ts_part { layout-width: match_parent; layout-height: match_parent; }
+	)css" );
+	EXPECT_TRUE( part->getLayoutWidthPolicy() == SizePolicy::MatchParent );
+	EXPECT_TRUE( part->getLayoutHeightPolicy() == SizePolicy::MatchParent );
+	EXPECT_NEAR( 200.f, part->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 100.f, part->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( 24.f, marked->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( 10.f, marked->getSize().getWidth(), 0.01f );
+}
+
+// Reading a foreground property must not need a foreground: one with only a background has none.
+UTEST( ThemeSwitch, ForegroundSmoothReadsWithoutAForeground ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css( #ts_back { background-smooth: true; } )css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_back" layout_width="20dp" layout_height="20dp" /></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* widget = ui->find<UIWidget>( "ts_back" );
+	ASSERT_TRUE( widget != nullptr );
+	ASSERT_TRUE( widget->hasBackground() );
+	ASSERT_FALSE( widget->hasForeground() );
+	const PropertyDefinition* smooth =
+		StyleSheetSpecification::instance()->getProperty( "foreground-smooth" );
+	EXPECT_STDSTREQ( "false", widget->getPropertyString( smooth, 0 ) );
+	EXPECT_FALSE( widget->hasForeground() );
+}
+
+// However a theme gave a size, through a variable, a layout size alone or a transition, the widget
+// returns to its own once the theme is gone: its markup size, or wrapping its content.
+UTEST( ThemeSwitch, ThemeSizeOfAnyKindLeavesWithItsTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		:root { --ts-w: 70dp; }
+		#ts_marked { width: var(--ts-w); }
+		#ts_wrapped { width: 70dp; }
+		#ts_laid { layout-width: 70dp; }
+		#ts_growing { width: 20dp; transition: width 1s; }
+		#ts_growing.on { width: 80dp; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(
+		<RelativeLayout layout_width="300dp" layout_height="200dp">
+			<Widget id="ts_marked" layout_width="30dp" layout_height="10dp" />
+			<TextView id="ts_wrapped" text="ab" />
+			<TextView id="ts_laid" text="ab" />
+			<Widget id="ts_growing" layout_width="50dp" layout_height="10dp" />
+		</RelativeLayout>
+	)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* marked = ui->find<UIWidget>( "ts_marked" );
+	auto* wrapped = ui->find<UITextView>( "ts_wrapped" );
+	auto* laid = ui->find<UITextView>( "ts_laid" );
+	auto* growing = ui->find<UIWidget>( "ts_growing" );
+	ASSERT_TRUE( marked && wrapped && laid && growing );
+	EXPECT_NEAR( 70.f, marked->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 70.f, wrapped->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 70.f, laid->getSize().getWidth(), 0.01f );
+	growing->addClass( "on" );
+	ui->update( Milliseconds( 100 ) );
+	ui->update( Milliseconds( 100 ) );
+	EXPECT_GT( growing->getSize().getWidth(), 20.f );
+	EXPECT_LT( growing->getSize().getWidth(), 80.f );
+
+	switchStyleSheet( ui, R"css( #ts_other { width: 40dp; } )css" );
+	for ( int i = 0; i < 15; i++ )
+		ui->update( Milliseconds( 100 ) );
+	EXPECT_NEAR( 30.f, marked->getSize().getWidth(), 0.01f );
+	EXPECT_TRUE( wrapped->getLayoutWidthPolicy() == SizePolicy::WrapContent );
+	EXPECT_LT( wrapped->getSize().getWidth(), 40.f );
+	EXPECT_TRUE( laid->getLayoutWidthPolicy() == SizePolicy::WrapContent );
+	EXPECT_LT( laid->getSize().getWidth(), 40.f );
+	EXPECT_NEAR( 50.f, growing->getSize().getWidth(), 0.01f );
+}
+
+// Layers a theme no longer has stay gone, even while transitions ran on them.
+UTEST( ThemeSwitch, LayerTransitionsLeaveWithTheirLayers ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_tinted {
+			background-image: rectangle(solid, white), rectangle(solid, white);
+			background-tint: #000000, #000000;
+			transition: background-tint 1s;
+		}
+		#ts_tinted.on { background-tint: #ff0000, #ff0000; }
+	)css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_tinted" layout_width="20dp" layout_height="20dp" /></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* tinted = ui->find<UIWidget>( "ts_tinted" );
+	ASSERT_TRUE( tinted != nullptr );
+	tinted->addClass( "on" );
+	ui->update( Milliseconds( 100 ) );
+	ASSERT_TRUE( tinted->getBackground()->layerExists( 1 ) );
+
+	switchStyleSheet( ui, R"css(
+		#ts_tinted { background-image: rectangle(solid, white); background-tint: #00ff00; }
+	)css" );
+	for ( int i = 0; i < 15; i++ )
+		ui->update( Milliseconds( 100 ) );
+	EXPECT_FALSE( tinted->getBackground()->layerExists( 1 ) );
+}
+
+// When one of two active states ends, the remaining state's image shows alone: the layers only the
+// ended state had go.
+UTEST( ThemeSwitch, EndedStateTakesItsExtraLayers ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_states:selected {
+			background-image: rectangle(solid, #ff0000), rectangle(solid, #0000ff);
+		}
+		#ts_states:focus { background-image: rectangle(solid, #00ff00); }
+	)css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_states" layout_width="20dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_states" );
+	ASSERT_TRUE( widget != nullptr );
+	const PropertyDefinition* image =
+		StyleSheetSpecification::instance()->getProperty( "background-image" );
+	widget->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( widget->getBackground()->layerExists( 1 ) );
+	widget->pushState( UIState::StateFocus );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "rectangle(solid, #00ff00)", widget->getPropertyString( image, 0 ) );
+
+	widget->popState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "rectangle(solid, #00ff00)", widget->getPropertyString( image, 0 ) );
+	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
+}
+
+// A state's inherited value that a new theme drops gives way to the widget's own value, in the
+// widget and in the descendants that inherited it.
+UTEST( ThemeSwitch, DroppedStateValueLeavesDescendants ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css( #ts_parent:selected { color: #ff0000; } )css" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox><TextView id="ts_parent" text="parent"><TextView id="ts_child" text="child" /></TextView></vbox>
+	)xml" );
+	auto* parent = ui->find<UITextView>( "ts_parent" );
+	auto* child = ui->find<UITextView>( "ts_child" );
+	ASSERT_TRUE( parent != nullptr && child != nullptr );
+	parent->setFontColor( Color( "#0000ff" ) );
+	parent->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( parent->getFontColor() == Color( "#ff0000" ) );
+	EXPECT_TRUE( child->getFontColor() == Color( "#ff0000" ) );
+
+	switchStyleSheet( ui, R"css( #ts_other { color: #00ff00; } )css" );
+	EXPECT_TRUE( parent->getFontColor() == Color( "#0000ff" ) );
+	EXPECT_TRUE( child->getFontColor() == Color( "#0000ff" ) );
+}
+
+UTEST( ThemeSwitch, UndeclaredInheritedPropertyWithoutAncestorReturnsToTheWidgetsOwn ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet(
+		R"css( #ts_text { text-stroke-width: 1dp; text-stroke-color: #ff0000; } )css" );
+	ui->loadLayoutFromString( R"xml(<vbox><TextView id="ts_text" text="65%" /></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* text = ui->find<UITextView>( "ts_text" );
+	ASSERT_TRUE( text != nullptr );
+	EXPECT_NEAR( 1.f, text->getOutlineThickness(), 0.01f );
+
+	// No rule and no ancestor declares the stroke any longer: the text loses it.
+	switchStyleSheet( ui, R"css( #ts_text { color: #00ff00; } )css" );
+	EXPECT_NEAR( 0.f, text->getOutlineThickness(), 0.01f );
+}
+
+// A descendant that inherited a value from a rule the new theme lacks loses it with its ancestor.
+UTEST( ThemeSwitch, UndeclaredInheritedPropertyLeavesDescendants ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet(
+		R"css( #ts_outer { text-stroke-width: 1dp; text-stroke-color: #ff0000; } )css" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox><TextView id="ts_outer" text="outer"><TextView id="ts_inner" text="inner" /></TextView></vbox>
+	)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* outer = ui->find<UITextView>( "ts_outer" );
+	auto* inner = ui->find<UITextView>( "ts_inner" );
+	ASSERT_TRUE( outer != nullptr && inner != nullptr );
+	EXPECT_NEAR( 1.f, outer->getOutlineThickness(), 0.01f );
+	EXPECT_NEAR( 1.f, inner->getOutlineThickness(), 0.01f );
+
+	switchStyleSheet( ui, R"css( #ts_outer { color: #00ff00; } )css" );
+	EXPECT_NEAR( 0.f, outer->getOutlineThickness(), 0.01f );
+	EXPECT_NEAR( 0.f, inner->getOutlineThickness(), 0.01f );
+}
+
+// A value inherited from a new ancestor rule is applied at once: a transition still running
+// toward the old theme's value must not overwrite it.
+UTEST( ThemeSwitch, InheritedValueOutlivesARunningTransition ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_child { color: #000000; transition: color 1s; }
+		#ts_child.on { color: #ff0000; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox id="ts_parent"><TextView id="ts_child" text="child" /></vbox>
+	)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* child = ui->find<UITextView>( "ts_child" );
+	ASSERT_TRUE( child != nullptr );
+	child->addClass( "on" );
+	ui->update( Milliseconds( 100 ) );
+	ui->update( Milliseconds( 100 ) );
+	EXPECT_GT( (int)child->getFontColor().r, 0 );
+	EXPECT_LT( (int)child->getFontColor().r, 255 );
+
+	switchStyleSheet( ui, R"css( #ts_parent { color: #00ff00; } )css" );
+	EXPECT_TRUE( child->getFontColor() == Color( "#00ff00" ) );
+	for ( int i = 0; i < 15; i++ )
+		ui->update( Milliseconds( 100 ) );
+	EXPECT_TRUE( child->getFontColor() == Color( "#00ff00" ) );
+}
+
+// The widget's own value, which a theme without the property returns to, is the latest one: one
+// the application set while no rule declared it, at the density the widget keeps it in.
+UTEST( ThemeSwitch, OwnValueIsTheLatestAtAnyDensity ) {
+	UIApplication app(
+		themeSwitchWindow(),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 2.f ) );
+	UISceneNode* ui = app.getUI();
+	const std::string declaring( R"css( #ts_own { padding-left: 3dp; min-width: 50dp; } )css" );
+	const std::string omitting( R"css( #ts_own { background-color: #00ff00; } )css" );
+	ui->setStyleSheet( omitting );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_own" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* own = ui->find<UIWidget>( "ts_own" );
+	ASSERT_TRUE( own != nullptr );
+	own->setMinWidth( 20 );
+	ui->update( Milliseconds( 16 ) );
+
+	switchStyleSheet( ui, declaring );
+	EXPECT_NEAR( 3.f, own->getPadding().Left, 0.01f );
+	switchStyleSheet( ui, omitting );
+	EXPECT_NEAR( 0.f, own->getPadding().Left, 0.01f );
+	const PropertyDefinition* minWidth =
+		StyleSheetSpecification::instance()->getProperty( "min-width" );
+	EXPECT_NEAR( 20.f,
+				 own->lengthFromValueAsDp( own->getPropertyString( minWidth, 0 ),
+										   PropertyRelativeTarget::ContainingBlockWidth ),
+				 0.01f );
+
+	// Set while no rule declares it: the next theme without it must not bring back the old one.
+	own->setPadding( Rectf( 5, 5, 5, 5 ) );
+	switchStyleSheet( ui, declaring );
+	EXPECT_NEAR( 3.f, own->getPadding().Left, 0.01f );
+	switchStyleSheet( ui, omitting );
+	EXPECT_NEAR( 5.f, own->getPadding().Left, 0.01f );
+}
+
+// A state that replaces only the image of a layer the application made gives back just the image:
+// the layer keeps the size and position the application gave it.
+UTEST( ThemeSwitch, StateImageLeavesTheLayersOwnGeometry ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet(
+		R"css( #ts_layer:selected { background-image: rectangle(solid, #ff0000); } )css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_layer" layout_width="40dp" layout_height="40dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_layer" );
+	ASSERT_TRUE( widget != nullptr );
+	widget->getBackground()->setDrawable( 0, "rectangle(solid, #0000ff)" );
+	widget->getBackground()->getLayer( 0 )->setSizeEq( "10dp 12dp" );
+	widget->getBackground()->getLayer( 0 )->setPositionX( "7dp" );
+	ui->update( Milliseconds( 16 ) );
+	const PropertyDefinition* image =
+		StyleSheetSpecification::instance()->getProperty( "background-image" );
+
+	widget->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "rectangle(solid, #ff0000)", widget->getPropertyString( image, 0 ) );
+
+	widget->popState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "rectangle(solid, #0000ff)", widget->getPropertyString( image, 0 ) );
+	EXPECT_STDSTREQ( "10dp 12dp", widget->getBackground()->getLayer( 0 )->getSizeEq() );
+	EXPECT_STDSTREQ( "7dp", widget->getBackground()->getLayer( 0 )->getPositionX() );
+}
+
+// The widget's own edges come back as they were given: an auto margin stays auto, and padding
+// given in pixels stays in pixels when the density changes afterwards.
+UTEST( ThemeSwitch, OwnEdgesComeBackAsGiven ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const std::string declaring( R"css( #ts_edges { margin-left: 3dp; padding-right: 2dp; } )css" );
+	const std::string omitting( R"css( #ts_edges { background-color: #00ff00; } )css" );
+	ui->setStyleSheet( omitting );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_edges" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* edges = ui->find<UIWidget>( "ts_edges" );
+	ASSERT_TRUE( edges != nullptr );
+	edges->setLayoutMarginLeftAuto( true );
+	edges->setPaddingPixelsRight( 8 );
+	edges->setStyleSheetInlineProperty( "margin-top", "-3px" );
+	ui->update( Milliseconds( 16 ) );
+
+	EXPECT_STDSTREQ( "-3px",
+					 edges->getPropertyString(
+						 StyleSheetSpecification::instance()->getProperty( "margin-top" ), 0 ) );
+	switchStyleSheet( ui, declaring );
+	EXPECT_FALSE( edges->hasLayoutMarginLeftAuto() );
+	EXPECT_NEAR( 2.f, edges->getPixelsPadding().Right, 0.01f );
+	switchStyleSheet( ui, omitting );
+	EXPECT_TRUE( edges->hasLayoutMarginLeftAuto() );
+	EXPECT_NEAR( 8.f, edges->getPixelsPadding().Right, 0.01f );
+	ui->setPixelDensity( 1.5f );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 8.f, edges->getPixelsPadding().Right, 0.01f );
+	EXPECT_TRUE( edges->hasLayoutMarginLeftAuto() );
+}
+
+// An inline declaration set in code applies at once, unless a declaration that outranks it wins.
+UTEST( ThemeSwitch, InlinePropertyFromCodeAppliesWhenItWins ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css( #ts_inline_b { padding-left: 3dp !important; } )css" );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<Widget id="ts_inline_a" layout_width="80dp" layout_height="20dp" />
+		<Widget id="ts_inline_b" layout_width="80dp" layout_height="20dp" />
+	</vbox>)xml" );
+	auto* a = ui->find<UIWidget>( "ts_inline_a" );
+	auto* b = ui->find<UIWidget>( "ts_inline_b" );
+	ASSERT_TRUE( a != nullptr && b != nullptr );
+	ui->update( Milliseconds( 16 ) );
+
+	a->setStyleSheetInlineProperty( "padding-left", "7dp" );
+	a->setStyleSheetInlineProperty( "width", "50dp" );
+	EXPECT_NEAR( 7.f, a->getPadding().Left, 0.01f );
+	EXPECT_NEAR( 50.f, a->getSize().getWidth(), 0.01f );
+	b->setStyleSheetInlineProperty( "padding-left", "7dp" );
+	EXPECT_NEAR( 3.f, b->getPadding().Left, 0.01f );
+	// An !important inline declaration outranks it.
+	b->setStyleSheetInlineProperty( "padding-left", "9dp !important" );
+	EXPECT_NEAR( 9.f, b->getPadding().Left, 0.01f );
+
+	// So does a rule of the widget's current state.
+	ui->setStyleSheet( R"css( #ts_inline_a:selected { padding-right: 4dp !important; } )css" );
+	a->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 4.f, a->getPadding().Right, 0.01f );
+	a->setStyleSheetInlineProperty( "padding-right", "8dp" );
+	EXPECT_NEAR( 4.f, a->getPadding().Right, 0.01f );
+	a->popState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 8.f, a->getPadding().Right, 0.01f );
+	// Out of that state, the rule does not keep it from applying.
+	a->setStyleSheetInlineProperty( "padding-right", "6dp" );
+	EXPECT_NEAR( 6.f, a->getPadding().Right, 0.01f );
+
+	// A transition toward the state's value is over once the inline value wins.
+	ui->setStyleSheet( R"css(
+		#ts_inline_a { padding-top: 0dp; transition: padding-top 1s; }
+		#ts_inline_a:selected { padding-top: 20dp; }
+	)css" );
+	ui->update( Milliseconds( 16 ) );
+	a->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 300 ) );
+	EXPECT_GT( a->getPadding().Top, 0.5f );
+	EXPECT_LT( a->getPadding().Top, 19.5f );
+	a->setStyleSheetInlineProperty( "padding-top", "7dp" );
+	EXPECT_NEAR( 7.f, a->getPadding().Top, 0.01f );
+	for ( int i = 0; i < 5; ++i )
+		ui->update( Milliseconds( 400 ) );
+	EXPECT_NEAR( 7.f, a->getPadding().Top, 0.01f );
+}
+
+// A theme's width: auto only changes the size policy; once no theme declares it, the widget's own
+// layout size applies again, given in markup or in code.
+UTEST( ThemeSwitch, AutoSizeLeavesWithItsTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const std::string declaring(
+		R"css( #ts_auto_a, #ts_auto_b { width: auto; height: auto; } )css" );
+	const std::string omitting( R"css( #ts_auto_a { background-color: #00ff00; } )css" );
+	ui->setStyleSheet( omitting );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<Widget id="ts_auto_a" layout_width="80dp" layout_height="20dp" />
+		<Widget id="ts_auto_b" />
+	</vbox>)xml" );
+	auto* a = ui->find<UIWidget>( "ts_auto_a" );
+	auto* b = ui->find<UIWidget>( "ts_auto_b" );
+	ASSERT_TRUE( a != nullptr && b != nullptr );
+	b->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	b->setSize( 60, 30 );
+	ui->update( Milliseconds( 16 ) );
+
+	switchStyleSheet( ui, declaring );
+	EXPECT_EQ( SizePolicy::WrapContent, a->getLayoutWidthPolicy() );
+	EXPECT_EQ( SizePolicy::WrapContent, b->getLayoutHeightPolicy() );
+	switchStyleSheet( ui, omitting );
+	EXPECT_EQ( SizePolicy::Fixed, a->getLayoutWidthPolicy() );
+	EXPECT_EQ( SizePolicy::Fixed, a->getLayoutHeightPolicy() );
+	EXPECT_NEAR( 80.f, a->getSize().getWidth(), 0.01f );
+	EXPECT_EQ( SizePolicy::Fixed, b->getLayoutWidthPolicy() );
+	EXPECT_EQ( SizePolicy::Fixed, b->getLayoutHeightPolicy() );
+	EXPECT_NEAR( 60.f, b->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 30.f, b->getSize().getHeight(), 0.01f );
+}
+
+// A layer's geometry and tint leave with the theme that declared them, also when the next theme
+// declares an image for the same layer.
+UTEST( ThemeSwitch, LayerGeometryLeavesWithItsTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const std::string sized( R"css( #ts_geom {
+		background-image: rectangle(solid, red); background-size: 8px 8px;
+		background-position-x: left; background-tint: #ff000080; } )css" );
+	const std::string plain( R"css( #ts_geom { background-image: rectangle(solid, blue); } )css" );
+	ui->setStyleSheet( sized );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_geom" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_geom" );
+	ASSERT_TRUE( widget != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	const auto* size = StyleSheetSpecification::instance()->getProperty( "background-size" );
+	const auto* x = StyleSheetSpecification::instance()->getProperty( "background-position-x" );
+	const auto* tint = StyleSheetSpecification::instance()->getProperty( "background-tint" );
+	EXPECT_STDSTREQ( "8px 8px", widget->getPropertyString( size, 0 ) );
+
+	switchStyleSheet( ui, plain );
+	ASSERT_TRUE( widget->getBackground()->layerExists( 0 ) );
+	EXPECT_STDSTREQ( "auto", widget->getPropertyString( size, 0 ) );
+	EXPECT_STDSTREQ( "center", widget->getPropertyString( x, 0 ) );
+	EXPECT_STDSTREQ( Color::White.toHexString(), widget->getPropertyString( tint, 0 ) );
+}
+
+// A parenthesis inside a quoted light-dark() or var() argument does not end the function.
+UTEST( ThemeSwitch, QuotedParenthesisStaysInsideItsFunction ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setColorSchemePreference( ColorSchemePreference::Light );
+	ui->setStyleSheet( R"css(
+		:root { --label: "From (var)"; }
+		#ts_ld { text: light-dark("A)B", "C(D"); }
+		#ts_var { text: var(--label); }
+		#ts_fallback { text: var(--missing, "E)F"); }
+		#ts_chain { --b: "Chained"; --a: var(--b, ")"); text: var(--a); }
+		#ts_literal { --accent: red; text: light-dark("Use var(--accent)", "Dark"); }
+		#ts_literal_ld { text: "Say light-dark(a, b)"; }
+		#ts_literal_both { --accent: red; text: light-dark("Use var(--accent)", var(--accent)); }
+		#ts_literal_fallback { --accent: red; text: var(--missing, "var(--accent)"); }
+		#ts_comma_fallback { text: light-dark(var(--missing, "A,B"), "Dark"); }
+		#ts_escaped { text: "Bob's \"file\""; }
+		#ts_escaped_ld { text: light-dark("Bob's \"file\"", "Dark"); }
+		#ts_hex_ld { text: light-dark("A\20 B", "Dark"); }
+		#ts_hex { text: "A\20 B"; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<TextView id="ts_ld" /><TextView id="ts_var" /><TextView id="ts_fallback" />
+		<TextView id="ts_chain" /><TextView id="ts_literal" /><TextView id="ts_literal_ld" />
+		<TextView id="ts_literal_both" /><TextView id="ts_literal_fallback" />
+		<TextView id="ts_comma_fallback" /><TextView id="ts_escaped" />
+		<TextView id="ts_escaped_ld" /><TextView id="ts_code_text" />
+		<TextView id="ts_hex_ld" /><TextView id="ts_hex" />
+	</vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "A)B", ui->find<UITextView>( "ts_ld" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "From (var)", ui->find<UITextView>( "ts_var" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "E)F", ui->find<UITextView>( "ts_fallback" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "Chained", ui->find<UITextView>( "ts_chain" )->getText().toUtf8() );
+	// Function names inside a string are text.
+	EXPECT_STDSTREQ( "Use var(--accent)",
+					 ui->find<UITextView>( "ts_literal" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "Say light-dark(a, b)",
+					 ui->find<UITextView>( "ts_literal_ld" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "Use var(--accent)",
+					 ui->find<UITextView>( "ts_literal_both" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "var(--accent)",
+					 ui->find<UITextView>( "ts_literal_fallback" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "A,B", ui->find<UITextView>( "ts_comma_fallback" )->getText().toUtf8() );
+	// Escaped quotes inside a string are its text.
+	EXPECT_STDSTREQ( "Bob's \"file\"", ui->find<UITextView>( "ts_escaped" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "Bob's \"file\"",
+					 ui->find<UITextView>( "ts_escaped_ld" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "A B", ui->find<UITextView>( "ts_hex" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "A B", ui->find<UITextView>( "ts_hex_ld" )->getText().toUtf8() );
+	ui->setColorSchemePreference( ColorSchemePreference::Dark );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "C(D", ui->find<UITextView>( "ts_ld" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "Dark", ui->find<UITextView>( "ts_comma_fallback" )->getText().toUtf8() );
+
+	// Text the application set comes back as it was, never read as CSS.
+	auto* codeText = ui->find<UITextView>( "ts_code_text" );
+	for ( const char* text : { "var(--missing, literal)", "\"quoted\"", "Bob's \"file\"" } ) {
+		codeText->setText( text );
+		switchStyleSheet( ui, "#ts_code_text { text: \"Theme\"; }" );
+		EXPECT_STDSTREQ( "Theme", codeText->getText().toUtf8() );
+		switchStyleSheet( ui, "#ts_code_text { }" );
+		EXPECT_STDSTREQ( text, codeText->getText().toUtf8() );
+	}
+}
+
+// A size the widget was given in pixels comes back in pixels after a theme that set another one
+// leaves, and stays in pixels when the density changes afterwards.
+UTEST( ThemeSwitch, PixelSizeComesBackInPixels ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#other { opacity: 0.1; }" );
+	ui->setPixelDensity( 1.5f );
+	ui->update( Milliseconds( 16 ) );
+	UIWidget* widget = nullptr;
+	{
+		auto context = ui->makeCurrent();
+		widget = ui->loadLayoutFromString( R"xml(<Widget id="ts_px" />)xml" )->asType<UIWidget>();
+		widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		widget->setPixelsSize( 31, 41 );
+	}
+	// A theme that sets only the width, in dp, leaves the height in pixels.
+	UIWidget* other = nullptr;
+	{
+		auto context = ui->makeCurrent();
+		other = ui->loadLayoutFromString( R"xml(<Widget id="ts_dpw" />)xml" )->asType<UIWidget>();
+		other->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		other->setPixelsSize( 31, 41 );
+	}
+	ui->update( Milliseconds( 16 ) );
+
+	switchStyleSheet( ui, "#ts_px { width: 53px; height: 55px; } #ts_dpw { width: 20dp; }" );
+	EXPECT_EQ( 53.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 55.f, widget->getPixelsSize().getHeight() );
+	switchStyleSheet( ui, "#other { opacity: 0.3; }" );
+	EXPECT_EQ( 31.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 41.f, widget->getPixelsSize().getHeight() );
+	ui->setPixelDensity( 2.f );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 31.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 41.f, widget->getPixelsSize().getHeight() );
+	EXPECT_EQ( 41.f, other->getPixelsSize().getHeight() );
+}
+
+// A size switched between px and dp takes the new unit, also when both round to the same dp, and
+// width: auto stays auto at any density.
+UTEST( ThemeSwitch, SizeTakesTheUnitOfTheNewTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setPixelDensity( 1.5f );
+	ui->setStyleSheet( "#ts_unit { width: 29px; height: 10dp; } #ts_auto { width: 80px; }" );
+	UIWidget* unit = nullptr;
+	UIWidget* automatic = nullptr;
+	{
+		auto context = ui->makeCurrent();
+		ui->loadLayoutFromString( R"xml(<vbox>
+			<Widget id="ts_unit" /><Widget id="ts_auto" lh="10dp"><Widget lw="40dp" lh="5dp" /></Widget>
+		</vbox>)xml" );
+		unit = ui->find<UIWidget>( "ts_unit" );
+		automatic = ui->find<UIWidget>( "ts_auto" );
+	}
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 29.f, unit->getPixelsSize().getWidth() );
+	EXPECT_EQ( 80.f, automatic->getPixelsSize().getWidth() );
+
+	switchStyleSheet( ui, "#ts_unit { width: 20dp; height: 10dp; } #ts_auto { width: auto; }" );
+	EXPECT_EQ( 30.f, unit->getPixelsSize().getWidth() );
+	EXPECT_EQ( SizePolicy::WrapContent, automatic->getLayoutWidthPolicy() );
+	ui->setPixelDensity( 2.f );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 40.f, unit->getPixelsSize().getWidth() );
+	EXPECT_EQ( SizePolicy::WrapContent, automatic->getLayoutWidthPolicy() );
+}
+
+// Inline shorthands and layered values set in code apply whole: every edge, every layer.
+UTEST( ThemeSwitch, InlineShorthandsAndLayersApplyWhole ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css( #ts_whole {
+		background-image: rectangle(solid, red), rectangle(solid, blue); } )css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_whole" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_whole" );
+	ASSERT_TRUE( widget != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	widget->setStyleSheetInlineProperty( "padding", "7dp" );
+	EXPECT_NEAR( 7.f, widget->getPadding().Left, 0.01f );
+	EXPECT_NEAR( 7.f, widget->getPadding().Top, 0.01f );
+	EXPECT_NEAR( 7.f, widget->getPadding().Right, 0.01f );
+	EXPECT_NEAR( 7.f, widget->getPadding().Bottom, 0.01f );
+	widget->setStyleSheetInlineProperty( "background-size", "10dp 12dp, 20dp 24dp" );
+	const auto* size = StyleSheetSpecification::instance()->getProperty( "background-size" );
+	EXPECT_STDSTREQ( "10dp 12dp", widget->getPropertyString( size, 0 ) );
+	EXPECT_STDSTREQ( "20dp 24dp", widget->getPropertyString( size, 1 ) );
+	// A shorter list leaves the rest at their initial value.
+	widget->setStyleSheetInlineProperty( "background-size", "auto" );
+	EXPECT_STDSTREQ( "auto", widget->getPropertyString( size, 0 ) );
+	EXPECT_STDSTREQ( "auto", widget->getPropertyString( size, 1 ) );
+}
+
+// A shorter list of layer values leaves the layers past it at their initial value, which for an
+// HTML element's repeat is to repeat.
+UTEST( ThemeSwitch, ShorterLayerListResetsTheRest ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const std::string images( "background-image: rectangle(solid, red), rectangle(solid, blue);" );
+	ui->setStyleSheet( "#ts_short { " + images + " background-size: 10dp 12dp, 20dp 24dp; }" +
+					   "#ts_html { background-image: rectangle(solid, red); "
+					   "background-repeat: repeat-x; }" );
+	ui->loadLayoutFromString( Tools::HTMLFormatter::HTMLtoXML( R"html(<html><body>
+		<div id="ts_short" style="width: 80px; height: 20px"></div>
+		<div id="ts_html" style="width: 80px; height: 20px"></div>
+	</body></html>)html" ) );
+	auto* shorter = ui->getRoot()->querySelector( "#ts_short" );
+	auto* html = ui->getRoot()->querySelector( "#ts_html" );
+	ASSERT_TRUE( shorter != nullptr && html != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	const auto* size = StyleSheetSpecification::instance()->getProperty( "background-size" );
+	const auto* repeat = StyleSheetSpecification::instance()->getProperty( "background-repeat" );
+	EXPECT_STDSTREQ( "20dp 24dp", shorter->getPropertyString( size, 1 ) );
+	EXPECT_STDSTREQ( "repeat-x", html->getPropertyString( repeat, 0 ) );
+
+	switchStyleSheet( ui, "#ts_short { " + images + " background-size: auto; }" +
+							  "#ts_html { background-image: rectangle(solid, red); }" );
+	EXPECT_STDSTREQ( "auto", shorter->getPropertyString( size, 0 ) );
+	EXPECT_STDSTREQ( "auto", shorter->getPropertyString( size, 1 ) );
+	EXPECT_STDSTREQ( "repeat", html->getPropertyString( repeat, 0 ) );
+
+	// The same declaration, its variable now holding fewer layers.
+	const std::string repeats = images + " background-repeat: var(--repeats);";
+	switchStyleSheet( ui, "#ts_short { --repeats: repeat-x, repeat-y; " + repeats + " }" );
+	EXPECT_STDSTREQ( "repeat-y", shorter->getPropertyString( repeat, 1 ) );
+	switchStyleSheet( ui, "#ts_short { --repeats: repeat-x; " + repeats + " }" );
+	EXPECT_STDSTREQ( "repeat-x", shorter->getPropertyString( repeat, 0 ) );
+	EXPECT_STDSTREQ( "repeat", shorter->getPropertyString( repeat, 1 ) );
+
+	// A declaration and its variable that both leave: every layer it reached goes back.
+	const auto* positionX =
+		StyleSheetSpecification::instance()->getProperty( "background-position-x" );
+	switchStyleSheet( ui, "#ts_short { --positions: 3dp, 9dp; " + images +
+							  " background-position-x: var(--positions); }" );
+	EXPECT_STDSTREQ( "9dp", shorter->getPropertyString( positionX, 1 ) );
+	switchStyleSheet( ui, "#ts_short { " + images + " }" );
+	EXPECT_STDSTREQ( positionX->getDefaultValue(), shorter->getPropertyString( positionX, 1 ) );
+
+	// A layer no theme reached keeps the value the application gave it.
+	shorter->setBackgroundPositionX( "9dp", 1 );
+	switchStyleSheet( ui, "#ts_short { " + images + " background-position-x: 3dp; }" );
+	switchStyleSheet( ui, "#ts_short { " + images + " background-position-x: 4dp; }" );
+	EXPECT_STDSTREQ( "4dp", shorter->getPropertyString( positionX, 0 ) );
+	EXPECT_STDSTREQ( "9dp", shorter->getPropertyString( positionX, 1 ) );
+}
+
+// An edge a logical declaration claimed comes back in the unit it was given in.
+UTEST( ThemeSwitch, LogicalEdgeGivesBackPixels ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_logical" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_logical" );
+	ASSERT_TRUE( widget != nullptr );
+	widget->setPaddingPixelsLeft( 6 );
+	switchStyleSheet( ui, "#ts_logical { padding-inline-start: 20dp; }" );
+	EXPECT_NEAR( 20.f, widget->getPixelsPadding().Left, 0.01f );
+	switchStyleSheet( ui, "#ts_logical { }" );
+	EXPECT_NEAR( 6.f, widget->getPixelsPadding().Left, 0.01f );
+	ui->setPixelDensity( 2.f );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 6.f, widget->getPixelsPadding().Left, 0.01f );
+
+	// A physical rule that leaves while a logical one holds the edge hands back the widget's own
+	// value, which the edge gets once the logical rule leaves too.
+	ui->setPixelDensity( 1.f );
+	ui->update( Milliseconds( 16 ) );
+	widget->setPaddingPixelsLeft( 4 );
+	switchStyleSheet( ui, "#ts_logical { padding-left: 10dp; }" );
+	EXPECT_NEAR( 10.f, widget->getPixelsPadding().Left, 0.01f );
+	switchStyleSheet( ui, "#ts_logical { padding-left: 10dp; padding-inline-start: 20dp; }" );
+	EXPECT_NEAR( 20.f, widget->getPixelsPadding().Left, 0.01f );
+	switchStyleSheet( ui, "#ts_logical { padding-inline-start: 20dp; }" );
+	EXPECT_NEAR( 20.f, widget->getPixelsPadding().Left, 0.01f );
+	switchStyleSheet( ui, "#ts_logical { }" );
+	EXPECT_NEAR( 4.f, widget->getPixelsPadding().Left, 0.01f );
+
+	// A physical rule that arrives while a logical one holds the edge finds the widget's own
+	// value under it, not the logical one's.
+	switchStyleSheet( ui, "#ts_logical { padding-inline-start: 20dp !important; }" );
+	EXPECT_NEAR( 20.f, widget->getPixelsPadding().Left, 0.01f );
+	switchStyleSheet(
+		ui, "#ts_logical { padding-inline-start: 20dp !important; padding-left: 30dp; }" );
+	EXPECT_NEAR( 20.f, widget->getPixelsPadding().Left, 0.01f );
+	switchStyleSheet( ui, "#ts_logical { }" );
+	EXPECT_NEAR( 4.f, widget->getPixelsPadding().Left, 0.01f );
+}
+
+// A widget hidden from code is hidden again once the theme that showed it leaves.
+UTEST( ThemeSwitch, VisibilityLeavesWithItsTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_visibility" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_visibility" );
+	ASSERT_TRUE( widget != nullptr );
+	widget->setVisible( false );
+	switchStyleSheet( ui, "#ts_visibility { visibility: visible; }" );
+	EXPECT_TRUE( widget->isVisible() );
+	switchStyleSheet( ui, "#ts_visibility { }" );
+	EXPECT_FALSE( widget->isVisible() );
+
+	// Both properties hide the widget: it was visible before either.
+	widget->setVisible( true );
+	switchStyleSheet( ui, "#ts_visibility { visible: false; visibility: hidden; }" );
+	EXPECT_FALSE( widget->isVisible() );
+	switchStyleSheet( ui, "#ts_visibility { }" );
+	EXPECT_TRUE( widget->isVisible() );
+
+	// One property hides it, then the other: the second theme's rule holds.
+	switchStyleSheet( ui, "#ts_visibility { visibility: hidden; }" );
+	EXPECT_FALSE( widget->isVisible() );
+	switchStyleSheet( ui, "#ts_visibility { visible: false; }" );
+	EXPECT_FALSE( widget->isVisible() );
+	switchStyleSheet( ui, "#ts_visibility { visible: true; }" );
+	switchStyleSheet( ui, "#ts_visibility { visibility: hidden; }" );
+	EXPECT_FALSE( widget->isVisible() );
+	switchStyleSheet( ui, "#ts_visibility { }" );
+	EXPECT_TRUE( widget->isVisible() );
+}
+
+// An inline list replaces the one before it, wins over a rule as an inline declaration does, and
+// an inherited value reaches the children at once.
+UTEST( ThemeSwitch, InlineListsAndInheritedValuesApply ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_list { background-repeat: repeat-x; }
+		#ts_parent { color: white; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<Widget id="ts_list" layout_width="80dp" layout_height="20dp" />
+		<vbox id="ts_parent"><TextView id="ts_child" text="x" /></vbox>
+	</vbox>)xml" );
+	auto* list = ui->find<UIWidget>( "ts_list" );
+	auto* parent = ui->find<UIWidget>( "ts_parent" );
+	auto* child = ui->find<UITextView>( "ts_child" );
+	ASSERT_TRUE( list != nullptr && parent != nullptr && child != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	const auto* image = StyleSheetSpecification::instance()->getProperty( "background-image" );
+	const auto* repeat = StyleSheetSpecification::instance()->getProperty( "background-repeat" );
+
+	list->setStyleSheetInlineProperty( "background-image",
+									   "rectangle(solid, red), rectangle(solid, blue)" );
+	EXPECT_TRUE( list->getBackground()->layerExists( 1 ) );
+	list->setStyleSheetInlineProperty( "background-image", "rectangle(solid, red)" );
+	EXPECT_FALSE( list->getBackground()->layerExists( 1 ) );
+	EXPECT_STDSTREQ( "rectangle(solid, red)", list->getUIStyle()
+												  ->getElementStyle()
+												  ->getPropertyById( image->getPropertyId() )
+												  ->getValue() );
+
+	list->setStyleSheetInlineProperty( "background-repeat", "repeat-y" );
+	EXPECT_STDSTREQ( "repeat-y", list->getPropertyString( repeat, 0 ) );
+
+	EXPECT_TRUE( Color::White == child->getFontColor() );
+	parent->setStyleSheetInlineProperty( "color", "red" );
+	EXPECT_TRUE( Color::Red == child->getFontColor() );
+	// inherit takes the parent's value.
+	child->setStyleSheetInlineProperty( "color", "blue" );
+	EXPECT_TRUE( Color::Blue == child->getFontColor() );
+	child->setStyleSheetInlineProperty( "color", "inherit" );
+	EXPECT_TRUE( Color::Red == child->getFontColor() );
+	// And keeps taking it.
+	parent->setStyleSheetInlineProperty( "color", "lime" );
+	EXPECT_TRUE( Color( 0, 255, 0, 255 ) == child->getFontColor() );
+
+	// A direction that inherits follows the parent's as it changes.
+	parent->setStyleSheetInlineProperty( "direction", "ltr" );
+	child->setStyleSheetInlineProperty( "direction", "inherit" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_FALSE( child->isRTL() );
+	parent->setStyleSheetInlineProperty( "direction", "rtl" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( child->isRTL() );
+}
+
+// A theme that touches only the other axis leaves a width given in pixels in pixels.
+UTEST( ThemeSwitch, OtherAxisMinimumKeepsPixelWidth ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	UIWidget* widget = nullptr;
+	{
+		auto context = ui->makeCurrent();
+		widget = ui->loadLayoutFromString( R"xml(<Widget id="ts_axis" />)xml" )->asType<UIWidget>();
+		widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		widget->setPixelsSize( 41, 10 );
+	}
+	switchStyleSheet( ui, "#ts_axis { min-height: 30dp; }" );
+	EXPECT_EQ( 30.f, widget->getPixelsSize().getHeight() );
+	ui->setPixelDensity( 2.f );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 41.f, widget->getPixelsSize().getWidth() );
+
+	// A pixel minimum one pixel over a pixel width that rounds to the same dp still widens it.
+	{
+		auto context = ui->makeCurrent();
+		widget->setPixelsSize( 101, 60 );
+	}
+	switchStyleSheet( ui, "#ts_axis { min-width: 102px; }" );
+	EXPECT_EQ( 102.f, widget->getPixelsSize().getWidth() );
+}
+
+// A pixel more is a size change for the children, even where it rounds to the same dp.
+UTEST( ThemeSwitch, PixelWidthChangeReachesTheChildren ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setPixelDensity( 2.f );
+	ui->update( Milliseconds( 16 ) );
+	ui->setStyleSheet( "#ts_parent_px { width: 15px; height: 10dp; }" );
+	UIWidget* parent = nullptr;
+	{
+		auto context = ui->makeCurrent();
+		parent =
+			ui->loadLayoutFromString( R"xml(<Widget id="ts_parent_px"><Widget /></Widget>)xml" )
+				->asType<UIWidget>();
+	}
+	ui->update( Milliseconds( 16 ) );
+	parent->enableReportSizeChangeToChildren();
+	int changes = 0;
+	parent->getFirstChild()->on( Event::OnParentSizeChange, [&]( const Event* ) { ++changes; } );
+	EXPECT_EQ( 15.f, parent->getPixelsSize().getWidth() );
+	switchStyleSheet( ui, "#ts_parent_px { width: 16px; height: 10dp; }" );
+	EXPECT_EQ( 16.f, parent->getPixelsSize().getWidth() );
+	EXPECT_EQ( 1, changes );
+}
+
+// Layers a state added go with the state, their other properties too, which bring none back.
+UTEST( ThemeSwitch, StateLayersLeaveWhole ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_state_layers:selected {
+			background-image: rectangle(solid, red), rectangle(solid, blue);
+			background-size: 10dp 12dp, 20dp 24dp;
+		}
+	)css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_state_layers" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_state_layers" );
+	ASSERT_TRUE( widget != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	widget->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( widget->getBackground()->layerExists( 1 ) );
+	widget->popState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
+}
+
+// A minimum set from code stays the code's after a theme's minimum leaves: setting it again works.
+UTEST( ThemeSwitch, CodeMinimumStaysTheCodes ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	UIWidget* widget =
+		ui->loadLayoutFromString( R"xml(<Widget id="ts_code_min" />)xml" )->asType<UIWidget>();
+	widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	widget->setSize( 30, 10 );
+	widget->setMinWidth( 20 );
+	switchStyleSheet( ui, "#ts_code_min { min-width: 40dp; }" );
+	EXPECT_NEAR( 40.f, widget->getSize().getWidth(), 0.01f );
+	switchStyleSheet( ui, "#ts_code_min { }" );
+	widget->setMinWidth( 5 );
+	widget->setSize( 10, 10 );
+	EXPECT_NEAR( 10.f, widget->getSize().getWidth(), 0.01f );
+}
+
+// A state's value that left is no longer the widget's: the value the application set after it is.
+UTEST( ThemeSwitch, OwnValueAfterAStateLeft ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#ts_state_alpha:selected { opacity: 0.8; }" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_state_alpha" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_state_alpha" );
+	ASSERT_TRUE( widget != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	widget->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	widget->popState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	widget->setAlpha( 127.5f );
+	switchStyleSheet( ui, "#ts_state_alpha { opacity: 0.25; }" );
+	EXPECT_NEAR( 0.25f, widget->getAlpha() / 255.f, 0.01f );
+	switchStyleSheet( ui, "#ts_state_alpha { }" );
+	EXPECT_NEAR( 0.5f, widget->getAlpha() / 255.f, 0.01f );
+}
+
+// An owner that stretches a part along one axis in pixels leaves the other in dp: a scroll bar
+// keeps a thickness that follows the scale. A size given in pixels from code is in pixels on both
+// axes, even one that does not change.
+UTEST( ThemeSwitch, StretchedPartKeepsItsThicknessUnit ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "ScrollBar { min-width: 16dp; min-height: 16dp; }" );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<Widget id="ts_unit" layout_width="16dp" layout_height="20dp" />
+		<ListBox id="ts_unit_list" layout_width="120dp" layout_height="60dp" />
+	</vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_unit" );
+	auto* list = ui->find<UIListBox>( "ts_unit_list" );
+	ASSERT_TRUE( widget != nullptr && list != nullptr );
+	for ( int i = 0; i < 20; ++i )
+		list->addListBoxItem( "Item " + String::toString( i ) );
+	ui->update( Milliseconds( 16 ) );
+	ui->setPixelDensity( 1.5f );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 24.f, widget->getPixelsSize().getWidth() );
+	{
+		auto context = ui->makeCurrent();
+		widget->setPixelsSize( widget->getPixelsSize().getWidth(), 45 );
+	}
+	EXPECT_EQ( 45.f, widget->getPixelsSize().getHeight() );
+	EXPECT_EQ( 24.f, list->getVerticalScrollBar()->getPixelsSize().getWidth() );
+	ui->setPixelDensity( 1.f );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 24.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 45.f, widget->getPixelsSize().getHeight() );
+	EXPECT_EQ( 16.f, list->getVerticalScrollBar()->getPixelsSize().getWidth() );
+}
+
+// Between inline declarations of a physical and a logical edge, the later one wins, as in a rule.
+UTEST( ThemeSwitch, LaterInlineEdgeWins ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString( R"xml(<vbox><Widget id="ts_inline_edge" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_inline_edge" );
+	ASSERT_TRUE( widget != nullptr );
+	widget->setStyleSheetInlineProperty( "padding-left", "20dp" );
+	widget->setStyleSheetInlineProperty( "padding-inline-start", "10dp" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 10.f, widget->getPixelsPadding().Left, 0.01f );
+	widget->setStyleSheetInlineProperty( "padding-left", "30dp" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 30.f, widget->getPixelsPadding().Left, 0.01f );
+}
+
+// A layer an inline list removes stays removed while a transition ran on it.
+UTEST( ThemeSwitch, InlineShorterListStopsTheLayersTransitions ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_inline_tr {
+			background-image: rectangle(solid, red), rectangle(solid, blue);
+			background-tint: white, white;
+			transition: background-tint 1s;
+		}
+		#ts_inline_tr:selected { background-tint: white, red; }
+	)css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_inline_tr" layout_width="40dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_inline_tr" );
+	ASSERT_TRUE( widget != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( widget->getBackground()->layerExists( 1 ) );
+	widget->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 100 ) );
+	widget->setStyleSheetInlineProperty( "background-image", "rectangle(solid, red)" );
+	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
+	ui->update( Milliseconds( 100 ) );
+	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
+}
+
+// A state that sets a width leaves a widget that matched its parent matching it again.
+UTEST( ThemeSwitch, StateWidthGivesBackTheSizePolicy ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#ts_state_w:selected { width: 40px; }" );
+	ui->loadLayoutFromString( R"xml(<vbox id="ts_state_parent" layout_width="200dp">
+		<Widget id="ts_state_w" layout_width="match_parent" layout_height="20dp" />
+	</vbox>)xml" );
+	auto* parent = ui->find<UIWidget>( "ts_state_parent" );
+	auto* widget = ui->find<UIWidget>( "ts_state_w" );
+	ASSERT_TRUE( parent != nullptr && widget != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 200.f, widget->getPixelsSize().getWidth() );
+	widget->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 40.f, widget->getPixelsSize().getWidth() );
+	widget->popState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( SizePolicy::MatchParent == widget->getLayoutWidthPolicy() );
+	parent->setSize( 300, parent->getSize().getHeight() );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, widget->getPixelsSize().getWidth() );
+}
+
+// A child whose value was inherited from a theme's rule, when its own rule came, inherits again
+// once both go: not the old theme's value.
+UTEST( ThemeSwitch, InheritedBaseValueFollowsTheParent ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#ts_inh_parent { }" );
+	ui->loadLayoutFromString( R"xml(<vbox id="ts_inh_parent">
+		<TextView id="ts_inh_child" text="Child" />
+	</vbox>)xml" );
+	auto* parent = ui->find<UIWidget>( "ts_inh_parent" );
+	auto* child = ui->find<UITextView>( "ts_inh_child" );
+	ASSERT_TRUE( parent != nullptr && child != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	const Color original = child->getFontColor();
+	ASSERT_FALSE( Color::Red == original );
+	switchStyleSheet( ui, "#ts_inh_parent { color: red; }" );
+	EXPECT_TRUE( Color::Red == child->getFontColor() );
+	switchStyleSheet( ui, "#ts_inh_parent { color: red; } #ts_inh_child { color: blue; }" );
+	EXPECT_TRUE( Color::Blue == child->getFontColor() );
+	switchStyleSheet( ui, "#ts_inh_parent { }" );
+	EXPECT_TRUE( original == child->getFontColor() );
+	(void)parent;
+}
+
+UTEST( ThemeSwitch, RunningTransitionDoesNotOutliveTheTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_fade { background-color: #000000; transition: background-color 1s; }
+		#ts_fade.on { background-color: #ff0000; }
+	)css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_fade" layout_width="20dp" layout_height="20dp" /></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* fade = ui->find<UIWidget>( "ts_fade" );
+	ASSERT_TRUE( fade != nullptr );
+	// A transition toward red is under way when the theme changes.
+	fade->addClass( "on" );
+	ui->update( Milliseconds( 100 ) );
+	ui->update( Milliseconds( 100 ) );
+	const Color midway = fade->getBackgroundColor();
+	EXPECT_GT( (int)midway.r, 0 );
+	EXPECT_LT( (int)midway.r, 255 );
+
+	switchStyleSheet( ui, R"css(
+		#ts_fade { background-color: #0000ff; transition: background-color 1s; }
+	)css" );
+	EXPECT_TRUE( fade->getBackgroundColor() == Color( "#0000ff" ) );
+	// Once the old transition would have finished, the new theme's color must still hold.
+	for ( int i = 0; i < 15; i++ )
+		ui->update( Milliseconds( 100 ) );
+	EXPECT_TRUE( fade->getBackgroundColor() == Color( "#0000ff" ) );
+}
+
+// A minimum size that shrinks takes back only the size it gave: sizes set by the application or
+// declared by the style stay.
+// A bar a minimum made thicker goes back to its own thickness once no rule sets a minimum.
+UTEST( ThemeSwitch, ScrollBarLosesAMinimumItNoLongerHas ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#ts_lost { }" );
+	UIScrollBar* bar = UIScrollBar::NewVertical();
+	bar->setId( "ts_lost" );
+	bar->setParent( ui->getRoot() );
+	bar->setSize( 8, 120 );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 8.f, bar->getSize().getWidth(), 0.01f );
+	switchStyleSheet( ui, "#ts_lost { min-width: 24dp; }" );
+	EXPECT_NEAR( 24.f, bar->getSize().getWidth(), 0.01f );
+	switchStyleSheet( ui, "#ts_lost { }" );
+	EXPECT_NEAR( 8.f, bar->getSize().getWidth(), 0.01f );
+
+	// Its step buttons too.
+	const Sizef button( bar->getButtonUp()->getSize() );
+	switchStyleSheet(
+		ui, "ScrollBar::btnup, ScrollBar::btndown { min-width: 18dp; min-height: 18dp; }" );
+	EXPECT_NEAR( 18.f, bar->getButtonUp()->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( 18.f, bar->getButtonDown()->getSize().getHeight(), 0.01f );
+	switchStyleSheet( ui, "#ts_lost { }" );
+	EXPECT_NEAR( button.getWidth(), bar->getButtonUp()->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( button.getHeight(), bar->getButtonUp()->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( button.getHeight(), bar->getButtonDown()->getSize().getHeight(), 0.01f );
+}
+
+UTEST( ThemeSwitch, ShrinkingMinimumKeepsSizesItDidNotGive ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const auto sheet = []( int minimum ) {
+		return String::format( R"css(
+			#ts_sized { min-width: %ddp; }
+			#ts_bar { width: 24dp; min-width: %ddp; }
+			#ts_given { min-width: %ddp; }
+			#ts_early { min-width: %ddp; }
+			Slider::hbutton { min-width: 10dp; min-height: %ddp; }
+		)css",
+							   minimum, minimum, minimum * 2 / 5, minimum * 2 / 5, minimum );
+	};
+	ui->setStyleSheet( sheet( 40 ) );
+	UIWidget* sized = UIWidget::New();
+	sized->setId( "ts_sized" );
+	sized->setParent( ui->getRoot() );
+	sized->setSize( 40, 20 );
+	// Made thicker by the application than its minimum.
+	UIScrollBar* given = UIScrollBar::NewVertical();
+	given->setId( "ts_given" );
+	given->setParent( ui->getRoot() );
+	// Sized by the application before any style applies to it.
+	UIScrollBar* early = UIScrollBar::NewVertical();
+	early->setSize( 26, 120 );
+	early->setId( "ts_early" );
+	early->setParent( ui->getRoot() );
+	UIScrollBar* bar = UIScrollBar::NewVertical();
+	bar->setId( "ts_bar" );
+	bar->setParent( ui->getRoot() );
+	bar->setSize( bar->getSize().getWidth(), 120 );
+	UISlider* slider = UISlider::NewHorizontal();
+	slider->setParent( ui->getRoot() );
+	slider->setSize( 100, slider->getSize().getHeight() );
+	slider->setMinHeight( 44 );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 40.f, sized->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 40.f, bar->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 44.f, slider->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( 16.f, given->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 26.f, early->getSize().getWidth(), 0.01f );
+	given->setSize( 26, 120 );
+	ui->update( Milliseconds( 16 ) );
+
+	switchStyleSheet( ui, sheet( 12 ) );
+	EXPECT_NEAR( 26.f, given->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 26.f, early->getSize().getWidth(), 0.01f );
+	// Set by the application to what happened to be the old minimum.
+	EXPECT_NEAR( 40.f, sized->getSize().getWidth(), 0.01f );
+	// Declared by the style, above the new minimum.
+	EXPECT_NEAR( 24.f, bar->getSize().getWidth(), 0.01f );
+	// A minimum the application set, above the thumb's.
+	EXPECT_NEAR( 44.f, slider->getSize().getHeight(), 0.01f );
+}
+
+UTEST( ThemeSwitch, ScrollBarAndThumbThinWithTheTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const auto sheet = []( int bar, int thumb, int button ) {
+		return String::format( R"css(
+			ScrollBar { scrollbar-style: two-buttons; min-width: %ddp; min-height: %ddp; }
+			ScrollBar::vbutton { min-width: %ddp; min-height: 10dp; }
+			ScrollBar::vback { min-width: %ddp; }
+			ScrollBar::btnup, ScrollBar::btndown { min-width: %ddp; min-height: %ddp; }
+		)css",
+							   bar, bar, thumb, thumb, button, button );
+	};
+	ui->setStyleSheet( sheet( 16, 14, 15 ) );
+	// Owners such as list boxes and scroll views create their bars in code, sized by the style.
+	UIScrollBar* bar = UIScrollBar::NewVertical();
+	bar->setParent( ui->getRoot() );
+	bar->setSize( bar->getSize().getWidth(), 120 );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 16.f, bar->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 14.f, bar->getSlider()->getSliderButton()->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 15.f, bar->getButtonUp()->getSize().getWidth(), 0.01f );
+
+	// Through a theme with thicker bars, which grows the bar by its minimum alone.
+	switchStyleSheet( ui, sheet( 20, 14, 15 ) );
+	EXPECT_NEAR( 20.f, bar->getSize().getWidth(), 0.01f );
+	switchStyleSheet( ui, sheet( 8, 4, 6 ) );
+	EXPECT_NEAR( 8.f, bar->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 8.f, bar->getSlider()->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 4.f, bar->getSlider()->getSliderButton()->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 6.f, bar->getButtonUp()->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 6.f, bar->getButtonDown()->getSize().getHeight(), 0.01f );
+}
+
+// A text value from code comes back as the text it was after a state that changed it: it is not
+// read as a declaration, so a trailing "!important" stays text.
+UTEST( ThemeSwitch, CodeTextComesBackAsText ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ts_text_back:selected { tooltip: "Selected"; text: "Selected"; }
+	)css" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><TextView id="ts_text_back" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UITextView>( "ts_text_back" );
+	ASSERT_TRUE( widget != nullptr );
+	widget->setTooltipText( "Keep !important" );
+	widget->setText( "Say \"hi\" !important" );
+	ui->update( Milliseconds( 16 ) );
+	widget->pushState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "Selected", widget->getTooltipText().toUtf8() );
+	EXPECT_STDSTREQ( "Selected", widget->getText().toUtf8() );
+	widget->popState( UIState::StateSelected );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "Keep !important", widget->getTooltipText().toUtf8() );
+	EXPECT_STDSTREQ( "Say \"hi\" !important", widget->getText().toUtf8() );
+}
+
+// The tint a removed layer had from code goes with it: a layer that stays does not take it.
+UTEST( ThemeSwitch, RemovedLayerTakesItsTintWithIt ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_two_tints" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_two_tints" );
+	ASSERT_TRUE( widget != nullptr );
+	widget->setBackgroundDrawable( "rectangle(solid, white)", 0 );
+	widget->setBackgroundDrawable( "rectangle(solid, white)", 1 );
+	widget->setBackgroundTint( Color::Red, 0 );
+	widget->setBackgroundTint( Color::Green, 1 );
+	switchStyleSheet( ui, "#ts_two_tints { background-tint: blue, yellow; }" );
+	const PropertyDefinition* tint =
+		StyleSheetSpecification::instance()->getProperty( "background-tint" );
+	EXPECT_STDSTREQ( Color::Blue.toHexString(),
+					 Color::fromString( widget->getPropertyString( tint, 0 ) ).toHexString() );
+	switchStyleSheet( ui, "#ts_two_tints { background-image: rectangle(solid, white); }" );
+	ASSERT_TRUE( widget->hasBackground() );
+	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
+	EXPECT_STDSTREQ( Color::Red.toHexString(),
+					 Color::fromString( widget->getPropertyString( tint, 0 ) ).toHexString() );
+}
+
+// A slider thumb sized by its page step keeps the thickness it has across the slider: its own
+// height when above its minimum, and only a minimum that made it thicker leaves with its theme.
+UTEST( ThemeSwitch, PagedSliderThumbKeepsItsThickness ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const auto sheet = []( int minimum ) {
+		return String::format( R"css(
+			Slider::hbutton { min-width: 10dp; min-height: %ddp; }
+			#ts_tall_slider Slider::hbutton { height: 20px; min-height: 8px; }
+		)css",
+							   minimum );
+	};
+	ui->setStyleSheet( sheet( 16 ) );
+	const auto paged = [ui]( const char* id ) {
+		UISlider* slider = UISlider::NewHorizontal();
+		if ( id )
+			slider->setId( id );
+		slider->setParent( ui->getRoot() );
+		slider->setMinValue( 0 );
+		slider->setMaxValue( 100 );
+		slider->setPageStep( 25 );
+		slider->setSize( 100, slider->getSize().getHeight() );
+		return slider;
+	};
+	UISlider* thin = paged( nullptr );
+	UISlider* tall = paged( "ts_tall_slider" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 16.f, thin->getSliderButton()->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( 20.f, tall->getSliderButton()->getPixelsSize().getHeight(), 0.01f );
+	EXPECT_GT( tall->getSliderButton()->getSize().getWidth(), 10.f );
+
+	switchStyleSheet( ui, sheet( 8 ) );
+	EXPECT_NEAR( 8.f, thin->getSliderButton()->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( 20.f, tall->getSliderButton()->getPixelsSize().getHeight(), 0.01f );
+}
+
+// A tooltip and a layer tint set from code come back once a theme that changed them is gone.
+UTEST( ThemeSwitch, CodeTooltipAndTintComeBack ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_tip_tint" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_tip_tint" );
+	ASSERT_TRUE( widget != nullptr );
+	widget->setTooltipText( "Original" );
+	widget->setBackgroundDrawable( "rectangle(solid, white)", 0 );
+	widget->setBackgroundTint( Color::Red, 0 );
+	switchStyleSheet( ui, "#ts_tip_tint { tooltip: \"Themed\"; background-tint: blue; }" );
+	EXPECT_STDSTREQ( "Themed", widget->getTooltipText().toUtf8() );
+	EXPECT_STDSTREQ( Color::Blue.toHexString(), widget->getBackgroundTint( 0 ).toHexString() );
+	switchStyleSheet( ui, "#ts_tip_tint { }" );
+	EXPECT_STDSTREQ( "Original", widget->getTooltipText().toUtf8() );
+	EXPECT_TRUE( widget->getBackground()->layerExists( 0 ) );
+	EXPECT_STDSTREQ( Color::Red.toHexString(), widget->getBackgroundTint( 0 ).toHexString() );
+}
+
+// An inline shorthand set after an inline longhand of its own wins over it, as the later one.
+UTEST( ThemeSwitch, LaterInlineShorthandWinsOverItsLonghand ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->loadLayoutFromString(
+		R"xml(<vbox><Widget id="ts_inline_pad" layout_width="80dp" layout_height="20dp" /></vbox>)xml" );
+	auto* widget = ui->find<UIWidget>( "ts_inline_pad" );
+	ASSERT_TRUE( widget != nullptr );
+	widget->setStyleSheetInlineProperty( "padding-inline-start", "10dp" );
+	widget->setStyleSheetInlineProperty( "padding", "7dp" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 7.f, widget->getPadding().Left, 0.01f );
+	EXPECT_NEAR( 7.f, widget->getPadding().Right, 0.01f );
+}
+
+// An escaped "!" is text: a string ending in "!important" once decoded is not a priority marker.
+UTEST( ThemeSwitch, EscapedBangIsNotImportant ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(#ts_bang_sheet { text: "Keep \21 important"; })css" );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<TextView id="ts_bang_sheet" /><TextView id="ts_bang_inline" />
+	</vbox>)xml" );
+	auto* inlined = ui->find<UITextView>( "ts_bang_inline" );
+	ASSERT_TRUE( inlined != nullptr );
+	inlined->setStyleSheetInlineProperty( "text", "\"Keep \\21 important\"" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_STDSTREQ( "Keep !important",
+					 ui->find<UITextView>( "ts_bang_sheet" )->getText().toUtf8() );
+	EXPECT_STDSTREQ( "Keep !important", inlined->getText().toUtf8() );
+}
+
+// Every match outside quoted strings is replaced, also by nothing and also at the start; quoted
+// text, escaped quotes included, is left as it is.
+UTEST( CSSVariables, ReplaceOutsideQuotesReplacesEveryMatch ) {
+	std::string value( "var(--a)var(--a)" );
+	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "var(--a)", "" ) );
+	EXPECT_STDSTREQ( "", value );
+
+	value = "var(--a)var(--a)";
+	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "var(--a)", "x" ) );
+	EXPECT_STDSTREQ( "xx", value );
+
+	// A replacement holding what it replaces is not replaced again.
+	value = "aa";
+	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "a", "aa" ) );
+	EXPECT_STDSTREQ( "aaaa", value );
+
+	value = R"q("var(--a)" var(--a) 'var(--a)')q";
+	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "var(--a)", "" ) );
+	EXPECT_STDSTREQ( R"q("var(--a)"  'var(--a)')q", value );
+
+	value = R"q("a\"var(--a)" var(--a))q";
+	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "var(--a)", "" ) );
+	EXPECT_STDSTREQ( R"q("a\"var(--a)" )q", value );
+
+	value = R"q('var(--a)')q";
+	EXPECT_FALSE( CSS::replaceOutsideQuotes( value, "var(--a)", "" ) );
+	EXPECT_STDSTREQ( R"q('var(--a)')q", value );
 }

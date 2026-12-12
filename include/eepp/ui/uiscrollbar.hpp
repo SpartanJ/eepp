@@ -94,6 +94,22 @@ class EE_API UIScrollBar : public UIWidget {
 
 	void adjustChildren();
 
+	void fitThicknessToMinSize();
+
+	// The thickness fitThicknessToMinSize() last gave the bar, or the one it was created with.
+	Float mFittedThickness{ -1 };
+
+	// The thickness the bar had before a minimum size made it thicker, which it returns to when no
+	// minimum remains.
+	Float mOwnThickness{ -1 };
+
+	// For each step button, the size fitButtonsToMinSize() last gave it and the one it had before
+	// a minimum size grew it, which it returns to when no minimum remains.
+	Sizef mButtonFitted[2];
+	Sizef mButtonOwn[2];
+
+	void fitButtonsToMinSize();
+
 	void onValueChangeCb( const Event* Event );
 
 	virtual void onAlphaChange();

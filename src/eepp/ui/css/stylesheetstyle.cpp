@@ -125,10 +125,10 @@ StyleSheetProperty* StyleSheetStyle::getPropertyByNameHash( const String::HashTy
 }
 
 void StyleSheetStyle::setProperty( const StyleSheetProperty& property ) {
+	// A later index set on its own is merged into the list declared before it. A declaration,
+	// at index 0, replaces the whole list, as a shorter one does.
 	if ( NULL != property.getPropertyDefinition() &&
-		 property.getPropertyDefinition()->isIndexed() ) {
-		// If the property being set is indexed we need to merge any other index set to the new
-		// property set.
+		 property.getPropertyDefinition()->isIndexed() && property.getIndex() > 0 ) {
 		const StyleSheetProperty* currentProperty = getPropertyById( property.getPropertyId() );
 		std::vector<std::string> values;
 		if ( nullptr == currentProperty ) {
@@ -151,8 +151,11 @@ void StyleSheetStyle::setProperty( const StyleSheetProperty& property ) {
 				}
 			}
 		}
-		mProperties[property.getId()] =
-			StyleSheetProperty( property.getPropertyDefinition(), String::join( values, ',' ) );
+		StyleSheetProperty merged( property.getPropertyDefinition(), String::join( values, ',' ) );
+		// Declared where the index set is.
+		merged.setSpecificity( property.getSpecificity() );
+		merged.setDeclarationOrder( property.getDeclarationOrder() );
+		mProperties[property.getId()] = std::move( merged );
 	} else {
 		mProperties[property.getId()] = property;
 	}

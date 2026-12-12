@@ -1,3 +1,4 @@
+#include "uisizeaxis.hpp"
 #include <algorithm>
 #include <eepp/graphics/font.hpp>
 #include <eepp/graphics/text.hpp>
@@ -41,7 +42,6 @@ UIListBox::UIListBox( const std::string& tag ) :
 	mSmoothScroll( true ) {
 	setFlags( UI_TAB_FOCUSABLE | UI_AUTO_PADDING | UI_LOADS_ITS_CHILDREN );
 
-	auto cb = [this]( const Event* ) { containerResize(); };
 
 	mContainer = eeNew( UIItemContainer<UIListBox>, () );
 	mContainer->setParent( this );
@@ -58,7 +58,18 @@ UIListBox::UIListBox( const std::string& tag ) :
 	mVScrollBar->setPosition( getSize().getWidth() - 8, 0 );
 	mVScrollBar->setSize( 8, getSize().getHeight() );
 	mVScrollBar->setEnabled( false )->setVisible( false );
-	mVScrollBar->on( Event::OnSizeChange, cb );
+	// A vertical bar that changes width, as a theme makes it, changes the room the rows have
+	// beside it: the horizontal bar is decided again.
+	mVScrollBar->on( Event::OnSizeChange, [this, width = mVScrollBar->getPixelsSize().getWidth()](
+											  const Event* ) mutable {
+		containerResize();
+		if ( width == mVScrollBar->getPixelsSize().getWidth() )
+			return;
+		width = mVScrollBar->getPixelsSize().getWidth();
+		// The rows move with the horizontal bar that comes or goes.
+		if ( mVScrollBar->isVisible() )
+			updateScroll();
+	} );
 	mVScrollBar->on( Event::OnValueChange, [this]( auto event ) { onScrollValueChange( event ); } );
 
 	mHScrollBar = UIScrollBar::NewHorizontal();
@@ -66,7 +77,17 @@ UIListBox::UIListBox( const std::string& tag ) :
 	mHScrollBar->setSize( getSize().getWidth() - mVScrollBar->getSize().getWidth(), 8 );
 	mHScrollBar->setPosition( 0, getSize().getHeight() - 8 );
 	mHScrollBar->setEnabled( false )->setVisible( false );
-	mHScrollBar->on( Event::OnSizeChange, cb );
+	// A horizontal bar that changes height changes the room the rows have above it: the vertical
+	// bar is decided again.
+	mHScrollBar->on( Event::OnSizeChange, [this, height = mHScrollBar->getPixelsSize().getHeight()](
+											  const Event* ) mutable {
+		containerResize();
+		if ( height == mHScrollBar->getPixelsSize().getHeight() )
+			return;
+		height = mHScrollBar->getPixelsSize().getHeight();
+		if ( mHScrollBar->isVisible() )
+			updateScroll();
+	} );
 	mHScrollBar->on( Event::OnValueChange,
 					 [this]( auto event ) { onHScrollValueChange( event ); } );
 
@@ -312,18 +333,18 @@ void UIListBox::setHScrollStep() {
 }
 
 void UIListBox::updateScrollBar() {
-	mVScrollBar->setPosition( getSize().getWidth() - mVScrollBar->getSize().getWidth() +
-								  mVScrollBar->getPadding().Left,
-							  mVScrollBar->getPadding().Top );
-	mVScrollBar->setSize( mVScrollBar->getSize().getWidth() + mVScrollBar->getPadding().Right,
-						  getSize().getHeight() + mVScrollBar->getPadding().Bottom );
+	// A scroll bar's padding insets its own buttons and track; it is not an offset from the list.
+	// Placed in pixels: a width in dp is rounded, which would leave a strip after an odd one.
+	mVScrollBar->setPixelsPosition(
+		getPixelsSize().getWidth() - mVScrollBar->getPixelsSize().getWidth(), 0 );
+	UISizeAxis::setHeight( mVScrollBar, getSize().getHeight() );
 
-	mHScrollBar->setPosition( mHScrollBar->getPadding().Left,
-							  getSize().getHeight() - mHScrollBar->getSize().getHeight() +
-								  mHScrollBar->getPadding().Top );
-	mHScrollBar->setSize( getSize().getWidth() - mVScrollBar->getSize().getWidth() +
-							  mHScrollBar->getPadding().Right,
-						  mHScrollBar->getSize().getHeight() + mHScrollBar->getPadding().Bottom );
+	// The horizontal bar leaves room for the vertical one only while it shows.
+	mHScrollBar->setPixelsPosition( 0, getPixelsSize().getHeight() -
+										   mHScrollBar->getPixelsSize().getHeight() );
+	const Float vbarWidth =
+		mVScrollBar->isVisible() ? mVScrollBar->getPixelsSize().getWidth() : 0.f;
+	UISizeAxis::setPixelsWidth( mHScrollBar, getPixelsSize().getWidth() - vbarWidth );
 }
 
 void UIListBox::updatePageStep() {
@@ -436,59 +457,74 @@ void UIListBox::createItemIndex( const Uint32& i ) {
 void UIListBox::updateScrollBarState() {
 	bool clipped = 0 != mContainer->isClipped();
 
-	Uint32 visibleItems = getVisibleItemsCount();
-	mItemsNotVisible = (Int32)mItems.size() - visibleItems;
-
-	if ( mItemsNotVisible <= 0 ) {
-		if ( ScrollBarMode::AlwaysOn == mVScrollMode ) {
-			mVScrollBar->setVisible( true );
-			mVScrollBar->setEnabled( true );
-		} else {
-			mVScrollBar->setVisible( false );
-			mVScrollBar->setEnabled( false );
-		}
-	} else {
-		if ( ScrollBarMode::Auto == mVScrollMode || ScrollBarMode::AlwaysOn == mVScrollMode ) {
-			mVScrollBar->setVisible( true );
-			mVScrollBar->setEnabled( true );
-		} else {
-			mVScrollBar->setVisible( false );
-			mVScrollBar->setEnabled( false );
-		}
+	// Each bar shown only takes room from the other: two automatic ones would keep each other
+	// even once the rows and their text fit without either. Then neither is needed.
+	const Rectf padding = mContainerPadding + mPaddingPx;
+	const bool fitsWithoutBars =
+		(Float)mMaxTextWidth <= mSize.getWidth() - padding.Left - padding.Right &&
+		(Float)mItems.size() * PixelDensity::dpToPx( mRowHeight ) <=
+			mSize.getHeight() - padding.Top - padding.Bottom;
+	if ( clipped && fitsWithoutBars && ScrollBarMode::Auto == mHScrollMode &&
+		 ScrollBarMode::Auto == mVScrollMode && mHScrollBar->isVisible() ) {
+		mHScrollBar->setVisible( false );
+		mHScrollBar->setEnabled( false );
+		containerResize();
 	}
+
+	const auto updateVerticalBar = [this] {
+		mItemsNotVisible = (Int32)mItems.size() - (Int32)getVisibleItemsCount();
+		const bool show = ScrollBarMode::AlwaysOn == mVScrollMode ||
+						  ( mItemsNotVisible > 0 && ScrollBarMode::Auto == mVScrollMode );
+		mVScrollBar->setVisible( show );
+		mVScrollBar->setEnabled( show );
+	};
+	updateVerticalBar();
 
 	if ( clipped &&
 		 ( ScrollBarMode::Auto == mHScrollMode || ScrollBarMode::AlwaysOn == mHScrollMode ) ) {
-		if ( ( mVScrollBar->isVisible() &&
-			   mContainer->getPixelsSize().getWidth() - mVScrollBar->getPixelsSize().getWidth() <
-				   (Int32)mMaxTextWidth ) ||
-			 ( !mVScrollBar->isVisible() &&
-			   mContainer->getPixelsSize().getWidth() < (Int32)mMaxTextWidth ) ) {
-			mHScrollBar->setVisible( true );
-			mHScrollBar->setEnabled( true );
-
-			containerResize();
-
-			Int32 ScrollH;
-
-			if ( mVScrollBar->isVisible() )
-				ScrollH = PixelDensity::pxToDpI( mMaxTextWidth ) -
-						  mContainer->getSize().getWidth() + mVScrollBar->getSize().getWidth();
-			else
-				ScrollH = PixelDensity::pxToDpI( mMaxTextWidth ) - mContainer->getSize().getWidth();
-
-			Int32 HScrolleable = (Uint32)( mHScrollBar->getValue() * ScrollH );
-
-			mHScrollInit = -HScrolleable;
-		} else {
-			if ( ScrollBarMode::Auto == mHScrollMode ) {
-				mHScrollBar->setVisible( false );
-				mHScrollBar->setEnabled( false );
-
-				mHScrollInit = 0;
+		const auto updateHorizontalBar = [this] {
+			if ( ( mVScrollBar->isVisible() && mContainer->getPixelsSize().getWidth() -
+													   mVScrollBar->getPixelsSize().getWidth() <
+												   (Int32)mMaxTextWidth ) ||
+				 ( !mVScrollBar->isVisible() &&
+				   mContainer->getPixelsSize().getWidth() < (Int32)mMaxTextWidth ) ) {
+				mHScrollBar->setVisible( true );
+				mHScrollBar->setEnabled( true );
 
 				containerResize();
+
+				Int32 ScrollH;
+
+				if ( mVScrollBar->isVisible() )
+					ScrollH = PixelDensity::pxToDpI( mMaxTextWidth ) -
+							  mContainer->getSize().getWidth() + mVScrollBar->getSize().getWidth();
+				else
+					ScrollH =
+						PixelDensity::pxToDpI( mMaxTextWidth ) - mContainer->getSize().getWidth();
+
+				Int32 HScrolleable = (Uint32)( mHScrollBar->getValue() * ScrollH );
+
+				mHScrollInit = -HScrolleable;
+			} else {
+				if ( ScrollBarMode::Auto == mHScrollMode ) {
+					mHScrollBar->setVisible( false );
+					mHScrollBar->setEnabled( false );
+
+					mHScrollInit = 0;
+
+					containerResize();
+				}
 			}
+		};
+		updateHorizontalBar();
+		// The horizontal bar takes its height from the rows, which can hide some: decide the
+		// vertical bar again with the rows that are left, and the horizontal one with the width
+		// the vertical one leaves, its size included.
+		const bool verticalVisible = mVScrollBar->isVisible();
+		updateVerticalBar();
+		if ( verticalVisible != mVScrollBar->isVisible() ) {
+			updateScrollBar();
+			updateHorizontalBar();
 		}
 	}
 }
@@ -506,6 +542,7 @@ void UIListBox::updateScroll( bool fromScrollChange ) {
 	bool wasScrollVisible = mVScrollBar->isVisible();
 	bool wasHScrollVisible = mHScrollBar->isVisible();
 	bool wasFirstTime = mVisibleFirst == 0 && mVisibleLast == 0;
+	const auto maxTextWidth = mMaxTextWidth;
 
 	updateScrollBarState();
 
@@ -624,26 +661,13 @@ void UIListBox::updateScroll( bool fromScrollChange ) {
 		}
 	}
 
-	if ( mHScrollBar->isVisible() && !mVScrollBar->isVisible() ) {
-		mHScrollBar->setPosition( mHScrollBar->getPadding().Left,
-								  getSize().getHeight() - mHScrollBar->getSize().getHeight() +
-									  mHScrollBar->getPadding().Top );
-		mHScrollBar->setSize( getSize().getWidth() + mHScrollBar->getPadding().Right,
-							  mHScrollBar->getSize().getHeight() +
-								  mHScrollBar->getPadding().Bottom );
-	} else {
-		mHScrollBar->setPosition( mHScrollBar->getPadding().Left,
-								  getSize().getHeight() - mHScrollBar->getSize().getHeight() +
-									  mHScrollBar->getPadding().Top );
-		mHScrollBar->setSize( getSize().getWidth() - mVScrollBar->getSize().getWidth() +
-								  mHScrollBar->getPadding().Right,
-							  mHScrollBar->getSize().getHeight() +
-								  mHScrollBar->getPadding().Bottom );
-	}
+	updateScrollBar();
 
 	setHScrollStep();
 
-	if ( wasFirstTime )
+	// Rows measure their text as they are created here, which can widen the widest row past the
+	// list: the horizontal bar's state is decided again with it.
+	if ( wasFirstTime || mMaxTextWidth != maxTextWidth )
 		updateScrollBarState();
 
 	invalidateDraw();

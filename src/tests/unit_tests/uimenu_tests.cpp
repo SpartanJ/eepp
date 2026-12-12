@@ -455,3 +455,46 @@ UTEST( UIMenu, MenuBarIndexAccessorsAreBoundsSafe ) {
 	EXPECT_TRUE( bar->getPopUpMenu( 0 ) == popup );
 	EXPECT_EQ( bar->getButtonsCount(), (size_t)1 );
 }
+
+// A menu entry in markup takes its other attributes too, as any element does.
+UTEST( UIMenu, MarkupEntriesTakeTheirAttributes ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Menu markup attributes", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	app.getUI()->loadLayoutFromString( R"xml(<MenuBar id="markup_bar">
+		<menu text="Edit">
+			<item text="Undo" />
+			<item text="Redo" enabled="false" id="menu_redo" />
+			<checkbox text="Live" active="true" enabled="false" />
+			<item text="Faded" style="opacity: 0.5" />
+			<submenu text="More" enabled="false" id="menu_more">
+				<item text="Inner" />
+			</submenu>
+			<separator id="menu_sep" class="thin" />
+		</menu>
+	</MenuBar>)xml" );
+	auto* bar = app.getUI()->find<UIMenuBar>( "markup_bar" );
+	ASSERT_TRUE( bar != nullptr );
+	auto* menu = bar->getPopUpMenu( "Edit" );
+	ASSERT_TRUE( menu != nullptr );
+	EXPECT_TRUE( menu->getItem( "Undo" )->isEnabled() );
+	EXPECT_FALSE( menu->getItem( "Redo" )->isEnabled() );
+	EXPECT_TRUE( menu->getItem( "Redo" )->getId() == "menu_redo" );
+	EXPECT_FALSE( menu->getItem( 2 )->isEnabled() );
+	EXPECT_TRUE( menu->getItem( 2 )->asType<UIMenuCheckBox>()->isActive() );
+	EXPECT_NEAR( 0.5f, menu->getItem( "Faded" )->getAlpha() / 255.f, 0.01f );
+	// A submenu's attributes are its entry's; the menu it opens holds its entries.
+	auto* more = menu->getItem( "More" );
+	ASSERT_TRUE( more != nullptr );
+	EXPECT_FALSE( more->isEnabled() );
+	EXPECT_TRUE( more->getId() == "menu_more" );
+	auto* inner = more->asType<UIMenuSubMenu>()->getSubMenu();
+	ASSERT_TRUE( inner != nullptr );
+	EXPECT_TRUE( inner->getId() != "menu_more" );
+	EXPECT_TRUE( inner->getItem( "Inner" ) != nullptr );
+	// A separator takes its attributes too.
+	auto* separator = menu->find<UIWidget>( "menu_sep" );
+	ASSERT_TRUE( separator != nullptr );
+	EXPECT_TRUE( separator->hasClass( "thin" ) );
+}

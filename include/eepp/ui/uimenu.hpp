@@ -96,6 +96,9 @@ class EE_API UIMenu : public UIWidget {
 	UIMenu* setMenuBarRole( MenuBarRole role );
 
   protected:
+	/** Adds the entries a menu element holds, each taking its own attributes. */
+	void loadEntriesFromXmlNode( const pugi::xml_node& node );
+
 	friend class UIMenuItem;
 	friend class UIMenuCheckBox;
 	friend class UIMenuRadioButton;

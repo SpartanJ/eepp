@@ -1,3 +1,4 @@
+#include "cssfunctionbounds.hpp"
 #include <algorithm>
 #include <eepp/system/functionstring.hpp>
 #include <eepp/ui/css/elementdefinition.hpp>
@@ -123,11 +124,11 @@ static void resolveVarValue( std::string& value, const StyleSheetVariables& vari
 	std::string::size_type tokenStart = 0;
 
 	while ( true ) {
-		tokenStart = value.find( "var(", tokenStart );
+		tokenStart = findFunction( value, "var(", tokenStart );
 		if ( tokenStart == std::string::npos )
 			return;
 
-		std::string::size_type tokenEnd = String::findCloseBracket( value, tokenStart, '(', ')' );
+		std::string::size_type tokenEnd = findFunctionEnd( value, tokenStart );
 		if ( tokenEnd == std::string::npos )
 			return;
 
@@ -148,7 +149,7 @@ static void resolveVarValue( std::string& value, const StyleSheetVariables& vari
 					visited.insert( it->second.getNameHash() );
 					std::string deepValue( it->second.getValue() );
 					resolveVarValue( deepValue, variables, visited, depth + 1 );
-					String::replaceAll( value, varDef, deepValue );
+					replaceOutsideQuotes( value, varDef, deepValue );
 					resolved = true;
 					break;
 				}
