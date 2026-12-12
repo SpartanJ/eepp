@@ -3668,6 +3668,7 @@ url(data:image/format,url-encoded-data);
 drawable_resource_name; /** same as doing: @drawable/drawable_resource_name */
 linear-gradient(from_color, to_color);
 linear-gradient(direction, from_color, to_color); /** valid directions are (without quotes): "to bottom", "to left", "to right", "to top". */
+radial-gradient(shape, color_stops); /** shape (optional) is "circle" or "ellipse" (the default), sized to the farthest corner and centered. Extent keywords, "at <position>" and explicit sizes are not supported yet. repeating-radial-gradient takes the same parameters. */
 circle(radius, color, type); /** type (optional) can be (without quotes): "fill" or "solid" (filled), or "line" (lined). */
 rectangle(type, color, rotation, radius); /** type (optional) can be (without quotes): "fill" or "solid" (filled), or "line" (lined). rotation (optional) is a number in degrees: "0º" (without quotes). radius (optional), must be the last parameter. */
 triangle(type, color, "point_1.x point1.y, point_2.x point2.y, point_3.x point3.y", lineWidth) /** type can be (without quotes): "fill" or "solid" (filled), or "line" (lined). lineWidth (optional, default 1dp): the length or width of the lines when type is "fill"- */

@@ -333,7 +333,7 @@ UTEST( DrawableImageParser, RadialTwoStops ) {
 	const auto& stops = grad->getColorStops();
 	ASSERT_EQ( stops.size(), (size_t)2 );
 	EXPECT_EQ( stops[0].value, 0.f );
-	EXPECT_EQ( stops[1].value, 1.f );
+	EXPECT_EQ( stops[1].value, 100.f );
 
 	Engine::destroySingleton();
 }
@@ -433,5 +433,181 @@ UTEST( DrawableImageParser, TwoLengthStopSyntax ) {
 	EXPECT_EQ( stops[3].value, 20.f );
 	EXPECT_EQ( stops[3].unit, EE::UI::CSS::StyleSheetLength::Px );
 
+	Engine::destroySingleton();
+}
+
+// Stops keep the order they are written in: one without a position takes it from its place in the
+// list, never from where a sort would move it.
+// A stop without a position is placed after the positioned ones are clamped, as CSS places it:
+// from where the stop before it ends up, not where it was written.
+UTEST( DrawableImageParser, UnpositionedStopsFollowClampedNeighbours ) {
+	Engine::instance()->createWindow( WindowSettings( 512, 512, "DrawableImageParser test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	UISceneNode* sceneNode = initDrawableParserTest();
+	UINode* node = createTestNode( sceneNode );
+	auto& parser = StyleSheetSpecification::instance()->getDrawableImageParser();
+	{
+		// lime 10% is at red's 50%: blue is halfway from there to yellow, at 70%.
+		DrawablePtr drawable = parser.createDrawable(
+			"linear-gradient(red 50%, lime 10%, blue, yellow 90%)", Sizef( 100, 100 ), node );
+		ASSERT_TRUE( drawable != NULL );
+		const auto& stops = static_cast<LinearGradientDrawable*>( drawable.get() )->getColorStops();
+		ASSERT_EQ( (size_t)4, stops.size() );
+		EXPECT_TRUE( stops[2].positioned );
+		EXPECT_NEAR( 70.f, stops[2].value, 0.01f );
+	}
+	{
+		// In two units, which stop is clamped to which depends on the line's length: blue is
+		// placed when drawn, halfway between where lime and yellow end up.
+		DrawablePtr drawable =
+			parser.createDrawable( "linear-gradient(90deg, red 500px, lime 10%, blue, yellow 90%)",
+								   Sizef( 100, 100 ), node );
+		ASSERT_TRUE( drawable != NULL );
+		const auto& stops = static_cast<LinearGradientDrawable*>( drawable.get() )->getColorStops();
+		ASSERT_EQ( (size_t)4, stops.size() );
+		EXPECT_FALSE( stops[2].positioned );
+		EXPECT_NEAR( 0.5f, stops[2].value, 0.01f );
+	}
+	{
+		DrawablePtr drawable = parser.createDrawable(
+			"radial-gradient(red 50%, lime 10%, blue, yellow 90%)", Sizef( 100, 100 ), node );
+		ASSERT_TRUE( drawable != NULL );
+		const auto& stops = static_cast<RadialGradientDrawable*>( drawable.get() )->getColorStops();
+		ASSERT_EQ( (size_t)4, stops.size() );
+		EXPECT_NEAR( 70.f, stops[2].value, 0.01f );
+	}
+}
+
+UTEST( DrawableImageParser, UnpositionedStopsKeepTheirPlace ) {
+	Engine::instance()->createWindow( WindowSettings( 512, 512, "DrawableImageParser test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	UISceneNode* sceneNode = initDrawableParserTest();
+	UINode* node = createTestNode( sceneNode );
+	auto& parser = StyleSheetSpecification::instance()->getDrawableImageParser();
+	const auto check = [&]( const std::string& def, std::vector<Float> positions,
+							std::vector<Color> colors ) -> bool {
+		DrawablePtr drawable = parser.createDrawable( def, Sizef( 100, 100 ), node );
+		if ( !drawable )
+			return false;
+		const auto& stops = static_cast<LinearGradientDrawable*>( drawable.get() )->getColorStops();
+		if ( stops.size() != positions.size() )
+			return false;
+		for ( size_t i = 0; i < stops.size(); ++i )
+			if ( std::abs( stops[i].value - positions[i] ) > 0.01f || stops[i].color != colors[i] )
+				return false;
+		return true;
+	};
+	EXPECT_TRUE( check( "linear-gradient(red, lime 50%, blue)", { 0.f, 50.f, 100.f },
+						{ Color::Red, Color( 0, 255, 0, 255 ), Color::Blue } ) );
+	// A first stop with a position: the unpositioned one after it sits between it and the last.
+	EXPECT_TRUE( check( "linear-gradient(red 20%, lime, blue)", { 20.f, 60.f, 100.f },
+						{ Color::Red, Color( 0, 255, 0, 255 ), Color::Blue } ) );
+	// Between two stops in pixels, one without a position is in pixels too, halfway.
+	EXPECT_TRUE( check( "linear-gradient(to right, red 20px, lime, blue 80px)",
+						{ 20.f, 50.f, 80.f },
+						{ Color::Red, Color( 0, 255, 0, 255 ), Color::Blue } ) );
+	{
+		DrawablePtr pixels = parser.createDrawable(
+			"linear-gradient(to right, lime, red 20px, lime, blue 80px)", Sizef( 100, 100 ), node );
+		ASSERT_TRUE( pixels != NULL );
+		const auto& stops = static_cast<LinearGradientDrawable*>( pixels.get() )->getColorStops();
+		ASSERT_EQ( (size_t)4, stops.size() );
+		EXPECT_EQ( StyleSheetLength::Px, stops[2].unit );
+		// The implicit start is 0 in any unit.
+		EXPECT_NEAR( 0.f, stops[0].value, 0.01f );
+	}
+	// Between stops in two units, a stop without a position is placed when drawn; between stops in
+	// one unit, or at the start, it is placed now.
+	for ( const char* def : { "linear-gradient(to right, red 20px, lime, blue 50%)",
+							  "radial-gradient(red 20px, lime, blue 50%)" } ) {
+		DrawablePtr mixed = parser.createDrawable( def, Sizef( 100, 100 ), node );
+		ASSERT_TRUE( mixed != NULL );
+		const bool linear = mixed->getDrawableType() == Drawable::LINEARGRADIENT;
+		const bool positioned =
+			linear
+				? static_cast<LinearGradientDrawable*>( mixed.get() )->getColorStops()[1].positioned
+				: static_cast<RadialGradientDrawable*>( mixed.get() )
+					  ->getColorStops()[1]
+					  .positioned;
+		EXPECT_FALSE( positioned );
+	}
+	{
+		DrawablePtr same = parser.createDrawable(
+			"linear-gradient(to right, red 20px, lime, blue 80px)", Sizef( 100, 100 ), node );
+		ASSERT_TRUE( same != NULL );
+		EXPECT_TRUE(
+			static_cast<LinearGradientDrawable*>( same.get() )->getColorStops()[1].positioned );
+	}
+	// A stop is clamped to an earlier one's position only in the same unit: across units, that
+	// waits for the line's length, when drawn.
+	{
+		DrawablePtr acrossUnits = parser.createDrawable(
+			"linear-gradient(to right, red 50%, blue 40px)", Sizef( 100, 100 ), node );
+		ASSERT_TRUE( acrossUnits != NULL );
+		const auto& stops =
+			static_cast<LinearGradientDrawable*>( acrossUnits.get() )->getColorStops();
+		ASSERT_EQ( 2u, stops.size() );
+		EXPECT_EQ( StyleSheetLength::Px, stops[1].unit );
+		EXPECT_NEAR( 40.f, stops[1].value, 0.001f );
+	}
+	// Without a shape, a radial gradient is an ellipse, as in CSS.
+	{
+		DrawablePtr plain =
+			parser.createDrawable( "radial-gradient(red, blue)", Sizef( 100, 100 ), node );
+		ASSERT_TRUE( plain != NULL );
+		EXPECT_EQ( RadialGradientDrawable::ELLIPSE,
+				   static_cast<RadialGradientDrawable*>( plain.get() )->getShape() );
+	}
+	// A hint's samples between two stops in pixels are in pixels too.
+	{
+		DrawablePtr hintedPx = parser.createDrawable(
+			"linear-gradient(to right, red 20px, 30px, blue 80px)", Sizef( 100, 100 ), node );
+		ASSERT_TRUE( hintedPx != NULL );
+		for ( const auto& stop :
+			  static_cast<LinearGradientDrawable*>( hintedPx.get() )->getColorStops() )
+			EXPECT_EQ( StyleSheetLength::Px, stop.unit );
+	}
+	// A hint between color stops does not move an unpositioned one: blue is halfway, at 50%.
+	{
+		DrawablePtr hinted = parser.createDrawable( "linear-gradient(red 20%, 30%, blue, lime 80%)",
+													Sizef( 100, 100 ), node );
+		ASSERT_TRUE( hinted != NULL );
+		bool found = false;
+		for ( const auto& stop :
+			  static_cast<LinearGradientDrawable*>( hinted.get() )->getColorStops() ) {
+			if ( stop.color == Color::Blue ) {
+				EXPECT_NEAR( 50.f, stop.value, 0.01f );
+				found = true;
+			}
+		}
+		EXPECT_TRUE( found );
+		DrawablePtr radialHinted = parser.createDrawable(
+			"radial-gradient(red 20%, 30%, blue, lime 80%)", Sizef( 100, 100 ), node );
+		ASSERT_TRUE( radialHinted != NULL );
+		found = false;
+		for ( const auto& stop :
+			  static_cast<RadialGradientDrawable*>( radialHinted.get() )->getColorStops() ) {
+			if ( stop.color == Color::Blue ) {
+				EXPECT_NEAR( 50.f, stop.value, 0.01f );
+				found = true;
+			}
+		}
+		EXPECT_TRUE( found );
+	}
+	// A hard stop written twice at the same place stays in writing order.
+	EXPECT_TRUE( check( "linear-gradient(red 50%, blue 50%)", { 50.f, 50.f },
+						{ Color::Red, Color::Blue } ) );
+	// A radial gradient's last stop without a position is at 100% too.
+	DrawablePtr radial =
+		parser.createDrawable( "radial-gradient(red 0%, blue)", Sizef( 100, 100 ), node );
+	ASSERT_TRUE( radial != NULL );
+	ASSERT_EQ( radial->getDrawableType(), Drawable::RADIALGRADIENT );
+	const auto& radialStops = static_cast<RadialGradientDrawable*>( radial.get() )->getColorStops();
+	ASSERT_EQ( (size_t)2, radialStops.size() );
+	EXPECT_NEAR( 100.f, radialStops[1].value, 0.01f );
 	Engine::destroySingleton();
 }

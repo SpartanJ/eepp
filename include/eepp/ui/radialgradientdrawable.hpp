@@ -18,6 +18,11 @@ class EE_API RadialGradientDrawable : public Graphics::Drawable {
 		Color color;
 		Float value{ 0 };
 		GradientUnit unit{ CSS::StyleSheetLength::Percentage };
+		/** false for a stop placed when drawn, once the gradient's length is known: value is
+		 * then its fraction (0 to 1) of the way between the positioned stops around it, or the
+		 * gradient's start and end. The parser leaves so a stop written without a position
+		 * between stops in two units, as green in "red 20px, green, blue 50%", at 0.5. */
+		bool positioned{ true };
 
 		ColorStop() : color( Color::White ) {}
 		ColorStop( Float val, const Color& col,

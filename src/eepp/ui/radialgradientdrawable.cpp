@@ -1,3 +1,4 @@
+#include "gradientstopplacement.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -66,129 +67,241 @@ static Float computeRadius( Float cx, Float cy, Float w, Float h,
 	}
 }
 
+namespace {
+
+struct GradientVertex {
+	Float x, y;
+	Float r, g, b, a;
+};
+
+GradientVertex lerpVertex( const GradientVertex& p, const GradientVertex& q, Float t ) {
+	return { p.x + ( q.x - p.x ) * t, p.y + ( q.y - p.y ) * t, p.r + ( q.r - p.r ) * t,
+			 p.g + ( q.g - p.g ) * t, p.b + ( q.b - p.b ) * t, p.a + ( q.a - p.a ) * t };
+}
+
+/** Keeps the part of a convex polygon on one side of an axis-aligned line, interpolating the
+ * colors of the vertices it adds. */
+int clipPolygon( const GradientVertex* in, int count, GradientVertex* out, bool vertical,
+				 Float bound, bool keepGreater ) {
+	const auto inside = [&]( const GradientVertex& v ) {
+		const Float c = vertical ? v.x : v.y;
+		return keepGreater ? c >= bound : c <= bound;
+	};
+	int written = 0;
+	for ( int i = 0; i < count; ++i ) {
+		const GradientVertex& cur = in[i];
+		const GradientVertex& next = in[( i + 1 ) % count];
+		const bool curIn = inside( cur );
+		const bool nextIn = inside( next );
+		if ( curIn )
+			out[written++] = cur;
+		if ( curIn != nextIn ) {
+			const Float c0 = vertical ? cur.x : cur.y;
+			const Float c1 = vertical ? next.x : next.y;
+			out[written++] = lerpVertex( cur, next, ( bound - c0 ) / ( c1 - c0 ) );
+		}
+	}
+	return written;
+}
+
+Color toColor( const GradientVertex& v ) {
+	const auto channel = []( Float c ) {
+		return static_cast<Uint8>( std::clamp( c + 0.5f, 0.f, 255.f ) );
+	};
+	return Color( channel( v.r ), channel( v.g ), channel( v.b ), channel( v.a ) );
+}
+
+} // namespace
+
 void RadialGradientDrawable::draw( const Vector2f& position, const Sizef& size ) {
 	if ( mColorStops.size() < 2 || size.getWidth() <= 0 || size.getHeight() <= 0 )
 		return;
 
-	Float w = size.getWidth();
-	Float h = size.getHeight();
+	const Float w = size.getWidth();
+	const Float h = size.getHeight();
+	const Float cx = mCenter.x * w;
+	const Float cy = mCenter.y * h;
 
-	Float cx = mCenter.x * w;
-	Float cy = mCenter.y * h;
-	Float maxR = computeRadius( cx, cy, w, h, mExtent );
-
-	// Normalize all stops to [0,1] using the gradient ray pixel length
-	std::vector<ColorStop> stops;
-	stops.reserve( mColorStops.size() );
-	for ( const auto& s : mColorStops )
-		stops.push_back(
-			ColorStop( s.getNormalized( maxR ), s.color, CSS::StyleSheetLength::Percentage ) );
-
-	std::sort( stops.begin(), stops.end(),
-			   []( const ColorStop& a, const ColorStop& b ) { return a.value < b.value; } );
-
-	const int SEGMENTS = 48;
-	Float angleStep = 2.f * EE_PI / (Float)SEGMENTS;
+	// The ending shape's radii. A circle's are its radius; an ellipse's follow its box: by side,
+	// each axis on its own; by corner, through that corner with the proportions of the sides.
+	Float rx = computeRadius( cx, cy, w, h, mExtent );
+	Float ry = rx;
+	if ( mShape == ELLIPSE ) {
+		const bool closest = mExtent == CLOSEST_SIDE || mExtent == CLOSEST_CORNER;
+		const Float sx = closest ? eemin( cx, w - cx ) : eemax( cx, w - cx );
+		const Float sy = closest ? eemin( cy, h - cy ) : eemax( cy, h - cy );
+		if ( mExtent == CLOSEST_SIDE || mExtent == FARTHEST_SIDE ) {
+			rx = sx;
+			ry = sy;
+		} else if ( sx > 0.f && sy > 0.f ) {
+			// The corner the extent names, then the ellipse of the sides' ratio through it.
+			const Float dx = closest ? eemin( cx, w - cx ) : eemax( cx, w - cx );
+			const Float dy = closest ? eemin( cy, h - cy ) : eemax( cy, h - cy );
+			const Float ratio = sy / sx;
+			rx = std::sqrt( dx * dx + ( dy * dy ) / ( ratio * ratio ) );
+			ry = rx * ratio;
+		} else {
+			rx = ry = 0.f;
+		}
+	}
 
 	BatchRenderer* sBR = GlobalBatchRenderer::instance();
 	sBR->setTexture( NULL );
 	sBR->setBlendMode( BlendMode::Alpha() );
 	sBR->quadsBegin();
 
-	Float posX = position.x;
-	Float posY = position.y;
+	const Float left = position.x;
+	const Float top = position.y;
+	const Float right = position.x + w;
+	const Float bottom = position.y + h;
+	const auto blended = [this]( const Color& c ) {
+		return mColor.a == 255 ? c : Color( c ).blendAlpha( mColor.a );
+	};
 
+	// A degenerate ending shape: the box is the last color.
+	if ( !( rx > 0.0001f ) || !( ry > 0.0001f ) ) {
+		const Color last = blended( mColorStops.back().color );
+		sBR->quadsSetColorFree( last, last, last, last );
+		sBR->batchQuadFree( left, top, left, bottom, right, bottom, right, top );
+		sBR->draw();
+		return;
+	}
+
+	// Normalize all stops to [0,1] along the gradient ray, the horizontal radius.
+	std::vector<ColorStop> stops;
+	stops.reserve( mColorStops.size() );
+	for ( const auto& s : mColorStops ) {
+		// One placed when drawn keeps its fraction of the way between its neighbours.
+		stops.push_back( ColorStop( s.positioned ? s.getNormalized( rx ) : s.value, s.color,
+									CSS::StyleSheetLength::Percentage ) );
+		stops.back().positioned = s.positioned;
+	}
+	// As CSS orders them: clamped, then the ones left for now placed between their neighbours.
+	orderStops( stops );
+
+	// How far along the ray the farthest corner of the box is: everything to it is painted.
+	Float cover = 0.f;
+	for ( const Vector2f& corner :
+		  { Vector2f( 0, 0 ), Vector2f( w, 0 ), Vector2f( 0, h ), Vector2f( w, h ) } ) {
+		const Float dx = ( corner.x - cx ) / rx;
+		const Float dy = ( corner.y - cy ) / ry;
+		cover = eemax( cover, std::sqrt( dx * dx + dy * dy ) );
+	}
+
+	const int SEGMENTS = 48;
+	const Float angleStep = 2.f * EE_PI / (Float)SEGMENTS;
+	// The rings are polygons inside their circles: the outermost reaches the corners only once
+	// its edges, and not its vertices, are past them.
+	cover /= std::cos( angleStep * 0.5f );
 	Float cosVals[SEGMENTS + 1];
 	Float sinVals[SEGMENTS + 1];
 	for ( int j = 0; j <= SEGMENTS; j++ ) {
-		Float a = (Float)j * angleStep;
-		cosVals[j] = std::cos( a );
-		sinVals[j] = std::sin( a );
+		const Float angle = (Float)j * angleStep;
+		cosVals[j] = std::cos( angle );
+		sinVals[j] = std::sin( angle );
 	}
 
+	// One band between two distances along the ray, its color going from c0 to c1: its
+	// segments, kept inside the box.
+	const auto band = [&]( Float t0, Float t1, const Color& c0, const Color& c1 ) {
+		if ( t1 - t0 < 0.00001f )
+			return;
+		const Color fc0 = blended( c0 );
+		const Color fc1 = blended( c1 );
+		const auto vertex = [&]( Float t, int j, const Color& c ) {
+			return GradientVertex{ position.x + cx + t * rx * cosVals[j],
+								   position.y + cy + t * ry * sinVals[j],
+								   (Float)c.r,
+								   (Float)c.g,
+								   (Float)c.b,
+								   (Float)c.a };
+		};
+		for ( int j = 0; j < SEGMENTS; j++ ) {
+			GradientVertex quad[4] = { vertex( t0, j, fc0 ), vertex( t1, j, fc1 ),
+									   vertex( t1, j + 1, fc1 ), vertex( t0, j + 1, fc0 ) };
+			bool inside = true;
+			for ( const auto& v : quad )
+				inside = inside && v.x >= left && v.x <= right && v.y >= top && v.y <= bottom;
+			if ( inside ) {
+				sBR->quadsSetColorFree( fc0, fc1, fc1, fc0 );
+				sBR->batchQuadFree( quad[0].x, quad[0].y, quad[1].x, quad[1].y, quad[2].x,
+									quad[2].y, quad[3].x, quad[3].y );
+				continue;
+			}
+			GradientVertex a[8], b[8];
+			int count = clipPolygon( quad, 4, a, true, left, true );
+			count = clipPolygon( a, count, b, true, right, false );
+			count = clipPolygon( b, count, a, false, top, true );
+			count = clipPolygon( a, count, b, false, bottom, false );
+			// A fan of triangles, each drawn as a quad with its last vertex twice.
+			for ( int k = 1; k + 1 < count; ++k ) {
+				const Color v0 = toColor( b[0] );
+				const Color v1 = toColor( b[k] );
+				const Color v2 = toColor( b[k + 1] );
+				sBR->quadsSetColorFree( v0, v1, v2, v2 );
+				sBR->batchQuadFree( b[0].x, b[0].y, b[k].x, b[k].y, b[k + 1].x, b[k + 1].y,
+									b[k + 1].x, b[k + 1].y );
+			}
+		}
+	};
+
+	const auto colorAt = []( const ColorStop& s0, const ColorStop& s1, Float t ) {
+		const Float span = s1.value - s0.value;
+		const Float f = span > 0.00001f ? ( t - s0.value ) / span : 0.f;
+		const auto mix = [f]( Uint8 c0, Uint8 c1 ) {
+			return static_cast<Uint8>( std::clamp( c0 + f * ( c1 - c0 ) + 0.5f, 0.f, 255.f ) );
+		};
+		return Color( mix( s0.color.r, s1.color.r ), mix( s0.color.g, s1.color.g ),
+					  mix( s0.color.b, s1.color.b ), mix( s0.color.a, s1.color.a ) );
+	};
+
 	if ( isRepeating() ) {
-		Float firstPos = stops.front().value;
-		Float lastPos = stops.back().value;
-		Float patternLen = lastPos - firstPos;
-		if ( patternLen < 0.0001f ) {
+		const Float firstPos = stops.front().value;
+		const Float lastPos = stops.back().value;
+		const Float patternLen = lastPos - firstPos;
+		// Nothing to repeat, or a pattern finer than a pixel: the color its repeats average to.
+		if ( patternLen < 0.0001f || patternLen * rx < 0.5f ) {
+			const Color average( averageStopColor( stops ) );
+			band( 0.f, cover, average, average );
 			sBR->draw();
 			return;
 		}
-
-		int rStart = (int)std::floor( ( -firstPos ) / patternLen );
-		int rEnd = (int)std::ceil( ( 1.f - lastPos ) / patternLen );
-		const int MAX_REPEATS = 64;
-		if ( rEnd - rStart > MAX_REPEATS )
-			rEnd = rStart + MAX_REPEATS;
-
+		int rStart = (int)std::floor( -lastPos / patternLen );
+		int rEnd = (int)std::ceil( ( cover - firstPos ) / patternLen );
+		const bool capped = rEnd - rStart > MaxGradientRepeats;
+		if ( capped )
+			rEnd = rStart + MaxGradientRepeats;
+		const Float drawnTo = capped ? eemin( cover, (Float)rEnd * patternLen + lastPos ) : cover;
 		for ( int r = rStart; r <= rEnd; r++ ) {
-			Float repeatOff = (Float)r * patternLen;
-
+			const Float offset = (Float)r * patternLen;
 			for ( size_t i = 0; i + 1 < stops.size(); i++ ) {
-				Float p0 = stops[i].value + repeatOff;
-				Float p1 = stops[i + 1].value + repeatOff;
-
-				if ( p1 <= 0.f || p0 >= 1.f )
+				const Float p0 = stops[i].value + offset;
+				const Float p1 = stops[i + 1].value + offset;
+				const Float t0 = eemax( 0.f, p0 );
+				const Float t1 = eemin( drawnTo, p1 );
+				if ( t1 <= t0 )
 					continue;
-
-				Float clip0 = eemax( 0.f, p0 );
-				Float clip1 = eemin( 1.f, p1 );
-				if ( clip1 - clip0 < 0.0001f )
-					continue;
-
-				Float r0 = clip0 * maxR;
-				Float r1 = clip1 * maxR;
-
-				Float bw = p1 - p0;
-				Float frac0 = ( clip0 - p0 ) / bw;
-				Float frac1 = ( clip1 - p0 ) / bw;
-				const Color& sc0 = stops[i].color;
-				const Color& sc1 = stops[i + 1].color;
-				Color cc0( (Uint8)( (Float)sc0.r + frac0 * (Float)( sc1.r - sc0.r ) ),
-						   (Uint8)( (Float)sc0.g + frac0 * (Float)( sc1.g - sc0.g ) ),
-						   (Uint8)( (Float)sc0.b + frac0 * (Float)( sc1.b - sc0.b ) ),
-						   (Uint8)( (Float)sc0.a + frac0 * (Float)( sc1.a - sc0.a ) ) );
-				Color cc1( (Uint8)( (Float)sc0.r + frac1 * (Float)( sc1.r - sc0.r ) ),
-						   (Uint8)( (Float)sc0.g + frac1 * (Float)( sc1.g - sc0.g ) ),
-						   (Uint8)( (Float)sc0.b + frac1 * (Float)( sc1.b - sc0.b ) ),
-						   (Uint8)( (Float)sc0.a + frac1 * (Float)( sc1.a - sc0.a ) ) );
-
-				Color fc0 = ( mColor.a == 255 ) ? cc0 : Color( cc0 ).blendAlpha( mColor.a );
-				Color fc1 = ( mColor.a == 255 ) ? cc1 : Color( cc1 ).blendAlpha( mColor.a );
-				sBR->quadsSetColorFree( fc0, fc1, fc1, fc0 );
-
-				for ( int j = 0; j < SEGMENTS; j++ ) {
-					Float cj = cosVals[j], sj = sinVals[j];
-					Float cj1 = cosVals[j + 1], sj1 = sinVals[j + 1];
-
-					sBR->batchQuadFree( cx + r0 * cj + posX, cy + r0 * sj + posY,
-										cx + r1 * cj + posX, cy + r1 * sj + posY,
-										cx + r1 * cj1 + posX, cy + r1 * sj1 + posY,
-										cx + r0 * cj1 + posX, cy + r0 * sj1 + posY );
-				}
+				band( t0, t1, colorAt( stops[i], stops[i + 1], t0 - offset ),
+					  colorAt( stops[i], stops[i + 1], t1 - offset ) );
 			}
+		}
+		// Past the repeats drawn, the color they average to.
+		if ( capped ) {
+			const Color average( averageStopColor( stops ) );
+			band( drawnTo, cover, average, average );
 		}
 	} else {
+		// Inside the first stop, its color; between stops, their gradient; beyond the last, its
+		// color, to the box's farthest corner.
+		band( 0.f, eemin( cover, stops.front().value ), stops.front().color, stops.front().color );
 		for ( size_t i = 0; i + 1 < stops.size(); i++ ) {
-			Float r0 = stops[i].value * maxR;
-			Float r1 = stops[i + 1].value * maxR;
-
-			const Color& c0 = stops[i].color;
-			const Color& c1 = stops[i + 1].color;
-			Color fc0 = ( mColor.a == 255 ) ? c0 : Color( c0 ).blendAlpha( mColor.a );
-			Color fc1 = ( mColor.a == 255 ) ? c1 : Color( c1 ).blendAlpha( mColor.a );
-
-			sBR->quadsSetColorFree( fc0, fc1, fc1, fc0 );
-
-			for ( int j = 0; j < SEGMENTS; j++ ) {
-				Float cj = cosVals[j], sj = sinVals[j];
-				Float cj1 = cosVals[j + 1], sj1 = sinVals[j + 1];
-
-				sBR->batchQuadFree( cx + r0 * cj + posX, cy + r0 * sj + posY, cx + r1 * cj + posX,
-									cy + r1 * sj + posY, cx + r1 * cj1 + posX, cy + r1 * sj1 + posY,
-									cx + r0 * cj1 + posX, cy + r0 * sj1 + posY );
-			}
+			const Float t0 = stops[i].value;
+			const Float t1 = eemin( cover, stops[i + 1].value );
+			if ( t1 <= t0 )
+				continue;
+			band( t0, t1, stops[i].color, colorAt( stops[i], stops[i + 1], t1 ) );
 		}
+		band( stops.back().value, cover, stops.back().color, stops.back().color );
 	}
 
 	sBR->draw();

@@ -1,5 +1,6 @@
 #include "../tests/unit_tests/utest.hpp"
 #include <cstdio>
+#include <eepp/config.hpp>
 #include <eepp/core/string.hpp>
 #include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/image.hpp>
@@ -20,12 +21,17 @@ using namespace EE::UI;
 using namespace EE::Window;
 
 // Counters defined with the global operator new replacement in
-// accessibility_dormant_benchmark.cpp; they count this thread's allocations only.
+// accessibility_dormant_benchmark.cpp; they count this thread's allocations only. That
+// replacement cannot coexist with the debug memory manager, so a debug build has no counters
+// and reports no allocation figures.
+#ifndef EE_MEMORY_MANAGER
 namespace BenchmarkAllocations {
 extern thread_local bool tCountAllocations;
 extern thread_local Uint64 tAllocations;
 extern thread_local Uint64 tAllocatedBytes;
 } // namespace BenchmarkAllocations
+#define EE_BENCH_COUNTS_ALLOCATIONS
+#endif
 
 namespace {
 
@@ -33,15 +39,18 @@ struct FrameStats {
 	double msPerFrame{ 0 };
 	double allocationsPerFrame{ 0 };
 	double bytesPerFrame{ 0 };
+	bool countedAllocations{ false };
 };
 
 /** Runs @p frames frames of @p frame, waiting for the GPU after each, and reports the mean
  * wall time and this thread's heap allocations per frame. */
 template <typename Frame> FrameStats measureFrames( int frames, const Frame& frame ) {
+#ifdef EE_BENCH_COUNTS_ALLOCATIONS
 	using namespace BenchmarkAllocations;
 	tAllocations = 0;
 	tAllocatedBytes = 0;
 	tCountAllocations = true;
+#endif
 	Clock clock;
 	for ( int i = 0; i < frames; ++i ) {
 		frame( i );
@@ -49,13 +58,22 @@ template <typename Frame> FrameStats measureFrames( int frames, const Frame& fra
 	}
 	FrameStats stats;
 	stats.msPerFrame = clock.getElapsedTime().asMilliseconds() / frames;
+#ifdef EE_BENCH_COUNTS_ALLOCATIONS
 	tCountAllocations = false;
 	stats.allocationsPerFrame = static_cast<double>( tAllocations ) / frames;
 	stats.bytesPerFrame = static_cast<double>( tAllocatedBytes ) / frames;
+	stats.countedAllocations = true;
+#endif
 	return stats;
 }
 
 void report( const char* name, const FrameStats& stats ) {
+	if ( !stats.countedAllocations ) {
+		std::printf( "ROUNDED_SHAPES %-28s %8.3f ms/frame (allocations are counted in release "
+					 "builds only)\n",
+					 name, stats.msPerFrame );
+		return;
+	}
 	std::printf( "ROUNDED_SHAPES %-28s %8.3f ms/frame %10.1f allocations/frame %12.1f "
 				 "bytes/frame\n",
 				 name, stats.msPerFrame, stats.allocationsPerFrame, stats.bytesPerFrame );

@@ -7,6 +7,8 @@
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/ui/lineargradientdrawable.hpp>
+#include <eepp/ui/radialgradientdrawable.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uibackgrounddrawable.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
@@ -364,10 +366,10 @@ UTEST( AntialiasedShapes, polygonSmoothingLeavesTessellatedShapesAlone ) {
 
 namespace {
 
-/** Draws with @p draw over black in a 120×80 window and reads the frame back. */
-template <typename Draw> Image renderPrimitives( Draw&& draw ) {
+/** Draws with @p draw over black in a window of @p width × @p height and reads the frame back. */
+template <typename Draw> Image renderPrimitivesSized( int width, int height, Draw&& draw ) {
 	UIApplication app(
-		WindowSettings{ 120, 80, "Antialiased Primitives Test" },
+		WindowSettings{ (Uint32)width, (Uint32)height, "Antialiased Primitives Test" },
 		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
 	app.getWindow()->setClearColor( Color::Black );
 	app.getWindow()->clear();
@@ -375,6 +377,11 @@ template <typename Draw> Image renderPrimitives( Draw&& draw ) {
 	draw( primitives );
 	GlobalBatchRenderer::instance()->draw();
 	return app.getWindow()->getFrontBufferImage();
+}
+
+/** Draws with @p draw over black in a 120×80 window and reads the frame back. */
+template <typename Draw> Image renderPrimitives( Draw&& draw ) {
+	return renderPrimitivesSized( 120, 80, std::forward<Draw>( draw ) );
 }
 
 int partialPixelsAnyChannel( Image& image ) {
@@ -512,6 +519,160 @@ UTEST( AntialiasedShapes, primitivesGradientsMatchTheGpu ) {
 	}
 }
 
+// A diagonal gradient fills its box and nothing around it, running from its first color at one
+// corner to its last at the opposite one.
+UTEST( AntialiasedShapes, diagonalGradientStaysInsideItsBox ) {
+	const Rectf box( 30, 20, 70, 50 );
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = LinearGradientDrawable::New();
+		gradient->setAngle( 135 );
+		gradient->setColorStops( { { 0.f, Color::Red }, { 100.f, Color::Blue } } );
+		gradient->draw( box.getPosition(), box.getSize() );
+		eeDelete( gradient );
+	} );
+	int outsideTouched = 0;
+	int insideBlack = 0;
+	for ( unsigned y = 0; y < image.getHeight(); ++y ) {
+		for ( unsigned x = 0; x < image.getWidth(); ++x ) {
+			const Color c = image.getPixel( x, y );
+			const bool black = c.r == 0 && c.g == 0 && c.b == 0;
+			const bool inside = x >= box.Left && x < box.Right && y >= box.Top && y < box.Bottom;
+			if ( inside )
+				insideBlack += black;
+			else
+				outsideTouched += !black;
+		}
+	}
+	EXPECT_EQ( 0, outsideTouched );
+	EXPECT_EQ( 0, insideBlack );
+	const Color first = image.getPixel( box.Left + 1, box.Top + 1 );
+	const Color last = image.getPixel( box.Right - 2, box.Bottom - 2 );
+	EXPECT_GT( first.r, 230 );
+	EXPECT_LT( first.b, 25 );
+	EXPECT_GT( last.b, 230 );
+	EXPECT_LT( last.r, 25 );
+	// The other two corners lie partway along the diagonal: at 40/70 and 30/70 of it in this box,
+	// projected on its direction. A vertical or horizontal gradient would leave one of them red
+	// and the other blue.
+	const auto expectMix = [&]( Float x, Float y, Float progress ) {
+		const Color c = image.getPixel( x, y );
+		EXPECT_NEAR( 255.f * ( 1.f - progress ), (Float)c.r, 30.f );
+		EXPECT_NEAR( 255.f * progress, (Float)c.b, 30.f );
+	};
+	expectMix( box.Right - 2, box.Top + 1, 40.f / 70.f );
+	expectMix( box.Left + 1, box.Bottom - 2, 30.f / 70.f );
+	expectMix( box.Left + 20, box.Top + 15, 0.5f );
+}
+
+// Stops sharing a position make hard edges: every band between them is drawn, in its own color,
+// up to the edge and no further, along a diagonal as well as straight down.
+UTEST( AntialiasedShapes, gradientHardStopsDrawEveryBand ) {
+	const Rectf box( 20, 20, 80, 80 );
+	for ( Float angle : { 180.f, 135.f } ) {
+		Image image = renderPrimitives( [&]( Primitives& ) {
+			auto gradient = LinearGradientDrawable::New();
+			gradient->setAngle( angle );
+			gradient->setColorStops( { { 0.f, Color::Red },
+									   { 25.f, Color::Red },
+									   { 25.f, Color::Green },
+									   { 50.f, Color::Green },
+									   { 50.f, Color::Blue },
+									   { 100.f, Color::Blue } } );
+			gradient->draw( box.getPosition(), box.getSize() );
+			eeDelete( gradient );
+		} );
+		// Sample along the gradient line through the box's center, away from the edges.
+		const auto at = [&]( Float progress ) {
+			const Float t = progress - 0.5f;
+			const Float x = angle == 180.f ? 50.f : 50.f + t * 60.f;
+			const Float y = 50.f + t * 60.f;
+			return image.getPixel( x, y );
+		};
+		for ( Float progress : { 0.1f, 0.2f } ) {
+			EXPECT_GT( at( progress ).r, 240 );
+			EXPECT_LT( at( progress ).g, 15 );
+		}
+		for ( Float progress : { 0.3f, 0.45f } ) {
+			EXPECT_GT( at( progress ).g, 100 );
+			EXPECT_LT( at( progress ).r, 15 );
+			EXPECT_LT( at( progress ).b, 15 );
+		}
+		for ( Float progress : { 0.55f, 0.9f } ) {
+			EXPECT_GT( at( progress ).b, 240 );
+			EXPECT_LT( at( progress ).g, 15 );
+		}
+	}
+}
+
+// Stops keep the order they are given in: many stops sharing a position still end on the last
+// one's color, and a stop placed before an earlier one is at the earlier one's position.
+UTEST( AntialiasedShapes, gradientStopsKeepTheirOrder ) {
+	const Rectf box( 20, 20, 80, 80 );
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = LinearGradientDrawable::New();
+		gradient->setAngle( 180.f );
+		std::vector<LinearGradientDrawable::ColorStop> stops;
+		stops.push_back( { 0.f, Color::Red } );
+		for ( int i = 0; i < 14; ++i )
+			stops.push_back( { 50.f, Color::Red } );
+		stops.push_back( { 50.f, Color::Blue } );
+		// Before the stops above: at 50% too.
+		stops.push_back( { 10.f, Color::Blue } );
+		stops.push_back( { 100.f, Color::Blue } );
+		gradient->setColorStops( stops );
+		gradient->draw( box.getPosition(), box.getSize() );
+		eeDelete( gradient );
+	} );
+	for ( Float y : { 23.f, 35.f, 47.f } ) {
+		EXPECT_GT( image.getPixel( 50, y ).r, 240 );
+		EXPECT_LT( image.getPixel( 50, y ).b, 15 );
+	}
+	for ( Float y : { 53.f, 65.f, 77.f } ) {
+		EXPECT_GT( image.getPixel( 50, y ).b, 240 );
+		EXPECT_LT( image.getPixel( 50, y ).r, 15 );
+	}
+}
+
+// A repeating gradient whose stops end where they start has no length to repeat: it fills the box
+// with the average of its colors, as CSS draws it.
+UTEST( AntialiasedShapes, repeatingGradientWithoutLengthFillsWithItsAverage ) {
+	const Rectf box( 20, 20, 80, 80 );
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = LinearGradientDrawable::NewRepeating();
+		gradient->setAngle( 180.f );
+		// The second stop is clamped to the first one's 60%.
+		gradient->setColorStops( { { 60.f, Color::Red }, { 30.f, Color::Blue } } );
+		gradient->draw( box.getPosition(), box.getSize() );
+		eeDelete( gradient );
+	} );
+	for ( Float y : { 23.f, 50.f, 77.f } ) {
+		const Color pixel = image.getPixel( 50, y );
+		EXPECT_NEAR( 127.f, (Float)pixel.r, 3.f );
+		EXPECT_NEAR( 127.f, (Float)pixel.b, 3.f );
+	}
+}
+
+// A stop without a position between stops in two units is placed when drawn, halfway between
+// them along the line: in a box 60px tall, between 8px (y 28) and 50% (y 50), at y 39.
+UTEST( AntialiasedShapes, unpositionedStopBetweenTwoUnitsIsPlacedWhenDrawn ) {
+	const Rectf box( 20, 20, 80, 80 );
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = LinearGradientDrawable::New();
+		gradient->setAngle( 180.f );
+		// Halfway between the positioned stops around it.
+		LinearGradientDrawable::ColorStop lime( 0.5f, Color( 0, 255, 0, 255 ) );
+		lime.positioned = false;
+		gradient->setColorStops(
+			{ { 8.f, Color::Red, CSS::StyleSheetLength::Px }, lime, { 50.f, Color::Blue } } );
+		gradient->draw( box.getPosition(), box.getSize() );
+		eeDelete( gradient );
+	} );
+	const Color pixel = image.getPixel( 50, 39 );
+	EXPECT_GT( (Float)pixel.g, 240.f );
+	EXPECT_LT( (Float)pixel.r, 15.f );
+	EXPECT_LT( (Float)pixel.b, 15.f );
+}
+
 #include "../../eepp/ui/roundedgeometry.hpp"
 
 // A fully transparent rounded border, as in a popup fading in, tessellates to nothing: drawing it
@@ -549,4 +710,135 @@ UTEST( AntialiasedShapes, textureCoordArrayOfAnyLevelIsReadable ) {
 	EXPECT_TRUE( vbo->getTextureCoordArray( EE_MAX_TEXTURE_UNITS - 1 ).empty() );
 	vbo->addTextureCoord( Vector2f( 0.5f, 0.5f ), 1 );
 	EXPECT_EQ( (size_t)1, vbo->getTextureCoordArray( 1 ).size() );
+}
+
+// A radial stop placed before an earlier one is at the earlier one's position, as CSS places it:
+// red to the middle of the ray, then a hard edge to blue. Sorted, blue would come first.
+UTEST( AntialiasedShapes, radialStopBeforeAnEarlierOneIsClampedNotSorted ) {
+	const Rectf box( 20, 20, 100, 100 );
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = RadialGradientDrawable::New();
+		gradient->setColorStops(
+			{ { 50.f, Color::Red }, { 20.f, Color::Blue }, { 80.f, Color( 0, 255, 0, 255 ) } } );
+		gradient->draw( box.getPosition(), box.getSize() );
+		eeDelete( gradient );
+	} );
+	const Color center = image.getPixel( 60, 60 );
+	EXPECT_GT( (Float)center.r, 240.f );
+	EXPECT_LT( (Float)center.b, 15.f );
+}
+
+// Inside its first stop, a radial gradient is that stop's color, beyond its last the last one's,
+// to the box's corners; and it stays inside its box.
+UTEST( AntialiasedShapes, radialGradientFillsItsBoxAndNoMore ) {
+	const Rectf box( 20, 20, 100, 100 );
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = RadialGradientDrawable::New();
+		gradient->setShape( RadialGradientDrawable::CIRCLE );
+		gradient->setExtent( RadialGradientDrawable::CLOSEST_SIDE );
+		gradient->setColorStops( { { 25.f, Color::Red }, { 50.f, Color::Blue } } );
+		gradient->draw( box.getPosition(), box.getSize() );
+		eeDelete( gradient );
+	} );
+	// The center, inside the first stop.
+	EXPECT_GT( (Float)image.getPixel( 60, 60 ).r, 240.f );
+	// A corner, beyond the last stop.
+	const Color corner = image.getPixel( 22, 22 );
+	EXPECT_GT( (Float)corner.b, 240.f );
+	EXPECT_LT( (Float)corner.r, 15.f );
+	// Outside the box.
+	EXPECT_EQ( 0, (int)image.getPixel( 60, 17 ).b );
+	EXPECT_EQ( 0, (int)image.getPixel( 17, 60 ).b );
+	EXPECT_EQ( 0, (int)image.getPixel( 103, 60 ).b );
+}
+
+// An ellipse follows its box's proportions: closest-side reaches the nearer side on each axis.
+UTEST( AntialiasedShapes, radialEllipseFollowsItsBox ) {
+	const Rectf box( 10, 20, 110, 70 );
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = RadialGradientDrawable::New();
+		gradient->setShape( RadialGradientDrawable::ELLIPSE );
+		gradient->setExtent( RadialGradientDrawable::CLOSEST_SIDE );
+		gradient->setColorStops( { { 90.f, Color::Red }, { 100.f, Color::Blue } } );
+		gradient->draw( box.getPosition(), box.getSize() );
+		eeDelete( gradient );
+	} );
+	// A box 100×50 centered at (60, 45). 37px right of the center, 3/4 of the 50px horizontal
+	// radius: red. A circle of the 25px vertical radius would be blue there.
+	EXPECT_GT( (Float)image.getPixel( 97, 45 ).r, 240.f );
+	// 18px below the center, 3/4 of the 25px vertical radius: red too.
+	EXPECT_GT( (Float)image.getPixel( 60, 63 ).r, 240.f );
+	// A corner, beyond the ellipse: blue.
+	EXPECT_GT( (Float)image.getPixel( 12, 22 ).b, 240.f );
+}
+
+// A radial gradient reaches its box's corners, past which its rings are polygons.
+UTEST( AntialiasedShapes, radialGradientReachesTheCorners ) {
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = RadialGradientDrawable::New();
+		gradient->setShape( RadialGradientDrawable::CIRCLE );
+		gradient->setColorStops( { { 0.f, Color::Red }, { 100.f, Color::Blue } } );
+		gradient->draw( Vector2f( 0, 0 ), Sizef( 120, 80 ) );
+		eeDelete( gradient );
+	} );
+	for ( const auto& corner :
+		  { Vector2i( 0, 0 ), Vector2i( 119, 0 ), Vector2i( 0, 79 ), Vector2i( 119, 79 ) } )
+		EXPECT_GT( (Float)image.getPixel( corner.x, corner.y ).b, 200.f );
+}
+
+// A stop left to be placed when drawn goes between its neighbours once they are clamped: in
+// 100px, red 80px, green 10% (clamped to 80px), blue, white 100px puts blue at 90px.
+UTEST( AntialiasedShapes, stopPlacedAfterItsNeighboursAreClamped ) {
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = LinearGradientDrawable::New();
+		gradient->setAngle( 90.f );
+		LinearGradientDrawable::ColorStop blue( 0.5f, Color::Blue );
+		blue.positioned = false;
+		gradient->setColorStops( { { 80.f, Color::Red, CSS::StyleSheetLength::Px },
+								   { 10.f, Color( 0, 255, 0, 255 ) },
+								   blue,
+								   { 100.f, Color::White, CSS::StyleSheetLength::Px } } );
+		gradient->draw( Vector2f( 10, 10 ), Sizef( 100, 40 ) );
+		eeDelete( gradient );
+	} );
+	const Color pixel = image.getPixel( 100, 30 );
+	EXPECT_GT( (Float)pixel.b, 240.f );
+	EXPECT_LT( (Float)pixel.r, 30.f );
+}
+
+// A repeating radial gradient of no length is the average of its colors, as a linear one is.
+UTEST( AntialiasedShapes, repeatingRadialGradientWithoutLengthFillsWithItsAverage ) {
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		auto gradient = RadialGradientDrawable::NewRepeating();
+		gradient->setColorStops( { { 60.f, Color::Red }, { 30.f, Color::Blue } } );
+		gradient->draw( Vector2f( 0, 0 ), Sizef( 120, 80 ) );
+		eeDelete( gradient );
+	} );
+	for ( const auto& at : { Vector2i( 60, 40 ), Vector2i( 5, 5 ) } ) {
+		const Color pixel = image.getPixel( at.x, at.y );
+		EXPECT_NEAR( 127.f, (Float)pixel.r, 3.f );
+		EXPECT_NEAR( 127.f, (Float)pixel.b, 3.f );
+	}
+}
+
+// A repeating gradient repeats all over its box, however many repeats that takes.
+UTEST( AntialiasedShapes, repeatingGradientsCoverLargeBoxes ) {
+	Image image = renderPrimitivesSized( 1200, 1200, [&]( Primitives& ) {
+		auto radial = RadialGradientDrawable::NewRepeating();
+		radial->setShape( RadialGradientDrawable::CIRCLE );
+		radial->setColorStops( { { 0.f, Color::Red, CSS::StyleSheetLength::Px },
+								 { 2.f, Color::Blue, CSS::StyleSheetLength::Px } } );
+		radial->draw( Vector2f( 0, 0 ), Sizef( 1200, 600 ) );
+		eeDelete( radial );
+		auto linear = LinearGradientDrawable::NewRepeating();
+		linear->setAngle( 90.f );
+		linear->setColorStops( { { 0.f, Color::Red, CSS::StyleSheetLength::Px },
+								 { 2.f, Color::Blue, CSS::StyleSheetLength::Px } } );
+		linear->draw( Vector2f( 0, 600 ), Sizef( 1200, 600 ) );
+		eeDelete( linear );
+	} );
+	for ( const auto& at : { Vector2i( 1190, 300 ), Vector2i( 5, 5 ), Vector2i( 1190, 900 ) } ) {
+		const Color pixel = image.getPixel( at.x, at.y );
+		EXPECT_GT( (int)pixel.r + (int)pixel.b, 200 );
+	}
 }

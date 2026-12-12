@@ -20,6 +20,10 @@ namespace EE { namespace UI { namespace CSS {
 struct ColorStopResult {
 	bool valid{ false };
 	bool isHint{ false };
+	//! false: placed when drawn, value being its fraction of the way between the positioned stops
+	//! around it; estimate is its position as a percentage, for the curve of a hint next to it.
+	bool positioned{ true };
+	Float estimate{ 0.f };
 	Color color;
 	Float value{ -1.f };
 	StyleSheetLength::Unit unit{ StyleSheetLength::Percentage };
@@ -301,8 +305,8 @@ void DrawableImageParser::registerBaseParsers() {
 		// list, set its position to be equal to the largest specified
 		// position of any color-stop before it.  This ensures hard
 		// transitions instead of accidental gradients.
-		// We also convert the unit to match the dominating unit of the
-		// gradient, so that mixed px/% stops produce consistent results.
+		// Only positions in one unit (or 0, in any) compare here: the drawable clamps the rest
+		// once the line's length is known.
 		{
 			Float maxPos = -1.f;
 			StyleSheetLength::Unit maxUnit = StyleSheetLength::Percentage;
@@ -310,8 +314,11 @@ void DrawableImageParser::registerBaseParsers() {
 			for ( auto& s : gradientStops ) {
 				if ( s.isHint )
 					continue;
+				const auto comparable = [&]( Float value, StyleSheetLength::Unit unit ) {
+					return unit == maxUnit || value == 0.f || maxPos == 0.f;
+				};
 				if ( s.value >= 0.f ) {
-					if ( hasMax && s.value < maxPos ) {
+					if ( hasMax && s.value < maxPos && comparable( s.value, s.unit ) ) {
 						s.value = maxPos;
 						s.unit = maxUnit;
 					} else {
@@ -321,7 +328,8 @@ void DrawableImageParser::registerBaseParsers() {
 					}
 				}
 				if ( s.secondValue >= 0.f ) {
-					if ( hasMax && s.secondValue < maxPos ) {
+					if ( hasMax && s.secondValue < maxPos &&
+						 comparable( s.secondValue, s.secondUnit ) ) {
 						s.secondValue = maxPos;
 						s.secondUnit = maxUnit;
 					} else {
@@ -344,56 +352,101 @@ void DrawableImageParser::registerBaseParsers() {
 				return {};
 		}
 
-		// Sort by position. Hints with the same position as a color stop are
-		// irrelevant (the hint has no effect); drop them.
-		std::sort( gradientStops.begin(), gradientStops.end(),
-				   []( const ColorStopResult& a, const ColorStopResult& b ) {
-					   return a.value < b.value;
-				   } );
+		// Stops stay in the order they are written: the positions given were clamped into
+		// order above, and one without a position takes it from its place in the list.
 
-		// Set position 0 for the first unpositioned color stop, and position 1
-		// for the last, so interior auto-distribution has proper boundaries.
+		// The first color stop is at 0 and the last at 100% when they have no position, so
+		// interior auto-distribution has proper boundaries.
 		for ( size_t i = 0; i < gradientStops.size(); i++ ) {
-			if ( !gradientStops[i].isHint && gradientStops[i].value < 0.f ) {
+			if ( gradientStops[i].isHint )
+				continue;
+			if ( gradientStops[i].value < 0.f ) {
 				gradientStops[i].value = 0.f;
 				gradientStops[i].unit = StyleSheetLength::Percentage;
-				break;
 			}
+			break;
 		}
 		for ( size_t i = gradientStops.size(); i > 0; i-- ) {
-			if ( !gradientStops[i - 1].isHint && gradientStops[i - 1].value < 0.f ) {
+			if ( gradientStops[i - 1].isHint )
+				continue;
+			if ( gradientStops[i - 1].value < 0.f ) {
 				gradientStops[i - 1].value = 100.f;
 				gradientStops[i - 1].unit = StyleSheetLength::Percentage;
-				break;
 			}
+			break;
 		}
 
 		// Fill missing positions on color stops. Hints always have explicit
 		// positions so they are left untouched.
+		// A positioned stop before an earlier one is at the earlier one's position, and CSS
+		// places the stops without a position after that: with every positioned stop in one
+		// unit, a run starts from the largest position before it. In two units, which stop
+		// that is depends on the line's length: the runs are placed when drawn.
+		bool oneUnit = true;
+		{
+			bool hasUnit = false;
+			auto unit = StyleSheetLength::Percentage;
+			for ( const auto& stop : gradientStops ) {
+				// A position of 0 is 0 in any unit.
+				if ( stop.isHint || stop.value <= 0.f )
+					continue;
+				if ( !hasUnit ) {
+					unit = stop.unit;
+					hasUnit = true;
+				} else if ( stop.unit != unit ) {
+					oneUnit = false;
+				}
+			}
+		}
 		for ( size_t i = 0; i < gradientStops.size(); i++ ) {
 			if ( gradientStops[i].isHint || gradientStops[i].value >= 0.f )
 				continue;
+			// The positioned color stops around the run of unpositioned ones: hints have a
+			// position, but are not where colors are, and do not move them.
 			size_t prevKnown = i;
-			size_t nextKnown = i;
-			while ( prevKnown > 0 && ( gradientStops[prevKnown - 1].value < 0.f ) )
+			while ( prevKnown > 0 && ( gradientStops[prevKnown - 1].isHint ||
+									   gradientStops[prevKnown - 1].value < 0.f ) )
 				prevKnown--;
+			size_t nextKnown = i;
 			while ( nextKnown < gradientStops.size() &&
 					( gradientStops[nextKnown].isHint || gradientStops[nextKnown].value < 0.f ) )
 				nextKnown++;
 
-			Float startPos = ( prevKnown > 0 && !gradientStops[prevKnown - 1].isHint )
-								 ? gradientStops[prevKnown - 1].value
-								 : 0.f;
-			Float endPos =
-				( nextKnown < gradientStops.size() ) ? gradientStops[nextKnown].value : 100.f;
-			size_t range = nextKnown - prevKnown + 1;
+			const bool hasEnd = nextKnown < gradientStops.size();
+			Float startPos = 0.f;
+			for ( size_t j = 0; j < prevKnown; j++ )
+				if ( !gradientStops[j].isHint )
+					startPos = eemax( startPos, gradientStops[j].value );
+			Float endPos = hasEnd ? gradientStops[nextKnown].value : 100.f;
+			if ( oneUnit )
+				endPos = eemax( endPos, startPos );
+			const auto endUnit =
+				hasEnd ? gradientStops[nextKnown].unit : StyleSheetLength::Percentage;
+			// Spread in the unit of the stops; placed when drawn where there are two.
+			const bool sameUnit = oneUnit;
+			// The color stops alone divide the space between them.
+			size_t colorStops = 0;
+			for ( size_t j = prevKnown; j < nextKnown; j++ )
+				if ( !gradientStops[j].isHint )
+					colorStops++;
+			const Float range = static_cast<Float>( colorStops + 1 );
 
+			size_t step = 0;
 			for ( size_t j = prevKnown; j < nextKnown; j++ ) {
 				if ( gradientStops[j].isHint )
 					continue;
-				gradientStops[j].value =
-					startPos +
-					( endPos - startPos ) * ( (Float)( j - prevKnown + 1 ) / (Float)range );
+				++step;
+				const Float fraction = step / range;
+				const Float position = startPos + ( endPos - startPos ) * fraction;
+				if ( sameUnit ) {
+					gradientStops[j].value = position;
+					gradientStops[j].unit = endUnit;
+				} else {
+					gradientStops[j].value = fraction;
+					gradientStops[j].unit = StyleSheetLength::Percentage;
+					gradientStops[j].positioned = false;
+					gradientStops[j].estimate = position;
+				}
 			}
 
 			i = nextKnown;
@@ -410,6 +463,7 @@ void DrawableImageParser::registerBaseParsers() {
 			// Add the current color stop
 			stops.push_back( LinearGradientDrawable::ColorStop(
 				gradientStops[i].value, gradientStops[i].color, gradientStops[i].unit ) );
+			stops.back().positioned = gradientStops[i].positioned;
 
 			// Find the next color stop and any hints between them
 			size_t nextColor = i + 1;
@@ -428,8 +482,20 @@ void DrawableImageParser::registerBaseParsers() {
 			if ( hints.empty() )
 				continue;
 
-			Float p0 = gradientStops[i].value;
-			Float p1 = gradientStops[nextColor].value;
+			const ColorStopResult& from = gradientStops[i];
+			const ColorStopResult& to = gradientStops[nextColor];
+			// The samples are in the unit of the stops around them; next to a stop placed when
+			// drawn, or between stops in two units, they are placed when drawn too, by their
+			// fraction of the way between the positioned stops around them.
+			const bool samplesPositioned =
+				from.positioned && to.positioned && ( from.unit == to.unit || from.value == 0.f );
+			const auto samplesUnit = to.unit;
+			const Float f0 = from.positioned ? 0.f : from.value;
+			const Float f1 = to.positioned ? 1.f : to.value;
+			// The hint's curve, between stops whose distance is only known when drawn, is shaped
+			// from their estimated positions.
+			Float p0 = from.positioned ? from.value : from.estimate;
+			Float p1 = to.positioned ? to.value : to.estimate;
 			Color c0 = gradientStops[i].color;
 			Color c1 = gradientStops[nextColor].color;
 
@@ -450,12 +516,19 @@ void DrawableImageParser::registerBaseParsers() {
 			for ( int s = 1; s < HINT_SAMPLES; s++ ) {
 				Float x = (Float)s / (Float)HINT_SAMPLES;
 				Float t = std::pow( x, power );
-				Float pos = p0 + x * ( p1 - p0 );
+
 				Uint8 r = (Uint8)( (Float)c0.r + t * (Float)( c1.r - c0.r ) );
 				Uint8 g = (Uint8)( (Float)c0.g + t * (Float)( c1.g - c0.g ) );
 				Uint8 b = (Uint8)( (Float)c0.b + t * (Float)( c1.b - c0.b ) );
 				Uint8 a = (Uint8)( (Float)c0.a + t * (Float)( c1.a - c0.a ) );
-				stops.push_back( LinearGradientDrawable::ColorStop( pos, Color( r, g, b, a ) ) );
+				if ( samplesPositioned ) {
+					stops.push_back( LinearGradientDrawable::ColorStop(
+						p0 + x * ( p1 - p0 ), Color( r, g, b, a ), samplesUnit ) );
+				} else {
+					stops.push_back( LinearGradientDrawable::ColorStop( f0 + x * ( f1 - f0 ),
+																		Color( r, g, b, a ) ) );
+					stops.back().positioned = false;
+				}
 			}
 		}
 
@@ -489,7 +562,8 @@ void DrawableImageParser::registerBaseParsers() {
 			return {};
 
 		size_t paramIdx = 0;
-		RadialGradientDrawable::ShapeType shape = RadialGradientDrawable::CIRCLE;
+		// An ellipse unless told otherwise, as in CSS.
+		RadialGradientDrawable::ShapeType shape = RadialGradientDrawable::ELLIPSE;
 		RadialGradientDrawable::Extent extent = RadialGradientDrawable::FARTHEST_CORNER;
 		Vector2f center( 0.5f, 0.5f );
 
@@ -529,6 +603,8 @@ void DrawableImageParser::registerBaseParsers() {
 		// the specified position of any color-stop before it in the
 		// list, set its position to be equal to the largest specified
 		// position of any color-stop before it.
+		// Only positions in one unit (or 0, in any) compare here: the drawable clamps the rest
+		// once the ray's length is known.
 		{
 			Float maxPos = -1.f;
 			StyleSheetLength::Unit maxUnit = StyleSheetLength::Percentage;
@@ -536,8 +612,11 @@ void DrawableImageParser::registerBaseParsers() {
 			for ( auto& s : gradientStops ) {
 				if ( s.isHint )
 					continue;
+				const auto comparable = [&]( Float value, StyleSheetLength::Unit unit ) {
+					return unit == maxUnit || value == 0.f || maxPos == 0.f;
+				};
 				if ( s.value >= 0.f ) {
-					if ( hasMax && s.value < maxPos ) {
+					if ( hasMax && s.value < maxPos && comparable( s.value, s.unit ) ) {
 						s.value = maxPos;
 						s.unit = maxUnit;
 					} else {
@@ -547,7 +626,8 @@ void DrawableImageParser::registerBaseParsers() {
 					}
 				}
 				if ( s.secondValue >= 0.f ) {
-					if ( hasMax && s.secondValue < maxPos ) {
+					if ( hasMax && s.secondValue < maxPos &&
+						 comparable( s.secondValue, s.secondUnit ) ) {
 						s.secondValue = maxPos;
 						s.secondUnit = maxUnit;
 					} else {
@@ -569,51 +649,98 @@ void DrawableImageParser::registerBaseParsers() {
 				return {};
 		}
 
-		std::sort( gradientStops.begin(), gradientStops.end(),
-				   []( const ColorStopResult& a, const ColorStopResult& b ) {
-					   return a.value < b.value;
-				   } );
-
-		// Set boundary defaults for unpositioned stops
+		// Stops stay in the order they are written, their given positions clamped into order
+		// above. The first and last color stops get their default positions when they have none.
 		for ( size_t i = 0; i < gradientStops.size(); i++ ) {
-			if ( !gradientStops[i].isHint && gradientStops[i].value < 0.f ) {
+			if ( gradientStops[i].isHint )
+				continue;
+			if ( gradientStops[i].value < 0.f ) {
 				gradientStops[i].value = 0.f;
-				break;
+				gradientStops[i].unit = StyleSheetLength::Percentage;
 			}
+			break;
 		}
 		for ( size_t i = gradientStops.size(); i > 0; i-- ) {
-			if ( !gradientStops[i - 1].isHint && gradientStops[i - 1].value < 0.f ) {
-				gradientStops[i - 1].value = 1.f;
-				break;
+			if ( gradientStops[i - 1].isHint )
+				continue;
+			if ( gradientStops[i - 1].value < 0.f ) {
+				gradientStops[i - 1].value = 100.f;
+				gradientStops[i - 1].unit = StyleSheetLength::Percentage;
 			}
+			break;
 		}
 
 		// Fill missing positions on color stops. Hints always have explicit
 		// positions so they are left untouched.
+		// A positioned stop before an earlier one is at the earlier one's position, and CSS
+		// places the stops without a position after that: with every positioned stop in one
+		// unit, a run starts from the largest position before it. In two units, which stop
+		// that is depends on the line's length: the runs are placed when drawn.
+		bool oneUnit = true;
+		{
+			bool hasUnit = false;
+			auto unit = StyleSheetLength::Percentage;
+			for ( const auto& stop : gradientStops ) {
+				// A position of 0 is 0 in any unit.
+				if ( stop.isHint || stop.value <= 0.f )
+					continue;
+				if ( !hasUnit ) {
+					unit = stop.unit;
+					hasUnit = true;
+				} else if ( stop.unit != unit ) {
+					oneUnit = false;
+				}
+			}
+		}
 		for ( size_t i = 0; i < gradientStops.size(); i++ ) {
 			if ( gradientStops[i].isHint || gradientStops[i].value >= 0.f )
 				continue;
+			// The positioned color stops around the run of unpositioned ones: hints have a
+			// position, but are not where colors are, and do not move them.
 			size_t prevKnown = i;
-			size_t nextKnown = i;
-			while ( prevKnown > 0 && ( gradientStops[prevKnown - 1].value < 0.f ) )
+			while ( prevKnown > 0 && ( gradientStops[prevKnown - 1].isHint ||
+									   gradientStops[prevKnown - 1].value < 0.f ) )
 				prevKnown--;
+			size_t nextKnown = i;
 			while ( nextKnown < gradientStops.size() &&
 					( gradientStops[nextKnown].isHint || gradientStops[nextKnown].value < 0.f ) )
 				nextKnown++;
 
-			Float startPos = ( prevKnown > 0 && !gradientStops[prevKnown - 1].isHint )
-								 ? gradientStops[prevKnown - 1].value
-								 : 0.f;
-			Float endPos =
-				( nextKnown < gradientStops.size() ) ? gradientStops[nextKnown].value : 100.f;
-			size_t range = nextKnown - prevKnown + 1;
+			const bool hasEnd = nextKnown < gradientStops.size();
+			Float startPos = 0.f;
+			for ( size_t j = 0; j < prevKnown; j++ )
+				if ( !gradientStops[j].isHint )
+					startPos = eemax( startPos, gradientStops[j].value );
+			Float endPos = hasEnd ? gradientStops[nextKnown].value : 100.f;
+			if ( oneUnit )
+				endPos = eemax( endPos, startPos );
+			const auto endUnit =
+				hasEnd ? gradientStops[nextKnown].unit : StyleSheetLength::Percentage;
+			// Spread in the unit of the stops; placed when drawn where there are two.
+			const bool sameUnit = oneUnit;
+			// The color stops alone divide the space between them.
+			size_t colorStops = 0;
+			for ( size_t j = prevKnown; j < nextKnown; j++ )
+				if ( !gradientStops[j].isHint )
+					colorStops++;
+			const Float range = static_cast<Float>( colorStops + 1 );
 
+			size_t step = 0;
 			for ( size_t j = prevKnown; j < nextKnown; j++ ) {
 				if ( gradientStops[j].isHint )
 					continue;
-				gradientStops[j].value =
-					startPos +
-					( endPos - startPos ) * ( (Float)( j - prevKnown + 1 ) / (Float)range );
+				++step;
+				const Float fraction = step / range;
+				const Float position = startPos + ( endPos - startPos ) * fraction;
+				if ( sameUnit ) {
+					gradientStops[j].value = position;
+					gradientStops[j].unit = endUnit;
+				} else {
+					gradientStops[j].value = fraction;
+					gradientStops[j].unit = StyleSheetLength::Percentage;
+					gradientStops[j].positioned = false;
+					gradientStops[j].estimate = position;
+				}
 			}
 
 			i = nextKnown;
@@ -630,6 +757,7 @@ void DrawableImageParser::registerBaseParsers() {
 			// Add the current color stop
 			stops.push_back( RadialGradientDrawable::ColorStop(
 				gradientStops[i].value, gradientStops[i].color, gradientStops[i].unit ) );
+			stops.back().positioned = gradientStops[i].positioned;
 
 			// Find the next color stop and any hints between them
 			size_t nextColor = i + 1;
@@ -648,8 +776,20 @@ void DrawableImageParser::registerBaseParsers() {
 			if ( hints.empty() )
 				continue;
 
-			Float p0 = gradientStops[i].value;
-			Float p1 = gradientStops[nextColor].value;
+			const ColorStopResult& from = gradientStops[i];
+			const ColorStopResult& to = gradientStops[nextColor];
+			// The samples are in the unit of the stops around them; next to a stop placed when
+			// drawn, or between stops in two units, they are placed when drawn too, by their
+			// fraction of the way between the positioned stops around them.
+			const bool samplesPositioned =
+				from.positioned && to.positioned && ( from.unit == to.unit || from.value == 0.f );
+			const auto samplesUnit = to.unit;
+			const Float f0 = from.positioned ? 0.f : from.value;
+			const Float f1 = to.positioned ? 1.f : to.value;
+			// The hint's curve, between stops whose distance is only known when drawn, is shaped
+			// from their estimated positions.
+			Float p0 = from.positioned ? from.value : from.estimate;
+			Float p1 = to.positioned ? to.value : to.estimate;
 			Color c0 = gradientStops[i].color;
 			Color c1 = gradientStops[nextColor].color;
 
@@ -670,12 +810,19 @@ void DrawableImageParser::registerBaseParsers() {
 			for ( int s = 1; s < HINT_SAMPLES; s++ ) {
 				Float x = (Float)s / (Float)HINT_SAMPLES;
 				Float t = std::pow( x, power );
-				Float pos = p0 + x * ( p1 - p0 );
+
 				Uint8 r = (Uint8)( (Float)c0.r + t * (Float)( c1.r - c0.r ) );
 				Uint8 g = (Uint8)( (Float)c0.g + t * (Float)( c1.g - c0.g ) );
 				Uint8 b = (Uint8)( (Float)c0.b + t * (Float)( c1.b - c0.b ) );
 				Uint8 a = (Uint8)( (Float)c0.a + t * (Float)( c1.a - c0.a ) );
-				stops.push_back( RadialGradientDrawable::ColorStop( pos, Color( r, g, b, a ) ) );
+				if ( samplesPositioned ) {
+					stops.push_back( RadialGradientDrawable::ColorStop(
+						p0 + x * ( p1 - p0 ), Color( r, g, b, a ), samplesUnit ) );
+				} else {
+					stops.push_back( RadialGradientDrawable::ColorStop( f0 + x * ( f1 - f0 ),
+																		Color( r, g, b, a ) ) );
+					stops.back().positioned = false;
+				}
 			}
 		}
 

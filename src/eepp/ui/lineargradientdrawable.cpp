@@ -1,3 +1,4 @@
+#include "gradientstopplacement.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -44,6 +45,44 @@ void LinearGradientDrawable::draw( const Vector2f& position ) {
 	draw( position, mSize );
 }
 
+namespace {
+
+// A corner of the part of the box one gradient band covers: its position in the box and its
+// distance along the gradient line.
+struct BandVertex {
+	Vector2f pos;
+	Float t;
+};
+
+using BandPolygon = SmallVector<BandVertex, 8>;
+
+// Clips a convex polygon to the side of the line t = limit that keepAbove names.
+void clipBand( const BandPolygon& in, BandPolygon& out, Float limit, bool keepAbove ) {
+	out.clear();
+	const size_t count = in.size();
+	for ( size_t i = 0; i < count; i++ ) {
+		const BandVertex& cur = in[i];
+		const BandVertex& next = in[( i + 1 ) % count];
+		const bool curInside = keepAbove ? cur.t >= limit : cur.t <= limit;
+		const bool nextInside = keepAbove ? next.t >= limit : next.t <= limit;
+		if ( curInside )
+			out.push_back( cur );
+		if ( curInside != nextInside ) {
+			const Float f = ( limit - cur.t ) / ( next.t - cur.t );
+			out.push_back( { cur.pos + ( next.pos - cur.pos ) * f, limit } );
+		}
+	}
+}
+
+Color lerpColor( const Color& a, const Color& b, Float f ) {
+	return Color( (Uint8)( (Float)a.r + f * (Float)( b.r - a.r ) ),
+				  (Uint8)( (Float)a.g + f * (Float)( b.g - a.g ) ),
+				  (Uint8)( (Float)a.b + f * (Float)( b.b - a.b ) ),
+				  (Uint8)( (Float)a.a + f * (Float)( b.a - a.a ) ) );
+}
+
+} // namespace
+
 void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size ) {
 	if ( mColorStops.size() < 2 || size.getWidth() <= 0 || size.getHeight() <= 0 )
 		return;
@@ -58,20 +97,19 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 	Float cx = w * 0.5f;
 	Float cy = h * 0.5f;
 
-	// CSS: gradient-line endpoints are found by projecting each corner
-	// of the box onto the gradient direction.  For diagonal angles this
-	// gives a corner-to-corner line, whereas intersecting with the four
-	// edges would produce a shorter line — and degenerate perpendicular
-	// segments near the corners.
-	Float corners[4][2] = { { 0, 0 }, { w, 0 }, { w, h }, { 0, h } };
-	Float tMin = ( corners[0][0] - cx ) * dx + ( corners[0][1] - cy ) * dy;
-	Float tMax = tMin;
-	for ( int i = 1; i < 4; i++ ) {
-		Float t = ( corners[i][0] - cx ) * dx + ( corners[i][1] - cy ) * dy;
-		if ( t < tMin )
-			tMin = t;
-		if ( t > tMax )
-			tMax = t;
+	// CSS: gradient-line endpoints are found by projecting each corner of the box onto the
+	// gradient direction. For diagonal angles this gives a corner-to-corner line.
+	const auto project = [&]( Float x, Float y ) { return ( x - cx ) * dx + ( y - cy ) * dy; };
+	BandPolygon box;
+	box.push_back( { { 0, 0 }, project( 0, 0 ) } );
+	box.push_back( { { w, 0 }, project( w, 0 ) } );
+	box.push_back( { { w, h }, project( w, h ) } );
+	box.push_back( { { 0, h }, project( 0, h ) } );
+	Float tMin = box[0].t;
+	Float tMax = box[0].t;
+	for ( const auto& corner : box ) {
+		tMin = eemin( tMin, corner.t );
+		tMax = eemax( tMax, corner.t );
 	}
 
 	if ( std::abs( tMax - tMin ) < 0.0001f )
@@ -83,58 +121,82 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 	SmallVector<ColorStop, 4> stops;
 	stops.reserve( mColorStops.size() );
 	for ( const auto& s : mColorStops ) {
-		stops.push_back(
-			ColorStop( s.getNormalized( txLen ), s.color, CSS::StyleSheetLength::Percentage ) );
+		// One placed when drawn keeps its fraction of the way between its neighbours.
+		stops.push_back( ColorStop( s.positioned ? s.getNormalized( txLen ) : s.value, s.color,
+									CSS::StyleSheetLength::Percentage ) );
+		stops.back().positioned = s.positioned;
 	}
-
-	std::sort( stops.begin(), stops.end(),
-			   []( const ColorStop& a, const ColorStop& b ) { return a.value < b.value; } );
-
-	Float px = -dy;
-	Float py = dx;
+	// As CSS orders them: clamped, then the ones left for now placed between their neighbours.
+	orderStops( stops );
 
 	BatchRenderer* sBR = GlobalBatchRenderer::instance();
 	sBR->setTexture( NULL );
 	sBR->setBlendMode( BlendMode::Alpha() );
 	sBR->quadsBegin();
 
-	// Helper: compute a perpendicular segment that always spans the box.
-	// When the perpendicular line through (gx,gy) only grazes a corner we
-	// extend the segment so the quad-to-quad tiling fills the whole box.
-	auto perpSeg = [&]( Float gx, Float gy ) {
-		Float ds[4];
-		// signed dist along perpendicular from (gx,gy) to each corner
-		ds[0] = ( -gx ) * px + ( -gy ) * py;
-		ds[1] = ( w - gx ) * px + ( -gy ) * py;
-		ds[2] = ( w - gx ) * px + ( h - gy ) * py;
-		ds[3] = ( -gx ) * px + ( h - gy ) * py;
-		Float dMin = ds[0];
-		Float dMax = ds[0];
-		for ( int i = 1; i < 4; i++ ) {
-			if ( ds[i] < dMin )
-				dMin = ds[i];
-			if ( ds[i] > dMax )
-				dMax = ds[i];
+	// Each band between two stops fills only the part of the box between its two lines across
+	// the gradient: a convex polygon, drawn as a fan. Colors vary linearly along the gradient
+	// line, so the colors at the polygon's corners interpolate exactly across it.
+	BandPolygon above;
+	BandPolygon band;
+	const auto drawBand = [&]( Float p0, const Color& c0, Float p1, const Color& c1 ) {
+		const Float t0 = tMin + p0 * txLen;
+		const Float t1 = tMin + p1 * txLen;
+		// A hard stop has no width.
+		if ( t1 - t0 < 0.0001f )
+			return;
+		clipBand( box, above, t0, true );
+		clipBand( above, band, t1, false );
+		if ( band.size() < 3 )
+			return;
+		const auto colorAt = [&]( Float t ) {
+			const Color c = lerpColor( c0, c1, ( t - t0 ) / ( t1 - t0 ) );
+			return mColor.a == 255 ? c : Color( c ).blendAlpha( mColor.a );
+		};
+		// The fan's triangles go two to a quad (v0, v1, v2, v3): convex, as part of the band, and
+		// with colors linear across it, so either of its diagonals splits it exactly. A band with
+		// four corners, as any between lines parallel to the box's sides, is a single quad.
+		const BandVertex& v0 = band[0];
+		const Color k0 = colorAt( v0.t );
+		size_t i = 1;
+		for ( ; i + 2 < band.size(); i += 2 ) {
+			const BandVertex& v1 = band[i];
+			const BandVertex& v2 = band[i + 1];
+			const BandVertex& v3 = band[i + 2];
+			sBR->quadsSetColorFree( k0, colorAt( v1.t ), colorAt( v2.t ), colorAt( v3.t ) );
+			sBR->batchQuadFree( position.x + v0.pos.x, position.y + v0.pos.y, position.x + v1.pos.x,
+								position.y + v1.pos.y, position.x + v2.pos.x, position.y + v2.pos.y,
+								position.x + v3.pos.x, position.y + v3.pos.y );
 		}
-		Vector2f a( gx + dMin * px + position.x, gy + dMin * py + position.y );
-		Vector2f b( gx + dMax * px + position.x, gy + dMax * py + position.y );
-		return std::make_pair( a, b );
+		if ( i + 1 < band.size() ) {
+			// One triangle is left: a quad whose last two corners coincide.
+			const BandVertex& v1 = band[i];
+			const BandVertex& v2 = band[i + 1];
+			const Color k2 = colorAt( v2.t );
+			sBR->quadsSetColorFree( k0, colorAt( v1.t ), k2, k2 );
+			sBR->batchQuadFree( position.x + v0.pos.x, position.y + v0.pos.y, position.x + v1.pos.x,
+								position.y + v1.pos.y, position.x + v2.pos.x, position.y + v2.pos.y,
+								position.x + v2.pos.x, position.y + v2.pos.y );
+		}
 	};
 
 	if ( isRepeating() ) {
 		Float firstPos = stops.front().value;
 		Float lastPos = stops.back().value;
 		Float patternLen = lastPos - firstPos;
-		if ( patternLen < 0.0001f ) {
+		// Nothing to repeat, or a pattern finer than a pixel: the color its repeats average to.
+		if ( patternLen < 0.0001f || patternLen * txLen < 0.5f ) {
+			const Color average( averageStopColor( stops ) );
+			drawBand( 0.f, average, 1.f, average );
 			sBR->draw();
 			return;
 		}
 
 		int rStart = (int)std::floor( ( -firstPos ) / patternLen );
 		int rEnd = (int)std::ceil( ( 1.f - lastPos ) / patternLen );
-		const int MAX_REPEATS = 128;
-		if ( rEnd - rStart > MAX_REPEATS )
-			rEnd = rStart + MAX_REPEATS;
+		const bool capped = rEnd - rStart > MaxGradientRepeats;
+		if ( capped )
+			rEnd = rStart + MaxGradientRepeats;
 
 		for ( int r = rStart; r <= rEnd; r++ ) {
 			Float repeatOff = (Float)r * patternLen;
@@ -146,45 +208,13 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 				if ( p1 <= 0.f || p0 >= 1.f )
 					continue;
 
-				Float clip0 = eemax( 0.f, p0 );
-				Float clip1 = eemin( 1.f, p1 );
-				if ( clip1 - clip0 < 0.0001f )
-					continue;
-
-				Float bw = p1 - p0;
-				Float frac0 = ( clip0 - p0 ) / bw;
-				Float frac1 = ( clip1 - p0 ) / bw;
-				const Color& sc0 = stops[i].color;
-				const Color& sc1 = stops[i + 1].color;
-				Color cc0( (Uint8)( (Float)sc0.r + frac0 * (Float)( sc1.r - sc0.r ) ),
-						   (Uint8)( (Float)sc0.g + frac0 * (Float)( sc1.g - sc0.g ) ),
-						   (Uint8)( (Float)sc0.b + frac0 * (Float)( sc1.b - sc0.b ) ),
-						   (Uint8)( (Float)sc0.a + frac0 * (Float)( sc1.a - sc0.a ) ) );
-				Color cc1( (Uint8)( (Float)sc0.r + frac1 * (Float)( sc1.r - sc0.r ) ),
-						   (Uint8)( (Float)sc0.g + frac1 * (Float)( sc1.g - sc0.g ) ),
-						   (Uint8)( (Float)sc0.b + frac1 * (Float)( sc1.b - sc0.b ) ),
-						   (Uint8)( (Float)sc0.a + frac1 * (Float)( sc1.a - sc0.a ) ) );
-
-				Float tc0 = tMin + clip0 * txLen;
-				Float tc1 = tMin + clip1 * txLen;
-				Float gx0 = cx + tc0 * dx;
-				Float gy0 = cy + tc0 * dy;
-				Float gx1 = cx + tc1 * dx;
-				Float gy1 = cy + tc1 * dy;
-
-				auto seg0 = perpSeg( gx0, gy0 );
-				Vector2f a0 = seg0.first;
-				Vector2f b0 = seg0.second;
-
-				auto seg1 = perpSeg( gx1, gy1 );
-				Vector2f a1 = seg1.first;
-				Vector2f b1 = seg1.second;
-
-				Color fc0 = ( mColor.a == 255 ) ? cc0 : Color( cc0 ).blendAlpha( mColor.a );
-				Color fc1 = ( mColor.a == 255 ) ? cc1 : Color( cc1 ).blendAlpha( mColor.a );
-				sBR->quadsSetColorFree( fc0, fc1, fc1, fc0 );
-				sBR->batchQuadFree( a0.x, a0.y, a1.x, a1.y, b1.x, b1.y, b0.x, b0.y );
+				drawBand( p0, stops[i].color, p1, stops[i + 1].color );
 			}
+		}
+		// Past the repeats drawn, the color they average to.
+		if ( capped ) {
+			const Color average( averageStopColor( stops ) );
+			drawBand( (Float)rEnd * patternLen + lastPos, average, 1.f, average );
 		}
 	} else {
 		// CSS: first and last color extend to the box boundaries (pad mode)
@@ -193,38 +223,8 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 		if ( stops.back().value < 1.f )
 			stops.push_back( ColorStop( 1.f, stops.back().color ) );
 
-		struct PerpSeg {
-			Vector2f a;
-			Vector2f b;
-		};
-		SmallVector<PerpSeg, 4> segments;
-		segments.reserve( stops.size() );
-
-		for ( size_t i = 0; i < stops.size(); i++ ) {
-			Float t = tMin + stops[i].value * txLen;
-			Float gx = cx + t * dx;
-			Float gy = cy + t * dy;
-			auto segPair = perpSeg( gx, gy );
-			PerpSeg seg;
-			seg.a = segPair.first;
-			seg.b = segPair.second;
-			segments.push_back( seg );
-		}
-
-		for ( size_t i = 0; i < stops.size() - 1; i++ ) {
-			const Color& c0 = stops[i].color;
-			const Color& c1 = stops[i + 1].color;
-
-			Color fc0 = ( mColor.a == 255 ) ? c0 : Color( c0 ).blendAlpha( mColor.a );
-			Color fc1 = ( mColor.a == 255 ) ? c1 : Color( c1 ).blendAlpha( mColor.a );
-
-			sBR->quadsSetColorFree( fc0, fc1, fc1, fc0 );
-
-			const PerpSeg& s0 = segments[i];
-			const PerpSeg& s1 = segments[i + 1];
-
-			sBR->batchQuadFree( s0.a.x, s0.a.y, s1.a.x, s1.a.y, s1.b.x, s1.b.y, s0.b.x, s0.b.y );
-		}
+		for ( size_t i = 0; i + 1 < stops.size(); i++ )
+			drawBand( stops[i].value, stops[i].color, stops[i + 1].value, stops[i + 1].color );
 	}
 
 	sBR->draw();
