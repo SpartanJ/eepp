@@ -258,7 +258,12 @@
 	--window-button-light: #fbeedb;
 	--window-button-hover: #ffffff;
 	/* Window border shades, one per dp from the outer edge inwards. */
-	--window-border-stops: #14151e 0dp, #14151e 1dp, #4a5272 1dp, #4a5272 2dp, #3a405a 2dp, #3a405a 3dp, #33394f 3dp, #33394f 4dp, #1a1b26 4dp;
+	--window-bevel-outer: #1a1b26;
+	--window-bevel-highlight: #4a5272;
+	--window-bevel-mid: #3a405a;
+	--window-bevel-shade: #33394f;
+	--window-bevel-shadow: #10111a;
+	--window-bevel-join: #566185;
 	--window-close-hover: #f7768e;
 }
 
@@ -1621,24 +1626,22 @@ code > Loader {
 }
 
 /* Windows: Haiku's decorator. A five-pixel border shaded from its outer to its inner edge, and a
-   title bar with the yellow tab's gradient, frame and bevel. eepp's title bar spans the whole
-   window and keeps its buttons at the end, so the tab does too. */
+   compact title tab with a close button at the leading edge and zoom at the trailing edge. */
 
 Window {
 	background-color: var(--back);
 	window-border-size: 5dp 5dp;
 	window-titlebar-size: 24dp 24dp;
-	window-buttons-offset: -4dp 0dp;
+	window-titlebar-compact: true;
+	window-buttons-offset: 0dp 0dp;
 	window-buttons-separation: 6dp;
-	window-flags: default|shadow;
-	window-shadow-offset: 2dp 3dp;
-	window-shadow-size: 10dp;
+	window-shadow-color: transparent;
 }
 
 Window::decoration {
 	background-color: transparent;
 	background-image:
-		rectangle(solid, var(--window-tab-frame)), rectangle(solid, var(--window-tab-frame)),
+		rectangle(solid, var(--window-bevel-outer)), rectangle(solid, var(--window-bevel-outer)),
 		rectangle(solid, var(--window-tab-frame)),
 		rectangle(solid, var(--window-tab-bevel)), rectangle(solid, var(--window-tab-bevel)),
 		rectangle(solid, var(--window-tab-shadow)),
@@ -1651,26 +1654,76 @@ Window::decoration {
 Window::title {
 	color: var(--window-tab-font);
 	font-style: bold;
-	text-align: left;
-	padding-left: 6dp;
+	text-align: start;
+	text-overflow: ellipsis;
+	padding: 0 6dp;
+}
+
+/* Sample corners and edges on the same five-cell grid, without filtering between bands.
+   The corners are square: their width follows the snapped height of the horizontal border. */
+Window::border::top,
+Window::border::bottom {
+	background-color: transparent;
+	background-size: auto 100%, auto 100%, 100% 100%;
+	background-position: left top, right top, left top;
 }
 
 Window::border::left,
-Window::border::bottom,
 Window::border::right {
 	background-color: transparent;
+	background-size: 100% 100%;
+}
+
+Window::border::top {
+	background-image: pixel-grid(
+		var(--window-bevel-outer) var(--window-bevel-join) var(--window-bevel-join) var(--window-bevel-join) var(--window-bevel-join),
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-mid) var(--window-bevel-mid),
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-mid) var(--window-bevel-mid),
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-shade),
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-outer)),
+		pixel-grid(
+		var(--window-bevel-outer) var(--window-bevel-outer) var(--window-bevel-outer) var(--window-bevel-outer) var(--window-bevel-shadow),
+		var(--window-bevel-highlight) var(--window-bevel-highlight) var(--window-bevel-highlight) var(--window-bevel-shade) var(--window-bevel-shadow),
+		var(--window-bevel-mid) var(--window-bevel-mid) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-shadow),
+		var(--window-bevel-shade) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-shadow),
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-shadow)),
+		pixel-grid(
+		var(--window-bevel-outer),
+		var(--window-bevel-highlight),
+		var(--window-bevel-mid),
+		var(--window-bevel-shade),
+		var(--window-bevel-outer));
 }
 
 Window::border::left {
-	background-image: linear-gradient(to right, var(--window-border-stops));
+	background-image: pixel-grid(
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-outer));
 }
 
 Window::border::right {
-	background-image: linear-gradient(to left, var(--window-border-stops));
+	background-image: pixel-grid(
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-shadow));
 }
 
 Window::border::bottom {
-	background-image: linear-gradient(to top, var(--window-border-stops));
+	background-image: pixel-grid(
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-outer),
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-highlight) var(--window-bevel-highlight),
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-mid) var(--window-bevel-mid),
+		var(--window-bevel-outer) var(--window-bevel-shade) var(--window-bevel-shade) var(--window-bevel-shade) var(--window-bevel-shade),
+		var(--window-bevel-shadow) var(--window-bevel-shadow) var(--window-bevel-shadow) var(--window-bevel-shadow) var(--window-bevel-shadow)),
+		pixel-grid(
+		var(--window-bevel-outer) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-shadow),
+		var(--window-bevel-highlight) var(--window-bevel-highlight) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-shadow),
+		var(--window-bevel-mid) var(--window-bevel-mid) var(--window-bevel-mid) var(--window-bevel-shade) var(--window-bevel-shadow),
+		var(--window-bevel-shade) var(--window-bevel-shade) var(--window-bevel-shade) var(--window-bevel-shade) var(--window-bevel-shadow),
+		var(--window-bevel-shadow) var(--window-bevel-shadow) var(--window-bevel-shadow) var(--window-bevel-shadow) var(--window-bevel-shadow)),
+		pixel-grid(
+		var(--window-bevel-outer),
+		var(--window-bevel-highlight),
+		var(--window-bevel-mid),
+		var(--window-bevel-shade),
+		var(--window-bevel-shadow));
 }
 
 /* Close and zoom: Haiku's blended squares, white at the top left fading into the tab color. The
@@ -2511,7 +2564,12 @@ Menu::Separator {
 	--window-button-outline: #b38f00;
 	--window-button-light: #ffffff;
 	--window-button-hover: #ffffff;
-	--window-border-stops: #9d9d9d 0dp, #9d9d9d 1dp, #f3f3f3 1dp, #f3f3f3 2dp, #e0e0e0 2dp, #e0e0e0 3dp, #cfcfcf 3dp, #cfcfcf 4dp, #9d9d9d 4dp;
+	--window-bevel-outer: #9d9d9d;
+	--window-bevel-highlight: #f3f3f3;
+	--window-bevel-mid: #e0e0e0;
+	--window-bevel-shade: #cfcfcf;
+	--window-bevel-shadow: #848484;
+	--window-bevel-join: #ffffff;
 	--window-close-hover: #ff4136;
 }
 

@@ -3,6 +3,7 @@
 #include <eepp/graphics/drawable.hpp>
 #include <eepp/graphics/rectangledrawable.hpp>
 #include <eepp/graphics/resourcescope.hpp>
+#include <eepp/graphics/texturefactory.hpp>
 #include <eepp/graphics/triangledrawable.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/system/luapattern.hpp>
@@ -1060,6 +1061,45 @@ void DrawableImageParser::registerBaseParsers() {
 		}
 
 		return {};
+	};
+
+	// Each comma-delimited row contributes one texel per color. Nearest sampling keeps the
+	// cells sharp when this small texture is stretched to snapped layer dimensions.
+	mFuncs["pixel-grid"] = []( const FunctionString& fn, const Sizef&, UINode* node ) -> DrawablePtr {
+		const auto& rows = fn.getParameters();
+		constexpr size_t maxGridSize = 32;
+		if ( rows.empty() || rows.size() > maxGridSize )
+			return {};
+
+		std::string key( "pixel-grid:" );
+		for ( const auto& row : rows )
+			key += row + ',';
+		auto& scope = *node->getUISceneNode()->getResourceScope();
+		if ( auto texture = scope.findTexture( key ) )
+			return texture->clone();
+
+		std::vector<Uint8> rgba;
+		size_t width = 0;
+		for ( const auto& row : rows ) {
+			const auto cells = String::split( row, " \t\r\n" );
+			if ( cells.empty() || cells.size() > maxGridSize ||
+				 ( width && width != cells.size() ) )
+				return {};
+			width = cells.size();
+			for ( const auto& cell : cells ) {
+				if ( !Color::isColorString( cell ) )
+					return {};
+				const Color color = Color::fromString( cell );
+				rgba.insert( rgba.end(), { color.r, color.g, color.b, color.a } );
+			}
+		}
+		auto texture = TextureFactory::instance()->loadFromPixels(
+			rgba.data(), static_cast<unsigned>( width ), static_cast<unsigned>( rows.size() ), 4 );
+		if ( !texture )
+			return {};
+		texture->setFilter( Texture::Filter::Nearest );
+		scope.publishLocal( key, texture );
+		return texture->clone();
 	};
 
 	mFuncs["url"] = []( const FunctionString& functionType, const Sizef& /*size*/,

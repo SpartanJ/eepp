@@ -279,6 +279,8 @@ class EE_API UIWindow : public UIWidget {
 	CSS::StyleSheetLength mShadowSize{ "16dp" };
 	Vector2f mShadowOffset{ 0, PixelDensity::dpToPx( 16.f ) };
 
+	UIWidget* mBorderTop{ nullptr };
+	bool mCompactTitlebar{ false };
 	bool mFrameBufferBound{ false };
 	bool mWindowReady{ false };
 	bool mShowWhenReady{ false };
@@ -349,7 +351,14 @@ class EE_API UIWindow : public UIWidget {
 
 	void drawHighlightInvalidation();
 
+	void drawBackground() override;
+	Node* overFind( const Vector2f& point ) override;
+
 	virtual void drawShadow();
+
+	Float getTitlebarLayoutHeight() const;
+	void updateTopBorder();
+	void layoutCompactTitlebar( Float height, const Vector2f& buttonsOffset );
 
 	virtual void onPaddingChange();
 

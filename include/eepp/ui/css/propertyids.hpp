@@ -377,6 +377,7 @@ enum class PropertyId : Uint16 {
 	LayoutToStartOf,
 	LayoutToEndOf,
 	MirrorOnRTL,
+	WindowTitlebarCompact,
 	NumDefinedIds,
 	FirstCustomId = NumDefinedIds,
 	MaxNumIds = 512,

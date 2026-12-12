@@ -3265,6 +3265,18 @@ Sets if the window titlebar size should be automatically calculated based on the
 
 ---
 
+### window-titlebar-compact
+
+Fits the decorated window's title bar to its title and controls instead of stretching it across
+the whole window. The close button goes on the leading edge. A separate `Window::border::top`
+joins the tab with a one-dp overlap and uses the same height as the bottom border.
+
+* Applicable to: EE::UI::UIWindow (Window)
+* Data Type: [boolean](#boolean-data-type)
+* Default value: `false`
+
+---
+
 ### window-titlebar-size
 
 Manually sets the size of the window titlebar.
@@ -3691,6 +3703,7 @@ url(https://raw.githubusercontent.com/SpartanJ/eepp/develop/bin/assets/icon/ee.p
 url("file://assets/icon/ee.png");
 url(data:image/format;base64,data);
 url(data:image/format,url-encoded-data);
+pixel-grid(#f3f3f3 #e0e0e0, #cfcfcf #9d9d9d);
 @image/image_name_already_in_texture_factory;
 @texture/image_name_already_in_texture_factory;
 @textureregion/region_name_already_in_any_texture_atlas;
@@ -3708,6 +3721,33 @@ poly(type, color, "point_1.x point1.y, point_2.x point2.y, ...", lineWidth) /** 
 icon(name, size) /** icons usually come from font glyphs, size is the font glyph size. For example: icon("quit", 24dp) */
 glyph(font_family, font_size, codepoint) /** codepoint can be an integer value, an hex value (hex values start with 0x), or a 1 codepoint string representing glyph character. For example: glyph("monospace", 24dp, "@") */
 ```
+
+#### `pixel-grid()`
+
+`pixel-grid()` is an eepp CSS image function for small, hard-edged patterns such as frame corners
+and bevel strips. Each color is one cell. Rows run top to bottom, with colors listed left to
+right. Separate rows with commas and colors with whitespace. All rows must have the same
+number of colors. A grid can be 1–32 cells wide and 1–32 cells high; a single row or column
+works for an edge strip.
+
+The grid has the aspect ratio of its cell layout. When you scale it with
+`background-size`, nearest-neighbor sampling keeps neighboring colors from blending. At
+fractional scales, some cells can occupy one more screen pixel than others. Use whole-pixel
+bounds and the same band order and direction on adjoining pieces to keep their seams aligned.
+
+This widget stretches a 2 × 2 grid over its full background:
+
+```xml
+<widget layout_width="24dp" layout_height="24dp"
+    style="background-image: pixel-grid(
+        #f3f3f3 #e0e0e0,
+        #cfcfcf #9d9d9d
+    ); background-size: 100% 100%;" />
+```
+
+For a square corner tile on a horizontal strip, use `background-size: auto 100%` to keep
+the tile square as the strip height changes, then use `background-position` to anchor it
+to either end.
 
 ---
 

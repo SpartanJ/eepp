@@ -12,6 +12,7 @@
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
+#include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uirelativelayout.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -280,17 +281,33 @@ void UIWindow::onContainerPositionChange( const Event* ) {
 	if ( NULL == mContainer )
 		return;
 
+	if ( mBorderTop ) {
+		// During density reflow the container can be updated before the snapped frame.
+		// Its transient offset is not a request to move the window.
+		if ( mUISceneNode && mUISceneNode->isDensityTransitionNode( this ) )
+			return;
+
+		const Vector2f expected( mBorderLeft->getPixelsSize().getWidth() + mPaddingPx.Left,
+								 mBorderTop->getPixelsPosition().y +
+									 mBorderTop->getPixelsSize().getHeight() + mPaddingPx.Top );
+		const Vector2f delta = mContainer->getPixelsPosition() - expected;
+		if ( std::abs( delta.x ) > 0.001f || std::abs( delta.y ) > 0.001f ) {
+			mContainer->setPixelsPosition( expected );
+			setPosition( mDpPos + PixelDensity::pxToDp( delta ) );
+		}
+		return;
+	}
+
 	Vector2f PosDiff =
 		mContainer->getPosition() -
 		Vector2f(
 			NULL != mBorderLeft ? mBorderLeft->getSize().getWidth() + mPadding.Left : mPadding.Left,
-			NULL != mWindowDecoration ? mWindowDecoration->getSize().getHeight() + mPadding.Top
-									  : mPadding.Top );
+			getTitlebarLayoutHeight() + mPadding.Top );
 
 	if ( PosDiff.x != 0 || PosDiff.y != 0 ) {
 		mContainer->setPosition(
 			NULL != mBorderLeft ? mBorderLeft->getSize().getWidth() : 0,
-			NULL != mWindowDecoration ? mWindowDecoration->getSize().getHeight() : 0 );
+			getTitlebarLayoutHeight() );
 
 		setPosition( mDpPos + PosDiff );
 	}
@@ -471,6 +488,8 @@ void UIWindow::updateWinFlags() {
 		mModalNode = NULL;
 	}
 
+	updateTopBorder();
+
 	if ( needsUpdate ) {
 		applyDefaultTheme();
 	}
@@ -529,7 +548,39 @@ void UIWindow::drawHighlightInvalidation() {
 	}
 }
 
+void UIWindow::drawBackground() {
+	if ( !mBorderTop ) {
+		UIWidget::drawBackground();
+		return;
+	}
+
+	// Leave the space beside the tab transparent. The background (including any
+	// top frame layers) starts where the full-width body begins.
+	if ( ( mFlags & UI_FILL_BACKGROUND ) && mBackground ) {
+		const Float frameTop = mBorderTop->getPixelsPosition().y;
+		mBackground->draw(
+			( mScreenPos + Vector2f( 0, frameTop ) ).trunc(),
+			Sizef( mBorderTop->getPixelsSize().getWidth(),
+				   eemax( 0.f, mBorderBottom->getPixelsPosition().y +
+								   mBorderBottom->getPixelsSize().getHeight() - frameTop ) ),
+			mAlpha );
+	}
+}
+
+Node* UIWindow::overFind( const Vector2f& point ) {
+	if ( mBorderTop ) {
+		const Vector2f local = convertToNodeSpace( point );
+		const Float tabX = mWindowDecoration->getPixelsPosition().x;
+		if ( local.y < mBorderTop->getPixelsPosition().y &&
+			 ( local.x < tabX || local.x >= tabX + mWindowDecoration->getPixelsSize().getWidth() ) )
+			return nullptr;
+	}
+	return UIWidget::overFind( point );
+}
+
 void UIWindow::drawShadow() {
+	if ( mShadowColor.a == 0 )
+		return;
 	UIWidget::matrixSet();
 	Primitives p;
 	// Opacity changes per frame; preserve the configured color across window fades.
@@ -537,6 +588,8 @@ void UIWindow::drawShadow() {
 	shadowColor.blendAlpha( getAlpha() );
 	Float shadowSize = convertLength( mShadowSize, mSize.getWidth() );
 	Rectf windowRect( mScreenPos, mSize );
+	if ( mBorderTop )
+		windowRect.Top += mBorderTop->getPixelsPosition().y;
 	p.setColor( shadowColor );
 	p.drawSoftShadow( windowRect, mShadowOffset, shadowSize, shadowSize / 2 );
 	UIWidget::matrixUnset();
@@ -693,7 +746,7 @@ void UIWindow::calcMinWinSize() {
 
 	tSize.x = mBorderLeft->getSize().getWidth() + mBorderRight->getSize().getWidth() -
 			  mStyleConfig.ButtonsOffset.x;
-	tSize.y = mWindowDecoration->getSize().getHeight() + mBorderBottom->getSize().getHeight();
+	tSize.y = getTitlebarLayoutHeight() + mBorderBottom->getSize().getHeight();
 
 	if ( NULL != mButtonClose )
 		tSize.x += mButtonClose->getSize().getWidth();
@@ -766,7 +819,7 @@ UINode* UIWindow::setSize( const Sizef& Size ) {
 		Sizef size = Size;
 
 		size.x += mBorderLeft->getSize().getWidth() + mBorderRight->getSize().getWidth();
-		size.y += mWindowDecoration->getSize().getHeight() + mBorderBottom->getSize().getHeight();
+		size.y += getTitlebarLayoutHeight() + mBorderBottom->getSize().getHeight();
 
 		UIWidget::setSize( size );
 	} else {
@@ -817,54 +870,61 @@ void UIWindow::fixChildrenSize() {
 			Sizei( getSize().getWidth(), mWindowDecoration->getSkinSize().getHeight() );
 	}
 
-	if ( mWindowDecoration )
-		mWindowDecoration->setPixelsSize(
-			mSize.getWidth(), PixelDensity::dpToPx( mStyleConfig.TitlebarSize.getHeight() ) );
+	// The chrome widgets truncate their draw origins and floor their sizes. In compact
+	// mode, share integer seams so independently drawn edges meet even at 125% or 150%.
+	const bool compact = mBorderTop != nullptr;
+	// Ignore floating-point noise from converting integral pixel edges to dp and back.
+	const Float frameWidth = compact ? std::floor( mSize.getWidth() + 0.001f ) : mSize.getWidth();
+	const Float frameHeight = compact ? std::floor( mSize.getHeight() + 0.001f ) : mSize.getHeight();
+	const auto thickness = [compact]( Float px ) { return compact ? std::round( px ) : px; };
+	const Float titlebarHeight = thickness( PixelDensity::dpToPx( decoSize.getHeight() ) );
+	const Float bottomHeight = thickness( PixelDensity::dpToPx(
+		mStyleConfig.BorderAutoSize ? mBorderBottom->getSkinSize().getHeight()
+									: mStyleConfig.BorderSize.getHeight() ) );
+	const Float topInset = compact ? bottomHeight : 0.f;
+	const Float leftWidth = thickness( PixelDensity::dpToPx(
+		mStyleConfig.BorderAutoSize ? mBorderLeft->getSkinSize().getWidth()
+									: mStyleConfig.BorderSize.getWidth() ) );
+	const Float rightWidth = thickness( PixelDensity::dpToPx(
+		mStyleConfig.BorderAutoSize ? mBorderRight->getSkinSize().getWidth()
+									: mStyleConfig.BorderSize.getWidth() ) );
 
-	if ( mBorderBottom ) {
-		if ( mStyleConfig.BorderAutoSize ) {
-			mBorderBottom->setPixelsSize(
-				mSize.getWidth(),
-				PixelDensity::dpToPx( mBorderBottom->getSkinSize().getHeight() ) );
-		} else {
-			mBorderBottom->setPixelsSize(
-				mSize.getWidth(), PixelDensity::dpToPx( mStyleConfig.BorderSize.getHeight() ) );
-		}
+	if ( !compact ) {
+		mWindowDecoration->setPixelsPosition( 0, 0 );
+		mWindowDecoration->setPixelsSize( frameWidth, titlebarHeight );
 	}
 
-	Uint32 BorderHeight = mSize.getHeight() - PixelDensity::dpToPx( decoSize.getHeight() ) -
-						  mBorderBottom->getPixelsSize().getHeight();
+	// Let the tab cover the first row of the upper bevel, like Haiku's decorator.
+	const Float frameTop = compact && topInset > 0
+							   ? eemax( 0.f, titlebarHeight - thickness( PixelDensity::dpToPx( 1.f ) ) )
+							   : titlebarHeight;
+	const Float sideTop = frameTop + topInset;
+	const Float bottomTop = eemax( sideTop, frameHeight - bottomHeight );
+	mBorderLeft->setPixelsPosition( 0, sideTop );
+	mBorderLeft->setPixelsSize( leftWidth, bottomTop - sideTop );
+	mBorderRight->setPixelsPosition( frameWidth - rightWidth, sideTop );
+	mBorderRight->setPixelsSize( rightWidth, bottomTop - sideTop );
+	mBorderBottom->setPixelsPosition( 0, bottomTop );
+	mBorderBottom->setPixelsSize( frameWidth, bottomHeight );
 
-	if ( mStyleConfig.BorderAutoSize ) {
-		mBorderLeft->setPixelsSize( PixelDensity::dpToPx( mBorderLeft->getSkinSize().getWidth() ),
-									BorderHeight );
-		mBorderRight->setPixelsSize( PixelDensity::dpToPx( mBorderRight->getSkinSize().getWidth() ),
-									 BorderHeight );
-	} else {
-		mBorderLeft->setPixelsSize( PixelDensity::dpToPx( mStyleConfig.BorderSize.getWidth() ),
-									BorderHeight );
-		mBorderRight->setPixelsSize( PixelDensity::dpToPx( mStyleConfig.BorderSize.getWidth() ),
-									 BorderHeight );
+	const Vector2f posFix( PixelDensity::dpToPx(
+		Vector2f( mStyleConfig.ButtonsOffset.x, mStyleConfig.ButtonsOffset.y ) ) );
+	if ( mBorderTop ) {
+		layoutCompactTitlebar( titlebarHeight, posFix );
+		mBorderTop->setPixelsPosition( 0, frameTop );
+		mBorderTop->setPixelsSize( frameWidth, topInset );
 	}
 
-	mBorderLeft->setPixelsPosition( 0, mWindowDecoration->getPixelsSize().getHeight() );
-	mBorderRight->setPixelsPosition( mSize.getWidth() - mBorderRight->getPixelsSize().getWidth(),
-									 mWindowDecoration->getPixelsSize().getHeight() );
-	mBorderBottom->setPixelsPosition( 0, mWindowDecoration->getPixelsSize().getHeight() +
-											 mBorderLeft->getPixelsSize().getHeight() );
+	mContainer->setPixelsPosition( leftWidth + mPaddingPx.Left, sideTop + mPaddingPx.Top );
+	mContainer->setPixelsSize( eemax( 0.f, frameWidth - leftWidth - rightWidth -
+											 mPaddingPx.Left - mPaddingPx.Right ),
+							   eemax( 0.f, bottomTop - sideTop - mPaddingPx.Top -
+											 mPaddingPx.Bottom ) );
 
-	mContainer->setPixelsPosition( mBorderLeft->getPixelsSize().getWidth() + mPaddingPx.Left,
-								   mWindowDecoration->getPixelsSize().getHeight() +
-									   mPaddingPx.Top );
-	mContainer->setPixelsSize(
-		mSize.getWidth() - mBorderLeft->getPixelsSize().getWidth() -
-			mBorderRight->getPixelsSize().getWidth() - mPaddingPx.Left - mPaddingPx.Right,
-		mSize.getHeight() - mWindowDecoration->getPixelsSize().getHeight() -
-			mBorderBottom->getPixelsSize().getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
+	if ( mBorderTop )
+		return;
 
 	Uint32 yPos;
-	Vector2f posFix( PixelDensity::dpToPx(
-		Vector2f( mStyleConfig.ButtonsOffset.x, mStyleConfig.ButtonsOffset.y ) ) );
 
 	if ( NULL != mButtonClose ) {
 		yPos = mWindowDecoration->getPixelsSize().getHeight() / 2 -
@@ -936,6 +996,74 @@ void UIWindow::fixChildrenSize() {
 	}
 
 	fixTitleSize();
+}
+
+Float UIWindow::getTitlebarLayoutHeight() const {
+	if ( mBorderTop )
+		return mBorderTop->getPosition().y + mBorderTop->getSize().getHeight();
+	return mWindowDecoration ? mWindowDecoration->getSize().getHeight() : 0.f;
+}
+
+void UIWindow::updateTopBorder() {
+	if ( mCompactTitlebar && mWindowDecoration ) {
+		if ( !mBorderTop ) {
+			mBorderTop = UIWidget::NewWithTag( "window::border::top" );
+			mBorderTop->writeNodeFlag( NODE_FLAG_OWNED_BY_NODE, 1 );
+			mBorderTop->setEnabled( false )->setParent( this )->toBack();
+		}
+	} else if ( mBorderTop ) {
+		mBorderTop->setVisible( false )->close();
+		mBorderTop = nullptr;
+	}
+}
+
+void UIWindow::layoutCompactTitlebar( Float height, const Vector2f& buttonsOffset ) {
+	const Float gap = PixelDensity::dpToPx( mStyleConfig.ButtonsSeparation );
+	const Float leftInset = eemax( 0.f, mBorderLeft->getPixelsSize().getWidth() - buttonsOffset.x );
+	const Float rightInset = eemax( 0.f, mBorderRight->getPixelsSize().getWidth() - buttonsOffset.x );
+	const Float closeWidth = mButtonClose ? mButtonClose->getPixelsSize().getWidth() + gap : 0.f;
+	Float trailingWidth = 0.f;
+	for ( const auto* button : { mButtonMaximize, mButtonMinimize } ) {
+		if ( button )
+			trailingWidth += button->getPixelsSize().getWidth() + gap;
+	}
+	const Float textWidth =
+		mTitle ? std::ceil( mTitle->getTextWidth() + mTitle->getPixelsPadding().Left +
+						   mTitle->getPixelsPadding().Right )
+			   : 0.f;
+	const Float frameWidth = std::floor( mSize.getWidth() + 0.001f );
+	const Float tabWidth = eemin( frameWidth, std::ceil( leftInset + closeWidth + textWidth +
+													   trailingWidth + rightInset ) );
+	const Float tabX = isRTL() ? frameWidth - tabWidth : 0.f;
+	mWindowDecoration->setPixelsPosition( tabX, 0 );
+	mWindowDecoration->setPixelsSize( tabWidth, height );
+
+	auto visualX = [&]( Float x, Float width ) {
+		return tabX + ( isRTL() ? tabWidth - x - width : x );
+	};
+	auto placeButton = [&]( UIWidget* button, Float x ) {
+		const auto size = button->getPixelsSize();
+		button->setPixelsPosition( visualX( x, size.getWidth() ),
+								   std::floor( ( height - size.getHeight() ) / 2 ) + buttonsOffset.y );
+	};
+
+	if ( mButtonClose )
+		placeButton( mButtonClose, leftInset );
+	Float trailingX = tabWidth - rightInset;
+	for ( auto* button : { mButtonMaximize, mButtonMinimize } ) {
+		if ( button ) {
+			trailingX -= button->getPixelsSize().getWidth();
+			placeButton( button, trailingX );
+			trailingX -= gap;
+		}
+	}
+
+	if ( mTitle ) {
+		const Float titleX = leftInset + closeWidth;
+		const Float titleWidth = eemax( 0.f, trailingX - titleX );
+		mTitle->setPixelsSize( titleWidth, height );
+		mTitle->setPixelsPosition( visualX( titleX, titleWidth ), 0 );
+	}
 }
 
 void UIWindow::onDirectionChanged() {
@@ -1027,12 +1155,19 @@ void UIWindow::decideResizeType( Node* node ) {
 
 	worldToNode( Pos );
 
+	const Float y = mBorderTop
+						? PixelDensity::pxToDp( convertToNodeSpace(
+							  getEventDispatcher()->getMousePos().asFloat() ).y )
+						: Pos.y;
+
 	if ( node == this ) {
 		if ( Pos.x <= mBorderLeft->getSize().getWidth() ) {
 			tryResize( RESIZE_TOPLEFT );
 		} else if ( Pos.x >= ( getSize().getWidth() - mBorderRight->getSize().getWidth() ) ) {
 			tryResize( RESIZE_TOPRIGHT );
-		} else if ( Pos.y <= mBorderBottom->getSize().getHeight() ) {
+		} else if ( mBorderTop ? ( y >= mBorderTop->getPosition().y &&
+								   y < getTitlebarLayoutHeight() )
+								  : y <= mBorderBottom->getSize().getHeight() ) {
 			if ( Pos.x < mStyleConfig.MinCornerDistance ) {
 				tryResize( RESIZE_TOPLEFT );
 			} else if ( Pos.x > getSize().getWidth() - mStyleConfig.MinCornerDistance ) {
@@ -1358,9 +1493,17 @@ UIWindow* UIWindow::setTitle( const String& text ) {
 		mTitle->setEnabled( false );
 		mTitle->setClipType( ClipType::ContentBox );
 		mTitle->setVisible( !( mStyleConfig.WinFlags & UI_WIN_NO_DECORATION ) );
+		auto relayout = [this]( const Event* ) {
+			if ( mCompactTitlebar && mWindowDecoration )
+				fixChildrenSize();
+		};
+		for ( auto event : { Event::OnTextChanged, Event::OnFontChanged, Event::OnFontStyleChanged,
+							 Event::OnPaddingChange } )
+			mTitle->on( event, relayout );
 	}
 
-	fixTitleSize();
+	if ( !mCompactTitlebar )
+		fixTitleSize();
 
 	mTitle->setText( text );
 	sendTextEvent( Event::OnTitleChange, text.toUtf8() );
@@ -1619,7 +1762,7 @@ Sizef UIWindow::getMinWindowSizeWithDecoration() {
 		size.x += mBorderLeft->getSize().getWidth() + mBorderRight->getSize().getWidth();
 
 	if ( mWindowDecoration && mBorderBottom )
-		size.y += mWindowDecoration->getSize().getHeight() + mBorderBottom->getSize().getHeight();
+		size.y += getTitlebarLayoutHeight() + mBorderBottom->getSize().getHeight();
 
 	return size;
 }
@@ -1631,7 +1774,7 @@ Sizef UIWindow::getSizeWithoutDecoration() {
 		size.x -= mBorderLeft->getSize().getWidth() + mBorderRight->getSize().getWidth();
 
 	if ( mWindowDecoration && mBorderBottom )
-		size.y -= mWindowDecoration->getSize().getHeight() + mBorderBottom->getSize().getHeight();
+		size.y -= getTitlebarLayoutHeight() + mBorderBottom->getSize().getHeight();
 
 	return size;
 }
@@ -1647,7 +1790,7 @@ Sizef UIWindow::getMinWindowTitleSizeRequired() {
 		size.x += mBorderLeft->getSize().getWidth() + mBorderRight->getSize().getWidth();
 
 	if ( mWindowDecoration )
-		size.y += mWindowDecoration->getSize().getHeight();
+		size.y += getTitlebarLayoutHeight();
 
 	if ( mButtonClose )
 		size.x += mButtonClose->getSize().getWidth();
@@ -1688,12 +1831,19 @@ void UIWindow::resizeCursor() {
 
 	const Node* node = eventDispatcher->getMouseOverNode();
 
+	const Float y = mBorderTop
+						? PixelDensity::pxToDp( convertToNodeSpace(
+							  getEventDispatcher()->getMousePos().asFloat() ).y )
+						: pos.y;
+
 	if ( node == this ) {
 		if ( pos.x <= mBorderLeft->getSize().getWidth() ) {
 			sceneNode->setCursor( Cursor::SizeNWSE ); // RESIZE_TOPLEFT
 		} else if ( pos.x >= ( getSize().getWidth() - mBorderRight->getSize().getWidth() ) ) {
 			sceneNode->setCursor( Cursor::SizeNESW ); // RESIZE_TOPRIGHT
-		} else if ( pos.y <= mBorderBottom->getSize().getHeight() ) {
+		} else if ( mBorderTop ? ( y >= mBorderTop->getPosition().y &&
+								   y < getTitlebarLayoutHeight() )
+								  : y <= mBorderBottom->getSize().getHeight() ) {
 			if ( pos.x < mStyleConfig.MinCornerDistance ) {
 				sceneNode->setCursor( Cursor::SizeNWSE ); // RESIZE_TOPLEFT
 			} else if ( pos.x > getSize().getWidth() - mStyleConfig.MinCornerDistance ) {
@@ -1780,6 +1930,8 @@ std::string UIWindow::getPropertyString( const PropertyDefinition* propertyDef,
 		case PropertyId::WindowTitlebarSize:
 			return String::format( "%ddp", mStyleConfig.TitlebarSize.x ) + " " +
 				   String::format( "%ddp", mStyleConfig.TitlebarSize.y );
+		case PropertyId::WindowTitlebarCompact:
+			return mCompactTitlebar ? "true" : "false";
 		case PropertyId::WindowBorderSize:
 			return String::format( "%ddp", mStyleConfig.BorderSize.x ) + " " +
 				   String::format( "%ddp", mStyleConfig.BorderSize.y );
@@ -1815,6 +1967,7 @@ std::vector<PropertyId> UIWindow::getPropertiesImplemented() const {
 				   PropertyId::WindowButtonsOffset,
 				   PropertyId::WindowFlags,
 				   PropertyId::WindowTitlebarSize,
+				   PropertyId::WindowTitlebarCompact,
 				   PropertyId::WindowBorderSize,
 				   PropertyId::WindowMinSize,
 				   PropertyId::WindowButtonsSeparation,
@@ -1903,6 +2056,12 @@ bool UIWindow::applyProperty( const StyleSheetProperty& attribute ) {
 			mStyleConfig.TitlebarSize = attribute.asDpDimensionSizei( this );
 			mStyleConfig.TitlebarAutoSize = false;
 			fixChildrenSize();
+			break;
+		case PropertyId::WindowTitlebarCompact:
+			mCompactTitlebar = attribute.asBool();
+			updateTopBorder();
+			fixChildrenSize();
+			invalidateDraw();
 			break;
 		case PropertyId::WindowBorderSize:
 			mStyleConfig.BorderSize = attribute.asDpDimensionSizei( this );

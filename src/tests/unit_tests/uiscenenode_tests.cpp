@@ -1968,6 +1968,96 @@ UTEST( UISceneNode, StyleInvalidationCoalescesAtProcessingTime ) {
 	Engine::destroySingleton();
 }
 
+UTEST( UIWindow, CompactTitlebarFitsAndRestoresFullWidth ) {
+	UIApplication app( WindowSettings{ 640, 480, "Compact window chrome" },
+					   UIApplication::Settings(
+						   Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* scene = app.getUI();
+	scene->getUIThemeManager()->setDefaultEffectsEnabled( false );
+	const std::string chrome = R"css(
+		Window { window-titlebar-size: 24dp 24dp; window-border-size: 5dp 5dp; }
+		Window::close, Window::maximize { width: 14dp; height: 14dp; }
+	)css";
+	scene->setStyleSheet( chrome + "Window { window-titlebar-compact: true; }" );
+	auto* window = scene->loadLayoutFromString( R"xml(
+		<window id="compact-test" width="240dp" height="100dp"
+			window-flags="default|maximize" />
+	)xml" )->asType<UIWindow>();
+	window->setTitle( "Appearance" );
+	window->setPosition( 10.25f, 10.25f );
+	window->setSizeWithDecoration( 240.25f, 100.25f );
+	window->setVisible( true );
+
+	auto findChrome = [window]( std::string_view tag ) -> UIWidget* {
+		for ( auto* node = window->getFirstChild(); node; node = node->getNextNode() ) {
+			if ( node->isWidget() && node->asType<UIWidget>()->getElementTag() == tag &&
+				 node->isVisible() )
+				return node->asType<UIWidget>();
+		}
+		return nullptr;
+	};
+	scene->update( Milliseconds( 16 ) );
+	const Vector2f initialPosition = window->getPosition();
+	for ( Float density : { 1.f, 1.25f, 1.5f, 2.f } ) {
+		scene->setPixelDensity( density );
+		scene->update( Milliseconds( 16 ) );
+		auto context = scene->makeCurrent();
+
+		auto* tab = findChrome( "window::decoration" );
+		auto* top = findChrome( "window::border::top" );
+		auto* left = findChrome( "window::border::left" );
+		auto* right = findChrome( "window::border::right" );
+		auto* bottom = findChrome( "window::border::bottom" );
+		ASSERT_TRUE( tab && top && left && right && bottom );
+
+		const Float width = std::floor( window->getPixelsSize().getWidth() + 0.001f );
+		const Float height = std::floor( window->getPixelsSize().getHeight() + 0.001f );
+		const Float border = std::round( 5.f * density );
+		const Float frameTop = 24.f * density - std::round( density );
+		EXPECT_NEAR( initialPosition.x, window->getPosition().x, 0.001f );
+		EXPECT_NEAR( initialPosition.y, window->getPosition().y, 0.001f );
+		EXPECT_EQ( width, top->getPixelsSize().getWidth() );
+		EXPECT_EQ( frameTop, top->getPixelsPosition().y );
+		EXPECT_EQ( frameTop + border, left->getPixelsPosition().y );
+		EXPECT_EQ( frameTop + border, right->getPixelsPosition().y );
+		EXPECT_EQ( frameTop + border, window->getContainer()->getPixelsPosition().y );
+		EXPECT_EQ( border, left->getPixelsSize().getWidth() );
+		EXPECT_EQ( width - border, right->getPixelsPosition().x );
+		EXPECT_EQ( height - border, bottom->getPixelsPosition().y );
+		EXPECT_EQ( bottom->getPixelsPosition().y,
+				   left->getPixelsPosition().y + left->getPixelsSize().getHeight() );
+		EXPECT_EQ( bottom->getPixelsPosition().y,
+				   right->getPixelsPosition().y + right->getPixelsSize().getHeight() );
+
+		const Float initialWidth = tab->getPixelsSize().getWidth();
+		EXPECT_LT( initialWidth, window->getPixelsSize().getWidth() );
+		const auto* close = window->getButtonClose();
+		const auto* zoom = window->getButtonMaximize();
+		ASSERT_TRUE( close != nullptr && zoom != nullptr );
+		EXPECT_LT( close->getPixelsPosition().x, window->getTitleTextBox()->getPixelsPosition().x );
+		EXPECT_LT( window->getTitleTextBox()->getPixelsPosition().x, zoom->getPixelsPosition().x );
+		EXPECT_LT( zoom->getPixelsPosition().x, initialWidth );
+
+		Vector2f outsideTab( window->getSize().getWidth() - 2.f, 8.f );
+		window->nodeToWorld( outsideTab );
+		EXPECT_TRUE( static_cast<Node*>( window )->overFind( outsideTab ) == nullptr );
+		window->setTitle( "A substantially longer window title" );
+		EXPECT_LT( initialWidth, tab->getPixelsSize().getWidth() );
+		EXPECT_LE( tab->getPixelsSize().getWidth(), window->getPixelsSize().getWidth() );
+		window->setTitle( "Appearance" );
+	}
+
+	auto context = scene->makeCurrent();
+	scene->setStyleSheet( chrome );
+	scene->reloadStyle( true, true, true );
+	scene->update( Milliseconds( 16 ) );
+	auto* tab = findChrome( "window::decoration" );
+	ASSERT_TRUE( tab != nullptr );
+	EXPECT_TRUE( findChrome( "window::border::top" ) == nullptr );
+	EXPECT_EQ( window->getPixelsSize().getWidth(), tab->getPixelsSize().getWidth() );
+	EXPECT_EQ( 48.f, window->getContainer()->getPixelsPosition().y );
+}
+
 UTEST( UIWindow, ShadowSurvivesRepeatedTranslucentDraws ) {
 	for ( Float density : { 1.f, 1.5f } ) {
 		UIApplication app( WindowSettings( 320, 240, "Window shadow opacity", WindowStyle::Default,

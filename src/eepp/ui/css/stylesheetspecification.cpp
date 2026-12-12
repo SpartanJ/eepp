@@ -495,6 +495,8 @@ void StyleSheetSpecification::registerDefaultProperties() {
 		.setType( PropertyType::String );
 	registerProperty( PropertyId::WindowTitlebarSize, "window-titlebar-size", "" )
 		.setType( PropertyType::Vector2 );
+	registerProperty( PropertyId::WindowTitlebarCompact, "window-titlebar-compact", "false" )
+		.setType( PropertyType::Bool );
 	registerProperty( PropertyId::WindowBorderSize, "window-border-size", "" )
 		.setType( PropertyType::Vector2 );
 	registerProperty( PropertyId::WindowMinSize, "window-min-size", "" )

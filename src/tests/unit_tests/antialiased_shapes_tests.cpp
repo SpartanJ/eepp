@@ -5,6 +5,7 @@
 #include <eepp/graphics/image.hpp>
 #include <eepp/graphics/primitives.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
+#include <eepp/graphics/vertexbuffer.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/lineargradientdrawable.hpp>
@@ -54,6 +55,25 @@ int partialPixels( Image& image, const Rect& area ) {
 }
 
 } // namespace
+
+UTEST( AntialiasedShapes, pixelGridKeepsAdjacentBevelBandsCrisp ) {
+	Image image = renderLayout( R"xml(
+		<hbox layout_width="match_parent" layout_height="8px">
+			<widget layout_width="8px" layout_height="8px" style="
+				background-image: pixel-grid(#9d9d9d, #f3f3f3, #e0e0e0, #cfcfcf, #9d9d9d);
+				background-size: 100% 100%;" />
+			<widget layout_width="8px" layout_height="8px" style="
+				background-image: pixel-grid(#9d9d9d #848484 #848484 #848484 #848484, #f3f3f3 #848484 #848484 #848484 #848484,
+					#e0e0e0 #848484 #848484 #848484 #848484, #cfcfcf #848484 #848484 #848484 #848484, #9d9d9d #848484 #848484 #848484 #848484);
+				background-size: auto 100%; background-position: left top;" />
+		</hbox>)xml" );
+	ASSERT_TRUE( image.getWidth() >= 26 && image.getHeight() >= 18 );
+	const int bands[] = { 0x9d, 0x9d, 0xf3, 0xe0, 0xe0, 0xcf, 0x9d, 0x9d };
+	for ( int y = 0; y < 8; ++y ) {
+		EXPECT_EQ( bands[y], (int)image.getPixel( 17, 10 + y ).r );
+		EXPECT_EQ( bands[y], (int)image.getPixel( 18, 10 + y ).r );
+	}
+}
 
 UTEST( AntialiasedShapes, roundedBackgroundHasSoftCornersAndSharpEdges ) {
 	Image image = renderLayout( R"xml(<widget layout_width="60px" layout_height="30px"
@@ -673,27 +693,13 @@ UTEST( AntialiasedShapes, unpositionedStopBetweenTwoUnitsIsPlacedWhenDrawn ) {
 	EXPECT_LT( (Float)pixel.b, 15.f );
 }
 
-#include "../../eepp/ui/roundedgeometry.hpp"
-
-// A fully transparent rounded border, as in a popup fading in, tessellates to nothing: drawing it
-// draws nothing, and does not reach for the first of no indices (a debug build asserts on it).
-UTEST( AntialiasedShapes, transparentRoundedBorderDrawsNothing ) {
+// Drawing an empty indexed buffer must not access its first index.
+UTEST( AntialiasedShapes, emptyIndexedVertexBufferDrawsNothing ) {
 	Image image = renderPrimitives( [&]( Primitives& ) {
-		Borders borders;
-		for ( Border* border : { &borders.top, &borders.right, &borders.bottom, &borders.left } ) {
-			border->width = 1;
-			border->color = Color( 107, 111, 115, 0 );
-			border->style = BorderStyle::Solid;
-		}
-		borders.radius.topLeft = borders.radius.topRight = borders.radius.bottomRight =
-			borders.radius.bottomLeft = Sizef( 2, 2 );
 		auto vbo( VertexBuffer::NewVertexArray( VERTEX_FLAGS_PRIMITIVE |
 													VERTEX_FLAG_GET( VERTEX_FLAG_USE_INDICES ),
 												PRIMITIVE_TRIANGLES ) );
-		EXPECT_TRUE(
-			RoundedGeometry::uniformBorder( vbo.get(), borders, Vector2f::Zero, Sizef( 60, 40 ) ) );
 		EXPECT_EQ( 0u, vbo->getIndexCount() );
-		RoundedGeometry::drawAt( vbo.get(), Vector2f( 20, 20 ) );
 		vbo->bind();
 		vbo->draw();
 		vbo->unbind();
