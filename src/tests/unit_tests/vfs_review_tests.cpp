@@ -760,9 +760,10 @@ UTEST( VFSWatch, pollingCoverageLossFailsOnceAndStopsPolling ) {
 	options.pollingInterval = System::Milliseconds( 50 );
 	auto opened = waitFor( vfs.watch( URI( "listing://test/tree" ), options ) );
 	ASSERT_TRUE( opened );
-	WatchHandle watch( std::move( opened ).value() );
+	// Declared before the watch: destroyed after it, which stops delivering to them first.
 	TestLoop loop;
 	EventCollector collector;
+	WatchHandle watch( std::move( opened ).value() );
 	watch.onEvents( loop, collector.callback() );
 	provider->count = PollingWatchBackend::MaxEntries + 1;
 	ASSERT_TRUE( loop.runUntil( [&] {

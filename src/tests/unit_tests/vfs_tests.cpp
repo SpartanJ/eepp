@@ -1393,10 +1393,11 @@ UTEST( VFSWatch, localEventsAreDeliveredThroughExecutor ) {
 	EXPECT_TRUE( opened.hasValue() );
 	if ( !opened )
 		return;
-	WatchHandle watch( std::move( opened ).value() );
-	EXPECT_TRUE( watch.status() == WatchStatus::Active || watch.status() == WatchStatus::Polling );
+	// Declared before the watch: destroyed after it, which stops delivering to them first.
 	TestLoop loop;
 	EventCollector collector;
+	WatchHandle watch( std::move( opened ).value() );
+	EXPECT_TRUE( watch.status() == WatchStatus::Active || watch.status() == WatchStatus::Polling );
 	watch.onEvents( loop, collector.callback() );
 
 	EXPECT_TRUE( FileSystem::fileWrite( tmp.path + "a.txt", std::string_view( "1" ) ) );
@@ -1440,10 +1441,11 @@ UTEST( VFSWatch, twoWatchesOnTheSameDirectoryShareNotifications ) {
 	EXPECT_TRUE( a.hasValue() && b.hasValue() );
 	if ( !a || !b )
 		return;
-	WatchHandle wa( std::move( a ).value() );
-	WatchHandle wb( std::move( b ).value() );
+	// Declared before the watch: destroyed after it, which stops delivering to them first.
 	TestLoop loop;
 	EventCollector ca, cb;
+	WatchHandle wa( std::move( a ).value() );
+	WatchHandle wb( std::move( b ).value() );
 	wa.onEvents( loop, ca.callback() );
 	wb.onEvents( loop, cb.callback() );
 	FileSystem::fileWrite( tmp.path + "shared.txt", std::string_view( "x" ) );
@@ -1469,10 +1471,11 @@ UTEST( VFSWatch, pollingBackendForProvidersWithoutNotifications ) {
 	EXPECT_TRUE( opened.hasValue() );
 	if ( !opened )
 		return;
-	WatchHandle watch( std::move( opened ).value() );
-	EXPECT_EQ( WatchStatus::Polling, watch.status() );
+	// Declared before the watch: destroyed after it, which stops delivering to them first.
 	TestLoop loop;
 	EventCollector collector;
+	WatchHandle watch( std::move( opened ).value() );
+	EXPECT_EQ( WatchStatus::Polling, watch.status() );
 	watch.onEvents( loop, collector.callback() );
 
 	mem->putFile( URI( "mem://w/dir/new.txt" ), "2" );

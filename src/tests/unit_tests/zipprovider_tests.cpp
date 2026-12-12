@@ -657,10 +657,11 @@ UTEST( ZipProvider, pollingWatchNoticesBackingArchiveReplacement ) {
 	options.pollingInterval = Milliseconds( 50 );
 	auto opened = waitFor( vfs.watch( root, options ) );
 	ASSERT_TRUE( opened.hasValue() );
-	WatchHandle watch( std::move( opened ).value() );
-	EXPECT_EQ( WatchStatus::Polling, watch.status() );
+	// Declared before the watch: destroyed after it, which stops delivering to them first.
 	TestLoop loop;
 	EventCollector collector;
+	WatchHandle watch( std::move( opened ).value() );
+	EXPECT_EQ( WatchStatus::Polling, watch.status() );
 	watch.onEvents( loop, collector.callback() );
 	ASSERT_TRUE( FileSystem::fileRemove( path ) );
 	ASSERT_TRUE( makeZip( path, { { "after", "new contents" } } ) );

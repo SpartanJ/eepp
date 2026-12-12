@@ -1624,10 +1624,11 @@ UTEST( SFTP, remoteWatchThroughAgent ) {
 	FileSystem::makeDir( local );
 	auto opened = waitFor( fx.vfs.watch( server.uri( "testhost", name ), WatchOptions{ true } ) );
 	REQUIRE_OK( opened );
-	WatchHandle watch( std::move( opened ).value() );
-	EXPECT_EQ( WatchStatus::Active, watch.status() );
+	// Declared before the watch: destroyed after it, which stops delivering to them first.
 	TestLoop loop;
 	EventCollector events;
+	WatchHandle watch( std::move( opened ).value() );
+	EXPECT_EQ( WatchStatus::Active, watch.status() );
 	watch.onEvents( loop, events.callback() );
 	FileSystem::fileWrite( local + "/remote.txt", std::string_view( "x" ) );
 	EXPECT_TRUE(
@@ -1895,10 +1896,11 @@ UTEST( SFTP, remoteWatchFallsBackToPolling ) {
 	options.pollingInterval = System::Milliseconds( 100 );
 	auto opened = waitFor( fx.vfs.watch( server.uri( "testhost", name ), options ) );
 	REQUIRE_OK( opened );
-	WatchHandle watch( std::move( opened ).value() );
-	EXPECT_EQ( WatchStatus::Polling, watch.status() );
+	// Declared before the watch: destroyed after it, which stops delivering to them first.
 	TestLoop loop;
 	EventCollector events;
+	WatchHandle watch( std::move( opened ).value() );
+	EXPECT_EQ( WatchStatus::Polling, watch.status() );
 	watch.onEvents( loop, events.callback() );
 	FileSystem::fileWrite( local + "/polled.txt", std::string_view( "x" ) );
 	EXPECT_TRUE(
