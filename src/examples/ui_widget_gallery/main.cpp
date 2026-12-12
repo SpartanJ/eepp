@@ -3,6 +3,7 @@
 #include "controlpages.hpp"
 #include "datapages.hpp"
 #include "gallery.hpp"
+#include "showcasepages.hpp"
 #include "toolpages.hpp"
 
 // A tour of the eepp widgets. Every page shows a live demo and the XML layout that builds it.
@@ -16,6 +17,7 @@ EE_MAIN_FUNC int main( int, char** ) {
 		return EXIT_FAILURE;
 
 	Gallery gallery( app );
+	ShowcasePages::add( gallery );
 	ControlPages::add( gallery );
 	ContainerPages::add( gallery );
 	DataPages::add( gallery );

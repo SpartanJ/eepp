@@ -5,8 +5,9 @@ alongside user themes. Select the matching syntax scheme under **Editor → Appe
 Choose the terminal scheme under **Terminal → Appearance**. UI, syntax, and terminal
 schemes can be selected independently.
 
-Each CSS file changes only `:root` variables and inherits Breeze's widget styles through
-`--inherit-base-theme: true`. The optional `--color-scheme: light` or `dark` selects the
+Each palette CSS file changes only `:root` variables and inherits Breeze's widget styles through
+`--inherit-base-theme: true`. Nocturne and Haiku are complete themes instead: they style every
+widget themselves and follow the light or dark appearance preference. The optional `--color-scheme: light` or `dark` selects the
 appropriate UI media rules while the palette is active. Returning to a theme without this
 variable restores the user's configured appearance preference.
 
@@ -36,3 +37,9 @@ cannot all be represented by those categories.
 
 See [Catppuccin's MIT license](../../colorschemes/catppuccin.LICENSE.txt). The source revisions
 are recorded in the CSS and color scheme files.
+
+Haiku reproduces the control look of the [Haiku operating system](https://github.com/haiku/haiku)
+(MIT): its geometry and light colors follow `HaikuControlLook`, the default window decorator and
+the default UI colors. The dark scheme draws the same geometry with the Night palette of the
+[Sekka design system](https://sekka.computer/design/) (MIT OR Apache-2.0), which is Tokyo Night;
+see the Tokyo Night license above. The Haiku sources the values come from are named in the CSS.

@@ -1,0 +1,2522 @@
+/*
+ * Haiku: the Haiku operating system's control look, with two color schemes.
+ *
+ * Light reproduces Haiku's default appearance. Its geometry and colors follow HaikuControlLook
+ * (src/kits/interface/HaikuControlLook.cpp), the window decorator (DefaultDecorator.cpp) and the
+ * default ui colors (InterfaceDefs.cpp) of https://github.com/haiku/haiku (MIT). Haiku derives every
+ * shade from a few base colors with tint_color(): a tint below 1 mixes the base with white by
+ * (1 - tint), a tint above 1 mixes it with black by (tint - 1). The values below are those tints,
+ * precomputed; comments name the base and tint where it helps to follow the original.
+ *
+ * Dark ("Haiku Night") keeps Haiku's geometry and draws it with the Night palette of the Sekka
+ * design system (https://sekka.computer/design/, MIT OR Apache-2.0), which is Tatami's Tokyo Night
+ * (../../colorschemes/tokyo-night.LICENSE.txt). It is the default scheme, like every eepp theme;
+ * the prefers-color-scheme: light block near the end of this file overrides the palette.
+ *
+ * Haiku builds its controls from one-pixel rings. Here a control's own border is the outermost
+ * ring (the recessed edge Haiku draws around controls), and the rings inside it are 1dp
+ * background layers. The *-x, *-y and *-size variables position those layers once for every
+ * control that shares the structure; only the colors change between states. Controls with rounded
+ * corners use plain colors instead of layers, so they never need the offscreen buffer that clips
+ * layers to rounded corners.
+ *
+ * Every variable Breeze defines is defined here with the same role, so application stylesheets
+ * keep working.
+ */
+
+:root {
+	/* Accent: keyboard focus, links, checked marks, selection marks, progress. Applications use it
+	   for focus borders and accent tints. */
+	--primary: #7aa2f7;
+	/* Panel background: windows, dialogs, menu bars, tab pages. Haiku's B_PANEL_BACKGROUND_COLOR. */
+	--back: #24283b;
+	/* Default text. */
+	--font: #a9b1d6;
+	/* Text of controls and headings, and of the selected item. */
+	--font-strong: #c0caf5;
+	/* Hovered links. */
+	--font-highlight: #9ab8fa;
+	/* Placeholder and secondary text. 5.2:1 on the panel. */
+	--font-hint: #939aba;
+	/* Text on accent fills: Sekka's on-accent. */
+	--font-selected-pressed: #1a1b26;
+	/* Button surface, also inline code. */
+	--button-back: #30364d;
+	/* Frame of framed controls and containers; 4:1 on the panel. */
+	--button-border: #7a85b5;
+	/* Outline of empty check boxes and radio buttons. */
+	--check-border: #7a85b5;
+	/* Haiku's controls are square. */
+	--button-radius: 0dp;
+	--field-radius: 0dp;
+	--base-horizontal-padding: 5dp;
+	--base-vertical-padding: 3dp;
+	--border-width: 1dp;
+	/* Document background: lists, tables, trees, text fields and editors. Haiku's
+	   B_DOCUMENT_BACKGROUND_COLOR; recessed below the panel. */
+	--list-back: #1a1b26;
+	/* Zebra rows and hovered side tabs. */
+	--list-back-alt: #202231;
+	/* Separator lines. */
+	--separator: #414962;
+	/* Hovered rows and items. */
+	--item-hover: #1f2233;
+	/* Selected rows, items and side tabs. Text keeps --font-strong on it. */
+	--selection-back: #292e42;
+	/* Selected rows are marked at their start: the selection surface alone is too close to the
+	   list background to show the selection. Light Haiku has no such mark. */
+	--selection-mark: rectangle(solid, #7aa2f7);
+	/* Toggled icon buttons. */
+	--toggle-back: #292e42;
+	--toggle-icon: #7aa2f7;
+	/* Selected text. */
+	--text-selection-back: #3d59a1;
+	--text-selection-font: #ffffff;
+	/* Slider track, handle and handle ring (for applications; the slider is drawn below). */
+	--slider-back: #1a1b26;
+	--slider-button: #30364d;
+	--slider-border: #7a85b5;
+	/* Scroll bars. */
+	--scrollbar-border: #414962;
+	--scrollbar-button: #30364d;
+	--scrollbar-hback-hover: #1f2233;
+	/* Tabs. */
+	--tab-back: #1d2030;
+	--tab-line: #414962;
+	--tab-active: #24283b;
+	--tab-hover: #292e42;
+	--tab-close: #939aba;
+	--tab-close-hover: #f7768e;
+	--tab-font-active: #c0caf5;
+	--tab-font-inactive: #939aba;
+	/* An application marking its focused tab group, as eefm does its active pane, draws a top
+	   border of this width on the group's selected tab: Haiku's keyboard navigation frame. */
+	--focused-tab-border-width: 2dp;
+	/* Glyph icons of controls, and while hovered. */
+	--icon: #a9b1d6;
+	--icon-active: #c0caf5;
+	/* Window decoration buttons, for applications that draw their own. */
+	--icon-back-hover: #30364d;
+	--icon-back-alert: #f7768e;
+	--icon-line: #a9b1d6;
+	--icon-line-hover: #c0caf5;
+	/* Menus and pop-ups. */
+	--menu-back: #24283b;
+	--menu-font: #c0caf5;
+	--menu-border: #7a85b5;
+	--menu-font-active: #c0caf5;
+	--menu-font-disabled: #6b7399;
+	/* Tooltips. */
+	--tooltip-back: #30364d;
+	--tooltip-font: #c0caf5;
+	--tooltip-border: #7a85b5;
+	/* Icons floating over content. */
+	--floating-icon: #939aba;
+	/* Consoles and terminals. */
+	--term-back-color: #14151e;
+	--term-font-color: #a9b1d6;
+	/* Check boxes inside selected rows. */
+	--highlight-primary: #7aa2f7;
+	/* Disabled text, icons and fills (3.1:1 on the panel), and their frames. */
+	--disabled-color: #6b7399;
+	--disabled-border: #414962;
+	--check-disabled-border: #414962;
+	/* Status colors. */
+	--theme-error: #f7768e;
+	--theme-warning: #e0af68;
+	--theme-success: #9ece6a;
+
+	/* Haiku's B_KEYBOARD_NAVIGATION_COLOR: frames of focused controls. */
+	--focus: #7aa2f7;
+
+	/* The recessed edge around controls, drawn from the panel color: darker at the top and left,
+	   lighter at the bottom and right. */
+	--edge-shadow: #1c1f2e;
+	--edge-light: #2d3248;
+
+	/* Buttons: frame, inner bevel and the glossy fill, which breaks between 52% and 53% of its
+	   height. Pressed buttons swap the frame shades and fill flat. */
+	--button-frame-light: #7a85b5;
+	--button-frame-shadow: #6b7399;
+	--button-bevel-light: #424a66;
+	--button-bevel-shadow: #262a3d;
+	--button-fill: #3c435e, #373d57 52%, #32384f 53%, #2e3449;
+	--button-fill-hover: #474f6d, #414864 52%, #3b425b 53%, #373d55;
+	--button-pressed-bevel: #1d2030;
+	--button-fill-pressed: #252a3c, #292e42;
+	--button-disabled-frame: #414962;
+	--button-disabled-bevel-light: #2e3349;
+	--button-disabled-bevel-shadow: #282c40;
+	--button-fill-disabled: #2b2f44, #282c40;
+	--button-font: #c0caf5;
+
+	/* Drop-down lists (Haiku's menu fields): a glossy field like a button, with a darker pop-up
+	   indicator on the right holding the arrow. */
+	--menufield-frame-light: #7a85b5;
+	--menufield-frame-shadow: #6b7399;
+	--menufield-bevel-top: #48506e;
+	--menufield-bevel-left: #424a66;
+	--menufield-bevel-shadow: #262a3d;
+	--menufield-fill: #3c435e, #373d57 52%, #32384f 53%, #2e3449;
+	--menufield-fill-hover: #474f6d, #414864 52%, #3b425b 53%, #373d55;
+	--menufield-indicator: #30364d, #2b3045 52%, #272c3f 53%, #23273a;
+	--menufield-indicator-hover: #393f59, #343a52 52%, #2f354b 53%, #2b3045;
+	--menufield-separator: #1c1f2e;
+	--menufield-marker: #c0caf5;
+	--menufield-disabled-fill: #2b2f44, #282c40;
+	--menufield-disabled-indicator: #262a3d, #24283b;
+
+	/* Text fields, check boxes and radio buttons: a frame around a document-colored well. */
+	--field-frame: #7a85b5;
+	--field-frame-shadow: #7a85b5;
+	--field-back: #1a1b26;
+	--field-disabled-frame: #414962;
+	--field-disabled-back: #1f2131;
+	--check-fill: #17181f, #1c1d29;
+	--check-fill-disabled: #1f2131, #1f2131;
+	--check-hover-border: #9ab8fa;
+	/* Haiku's B_CONTROL_MARK_COLOR: the cross of check boxes and the dot of radio buttons. */
+	--check-mark: #7aa2f7;
+	--check-mark-disabled: #565f89;
+
+	/* Menu bars, menus and their selected items. Haiku's selected menu item is sunken: darker
+	   at the top. */
+	--menubar-bevel-top: #30364d;
+	--menubar-bevel-left: #2c3147;
+	--menubar-bevel-shadow: #1c1f2e;
+	--menubar-fill: #292d43, #22263a;
+	--menu-bevel-light: #30364d;
+	--menu-bevel-shadow: #1c1f2e;
+	--menu-item-bevel-light: #2a2f46;
+	--menu-item-bevel-shadow: #4a5373;
+	--menu-item-fill: #2f3550, #3a4263;
+	--menu-separator-shadow: #1a1c2a;
+	--menu-separator-light: #3a405a;
+
+	/* Scroll bars: a frame around square arrow buttons, a sunken track and the thumb. The buttons
+	   and the thumb share a bevel and a fill that runs across the bar, breaking in its middle. */
+	/* The frame matches the frame of the lists it covers. */
+	--scrollbar-frame: #7a85b5;
+	--scrollbar-edge: #14151e;
+	--scrollbar-bevel-light: #4a5272;
+	--scrollbar-bevel-shadow: #262a3d;
+	--scrollbar-fill: #3f4662, #3a405a 50%, #343a52 50%, #30364d;
+	--scrollbar-fill-pressed: #262a3d, #292e42;
+	--scrollbar-track: #1c1e2b, #22253a;
+	--scrollbar-arrow: #c0caf5;
+	--scrollbar-arrow-disabled: #565f89;
+
+	/* Slider bar and thumb. */
+	--slider-bar-frame-top: #14151e;
+	--slider-bar-frame-bottom: #414962;
+	--slider-bar-fill: #1a1b26;
+	--slider-thumb-frame: #7a85b5;
+	--slider-thumb-frame-shadow: #6b7399;
+	--slider-thumb-grip-dark: #1c1f2e;
+	--slider-thumb-grip-light: #565f89;
+
+	/* Progress bars (Haiku's BStatusBar): a recessed well filled by a glossy accent bar. */
+	--progress-frame-top: #414962;
+	--progress-frame-bottom: #565f89;
+	--progress-well: #16171f, #1a1b26;
+	--progress-bar-frame-light: #527dd0;
+	--progress-bar-frame-shadow: #3d59a1;
+	--progress-bar: #9ab8fa, #86a9f8 52%, #6f95ef 53%, #527dd0;
+	/* The label lies over both the fill and the empty well, so it is outlined. */
+	--progress-font: #ffffff;
+	--progress-font-stroke: #1a1b26;
+	--progress-font-stroke-width: 1dp;
+
+	/* Tabs: the inactive tabs share a sunken strip; the selected tab is raised above it. */
+	--tab-edge-shadow: #1c1f2e;
+	--tab-edge-light: #2d3248;
+	--tab-frame: #414962;
+	--tab-strip-fill: #1d2030, #1b1e2c;
+	--tab-strip-bevel: #262a3d;
+	--tab-active-frame: #7a85b5;
+	--tab-active-bevel: #343a52;
+	--tab-active-fill: #2a2f45;
+
+	/* Lists and tables. */
+	--header-fill: #30364d, #2e3349 52%, #2a2f44 53%, #282c40;
+	--header-line: #414962;
+
+	/* Splitter grips. */
+	--grip-light: #414962;
+	--grip-shadow: #14151e;
+
+	/* Window decoration. Haiku's yellow tab becomes Sekka's warning gold, which Tatami uses for
+	   its own window tabs; the inactive tab stays blue-grey. The close and zoom buttons blend
+	   from white into the tab color. */
+	--window-tab: #e0af68;
+	--window-tab-light: #f2d6ad;
+	--window-tab-bevel: #ecc78f;
+	--window-tab-shadow: #c99a55;
+	--window-tab-frame: #14151e;
+	--window-tab-font: #1a1b26;
+	--window-button-outline: #1a1b26;
+	--window-button-light: #fbeedb;
+	--window-button-hover: #ffffff;
+	/* Window border shades, one per dp from the outer edge inwards. */
+	--window-border-stops: #14151e 0dp, #14151e 1dp, #4a5272 1dp, #4a5272 2dp, #3a405a 2dp, #3a405a 3dp, #33394f 3dp, #33394f 4dp, #1a1b26 4dp;
+	--window-close-hover: #f7768e;
+}
+
+TabWidget {
+	droppable-hovering-color: #7aa2f720;
+}
+
+/* Layer geometry shared by every control with Haiku's ring structure, from the topmost layer:
+   frame left, top, right and bottom (inside the border, which is the recessed edge), then the
+   bevel left, top, right and bottom one ring further in, then the fill. Each line spans the whole
+   control and the rings drawn above it cover its ends. */
+:root {
+	/* Lines are whole device pixels: 1dprd thick. The second ring starts two lines in, which is
+	   not 2dprd where the density's fraction is one half or more (3px at 1.5x, where a line is
+	   1px), so the media queries below give it in pixels there. */
+	--ring2: 2dprd;
+	--rings-x: 1dprd, 0, right 1dprd, 0, var(--ring2), 0, right var(--ring2), 0, 0;
+	--rings-y: 0, 1dprd, 0, bottom 1dprd, 0, var(--ring2), 0, bottom var(--ring2), 0;
+	--rings-size: 1dprd 100%, 100% 1dprd, 1dprd 100%, 100% 1dprd, 1dprd 100%, 100% 1dprd, 1dprd 100%, 100% 1dprd, 100% 100%;
+
+	--button-layers:
+		rectangle(solid, var(--button-frame-light)), rectangle(solid, var(--button-frame-light)),
+		rectangle(solid, var(--button-frame-shadow)), rectangle(solid, var(--button-frame-shadow)),
+		rectangle(solid, var(--button-bevel-light)), rectangle(solid, var(--button-bevel-light)),
+		rectangle(solid, var(--button-bevel-shadow)), rectangle(solid, var(--button-bevel-shadow)),
+		linear-gradient(var(--button-fill));
+	--button-layers-hover:
+		rectangle(solid, var(--button-frame-light)), rectangle(solid, var(--button-frame-light)),
+		rectangle(solid, var(--button-frame-shadow)), rectangle(solid, var(--button-frame-shadow)),
+		rectangle(solid, var(--button-bevel-light)), rectangle(solid, var(--button-bevel-light)),
+		rectangle(solid, var(--button-bevel-shadow)), rectangle(solid, var(--button-bevel-shadow)),
+		linear-gradient(var(--button-fill-hover));
+	--button-layers-focus:
+		rectangle(solid, var(--focus)), rectangle(solid, var(--focus)),
+		rectangle(solid, var(--focus)), rectangle(solid, var(--focus)),
+		rectangle(solid, var(--button-bevel-light)), rectangle(solid, var(--button-bevel-light)),
+		rectangle(solid, var(--button-bevel-shadow)), rectangle(solid, var(--button-bevel-shadow)),
+		linear-gradient(var(--button-fill));
+	--button-layers-focus-hover:
+		rectangle(solid, var(--focus)), rectangle(solid, var(--focus)),
+		rectangle(solid, var(--focus)), rectangle(solid, var(--focus)),
+		rectangle(solid, var(--button-bevel-light)), rectangle(solid, var(--button-bevel-light)),
+		rectangle(solid, var(--button-bevel-shadow)), rectangle(solid, var(--button-bevel-shadow)),
+		linear-gradient(var(--button-fill-hover));
+	/* Pressed: the frame shades swap and the bevel darkens only the top and left. */
+	--button-layers-pressed:
+		rectangle(solid, var(--button-frame-shadow)), rectangle(solid, var(--button-frame-shadow)),
+		rectangle(solid, var(--button-frame-light)), rectangle(solid, var(--button-frame-light)),
+		rectangle(solid, var(--button-pressed-bevel)), rectangle(solid, var(--button-pressed-bevel)),
+		rectangle(solid, transparent), rectangle(solid, transparent),
+		linear-gradient(var(--button-fill-pressed));
+	--button-layers-disabled:
+		rectangle(solid, var(--button-disabled-frame)), rectangle(solid, var(--button-disabled-frame)),
+		rectangle(solid, var(--button-disabled-frame)), rectangle(solid, var(--button-disabled-frame)),
+		rectangle(solid, var(--button-disabled-bevel-light)), rectangle(solid, var(--button-disabled-bevel-light)),
+		rectangle(solid, var(--button-disabled-bevel-shadow)), rectangle(solid, var(--button-disabled-bevel-shadow)),
+		linear-gradient(var(--button-fill-disabled));
+
+	/* Drop-down lists add the pop-up indicator to the button rings: a separator line and the
+	   indicator's own fill. They lie over the bevel and under the frame, so the indicator fills
+	   the field's whole inner height. */
+	--menufield-x: 1dprd, 0, right 1dprd, 0, right var(--ring2), right var(--ring2), var(--ring2), 0, right var(--ring2), 0, 0;
+	--menufield-y: 0, 1dprd, 0, bottom 1dprd, 0, 0, 0, var(--ring2), 0, bottom var(--ring2), 0;
+	--menufield-size: 1dprd 100%, 100% 1dprd, 1dprd 100%, 100% 1dprd, 14dprd 100%, 15dprd 100%, 1dprd 100%, 100% 1dprd, 1dprd 100%, 100% 1dprd, 100% 100%;
+	--menufield-layers:
+		rectangle(solid, var(--menufield-frame-light)),
+		rectangle(solid, var(--menufield-frame-light)),
+		rectangle(solid, var(--menufield-frame-shadow)),
+		rectangle(solid, var(--menufield-frame-shadow)),
+		linear-gradient(var(--menufield-indicator)),
+		rectangle(solid, var(--menufield-separator)),
+		rectangle(solid, var(--menufield-bevel-left)),
+		rectangle(solid, var(--menufield-bevel-top)),
+		rectangle(solid, var(--menufield-bevel-shadow)),
+		rectangle(solid, var(--menufield-bevel-shadow)),
+		linear-gradient(var(--menufield-fill));
+	--menufield-layers-hover:
+		rectangle(solid, var(--menufield-frame-light)),
+		rectangle(solid, var(--menufield-frame-light)),
+		rectangle(solid, var(--menufield-frame-shadow)),
+		rectangle(solid, var(--menufield-frame-shadow)),
+		linear-gradient(var(--menufield-indicator-hover)),
+		rectangle(solid, var(--menufield-separator)),
+		rectangle(solid, var(--menufield-bevel-left)),
+		rectangle(solid, var(--menufield-bevel-top)),
+		rectangle(solid, var(--menufield-bevel-shadow)),
+		rectangle(solid, var(--menufield-bevel-shadow)),
+		linear-gradient(var(--menufield-fill-hover));
+	--menufield-layers-focus:
+		rectangle(solid, var(--focus)),
+		rectangle(solid, var(--focus)),
+		rectangle(solid, var(--focus)),
+		rectangle(solid, var(--focus)),
+		linear-gradient(var(--menufield-indicator)),
+		rectangle(solid, var(--menufield-separator)),
+		rectangle(solid, var(--menufield-bevel-left)),
+		rectangle(solid, var(--menufield-bevel-top)),
+		rectangle(solid, var(--menufield-bevel-shadow)),
+		rectangle(solid, var(--menufield-bevel-shadow)),
+		linear-gradient(var(--menufield-fill));
+	--menufield-layers-disabled:
+		rectangle(solid, var(--button-disabled-frame)),
+		rectangle(solid, var(--button-disabled-frame)),
+		rectangle(solid, var(--button-disabled-frame)),
+		rectangle(solid, var(--button-disabled-frame)),
+		linear-gradient(var(--menufield-disabled-indicator)),
+		rectangle(solid, var(--button-disabled-frame)),
+		rectangle(solid, transparent),
+		rectangle(solid, transparent),
+		rectangle(solid, transparent),
+		rectangle(solid, transparent),
+		linear-gradient(var(--menufield-disabled-fill));
+
+	/* Text fields: the frame ring inside the recessed edge, over the document color. */
+	--field-x: 1dprd, 0, right 1dprd, 0;
+	--field-y: 0, 1dprd, 0, bottom 1dprd;
+	--field-size: 1dprd 100%, 100% 1dprd, 1dprd 100%, 100% 1dprd;
+	--field-layers:
+		rectangle(solid, var(--field-frame)), rectangle(solid, var(--field-frame)),
+		rectangle(solid, var(--field-frame-shadow)), rectangle(solid, var(--field-frame-shadow));
+	--field-layers-focus:
+		rectangle(solid, var(--focus)), rectangle(solid, var(--focus)),
+		rectangle(solid, var(--focus)), rectangle(solid, var(--focus));
+	--field-layers-disabled:
+		rectangle(solid, var(--field-disabled-frame)), rectangle(solid, var(--field-disabled-frame)),
+		rectangle(solid, var(--field-disabled-frame)), rectangle(solid, var(--field-disabled-frame));
+
+	/* Check boxes: the field rings over a gradient well. */
+	--check-x: 1dprd, 0, right 1dprd, 0, 0;
+	--check-y: 0, 1dprd, 0, bottom 1dprd, 0;
+	--check-size: 1dprd 100%, 100% 1dprd, 1dprd 100%, 100% 1dprd, 100% 100%;
+	--check-layers:
+		rectangle(solid, var(--field-frame)), rectangle(solid, var(--field-frame)),
+		rectangle(solid, var(--field-frame-shadow)), rectangle(solid, var(--field-frame-shadow)),
+		linear-gradient(var(--check-fill));
+	--check-layers-hover:
+		rectangle(solid, var(--check-hover-border)), rectangle(solid, var(--check-hover-border)),
+		rectangle(solid, var(--check-hover-border)), rectangle(solid, var(--check-hover-border)),
+		linear-gradient(var(--check-fill));
+	--check-layers-focus:
+		rectangle(solid, var(--focus)), rectangle(solid, var(--focus)),
+		rectangle(solid, var(--focus)), rectangle(solid, var(--focus)),
+		linear-gradient(var(--check-fill));
+	--check-layers-disabled:
+		rectangle(solid, var(--field-disabled-frame)), rectangle(solid, var(--field-disabled-frame)),
+		rectangle(solid, var(--field-disabled-frame)), rectangle(solid, var(--field-disabled-frame)),
+		linear-gradient(var(--check-fill-disabled));
+
+	/* Haiku's cross, drawn with a square pen over the middle of the box. */
+	--check-cross: url("data:image/svg,<svg viewBox='0 0 14 14'><path d='M4 4L10 10M10 4L4 10' fill='none' stroke='white' stroke-width='2'/></svg>");
+	/* Haiku's pop-up marker: a small downward triangle. */
+	--popup-marker: url("data:image/svg,<svg viewBox='0 0 8 5'><path d='M0 0H8L4 5Z' fill='white'/></svg>");
+
+	/* Menu bars, menus and their selected items. */
+	--menubar-layers:
+		rectangle(solid, var(--menubar-bevel-left)), rectangle(solid, var(--menubar-bevel-top)),
+		rectangle(solid, var(--menubar-bevel-shadow)), rectangle(solid, var(--menubar-bevel-shadow)),
+		linear-gradient(var(--menubar-fill));
+	--menu-item-layers:
+		rectangle(solid, var(--menu-item-bevel-light)), rectangle(solid, var(--menu-item-bevel-light)),
+		rectangle(solid, var(--menu-item-bevel-shadow)), rectangle(solid, var(--menu-item-bevel-shadow)),
+		linear-gradient(var(--menu-item-fill));
+	--bevel-x: 0, 0, right, 0, 0;
+	--bevel-y: 0, 0, 0, bottom, 0;
+	--bevel-size: 1dprd 100%, 100% 1dprd, 1dprd 100%, 100% 1dprd, 100% 100%;
+
+	/* Arrow buttons and thumbs of scroll bars: the button bevel and fill without the frame. */
+	--scroll-button-layers:
+		rectangle(solid, var(--button-bevel-light)), rectangle(solid, var(--button-bevel-light)),
+		rectangle(solid, var(--button-bevel-shadow)), rectangle(solid, var(--button-bevel-shadow)),
+		linear-gradient(var(--button-fill));
+	--scroll-button-layers-hover:
+		rectangle(solid, var(--button-bevel-light)), rectangle(solid, var(--button-bevel-light)),
+		rectangle(solid, var(--button-bevel-shadow)), rectangle(solid, var(--button-bevel-shadow)),
+		linear-gradient(var(--button-fill-hover));
+	--scroll-button-layers-pressed:
+		rectangle(solid, var(--button-pressed-bevel)), rectangle(solid, var(--button-pressed-bevel)),
+		rectangle(solid, transparent), rectangle(solid, transparent),
+		linear-gradient(var(--button-fill-pressed));
+}
+
+/* Markdown */
+
+MarkdownView {
+	color: var(--font);
+	background-color: var(--list-back);
+	padding: 4dp;
+}
+
+MarkdownView p,
+MarkdownView ol,
+MarkdownView ul,
+MarkdownView pre,
+MarkdownView blockquote {
+	margin-top: 0;
+}
+
+MarkdownView ul,
+MarkdownView ol {
+	padding-inline-start: 21dp;
+}
+
+MarkdownView ul ul,
+MarkdownView ul ol,
+MarkdownView ol ul,
+MarkdownView ol ol {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+MarkdownView a {
+	color: var(--primary);
+	selection-color: var(--text-selection-font);
+	selection-back-color: var(--text-selection-back);
+	gravity: bottom;
+}
+
+MarkdownView a:hover {
+	color: var(--font-highlight);
+}
+
+MarkdownView li > p { margin: 0; }
+MarkdownView blockquote > *:first-child { margin-top: 0dp; }
+MarkdownView blockquote > *:last-child { margin-bottom: 0dp; }
+
+MarkdownView h1,
+MarkdownView h2 {
+	border-bottom: 1dp solid var(--separator);
+}
+
+MarkdownView hr {
+	border-color: var(--separator);
+}
+
+MarkdownView img {
+	max-width: 100%;
+	max-height: 100vh;
+}
+
+MarkdownView table > thead > tr > th {
+	font-style: bold;
+}
+
+MarkdownView CodeEditor,
+MarkdownView code {
+	font-family: monospace;
+	background-color: var(--button-back);
+	padding-left: 3dp;
+	padding-right: 3dp;
+}
+
+MarkdownView mark { background-color: var(--theme-warning); color: var(--font-selected-pressed); }
+
+/* Text colors */
+
+tableview::cell,
+treeview::cell,
+treeview::cell::expander,
+listview::cell,
+tableview::header::column:hover,
+treeview::header::column:hover,
+listview::header::column:hover {
+	color: var(--font);
+	tint: var(--font);
+}
+
+CheckBox,
+ComboBox,
+ComboBox::DropDownList::ListBox::item,
+DropDownList,
+DropDownList::ListBox::item,
+ListBox::item,
+Menu::item::text,
+Menu::item::shortcut,
+RadioButton,
+SpinBox::input,
+Tab,
+TextEdit,
+TextInput,
+DateTimeEdit,
+DatePicker,
+TimePicker,
+DateTimePicker,
+TextArea,
+textarea,
+TextView,
+Anchor,
+MenuBar::button,
+ListView::cell,
+table::cell,
+tableview::cell,
+treeview::cell,
+listview::cell {
+	color: var(--font);
+}
+
+TextView,
+Anchor,
+TextEdit,
+TextArea,
+textarea,
+TextInput,
+DateTimeEdit,
+DatePicker,
+TimePicker,
+DateTimePicker,
+ComboBox::DropDownList,
+SpinBox::input {
+	selection-color: var(--text-selection-font);
+	selection-back-color: var(--text-selection-back);
+}
+
+Anchor {
+	cursor: arrow;
+	color: var(--primary);
+}
+
+Anchor:hover {
+	color: var(--font-highlight);
+	cursor: hand;
+}
+
+/* Buttons: Haiku's glossy button. The border is the recessed edge; the frame, the bevel and the
+   fill are layers. Focus colors the frame with the keyboard navigation color. */
+
+PushButton,
+SelectButton {
+	padding-left: 10dp;
+	padding-right: 10dp;
+	padding-top: 5dp;
+	padding-bottom: 5dp;
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-left-color: var(--edge-shadow);
+	border-top-color: var(--edge-shadow);
+	border-right-color: var(--edge-light);
+	border-bottom-color: var(--edge-light);
+	background-color: transparent;
+	background-image: var(--button-layers);
+	background-position-x: var(--rings-x);
+	background-position-y: var(--rings-y);
+	background-size: var(--rings-size);
+	color: var(--button-font);
+	tint: var(--button-font);
+}
+
+PushButton:hover,
+SelectButton:hover {
+	background-image: var(--button-layers-hover);
+}
+
+PushButton:focus,
+SelectButton:focus {
+	background-image: var(--button-layers-focus);
+}
+
+PushButton:focus:hover,
+SelectButton:focus:hover {
+	background-image: var(--button-layers-focus-hover);
+}
+
+PushButton:pressed,
+SelectButton:pressed,
+SelectButton:selected,
+SelectButton:selected:hover,
+SelectButton:selected:pressed {
+	background-image: var(--button-layers-pressed);
+}
+
+pushbutton:disabled,
+selectbutton:disabled {
+	color: var(--disabled-color);
+	tint: var(--disabled-color);
+	background-image: var(--button-layers-disabled);
+}
+
+PushButton::icon,
+SelectButton::icon,
+table::cell::icon,
+TableView::cell::icon,
+TreeView::cell::icon,
+TreeView::cell::expander,
+ListView::cell::icon {
+	margin-inline-end: 4dp;
+}
+
+PushButton:disabled > PushButton::icon,
+SelectButton:disabled > SelectButton::icon {
+	tint: var(--disabled-color);
+}
+
+/* Drop-down lists: Haiku's menu field. */
+
+DropDownList,
+DropDownModelList {
+	padding-left: 6dp;
+	padding-right: 22dp;
+	padding-top: 5dp;
+	padding-bottom: 5dp;
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-left-color: var(--edge-shadow);
+	border-top-color: var(--edge-shadow);
+	border-right-color: var(--edge-light);
+	border-bottom-color: var(--edge-light);
+	background-color: transparent;
+	background-image: var(--menufield-layers);
+	background-position-x: var(--menufield-x);
+	background-position-y: var(--menufield-y);
+	background-size: var(--menufield-size);
+	foreground-image: var(--popup-marker);
+	foreground-position-x: right 5dp;
+	foreground-position-y: center;
+	foreground-size: 8dp 5dp;
+	foreground-tint: var(--menufield-marker);
+	color: var(--font-strong);
+	tint: var(--font-strong);
+	text-overflow: ellipsis;
+	max-visible-items: 8;
+}
+
+DropDownList:hover,
+DropDownModelList:hover {
+	background-image: var(--menufield-layers-hover);
+}
+
+DropDownList:focus,
+DropDownModelList:focus {
+	background-image: var(--menufield-layers-focus);
+}
+
+DropDownList:disabled,
+DropDownModelList:disabled {
+	color: var(--disabled-color);
+	tint: var(--disabled-color);
+	foreground-tint: var(--disabled-color);
+	background-image: var(--menufield-layers-disabled);
+}
+
+DropDownModelList::icon {
+	tint: var(--font);
+}
+
+DropDownModelList:disabled > DropDownModelList::icon {
+	tint: var(--disabled-color);
+}
+
+ComboBox::DropDownList {
+	max-visible-items: 8;
+}
+
+/* Text fields: Haiku's text control. The border is the recessed edge, the frame is a ring of
+   layers, and the well takes the document color. */
+
+TextInput, DateTimeEdit, DatePicker, TimePicker, DateTimePicker,
+TextEdit, TextArea, textarea,
+SpinBox, ComboBox {
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-left-color: var(--edge-shadow);
+	border-top-color: var(--edge-shadow);
+	border-right-color: var(--edge-light);
+	border-bottom-color: var(--edge-light);
+	background-color: var(--field-back);
+	background-image: var(--field-layers);
+	background-position-x: var(--field-x);
+	background-position-y: var(--field-y);
+	background-size: var(--field-size);
+	foreground-image: none;
+	hint-color: var(--font-hint);
+}
+
+TextInput, DateTimeEdit, DatePicker, TimePicker, DateTimePicker,
+TextEdit, TextArea, textarea {
+	padding-left: 5dp;
+	padding-right: 5dp;
+	padding-top: 5dp;
+	padding-bottom: 5dp;
+}
+
+TextInput:focus, DateTimeEdit:focus, DatePicker:focus, TimePicker:focus, DateTimePicker:focus,
+TextEdit:focus, TextArea:focus, textarea:focus,
+SpinBox:focus-within, ComboBox:focus-within {
+	background-image: var(--field-layers-focus);
+}
+
+textinput:disabled, datetimeedit:disabled, datepicker:disabled, timepicker:disabled, datetimepicker:disabled,
+textedit:disabled,
+textarea:disabled,
+SpinBox:disabled,
+ComboBox:disabled {
+	color: var(--disabled-color);
+	background-color: var(--field-disabled-back);
+	background-image: var(--field-layers-disabled);
+}
+
+TextInput.table_cell_edit {
+	padding-top: 0!important;
+	padding-bottom: 0!important;
+}
+
+ComboBox::DropDownList {
+	padding-left: 5dp;
+	padding-right: 5dp;
+	padding-top: 5dp;
+	padding-bottom: 5dp;
+}
+
+SpinBox::input {
+	padding-left: 5dp;
+	padding-right: 5dp;
+	padding-top: 5dp;
+	padding-bottom: 5dp;
+}
+
+/* The inner widgets of spin boxes and combo boxes sit in the frame of their parent. */
+SpinBox::input,
+SpinBox::input:hover,
+SpinBox::input:focus,
+ComboBox::DropDownList,
+ComboBox::DropDownList:hover,
+ComboBox::DropDownList:focus {
+	border-width: 0dp;
+	border-color: transparent;
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+}
+
+/* Spin box arrows: two small glossy buttons stacked against the right of the field, inside its
+   frame. */
+SpinBox::btnup,
+SpinBox::btndown {
+	/* The two buttons share the field's height inside its frame: the border and the ring. */
+	width: 15dprd;
+	layout-height: match_parent;
+	margin-right: var(--ring2);
+	background-image: var(--scroll-button-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+	/* Whole pixels, so the two arrows are mirrors at any scale. */
+	foreground-size: 7dprd 4dprd;
+	foreground-position: center;
+	foreground-tint: var(--scrollbar-arrow);
+}
+
+SpinBox::btnup {
+	margin-top: var(--ring2);
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 8 5'><path d='M0 5H8L4 0Z' fill='white'/></svg>");
+}
+
+SpinBox::btndown {
+	margin-bottom: var(--ring2);
+	foreground-image: var(--popup-marker);
+}
+
+SpinBox::btnup:hover,
+SpinBox::btndown:hover {
+	background-image: var(--scroll-button-layers-hover);
+}
+
+SpinBox::btnup:pressed,
+SpinBox::btndown:pressed {
+	background-image: var(--scroll-button-layers-pressed);
+}
+
+checkbox:disabled,
+RadioButton:disabled,
+SpinBox:disabled > SpinBox::input,
+ComboBox:disabled > ComboBox::DropDownList,
+ListBox:disabled ListBox::item {
+	color: var(--disabled-color);
+}
+
+SpinBox:disabled > SpinBox::btnup,
+SpinBox:disabled > SpinBox::btndown,
+ComboBox:disabled > ComboBox::Button {
+	foreground-tint: var(--disabled-color);
+}
+
+/* Combo box button: the pop-up indicator of a menu field, inside the text field frame. */
+ComboBox::Button {
+	/* Fills the field's height inside its frame: the border and the ring. */
+	width: 15dprd;
+	layout-height: match_parent;
+	margin-top: var(--ring2);
+	margin-right: var(--ring2);
+	margin-bottom: var(--ring2);
+	background-image: var(--scroll-button-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+	foreground-image: var(--popup-marker);
+	foreground-position: center;
+	foreground-size: 8dp 5dp;
+	foreground-tint: var(--menufield-marker);
+}
+
+ComboBox::Button:hover {
+	background-image: var(--scroll-button-layers-hover);
+}
+
+ComboBox::Button:pressed {
+	background-image: var(--scroll-button-layers-pressed);
+}
+
+/* Check boxes and radio buttons */
+
+CheckBox,
+RadioButton {
+	text-decoration: none;
+}
+
+/* Haiku marks a focused check box or radio button by framing its box with the keyboard
+   navigation color; the label is underlined too, which also shows on the other boxes. */
+CheckBox:focus,
+RadioButton:focus {
+	text-decoration: underline;
+}
+
+CheckBox::active,
+CheckBox::inactive {
+	width: 14dp;
+	height: 14dp;
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-left-color: var(--edge-shadow);
+	border-top-color: var(--edge-shadow);
+	border-right-color: var(--edge-light);
+	border-bottom-color: var(--edge-light);
+	background-color: transparent;
+	background-image: var(--check-layers);
+	background-position-x: var(--check-x);
+	background-position-y: var(--check-y);
+	background-size: var(--check-size);
+}
+
+CheckBox::active {
+	foreground-image: var(--check-cross);
+	foreground-size: 14dp 14dp;
+	foreground-position: center;
+	foreground-tint: var(--check-mark);
+}
+
+CheckBox:hover CheckBox::active,
+CheckBox:hover CheckBox::inactive {
+	background-image: var(--check-layers-hover);
+}
+
+CheckBox:focus CheckBox::active,
+CheckBox:focus CheckBox::inactive {
+	background-image: var(--check-layers-focus);
+}
+
+CheckBox:disabled CheckBox::active,
+CheckBox:disabled CheckBox::inactive {
+	background-image: var(--check-layers-disabled);
+}
+
+CheckBox:disabled CheckBox::active {
+	foreground-tint: var(--check-mark-disabled);
+}
+
+tableview::row:selected CheckBox::active,
+treeview::row:selected CheckBox::active,
+listview::row:selected CheckBox::active {
+	foreground-tint: var(--highlight-primary);
+}
+
+/* Radio buttons are round, so they use plain colors: a frame ring around the well and the dot. */
+RadioButton::active,
+RadioButton::inactive {
+	width: 14dp;
+	height: 14dp;
+	border-width: 1dp;
+	border-radius: 100%;
+	border-color: var(--field-frame);
+	background-color: var(--field-back);
+	background-image: none;
+	background-size: 6dp 6dp;
+	background-position: 7dp 7dp;
+}
+
+RadioButton::active {
+	background-image: circle(solid, var(--check-mark));
+}
+
+RadioButton:hover RadioButton::active,
+RadioButton:hover RadioButton::inactive {
+	border-color: var(--check-hover-border);
+}
+
+RadioButton:focus RadioButton::active,
+RadioButton:focus RadioButton::inactive {
+	border-color: var(--focus);
+}
+
+RadioButton:disabled RadioButton::active,
+RadioButton:disabled RadioButton::inactive {
+	border-color: var(--field-disabled-frame);
+	background-color: var(--field-disabled-back);
+}
+
+RadioButton:disabled RadioButton::active {
+	background-image: circle(solid, var(--check-mark-disabled));
+}
+
+/* Lists: a document-colored well in the frame Haiku draws around scroll views. Selected items take
+   the list selection color, with the selection mark at their start. */
+
+ListBox,
+DropDownList::ListBox,
+ComboBox::DropDownList::ListBox,
+MarkdownView Table,
+ListView {
+	background-color: var(--list-back);
+	border-color: var(--button-border);
+	border-width: 1dp;
+	border-radius: 0dp;
+}
+
+ListBox:focus,
+ListView:focus {
+	border-color: var(--focus);
+}
+
+/* The pop-up list of a drop-down list is a menu. */
+DropDownList::ListBox,
+ComboBox::DropDownList::ListBox {
+	background-color: var(--menu-back);
+	border-color: var(--menu-border);
+	padding: 1dp;
+}
+
+ListBox::item,
+DropDownList::ListBox::item,
+ComboBox::DropDownList::ListBox::item {
+	padding-inline-start: 6dp;
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+	/* The selection stripe, at the row's start edge: the right one in right-to-left lists. */
+	foreground-size: 3dp 100%;
+	foreground-position: start center;
+}
+
+ListView::row {
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+	foreground-size: 3dp 100%;
+	foreground-position: start center;
+}
+
+ListView::cell {
+	padding-inline-start: 6dp;
+	min-icon-size: 16dp 16dp;
+}
+
+ListBox::item:hover,
+ListView::row:hover {
+	background-color: var(--item-hover);
+}
+
+ListBox::item:selected,
+ListView::row:selected {
+	background-color: var(--selection-back);
+	foreground-image: var(--selection-mark);
+	color: var(--font-strong);
+}
+
+listview::row:selected listview::cell,
+listview::row:selected listview::cell::expander {
+	color: var(--font-strong);
+	tint: var(--font-strong);
+}
+
+/* Items of the drop-down pop-up are menu items. */
+DropDownList::ListBox::item,
+ComboBox::DropDownList::ListBox::item {
+	color: var(--menu-font);
+	tint: var(--menu-font);
+}
+
+DropDownList::ListBox::item:hover,
+ComboBox::DropDownList::ListBox::item:hover {
+	background-color: transparent;
+}
+
+DropDownList::ListBox::item:selected,
+ComboBox::DropDownList::ListBox::item:selected {
+	background-image: var(--menu-item-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+	foreground-image: none;
+	color: var(--menu-font-active);
+	tint: var(--menu-font-active);
+}
+
+ListBox:disabled,
+ListView:disabled {
+	border-color: var(--disabled-border);
+}
+
+ListBox:disabled ListBox::item:selected {
+	background-color: var(--disabled-border);
+	foreground-image: none;
+}
+
+/* Tooltips: Haiku's pale yellow note; a raised blue-grey note in the dark scheme. */
+
+Tooltip {
+	padding: 3dp 6dp 3dp 6dp;
+	background-color: var(--tooltip-back);
+	color: var(--tooltip-font);
+	border-width: 1dp;
+	border-color: var(--tooltip-border);
+	border-radius: 0dp;
+}
+
+/* Sliders: a thin bar with rounded ends, and Haiku's block thumb. */
+
+Slider {
+	min-width: 18dp;
+	min-height: 18dp;
+	half-slider: true;
+}
+
+Slider::hback,
+Slider::vback {
+	background-color: var(--slider-bar-fill);
+	border-width: 1dp;
+	border-radius: 3dp;
+	border-left-color: var(--slider-bar-frame-top);
+	border-top-color: var(--slider-bar-frame-top);
+	border-right-color: var(--slider-bar-frame-bottom);
+	border-bottom-color: var(--slider-bar-frame-bottom);
+}
+
+Slider::hback {
+	min-width: 64dp;
+	min-height: 6dp;
+}
+
+Slider::vback {
+	min-width: 6dp;
+}
+
+Slider::hbutton,
+Slider::vbutton {
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-left-color: var(--slider-thumb-frame);
+	border-top-color: var(--slider-thumb-frame);
+	border-right-color: var(--slider-thumb-frame-shadow);
+	border-bottom-color: var(--slider-thumb-frame-shadow);
+	background-color: transparent;
+	background-image: var(--scroll-button-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+	foreground-image: rectangle(solid, var(--slider-thumb-grip-dark)), rectangle(solid, var(--slider-thumb-grip-light));
+}
+
+/* The grip is a dark line beside a light one across the middle of the thumb. */
+Slider::hbutton {
+	min-width: 12dp;
+	min-height: 17dp;
+	foreground-size: 1dp 50%, 1dp 50%;
+	foreground-position-x: center -1dp, center;
+	foreground-position-y: center, center;
+}
+
+Slider::vbutton {
+	min-width: 17dp;
+	min-height: 12dp;
+	foreground-size: 50% 1dp, 50% 1dp;
+	foreground-position-x: center, center;
+	foreground-position-y: center -1dp, center;
+}
+
+Slider::hbutton:hover,
+Slider::vbutton:hover {
+	background-image: var(--scroll-button-layers-hover);
+}
+
+Slider:focus > Slider::hbutton,
+Slider:focus > Slider::vbutton,
+Slider::hbutton:focus,
+Slider::vbutton:focus {
+	border-color: var(--focus);
+}
+
+Slider:disabled > Slider::hbutton,
+Slider:disabled > Slider::vbutton {
+	border-color: var(--button-disabled-frame);
+	background-image: none;
+	background-color: var(--button-disabled-bevel-shadow);
+}
+
+/* Progress bars: Haiku's status bar. A recessed well, and a glossy fill with its own frame. */
+
+ProgressBar {
+	min-height: 14dp;
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-left-color: var(--progress-frame-top);
+	border-top-color: var(--progress-frame-top);
+	border-right-color: var(--progress-frame-bottom);
+	border-bottom-color: var(--progress-frame-bottom);
+	background-image: linear-gradient(var(--progress-well));
+}
+
+ProgressBar::filler {
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-left-color: var(--progress-bar-frame-light);
+	border-top-color: var(--progress-bar-frame-light);
+	border-right-color: var(--progress-bar-frame-shadow);
+	border-bottom-color: var(--progress-bar-frame-shadow);
+	background-image: linear-gradient(var(--progress-bar));
+}
+
+ProgressBar::text {
+	color: var(--progress-font);
+	text-stroke-width: var(--progress-font-stroke-width);
+	text-stroke-color: var(--progress-font-stroke);
+}
+
+/* Scroll bars: Haiku's scroll bar. A frame around a square arrow button at each end and a sunken
+   track; the up (left) button and the thumb end in a dark line, the thumb and the down (right)
+   button start with a frame line. The fill of the buttons and the thumb runs across the bar. */
+
+/* The frame is the scroll bar's padding over its background: its parts sit inside the padding, and
+   a border would lie under them. A list's scroll bars cover its border, as Haiku's do. */
+ScrollBar {
+	scrollbar-style: two-buttons;
+	background-expand: false;
+	min-width: 16dp;
+	min-height: 16dp;
+	padding: 1dp;
+	border-width: 0dp;
+	background-color: var(--scrollbar-frame);
+}
+
+ScrollBar::hback,
+ScrollBar::vback {
+	border-width: 0dp;
+	border-radius: 0dp;
+	background-color: transparent;
+}
+
+ScrollBar::vback {
+	min-width: 14dp;
+	background-image: linear-gradient(to right, var(--scrollbar-track));
+}
+
+ScrollBar::hback {
+	min-height: 14dp;
+	background-image: linear-gradient(var(--scrollbar-track));
+}
+
+ScrollBar::hslider,
+ScrollBar::vslider {
+	padding: 0dp;
+	border-width: 0dp;
+	background-color: transparent;
+}
+
+/* Every part has its bevel as four lines inside its own end lines, over the fill. */
+ScrollBar::btnup,
+ScrollBar::btndown,
+ScrollBar::btnleft,
+ScrollBar::btnright,
+ScrollBar::vbutton,
+ScrollBar::hbutton {
+	border-radius: 0dp;
+	background-color: transparent;
+	foreground-image: none;
+	foreground-position: center;
+	foreground-tint: var(--scrollbar-arrow);
+}
+
+ScrollBar::btnup,
+ScrollBar::btndown,
+ScrollBar::vbutton {
+	min-width: 14dp;
+	background-image:
+		rectangle(solid, var(--scrollbar-bevel-light)), rectangle(solid, var(--scrollbar-bevel-light)),
+		rectangle(solid, var(--scrollbar-bevel-shadow)), rectangle(solid, var(--scrollbar-bevel-shadow)),
+		linear-gradient(to right, var(--scrollbar-fill));
+	background-size: 1dp 100%, 100% 1dp, 1dp 100%, 100% 1dp, 100% 100%;
+	background-position-x: 0, 0, right, 0, 0;
+}
+
+ScrollBar::btnleft,
+ScrollBar::btnright,
+ScrollBar::hbutton {
+	min-height: 14dp;
+	background-image:
+		rectangle(solid, var(--scrollbar-bevel-light)), rectangle(solid, var(--scrollbar-bevel-light)),
+		rectangle(solid, var(--scrollbar-bevel-shadow)), rectangle(solid, var(--scrollbar-bevel-shadow)),
+		linear-gradient(var(--scrollbar-fill));
+	background-size: 1dp 100%, 100% 1dp, 1dp 100%, 100% 1dp, 100% 100%;
+	background-position-y: 0, 0, 0, bottom, 0;
+}
+
+ScrollBar::btnup {
+	min-height: 15dp;
+	border-width: 0dp;
+	border-bottom-width: 1dp;
+	border-color: var(--scrollbar-edge);
+	background-position-y: 0, 0, 0, bottom 1dp, 0;
+}
+
+ScrollBar::btndown {
+	min-height: 15dp;
+	border-width: 0dp;
+	border-top-width: 1dp;
+	border-color: var(--scrollbar-frame);
+	background-position-y: 0, 1dp, 0, bottom, 0;
+}
+
+ScrollBar::vbutton {
+	min-height: 16dp;
+	border-width: 0dp;
+	border-top-width: 1dp;
+	border-bottom-width: 1dp;
+	border-top-color: var(--scrollbar-frame);
+	border-bottom-color: var(--scrollbar-edge);
+	background-position-y: 0, 1dp, 0, bottom 1dp, 0;
+}
+
+ScrollBar::btnleft {
+	min-width: 15dp;
+	border-width: 0dp;
+	border-right-width: 1dp;
+	border-color: var(--scrollbar-edge);
+	background-position-x: 0, 0, right 1dp, 0, 0;
+}
+
+ScrollBar::btnright {
+	min-width: 15dp;
+	border-width: 0dp;
+	border-left-width: 1dp;
+	border-color: var(--scrollbar-frame);
+	background-position-x: 1dp, 0, right, 0, 0;
+}
+
+ScrollBar::hbutton {
+	min-width: 16dp;
+	border-width: 0dp;
+	border-left-width: 1dp;
+	border-right-width: 1dp;
+	border-left-color: var(--scrollbar-frame);
+	border-right-color: var(--scrollbar-edge);
+	background-position-x: 1dp, 0, right 1dp, 0, 0;
+}
+
+/* Pressed arrow buttons sink: the fill darkens and the bevel goes. */
+ScrollBar::btnup:pressed,
+ScrollBar::btndown:pressed {
+	background-image:
+		rectangle(solid, transparent), rectangle(solid, transparent),
+		rectangle(solid, transparent), rectangle(solid, transparent),
+		linear-gradient(to right, var(--scrollbar-fill-pressed));
+}
+
+ScrollBar::btnleft:pressed,
+ScrollBar::btnright:pressed {
+	background-image:
+		rectangle(solid, transparent), rectangle(solid, transparent),
+		rectangle(solid, transparent), rectangle(solid, transparent),
+		linear-gradient(var(--scrollbar-fill-pressed));
+}
+
+/* Haiku's arrows: bold chevrons with flat feet, half the button wide. */
+ScrollBar::btnup,
+ScrollBar::btndown {
+	foreground-size: 7dp 6dp;
+}
+
+ScrollBar::btnleft,
+ScrollBar::btnright {
+	foreground-size: 6dp 7dp;
+}
+
+ScrollBar::btnup { foreground-image: url("data:image/svg,<svg viewBox='0 0 8 7'><path d='M4 0.6L7.7 4.3V6.1L7.3 6.5H5.2L4 5.3L2.8 6.5H0.7L0.3 6.1V4.3Z' fill='white'/></svg>"); }
+ScrollBar::btndown { foreground-image: url("data:image/svg,<svg viewBox='0 0 8 7'><path d='M4 6.4L7.7 2.7V0.9L7.3 0.5H5.2L4 1.7L2.8 0.5H0.7L0.3 0.9V2.7Z' fill='white'/></svg>"); }
+ScrollBar::btnleft { foreground-image: url("data:image/svg,<svg viewBox='0 0 7 8'><path d='M0.6 4L4.3 7.7H6.1L6.5 7.3V5.2L5.3 4L6.5 2.8V0.7L6.1 0.3H4.3Z' fill='white'/></svg>"); }
+ScrollBar::btnright { foreground-image: url("data:image/svg,<svg viewBox='0 0 7 8'><path d='M6.4 4L2.7 7.7H0.9L0.5 7.3V5.2L1.7 4L0.5 2.8V0.7L0.9 0.3H2.7Z' fill='white'/></svg>"); }
+
+ScrollBar:disabled > ScrollBar::btnup,
+ScrollBar:disabled > ScrollBar::btndown,
+ScrollBar:disabled > ScrollBar::btnleft,
+ScrollBar:disabled > ScrollBar::btnright,
+ListBox:disabled ScrollBar::btnup,
+ListBox:disabled ScrollBar::btndown,
+ListView:disabled ScrollBar::btnup,
+ListView:disabled ScrollBar::btndown,
+TableView:disabled ScrollBar::btnup,
+TableView:disabled ScrollBar::btndown,
+TreeView:disabled ScrollBar::btnup,
+TreeView:disabled ScrollBar::btndown {
+	foreground-tint: var(--scrollbar-arrow-disabled);
+}
+
+/* Mini scroll bars, as in tab bars: a thin thumb without buttons. */
+ScrollBarMini {
+	scrollbar-style: no-buttons;
+	min-width: 4dp;
+	min-height: 4dp;
+}
+
+ScrollBarMini::hback,
+ScrollBarMini::vback {
+	min-width: 4dp;
+	min-height: 4dp;
+	background-color: transparent;
+}
+
+ScrollBarMini::hslider,
+ScrollBarMini::vslider {
+	border-width: 0dp;
+}
+
+ScrollBarMini::hbutton,
+ScrollBarMini::vbutton {
+	min-width: 4dp;
+	min-height: 4dp;
+	background-color: var(--scrollbar-frame);
+	border-width: 0dp;
+}
+
+ScrollBarMini::vslider:hover ScrollBarMini::vbutton,
+ScrollBarMini::vbutton:hover,
+ScrollBarMini::hslider:hover ScrollBarMini::hbutton,
+ScrollBarMini::hbutton:hover {
+	background-color: var(--primary);
+}
+
+/* Tabs: Haiku's tab view. The inactive tabs form a sunken strip along the bottom of the bar; the
+   selected tab is 4dp taller, raised, with rounded top corners, and opens into its page. The tab
+   bar aligns tabs to its bottom, so the height difference lifts the selected tab. Rules that stop
+   matching only roll back to a declared value, so everything the tabs-bottom and tabs-vertical
+   rules change is declared in the base rules too. */
+
+TabWidget {
+	tab-height: 24dp;
+	gravity: start|bottom;
+}
+
+TabWidget::TabBar {
+	background-color: transparent;
+	background-image: rectangle(solid, var(--tab-frame)), rectangle(solid, var(--tab-frame)), linear-gradient(var(--tab-strip-fill));
+	background-size: 100% 1dp, 100% 1dp, 100% 20dp;
+	background-position-x: 0, 0, 0;
+	background-position-y: bottom 19dp, bottom, bottom;
+	padding-top: 0dp;
+	padding-bottom: 0dp;
+}
+
+Tab {
+	height: 20dp;
+	icon-size: 1em;
+	padding-left: 0dp;
+	padding-right: 0dp;
+	border-width: 0dp;
+	border-left-width: 0dp;
+	border-right-width: 0dp;
+	border-top-width: 0dp;
+	border-color: transparent;
+	border-radius: 0dp;
+	background-color: transparent;
+	/* A bevel line between inactive tabs, and the strip frame along the top and bottom. */
+	background-image: rectangle(solid, var(--tab-frame)), rectangle(solid, var(--tab-frame)), rectangle(solid, var(--tab-strip-bevel)), linear-gradient(var(--tab-strip-fill));
+	background-size: 100% 1dp, 100% 1dp, 1dp 100%, 100% 100%;
+	background-position-x: 0, 0, right, 0;
+	background-position-y: top, bottom, 0, 0;
+	foreground-image: none;
+	color: var(--tab-font-inactive);
+}
+
+Tab.prev {
+	background-image: rectangle(solid, var(--tab-frame)), rectangle(solid, var(--tab-frame)), linear-gradient(var(--tab-strip-fill));
+	background-size: 100% 1dp, 100% 1dp, 100% 100%;
+	background-position-x: 0, 0, 0;
+	background-position-y: top, bottom, 0;
+}
+
+Tab:hover {
+	color: var(--font-strong);
+}
+
+Tab::text {
+	padding-left: 8dp;
+	padding-right: 8dp;
+	text-overflow: clip;
+}
+
+/* The selected tab is drawn with plain colors, because of its rounded corners: a frame on three
+   sides around a lighter top band. */
+Tab:selected,
+Tab:selected:hover {
+	height: 24dp;
+	border-left-width: 1dp;
+	border-right-width: 1dp;
+	border-top-width: 1dp;
+	border-color: var(--tab-active-frame);
+	border-top-left-radius: 4dp;
+	border-top-right-radius: 4dp;
+	background-color: var(--tab-active);
+	background-image: none;
+	color: var(--tab-font-active);
+}
+
+TabWidget.tabs-bottom > TabWidget::TabBar {
+	background-position-y: top, 19dp, top;
+}
+
+TabWidget.tabs-bottom > TabWidget::TabBar > Tab:selected,
+TabWidget.tabs-bottom > TabWidget::TabBar > Tab:selected:hover {
+	border-top-width: 0dp;
+	border-bottom-width: 1dp;
+	border-top-left-radius: 0dp;
+	border-top-right-radius: 0dp;
+	border-bottom-left-radius: 4dp;
+	border-bottom-right-radius: 4dp;
+}
+
+TabWidget.tabs-bottom {
+	gravity: start|top;
+}
+
+tab::icon {
+	margin-inline-start: 6dp;
+	margin-inline-end: 0dp;
+	tint: var(--icon);
+}
+
+tab:selected > tab::icon,
+tab:not(:selected):hover > tab::icon {
+	tint: var(--tab-font-active);
+}
+
+Tab::close {
+	width: 10dp;
+	height: 10dp;
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 10 10'><path d='M2 2L8 8M8 2L2 8' fill='none' stroke='white' stroke-width='1.5'/></svg>");
+	foreground-tint: var(--tab-close);
+	foreground-size: 10dp 10dp;
+	margin-inline-end: 6dp;
+	opacity: 1;
+}
+
+Tab::close:hover {
+	foreground-tint: var(--tab-close-hover);
+}
+
+/* Side tab bars: rows of a list, like Haiku's preference panels. */
+
+TabWidget.tabs-vertical {
+	tab-height: 26dp;
+}
+
+TabWidget::Viewport {
+	background-color: var(--list-back);
+}
+
+TabWidget::Viewport > TabWidget::TabBar {
+	background-image: none;
+	padding-top: 2dp;
+	padding-bottom: 2dp;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab > Tab::Text {
+	text-overflow: ellipsis;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab,
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected,
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected:hover {
+	height: 26dp;
+	border-width: 0dp;
+	border-left-width: 0dp;
+	border-right-width: 0dp;
+	border-top-width: 0dp;
+	border-radius: 0dp;
+	padding-left: 6dp;
+	padding-right: 6dp;
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+	foreground-size: 3dp 100%;
+	foreground-position: left center;
+}
+
+TabWidget.tabs-right > Splitter > TabWidget::Viewport > TabWidget::TabBar > Tab,
+TabWidget.tabs-right > Splitter > TabWidget::Viewport > TabWidget::TabBar > Tab:selected {
+	foreground-position: right center;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab:not(:selected):hover {
+	background-color: var(--item-hover);
+	color: var(--font);
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab:not(:selected):hover > tab::icon {
+	tint: var(--font);
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab > Tab::close {
+	opacity: 0;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected > Tab::close,
+TabWidget::Viewport > TabWidget::TabBar > Tab:hover > Tab::close {
+	opacity: 1;
+}
+
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected,
+TabWidget::Viewport > TabWidget::TabBar > Tab:selected:hover {
+	background-color: var(--selection-back);
+	foreground-image: var(--selection-mark);
+	color: var(--font-strong);
+}
+
+TabWidget.tabs-vertical > Splitter > Splitter::separator {
+	background-color: var(--back);
+	background-image: rectangle(solid, var(--button-border));
+	background-size: 1dp 100%;
+}
+
+TabWidget.tabs-left > Splitter > Splitter::separator {
+	background-position-x: left;
+}
+
+TabWidget.tabs-right > Splitter > Splitter::separator {
+	background-position-x: right;
+}
+
+TabWidget.tabs-vertical > Splitter > Splitter::separator:hover,
+TabWidget.tabs-vertical > Splitter > Splitter::separator:selected {
+	background-image: rectangle(solid, var(--focus));
+}
+
+/* Loader */
+
+Loader {
+	fill-color: var(--primary);
+}
+
+CodeEditor > Loader,
+code > Loader {
+	background-color: #0000002d;
+	radius: 32dp;
+	outline-thickness: 6dp;
+}
+
+/* Windows: Haiku's decorator. A five-pixel border shaded from its outer to its inner edge, and a
+   title bar with the yellow tab's gradient, frame and bevel. eepp's title bar spans the whole
+   window and keeps its buttons at the end, so the tab does too. */
+
+Window {
+	background-color: var(--back);
+	window-border-size: 5dp 5dp;
+	window-titlebar-size: 24dp 24dp;
+	window-buttons-offset: -4dp 0dp;
+	window-buttons-separation: 6dp;
+	window-flags: default|shadow;
+	window-shadow-offset: 2dp 3dp;
+	window-shadow-size: 10dp;
+}
+
+Window::decoration {
+	background-color: transparent;
+	background-image:
+		rectangle(solid, var(--window-tab-frame)), rectangle(solid, var(--window-tab-frame)),
+		rectangle(solid, var(--window-tab-frame)),
+		rectangle(solid, var(--window-tab-bevel)), rectangle(solid, var(--window-tab-bevel)),
+		rectangle(solid, var(--window-tab-shadow)),
+		linear-gradient(var(--window-tab-light), var(--window-tab));
+	background-size: 1dp 100%, 100% 1dp, 1dp 100%, 1dp 100%, 100% 1dp, 1dp 100%, 100% 100%;
+	background-position-x: 0, 0, right, 1dp, 0, right 1dp, 0;
+	background-position-y: 0, 0, 0, 0, 1dp, 0, 0;
+}
+
+Window::title {
+	color: var(--window-tab-font);
+	font-style: bold;
+	text-align: left;
+	padding-left: 6dp;
+}
+
+Window::border::left,
+Window::border::bottom,
+Window::border::right {
+	background-color: transparent;
+}
+
+Window::border::left {
+	background-image: linear-gradient(to right, var(--window-border-stops));
+}
+
+Window::border::right {
+	background-image: linear-gradient(to left, var(--window-border-stops));
+}
+
+Window::border::bottom {
+	background-image: linear-gradient(to top, var(--window-border-stops));
+}
+
+/* Close and zoom: Haiku's blended squares, white at the top left fading into the tab color. The
+   zoom button overlaps two of them; minimize, which Haiku lacks, is a low one. */
+Window::close,
+Window::maximize,
+Window::minimize {
+	width: 14dp;
+	height: 14dp;
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-color: var(--window-button-outline);
+	background-color: transparent;
+	background-image: linear-gradient(to bottom right, var(--window-button-light), var(--window-tab));
+}
+
+Window::close:hover,
+Window::minimize:hover {
+	background-image: linear-gradient(to bottom right, var(--window-button-hover), var(--window-tab-light));
+}
+
+Window::close:pressed,
+Window::maximize:pressed,
+Window::minimize:pressed {
+	background-image: linear-gradient(to bottom right, var(--window-tab-shadow), var(--window-tab-light));
+}
+
+/* The small square overlaps the large one: each square is its fill over its outline. */
+Window::maximize {
+	border-width: 0dp;
+	background-image:
+		linear-gradient(to bottom right, var(--window-button-light), var(--window-tab)), rectangle(solid, var(--window-button-outline)),
+		linear-gradient(to bottom right, var(--window-button-light), var(--window-tab)), rectangle(solid, var(--window-button-outline));
+	background-size: 6dp 6dp, 8dp 8dp, 9dp 9dp, 11dp 11dp;
+	background-position: 1dp 1dp, 0 0, 4dp 4dp, 3dp 3dp;
+}
+
+Window::maximize:hover {
+	background-image:
+		linear-gradient(to bottom right, var(--window-button-hover), var(--window-tab-light)), rectangle(solid, var(--window-button-outline)),
+		linear-gradient(to bottom right, var(--window-button-hover), var(--window-tab-light)), rectangle(solid, var(--window-button-outline));
+}
+
+Window::minimize {
+	height: 7dp;
+	margin-top: 4dp;
+}
+
+/* Menus: a raised bar, and pop-ups with a bevel inside a thin frame. The highlighted item is
+   sunken. */
+
+MenuBar {
+	height: 22dp;
+	background-color: transparent;
+	background-image: var(--menubar-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+}
+
+MenuBar::Button {
+	background-color: transparent;
+	background-image: none;
+	padding-left: 8dp;
+	padding-right: 8dp;
+	min-height: 20dp;
+	border-radius: 0dp;
+	color: var(--menu-font);
+	tint: var(--menu-font);
+}
+
+MenuBar::Button:selected,
+MenuBar::Button:hover {
+	background-image: var(--menu-item-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+	color: var(--menu-font-active);
+	tint: var(--menu-font-active);
+}
+
+Menu,
+PopUpMenu {
+	background-color: var(--menu-back);
+	color: var(--menu-font);
+	min-width: 140dp;
+	min-icon-size: 12dp 12dp;
+	border-width: 1dp;
+	border-color: var(--menu-border);
+	border-radius: 0dp;
+	background-image: rectangle(solid, var(--menu-bevel-light)), rectangle(solid, var(--menu-bevel-light)), rectangle(solid, var(--menu-bevel-shadow)), rectangle(solid, var(--menu-bevel-shadow));
+	background-position-x: 1dp, 0, right 1dp, 0;
+	background-position-y: 0, 1dp, 0, bottom 1dp;
+	background-size: 1dp 100%, 100% 1dp, 1dp 100%, 100% 1dp;
+	/* Items fill the menu's width, so only vertical padding is honored. */
+	padding: 2dp 0dp 2dp 0dp;
+}
+
+Menu::Item,
+Menu::CheckBox,
+Menu::Separator,
+Menu::SubMenu,
+Menu::RadioButton {
+	padding-inline-start: 6dp;
+	padding-top: 3dp;
+	padding-bottom: 3dp;
+	margin-left: 2dp;
+	margin-right: 2dp;
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+	border-radius: 0dp;
+}
+
+Menu::Item:selected,
+Menu::CheckBox:selected,
+Menu::SubMenu:selected,
+Menu::RadioButton:selected {
+	background-image: var(--menu-item-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+}
+
+Menu::Item::text,
+Menu::CheckBox::text,
+Menu::SubMenu::text,
+Menu::RadioButton::text {
+	padding-inline-end: 8dp;
+	color: var(--menu-font);
+}
+
+Menu::Item::shortcut,
+Menu::CheckBox::shortcut,
+Menu::RadioButton::shortcut {
+	padding-inline-start: 40dp;
+	padding-inline-end: 8dp;
+	color: var(--font-hint);
+}
+
+Menu::Item:disabled > Menu::Item::text,
+Menu::Item:disabled > Menu::Item::shortcut,
+Menu::Item:disabled > Menu::Item::icon,
+Menu::CheckBox:disabled > Menu::CheckBox::text,
+Menu::CheckBox:disabled > Menu::CheckBox::shortcut,
+Menu::CheckBox:disabled > Menu::CheckBox::icon,
+Menu::RadioButton:disabled > Menu::RadioButton::text,
+Menu::RadioButton:disabled > Menu::RadioButton::shortcut,
+Menu::RadioButton:disabled > Menu::RadioButton::icon,
+Menu::SubMenu:disabled > Menu::SubMenu::text,
+Menu::SubMenu:disabled > Menu::SubMenu::icon {
+	color: var(--menu-font-disabled);
+	tint: var(--menu-font-disabled);
+}
+
+Menu::Item:selected > Menu::Item::text,
+Menu::CheckBox:selected > Menu::CheckBox::text,
+Menu::RadioButton:selected > Menu::RadioButton::text,
+Menu::SubMenu:selected > Menu::SubMenu::text,
+Menu::Item:selected > Menu::Item::icon,
+Menu::CheckBox:selected > Menu::CheckBox::icon,
+Menu::RadioButton:selected > Menu::RadioButton::icon,
+Menu::SubMenu:selected > Menu::SubMenu::icon,
+Menu::Item:selected > Menu::Item::shortcut,
+Menu::CheckBox:selected > Menu::CheckBox::shortcut,
+Menu::RadioButton:selected > Menu::RadioButton::shortcut,
+Menu::SubMenu:selected > Menu::SubMenu::shortcut {
+	color: var(--menu-font-active);
+	tint: var(--menu-font-active);
+}
+
+/* Haiku's separator item: a shadow line over a light line. */
+Menu::Separator {
+	height: 8dp;
+	margin-left: 1dp;
+	margin-right: 1dp;
+	background-color: transparent;
+	background-image: rectangle(solid, var(--menu-separator-shadow)), rectangle(solid, var(--menu-separator-light));
+	background-size: 100% 1dp, 100% 1dp;
+	background-position-x: 0, 0;
+	background-position-y: center -1dp, center;
+}
+
+Menu::SubMenu::Arrow {
+	width: 16dp;
+	height: 16dp;
+	margin-inline-end: 1dp;
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 5 8'><path d='M0 0V8L5 4Z' fill='white'/></svg>");
+	foreground-size: 5dp 8dp;
+	foreground-position: center;
+	foreground-tint: var(--menu-font);
+}
+
+Menu::Item::icon,
+Menu::SubMenu::icon,
+Menu::CheckBox::icon,
+Menu::RadioButton::icon {
+	margin-inline-end: 4dp;
+	tint: var(--menu-font);
+}
+
+/* Marked menu items show Haiku's check mark; no box is drawn around it. */
+Menu::CheckBox::icon,
+Menu::RadioButton::icon {
+	max-width: 12dp;
+	max-height: 12dp;
+	border-width: 0dp;
+	background-color: transparent;
+	background-image: none;
+	foreground-image: none;
+	foreground-size: 10dp 10dp;
+	foreground-position: center;
+	foreground-tint: var(--menu-font);
+}
+
+Menu::CheckBox::icon:selected {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 10 10'><path d='M1 5.5L4 8.5L9 1.5' fill='none' stroke='white' stroke-width='1.8'/></svg>");
+}
+
+Menu::RadioButton::icon:selected {
+	background-image: circle(solid, var(--menu-font));
+	background-size: 6dp 6dp;
+	background-position: 6dp 6dp;
+}
+
+/* Splitters: Haiku's grip, a column of dots on the panel. */
+
+Splitter::separator {
+	background-color: var(--back);
+	background-image: rectangle(solid, var(--grip-shadow)), rectangle(solid, var(--grip-light)),
+		rectangle(solid, var(--grip-shadow)), rectangle(solid, var(--grip-light)),
+		rectangle(solid, var(--grip-shadow)), rectangle(solid, var(--grip-light));
+	background-size: 1dp 1dp, 1dp 1dp, 1dp 1dp, 1dp 1dp, 1dp 1dp, 1dp 1dp;
+	background-position-x: center, center 1dp, center, center 1dp, center, center 1dp;
+	background-position-y: center -3dp, center -2dp, center, center 1dp, center 3dp, center 4dp;
+}
+
+/* A vertical splitter stacks its panes, so its bar runs across and its dots form a row. */
+Splitter[orientation="vertical"] > Splitter::separator {
+	background-position-x: center -3dp, center -2dp, center, center 1dp, center 3dp, center 4dp;
+	background-position-y: center, center 1dp, center, center 1dp, center, center 1dp;
+}
+
+Splitter::separator:selected,
+Splitter::separator:hover {
+	background-color: var(--selection-back);
+}
+
+/* Tables and trees: column headers are glossy like buttons, separated by frame lines. */
+
+tableview::header,
+listview::header,
+tableview::rowheader,
+listview::rowheader {
+	background-color: var(--back);
+}
+
+tableview::header::column,
+treeview::header::column,
+listview::header::column {
+	background-color: transparent;
+	background-image: linear-gradient(var(--header-fill));
+	border-right-color: var(--header-line);
+	border-right-width: 1dp;
+	border-bottom-color: var(--header-line);
+	border-bottom-width: 1dp;
+	border-type: inside;
+	color: var(--font-strong);
+	padding: 3dp 6dp 3dp 6dp;
+	text-align: start;
+}
+
+tableview::rowheader::row,
+treeview::rowheader::row,
+listview::rowheader::row {
+	background-color: transparent;
+	background-image: linear-gradient(var(--header-fill));
+	border-right-color: var(--header-line);
+	border-right-width: 1dp;
+	border-bottom-color: var(--header-line);
+	border-bottom-width: 1dp;
+	border-type: inside;
+	color: var(--font-strong);
+}
+
+tableview::header::column:hover,
+treeview::header::column:hover,
+listview::header::column:hover,
+tableview::rowheader::row:hover,
+treeview::rowheader::row:hover,
+listview::rowheader::row:hover {
+	background-image: linear-gradient(var(--button-fill-hover));
+}
+
+tableview::row,
+treeview::row {
+	background-color: var(--list-back);
+	foreground-image: none;
+	foreground-size: 3dp 100%;
+	foreground-position: start center;
+}
+
+tableview::row:hover,
+treeview::row:hover {
+	background-color: var(--item-hover);
+}
+
+tableview::row:selected,
+treeview::row:selected {
+	background-color: var(--selection-back);
+	foreground-image: var(--selection-mark);
+}
+
+tableview::row:selected tableview::cell,
+treeview::row:selected treeview::cell,
+tableview::row:selected tableview::cell::expander,
+treeview::row:selected treeview::cell::expander {
+	color: var(--font-strong);
+	tint: var(--font-strong);
+}
+
+tableview.selection_type_cell tableview::row:hover,
+treeview.selection_type_cell treeview::row:hover,
+tableview.selection_type_cell tableview::row:selected,
+treeview.selection_type_cell treeview::row:selected {
+	background-color: transparent;
+	foreground-image: none;
+}
+
+tableview::rubberband {
+	background-color: var(--selection-back);
+	border-width: 1dp;
+	border-color: var(--focus);
+}
+
+tableview.selection_type_cell tableview::cell:hover,
+treeview.selection_type_cell treeview::cell:hover {
+	background-color: var(--item-hover);
+}
+
+tableview.selection_type_cell tableview::cell:selected,
+treeview.selection_type_cell treeview::cell:selected {
+	background-color: var(--selection-back);
+}
+
+table::cell,
+tableview::cell,
+treeview::cell {
+	background-color: transparent;
+	padding-left: 6dp;
+	padding-right: 6dp;
+	min-icon-size: 0dp 0dp;
+}
+
+table::cell::icon,
+tableview::cell::icon,
+treeview::cell::icon {
+	min-size: 1.5em 1.5em;
+	max-size: 1.5em 100%;
+}
+
+treeview::cell::expander {
+	min-size: 16dp 16dp;
+	/* UIImage uses text-align too; keep cell text alignment from moving the arrow. */
+	text-align: center;
+	tint: var(--icon);
+}
+
+TreeView,
+TableView {
+	background-color: var(--list-back);
+	border-color: var(--button-border);
+	border-width: 1dp;
+}
+
+TreeView:focus,
+TableView:focus {
+	border-color: var(--focus);
+}
+
+tableview::header::column::arrow-up,
+treeview::header::column::arrow-up,
+listview::header::column::arrow-up {
+	width: 16dp;
+	height: 12dp;
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 8 5'><path d='M0 5H8L4 0Z' fill='white'/></svg>");
+	foreground-size: 8dp 5dp;
+	foreground-position: center;
+	foreground-tint: var(--icon);
+}
+
+tableview::header::column::arrow-down,
+treeview::header::column::arrow-down,
+listview::header::column::arrow-down {
+	width: 16dp;
+	height: 12dp;
+	foreground-image: var(--popup-marker);
+	foreground-size: 8dp 5dp;
+	foreground-position: center;
+	foreground-tint: var(--icon);
+}
+
+/* Disabled views. These follow the row and selection rules above so they win on equal specificity. */
+listview:disabled listview::cell,
+listview:disabled listview::cell::expander,
+listview:disabled listview::header::column,
+listview:disabled listview::rowheader::row,
+tableview:disabled tableview::cell,
+tableview:disabled tableview::header::column,
+tableview:disabled tableview::rowheader::row,
+treeview:disabled treeview::cell,
+treeview:disabled treeview::cell::expander,
+treeview:disabled treeview::header::column,
+treeview:disabled treeview::rowheader::row {
+	color: var(--disabled-color);
+	tint: var(--disabled-color);
+}
+
+listview:disabled:not(.selection_type_cell) listview::row:selected,
+tableview:disabled:not(.selection_type_cell) tableview::row:selected,
+treeview:disabled:not(.selection_type_cell) treeview::row:selected,
+tableview.selection_type_cell:disabled tableview::cell:selected,
+treeview.selection_type_cell:disabled treeview::cell:selected {
+	background-color: var(--disabled-border);
+	foreground-image: none;
+}
+
+/* Miscellaneous */
+
+console {
+	background-color: var(--term-back-color);
+	color: var(--term-font-color);
+	padding: 2dp;
+	font-size: 11dp;
+	border-bottom-color: var(--separator);
+	border-bottom-width: var(--border-width);
+}
+
+ImageViewer > TextView {
+	text-stroke-width: 1dp;
+	text-stroke-color: var(--back);
+}
+
+/* Reserved classes used by themes */
+.appbackground {
+	background-color: var(--back);
+}
+
+/* Tab widgets whose tabs show only an icon, such as side panel switchers. */
+TabWidget.icon-tabs > TabWidget::TabBar > Tab:selected > tab::icon {
+	tint: var(--primary);
+}
+
+DiffView > SelectButton {
+	padding: 0dp 6dp 0dp 6dp;
+	font-size: 10dp;
+}
+
+/* Civil date/time controls */
+
+DatePicker::button, DateTimePicker::button {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24' fill='white'><path d='M9 1V3H15V1H17V3H21C21.5523 3 22 3.44772 22 4V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V4C2 3.44772 2.44772 3 3 3H7V1H9ZM20 11H4V19H20V11ZM7 5H4V9H20V5H17V7H15V5H9V7H7V5Z'/></svg>");
+	foreground-size: 12dp 12dp;
+	foreground-position: center;
+	foreground-repeat: no-repeat;
+	foreground-tint: var(--scrollbar-arrow);
+	color: var(--font);
+	background-color: transparent;
+	background-image: var(--scroll-button-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+	border-width: 0;
+	border-radius: 0;
+	padding: 0;
+	cursor: arrow;
+}
+
+DatePicker::button:hover, DateTimePicker::button:hover {
+	background-image: var(--scroll-button-layers-hover);
+}
+
+DatePicker::button:pressed, DateTimePicker::button:pressed {
+	background-image: var(--scroll-button-layers-pressed);
+}
+
+Calendar {
+	color: var(--font);
+	background-color: var(--menu-back);
+	border-color: var(--menu-border);
+	border-width: 1dp;
+	border-radius: 0dp;
+	width: auto;
+	height: auto;
+	min-width: 168dp;
+	min-height: 168dp;
+}
+
+Calendar::previous, Calendar::next, Calendar::title, Calendar::today, Calendar::day {
+	color: var(--font);
+	padding: 0;
+	border-width: 0;
+	border-color: transparent;
+	border-radius: 0;
+	background-color: transparent;
+	background-image: none;
+}
+
+Calendar::title {
+	color: var(--font-strong);
+	font-style: bold;
+}
+
+Calendar::previous {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 5 8'><path d='M5 0V8L0 4Z' fill='white'/></svg>");
+}
+
+Calendar::next {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 5 8'><path d='M0 0V8L5 4Z' fill='white'/></svg>");
+}
+
+Calendar::previous, Calendar::next {
+	cursor: arrow;
+	foreground-size: 5dp 8dp;
+	foreground-position: center;
+	foreground-repeat: no-repeat;
+	foreground-tint: var(--icon);
+}
+
+Calendar::weekday { color: var(--font-hint); }
+Calendar::day.outside-month { color: var(--font-hint); }
+
+Calendar::day:hover, Calendar::previous:hover, Calendar::next:hover,
+Calendar::title:hover, Calendar::today:hover {
+	background-color: var(--item-hover);
+	foreground-tint: var(--icon-active);
+}
+
+Calendar::day.selected {
+	background-image: var(--menu-item-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+	color: var(--menu-font-active);
+}
+
+Calendar::day.today {
+	border-width: 1dp;
+	border-color: var(--primary);
+}
+
+Calendar::day.focused { border-width: 1dp; border-color: var(--focus); }
+Calendar::day:disabled { opacity: 0.35; }
+
+DatePicker:disabled > DatePicker::button,
+DateTimePicker:disabled > DateTimePicker::button,
+DatePicker[allow-editing=false] > DatePicker::button,
+DateTimePicker[allow-editing=false] > DateTimePicker::button {
+	foreground-tint: var(--disabled-color);
+	background-image: none;
+	cursor: arrow;
+}
+
+DateTimePicker::popup {
+	width: auto;
+	height: auto;
+	background-color: var(--menu-back);
+	border-color: var(--menu-border);
+	border-width: 1dp;
+	border-radius: 0dp;
+}
+
+DateTimePicker::popup > Calendar {
+	border-width: 0;
+	background-color: transparent;
+}
+
+DateTimePicker::time {
+	text-align: center;
+	font-size: 18dp;
+	padding: 24dp 8dp;
+	min-height: 72dp;
+	color: var(--font);
+	background-color: transparent;
+	border-color: var(--separator);
+	border-width: 1dp 0 0 0;
+}
+
+DateTimePicker::time-up, DateTimePicker::time-down {
+	foreground-size: 8dp 5dp;
+	foreground-position: center;
+	foreground-repeat: no-repeat;
+	foreground-tint: var(--scrollbar-arrow);
+	background-color: transparent;
+	background-image: var(--scroll-button-layers);
+	background-position-x: var(--bevel-x);
+	background-position-y: var(--bevel-y);
+	background-size: var(--bevel-size);
+	border-width: 0;
+	border-radius: 0;
+	padding: 0;
+	width: 24dp;
+	height: 18dp;
+	cursor: arrow;
+}
+
+DateTimePicker::time-up {
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 8 5'><path d='M0 5H8L4 0Z' fill='white'/></svg>");
+}
+
+DateTimePicker::time-down {
+	foreground-image: var(--popup-marker);
+}
+
+DateTimePicker::time-up:hover, DateTimePicker::time-down:hover {
+	background-image: var(--scroll-button-layers-hover);
+}
+
+@media screen and (min-pixel-density: 1.5) and (max-pixel-density: 1.99) {
+:root { --ring2: 2px; }
+}
+
+@media screen and (min-pixel-density: 2.5) and (max-pixel-density: 2.99) {
+:root { --ring2: 4px; }
+}
+
+@media screen and (min-pixel-density: 3.5) and (max-pixel-density: 3.99) {
+:root { --ring2: 6px; }
+}
+
+@media screen and (min-pixel-density: 1.1) and (max-pixel-density: 1.99) {
+
+Menu::Separator {
+	height: 8px;
+	background-size: 100% 1px, 100% 1px;
+}
+
+}
+
+@media (prefers-color-scheme: light) {
+
+/* Haiku's default colors. Each variable keeps the role described in the :root rules above. Shades
+   name their Haiku base color and tint: panel #d8d8d8, control #dedede, document #ffffff. */
+:root {
+	/* B_KEYBOARD_NAVIGATION_COLOR. */
+	--primary: #0000e5;
+	--back: #d8d8d8;
+	--font: #000000;
+	--font-strong: #000000;
+	/* B_LINK_HOVER_COLOR. */
+	--font-highlight: #6698cb;
+	/* 4.5:1 on the panel. */
+	--font-hint: #5e5e5e;
+	--font-selected-pressed: #ffffff;
+	--button-back: #dedede;
+	/* Scroll view frame: panel, B_DARKEN_2_TINT. */
+	--button-border: #989898;
+	--check-border: #818181;
+	--list-back: #ffffff;
+	--list-back-alt: #f2f2f2;
+	--separator: #b8b8b8;
+	/* Haiku's lists have no hover highlight; this is barely visible. */
+	--item-hover: #f0f0f0;
+	/* B_LIST_SELECTED_BACKGROUND_COLOR. */
+	--selection-back: #bebebe;
+	--selection-mark: none;
+	--toggle-back: #bebebe;
+	--toggle-icon: #000000;
+	/* Haiku inverts selected text. */
+	--text-selection-back: #000000;
+	--text-selection-font: #ffffff;
+	--slider-back: #b8b8b8;
+	--slider-button: #dedede;
+	--slider-border: #585858;
+	--scrollbar-border: #989898;
+	--scrollbar-button: #d8d8d8;
+	--scrollbar-hback-hover: #cdcdcd;
+	--tab-back: #c2c2c2;
+	--tab-line: #979797;
+	--tab-active: #d8d8d8;
+	--tab-hover: #cfcfcf;
+	--tab-close: #505050;
+	--tab-close-hover: #ff4136;
+	--tab-font-active: #000000;
+	--tab-font-inactive: #000000;
+	--icon: #000000;
+	--icon-active: #000000;
+	--icon-back-hover: #c8c8c8;
+	--icon-back-alert: #ff4136;
+	--icon-line: #000000;
+	--icon-line-hover: #000000;
+	/* B_MENU_BACKGROUND_COLOR. */
+	--menu-back: #d8d8d8;
+	--menu-font: #000000;
+	--menu-border: #8a8a8a;
+	--menu-font-active: #000000;
+	--menu-font-disabled: #8c8c8c;
+	/* B_TOOLTIP_BACKGROUND_COLOR. */
+	--tooltip-back: #ffffd8;
+	--tooltip-font: #000000;
+	--tooltip-border: #989898;
+	--floating-icon: #505050;
+	--term-back-color: #ffffff;
+	--term-font-color: #000000;
+	--highlight-primary: #000000;
+	--disabled-color: #8c8c8c;
+	--disabled-border: #bdbdbd;
+	--check-disabled-border: #b7b7b7;
+	/* B_FAILURE_COLOR, a warning orange, B_SUCCESS_COLOR darkened for text. */
+	--theme-error: #e0281e;
+	--theme-warning: #b36b00;
+	--theme-success: #1e8c2b;
+
+	--focus: #0000e5;
+
+	/* Panel: 1.0735 and 0.59. */
+	--edge-shadow: #c8c8c8;
+	--edge-light: #e7e7e7;
+
+	/* Control: frame 1.35 and 1.485, bevel 0.2 and 1.105, fill 0.6, 0.75, 0.9 and 1.01; hover
+	   multiplies the fill tints by 0.85. Pressed: bevel 1.17, fill 1.135 to 1.105. */
+	--button-frame-light: #909090;
+	--button-frame-shadow: #727272;
+	--button-bevel-light: #f8f8f8;
+	--button-bevel-shadow: #c6c6c6;
+	--button-fill: #ebebeb, #e6e6e6 52%, #e1e1e1 53%, #dbdbdb;
+	--button-fill-hover: #eeeeee, #e9e9e9 52%, #e5e5e5 53%, #e2e2e2;
+	--button-pressed-bevel: #b8b8b8;
+	--button-fill-pressed: #c0c0c0, #c6c6c6;
+	--button-disabled-frame: #b0b0b0;
+	--button-disabled-bevel-light: #ebebeb;
+	--button-disabled-bevel-shadow: #dedede;
+	--button-fill-disabled: #e4e4e4, #e2e2e2 52%, #dfdfdf 53%, #dcdcdc;
+	--button-font: #000000;
+
+	/* Menu field: frame of the menu color 1.35 and 1.485; bevel 0.3 (top), 0.5 (left) and 1.03;
+	   the indicator's base is the menu color darkened by 1.12. Marker 1.65. */
+	--menufield-frame-light: #8c8c8c;
+	--menufield-frame-shadow: #6f6f6f;
+	--menufield-bevel-top: #f3f3f3;
+	--menufield-bevel-left: #ebebeb;
+	--menufield-bevel-shadow: #d1d1d1;
+	--menufield-fill: #e7e7e7, #e1e1e1 52%, #dbdbdb 53%, #d5d5d5;
+	--menufield-fill-hover: #ebebeb, #e6e6e6 52%, #e1e1e1 53%, #dddddd;
+	--menufield-indicator: #d8d8d8, #cecece 52%, #c4c4c4 53%, #bcbcbc;
+	--menufield-indicator-hover: #dddddd, #d5d5d5 52%, #cdcdcd 53%, #c7c7c7;
+	--menufield-separator: #aaaaaa;
+	--menufield-marker: #4b4b4b;
+	--menufield-disabled-fill: #e4e4e4, #dcdcdc;
+	--menufield-disabled-indicator: #d6d6d6, #cecece;
+
+	/* Text control and check box: panel 1.40 and 1.38; check box well 0.15 to 0. */
+	--field-frame: #818181;
+	--field-frame-shadow: #858585;
+	--field-back: #ffffff;
+	--field-disabled-frame: #b7b7b7;
+	--field-disabled-back: #eeeeee;
+	--check-fill: #f9f9f9, #ffffff;
+	--check-fill-disabled: #efefef, #f7f7f7;
+	--check-hover-border: #818181;
+	--check-mark: #1b528c;
+	--check-mark-disabled: #8ca2b9;
+
+	/* Menu bar: bevel 0.5 (top), 0.7 (left) and 1.08, fill 0.69 to 1.03. Menus: bevel 0.6 and
+	   1.12. Selected items: B_MENU_SELECTED_BACKGROUND_COLOR, bevel 0.9 and 1.05, fill from 1.05
+	   to 0.9. Separators: B_DARKEN_1_TINT over B_LIGHTEN_2_TINT. */
+	--menubar-bevel-top: #ebebeb;
+	--menubar-bevel-left: #e3e3e3;
+	--menubar-bevel-shadow: #c6c6c6;
+	--menubar-fill: #e4e4e4, #d1d1d1;
+	--menu-bevel-light: #e7e7e7;
+	--menu-bevel-shadow: #bebebe;
+	--menu-item-bevel-light: #a3a3a3;
+	--menu-item-bevel-shadow: #919191;
+	--menu-item-fill: #919191, #a3a3a3;
+	--menu-separator-shadow: #b8b8b8;
+	--menu-separator-light: #ececec;
+
+	/* Scroll bar, as measured on Haiku: frame B_DARKEN_2_TINT, a B_DARKEN_3_TINT line under the
+	   up button and the thumb, bevel 0.12 and 1.12 of B_SCROLL_BAR_THUMB_COLOR, its fill breaking
+	   across the bar, and a track from 1.10 to 1.05 of the panel. */
+	--scrollbar-frame: #989898;
+	--scrollbar-edge: #808080;
+	--scrollbar-bevel-light: #f7f7f7;
+	--scrollbar-bevel-shadow: #c1c1c1;
+	--scrollbar-fill: #e5e5e5, #e1e1e1 50%, #dadada 50%, #d5d5d5;
+	--scrollbar-fill-pressed: #c0c0c0, #c6c6c6;
+	--scrollbar-track: #c2c2c2, #cdcdcd;
+	--scrollbar-arrow: #000000;
+	--scrollbar-arrow-disabled: #8c8c8c;
+
+	/* Slider bar: B_DARKEN_1_TINT of the panel, frame 1.40 and 1.50; thumb frame 1.6 and 1.65. */
+	--slider-bar-frame-top: #5c5c5c;
+	--slider-bar-frame-bottom: #6e6e6e;
+	--slider-bar-fill: #b8b8b8;
+	--slider-thumb-frame: #585858;
+	--slider-thumb-frame-shadow: #4d4d4d;
+	--slider-thumb-grip-dark: #989898;
+	--slider-thumb-grip-light: #f3f3f3;
+
+	/* Status bar: unfilled frame 1.3 and 1.2, well 0.25 to 0.06; B_STATUS_BAR_COLOR with frame
+	   1.20 and 1.45 and a glossy fill of 0.55, 0.68, 0.76 and 0.90. */
+	--progress-frame-top: #979797;
+	--progress-frame-bottom: #acacac;
+	--progress-well: #f5f5f5, #fcfcfc;
+	--progress-bar-frame-light: #2878cc;
+	--progress-bar-frame-shadow: #1b528c;
+	--progress-bar: #8ec5ff, #73b7ff 52%, #63afff 53%, #46a0ff;
+	--progress-font: #000000;
+	--progress-font-stroke-width: 0dp;
+
+	/* Tabs: inactive frame 1.30, bevel 1.10, fill 1.12 to 1.08; active frame 1.30, bevel 0.6. */
+	--tab-edge-shadow: #d1d1d1;
+	--tab-edge-light: #dfdfdf;
+	--tab-frame: #979797;
+	--tab-strip-fill: #bebebe, #c6c6c6;
+	--tab-strip-bevel: #b3b3b3;
+	--tab-active-frame: #979797;
+	--tab-active-bevel: #e7e7e7;
+	--tab-active-fill: #e1e1e1;
+
+	--header-fill: #e7e7e7, #e1e1e1 52%, #dbdbdb 53%, #d5d5d5;
+	--header-line: #989898;
+
+	/* Splitter: 0.6 and 1.21. */
+	--grip-light: #e7e7e7;
+	--grip-shadow: #aaaaaa;
+
+	/* Decorator: B_WINDOW_TAB_COLOR, light (B_LIGHTEN_MAX + B_LIGHTEN_2) / 2, bevel B_LIGHTEN_2,
+	   shadow (B_DARKEN_1 + B_NO_TINT) / 2; frame B_WINDOW_BORDER_COLOR B_DARKEN_2 and B_DARKEN_3.
+	   Buttons blend B_LIGHTEN_MAX into the tab color, outlined B_DARKEN_2. */
+	--window-tab: #ffcb00;
+	--window-tab-light: #fff4cd;
+	--window-tab-bevel: #ffea9c;
+	--window-tab-shadow: #ecbc00;
+	--window-tab-frame: #848484;
+	--window-tab-font: #000000;
+	--window-button-outline: #b38f00;
+	--window-button-light: #ffffff;
+	--window-button-hover: #ffffff;
+	--window-border-stops: #9d9d9d 0dp, #9d9d9d 1dp, #f3f3f3 1dp, #f3f3f3 2dp, #e0e0e0 2dp, #e0e0e0 3dp, #cfcfcf 3dp, #cfcfcf 4dp, #9d9d9d 4dp;
+	--window-close-hover: #ff4136;
+}
+
+TabWidget {
+	droppable-hovering-color: #0000e520;
+}
+
+}
