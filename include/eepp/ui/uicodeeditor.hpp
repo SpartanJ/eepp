@@ -428,6 +428,9 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 	/** Set to 0 to hide. */
 	void setLineBreakingColumn( const Uint32& lineBreakingColumn );
 
+	/** Set extra visual guides without changing the line breaking column or wrapping. */
+	void setColumnRulers( std::vector<Uint32> columns );
+
 	void addUnlockedCommand( const std::string& command );
 
 	void removeUnlockedCommand( const std::string& command );
@@ -1020,6 +1023,7 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 	std::unordered_set<std::string> mUnlockedCmd;
 	Clock mLastDoubleClick;
 	Uint32 mLineBreakingColumn{ 100 };
+	std::vector<Uint32> mColumnRulers;
 	TextRange mMatchingBrackets;
 	Float mLongestLineWidth{ 0 };
 	size_t mLongestLineIndex{ 0 };

@@ -508,6 +508,8 @@ Beachten Sie, dass der Großteil der Tastenzuweisungen hier definiert wird.</str
 	<string name="line">Zeile</string>
 	<string name="line_abbr">Z.</string>
 	<string name="line_breaking_column">Zeilenumbruchspalte</string>
+	<string name="column_rulers">Zusätzliche Spaltenmarkierungen</string>
+	<string name="column_rulers_desc">Nur visuelle Hilfslinien. Spalten von 1 bis 1000 durch Kommas getrennt eingeben (z. B. 80, 120). Zum Deaktivieren leer lassen.</string>
 	<string name="line_endings">Zeilenenden</string>
 	<string name="line_number">Zeilennummerierung</string>
 	<string name="line_spacing">Zeilenabstand</string>

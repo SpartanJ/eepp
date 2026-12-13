@@ -497,6 +497,8 @@ Be aware that many of the core keybindings can be found there.</string>
 	<string name="line">Line</string>
 	<string name="line_abbr">line</string>
 	<string name="line_breaking_column">Line Breaking Column</string>
+	<string name="column_rulers">Additional Column Rulers</string>
+	<string name="column_rulers_desc">Visual guides only. Enter columns from 1 to 1000 separated by commas (e.g. 80, 120), or leave blank to disable.</string>
 	<string name="line_endings">Line Endings</string>
 	<string name="line_number">Line Number</string>
 	<string name="line_spacing">Line Spacing</string>

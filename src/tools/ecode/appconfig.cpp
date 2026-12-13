@@ -17,6 +17,7 @@
 #include <eepp/window/runtime.hpp>
 #include <eterm/ui/uiterminal.hpp>
 
+#include <charconv>
 #include <nlohmann/json.hpp>
 
 using namespace EE::Network;
@@ -26,6 +27,41 @@ using json = nlohmann::json;
 using namespace std::literals;
 
 namespace ecode {
+
+std::optional<std::vector<Uint32>> CodeEditorConfig::parseColumnRulers( std::string_view text ) {
+	std::vector<Uint32> columns;
+	text = String::trim( text, " \t"sv );
+	if ( text.empty() )
+		return columns;
+	for ( ;; ) {
+		const auto comma = text.find( ',' );
+		const auto token = String::trim( text.substr( 0, comma ), " \t"sv );
+		if ( token.empty() )
+			return std::nullopt;
+		Uint32 column = 0;
+		const auto* end = token.data() + token.size();
+		const auto result = std::from_chars( token.data(), end, column );
+		if ( result.ec != std::errc{} || result.ptr != end || column < 1 || column > 1000 )
+			return std::nullopt;
+		columns.push_back( column );
+		if ( comma == std::string_view::npos )
+			break;
+		text.remove_prefix( comma + 1 );
+	}
+	std::sort( columns.begin(), columns.end() );
+	columns.erase( std::unique( columns.begin(), columns.end() ), columns.end() );
+	return columns;
+}
+
+std::string CodeEditorConfig::columnRulersToString() const {
+	std::string result;
+	for ( const auto column : columnRulers ) {
+		if ( !result.empty() )
+			result += ", ";
+		result += std::to_string( column );
+	}
+	return result;
+}
 
 void CodeEditorConfig::applyDiffImagePreviewMaxHeight( UIDiffView& diffView ) const {
 	if ( diffView.isImageDiff() && diffView.getLayoutHeightPolicy() == SizePolicy::WrapContent )
@@ -297,6 +333,9 @@ void AppConfig::load( const std::string& confPath, std::string& keybindingsPath,
 	editor.wrapMode = LineWrap::toLineWrapMode( ini.getValue( "editor", "wrap_mode", "word" ) );
 	editor.wrapType = LineWrap::toLineWrapType( ini.getValue( "editor", "wrap_type", "viewport" ) );
 	editor.wrapKeepIndentation = ini.getValueB( "editor", "wrap_keep_indentation", true );
+	editor.columnRulers =
+		CodeEditorConfig::parseColumnRulers( ini.getValue( "editor", "column_rulers", "" ) )
+			.value_or( std::vector<Uint32>{} );
 
 	editor.codeFoldingEnabled = ini.getValueB( "editor", "code_folding_enabled", true );
 	editor.codeFoldingAlwaysVisible =
@@ -524,6 +563,7 @@ void AppConfig::save( const std::vector<std::string>& recentFiles,
 	ini.setValue( "editor", "wrap_mode", LineWrap::fromLineWrapMode( editor.wrapMode ) );
 	ini.setValue( "editor", "wrap_type", LineWrap::fromLineWrapType( editor.wrapType ) );
 	ini.setValueB( "editor", "wrap_keep_indentation", editor.wrapKeepIndentation );
+	ini.setValue( "editor", "column_rulers", editor.columnRulersToString() );
 
 	ini.setValueB( "editor", "code_folding_enabled", editor.codeFoldingEnabled );
 	ini.setValueB( "editor", "code_folding_always_visible", editor.codeFoldingAlwaysVisible );

@@ -397,6 +397,8 @@ Name your stash (optional):</string>
 	<string name="line">行</string>
 	<string name="line_abbr">行</string>
 	<string name="line_breaking_column">自动换行长度</string>
+	<string name="column_rulers">附加列参考线</string>
+	<string name="column_rulers_desc">仅用作视觉参考。请输入 1 到 1000 之间的列号，用英文逗号分隔（例如 80, 120）；留空可禁用。</string>
 	<string name="line_endings">换行</string>
 	<string name="line_number">行号</string>
 	<string name="line_spacing">Line Spacing</string>

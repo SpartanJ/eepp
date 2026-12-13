@@ -622,6 +622,25 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 			mApp->getSplitter()->forEachEditor(
 				[value]( UICodeEditor* editor ) { editor->setLineBreakingColumn( value ); } );
 		} );
+	addText(
+		panel,
+		{ "columnRulers", "editor.formatting",
+		  mApp->i18n( "column_rulers", "Additional Column Rulers" ),
+		  mApp->i18n( "column_rulers_desc",
+					  "Visual guides only. Enter columns from 1 to 1000 separated by commas "
+					  "(e.g. 80, 120), or leave blank to disable." ) },
+		[this] { return mApp->getConfig().editor.columnRulersToString(); },
+		[this]( const std::string& text ) {
+			auto columns = CodeEditorConfig::parseColumnRulers( text );
+			if ( !columns )
+				return false;
+			auto& rulers = mApp->getConfig().editor.columnRulers;
+			rulers = std::move( *columns );
+			mApp->getSplitter()->forEachEditor(
+				[&rulers]( UICodeEditor* editor ) { editor->setColumnRulers( rulers ); } );
+			return true;
+		},
+		true );
 	addChoice(
 		panel,
 		{ "lineWrapType", "editor.formatting", mApp->i18n( "wrap_type", "Wrap Against" ),

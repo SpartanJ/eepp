@@ -18,6 +18,8 @@
 
 #include <eepp/thirdparty/nlohmann/json_fwd.hpp>
 
+#include <optional>
+
 using namespace EE;
 using namespace EE::Math;
 using namespace EE::UI;
@@ -154,6 +156,7 @@ struct CodeEditorConfig {
 	bool codeFoldingAlwaysVisible{ false };
 	LineWrapMode wrapMode{ LineWrapMode::Word };
 	LineWrapType wrapType{ LineWrapType::Viewport };
+	std::vector<Uint32> columnRulers;
 	bool wrapKeepIndentation{ true };
 	std::string autoCloseBrackets{ "" };
 	Time cursorBlinkingTime{ Seconds( 0.5f ) };
@@ -161,6 +164,10 @@ struct CodeEditorConfig {
 	Time codeFoldingRefreshFreq{ Seconds( 2.f ) };
 	std::string tabIndentCharacter{ "" };
 	CharacterAlignment tabIndentAlignment{ CharacterAlignment::Center };
+
+	static std::optional<std::vector<Uint32>> parseColumnRulers( std::string_view text );
+
+	std::string columnRulersToString() const;
 
 	void applyDiffImagePreviewMaxHeight( UIDiffView& diffView ) const;
 };

@@ -3212,6 +3212,7 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 	editor->setHighlightCurrentLine( config.highlightCurrentLine );
 	editor->setTabWidth( docc.tabWidth );
 	editor->setLineBreakingColumn( docc.lineBreakingColumn );
+	editor->setColumnRulers( config.columnRulers );
 	editor->setHighlightSelectionMatch( config.highlightSelectionMatch );
 	editor->setEnableColorPickerOnSelection( config.colorPickerSelection );
 	editor->setColorPreview( config.colorPreview );

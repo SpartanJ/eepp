@@ -416,13 +416,20 @@ void UICodeEditor::draw() {
 		}
 	}
 
-	if ( mLineBreakingColumn ) {
-		Float lineBreakingOffset = startScroll.x + getGlyphWidth() * mLineBreakingColumn;
-		if ( lineBreakingOffset >= start.x ) {
-			primitives.setColor( Color( mLineBreakColumnColor ).blendAlpha( mAlpha ) );
-			// Smoothed GL lines have driver-dependent coverage; keep the ruler on whole pixels.
-			primitives.drawRectangle(
-				Rectf( { lineBreakingOffset, start.y }, { 1.f, editorHeight() } ).round() );
+	if ( mLineBreakingColumn || !mColumnRulers.empty() ) {
+		primitives.setColor( Color( mLineBreakColumnColor ).blendAlpha( mAlpha ) );
+		const auto drawRuler = [&]( Uint32 column ) {
+			const Float x = startScroll.x + getGlyphWidth() * column;
+			if ( x >= start.x && x < screenStart.x + editorWidth() ) {
+				// Keep rulers on whole pixels regardless of GPU line smoothing.
+				primitives.drawRectangle( Rectf( { x, start.y }, { 1.f, editorHeight() } ).round() );
+			}
+		};
+		if ( mLineBreakingColumn )
+			drawRuler( mLineBreakingColumn );
+		for ( const auto column : mColumnRulers ) {
+			if ( column != mLineBreakingColumn )
+				drawRuler( column );
 		}
 	}
 
@@ -3178,6 +3185,16 @@ void UICodeEditor::setLineBreakingColumn( const Uint32& lineBreakingColumn ) {
 			else
 				mLineWrapType = LineWrapType::Viewport;
 		}
+	}
+}
+
+void UICodeEditor::setColumnRulers( std::vector<Uint32> columns ) {
+	columns.erase( std::remove( columns.begin(), columns.end(), 0 ), columns.end() );
+	std::sort( columns.begin(), columns.end() );
+	columns.erase( std::unique( columns.begin(), columns.end() ), columns.end() );
+	if ( columns != mColumnRulers ) {
+		mColumnRulers = std::move( columns );
+		invalidateDraw();
 	}
 }
 

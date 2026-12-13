@@ -364,6 +364,61 @@ UTEST( UICodeEditor, CursorShapesDrawOneCellWithoutChangingBlinkTime ) {
 	EXPECT_EQ( 0, window->getFrontBufferImage().getPixel( x, bottom ).r );
 }
 
+UTEST( UICodeEditor, AdditionalColumnRulersDrawWithoutChangingWrapping ) {
+	UIApplication app(
+		WindowSettings( 320, 160, "Editor Column Rulers", WindowStyle::Default ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.5f ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	ASSERT_TRUE( app.getWindow() != nullptr && app.getWindow()->isOpen() );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* editor = UICodeEditor::New();
+	editor->setParent( app.getUI()->getRoot() );
+	editor->setPixelsSize( { 320, 160 } );
+	editor->setShowLineNumber( false );
+	editor->setCursorVisible( false );
+	auto scheme = SyntaxColorScheme::getDefaultDark();
+	scheme.setEditorSyntaxStyle( SyntaxStyleTypes::LineBreakColumn, { Color( 255, 255, 255, 128 ) } );
+	editor->setColorScheme( scheme );
+	editor->setLineBreakingColumn( 12 );
+	editor->setLineWrapMode( LineWrapMode::Letter );
+	editor->setLineWrapType( LineWrapType::LineBreakingColumn );
+	editor->getDocument().textInput( "abcdefghijklmnopqrstuvwxyz" );
+
+	auto* window = app.getWindow();
+	window->setClearColor( Color::Black );
+	window->clear();
+	editor->draw();
+	auto before = window->getFrontBufferImage();
+	const auto wrappedLines = editor->getDocumentView().getVisibleLinesCount();
+	ASSERT_GT( wrappedLines, 1U );
+	const auto pixelAtColumn = [editor]( Uint32 column ) {
+		return static_cast<Uint32>(
+			std::round( editor->getScreenScroll().x + editor->getGlyphWidth() * column ) );
+	};
+	constexpr Uint32 y = 130;
+
+	editor->setColumnRulers( { 18, 6, 12, 6, 0 } );
+	window->clear();
+	editor->draw();
+	auto after = window->getFrontBufferImage();
+	EXPECT_GT( after.getPixel( pixelAtColumn( 6 ), y ).r,
+			   before.getPixel( pixelAtColumn( 6 ), y ).r );
+	EXPECT_GT( after.getPixel( pixelAtColumn( 18 ), y ).r,
+			   before.getPixel( pixelAtColumn( 18 ), y ).r );
+	EXPECT_EQ( before.getPixel( pixelAtColumn( 12 ), y ).r,
+			   after.getPixel( pixelAtColumn( 12 ), y ).r );
+	EXPECT_EQ( after.getPixel( pixelAtColumn( 12 ), y ).r,
+			   after.getPixel( pixelAtColumn( 6 ), y ).r );
+	EXPECT_EQ( 12U, editor->getLineBreakingColumn() );
+	EXPECT_EQ( wrappedLines, editor->getDocumentView().getVisibleLinesCount() );
+
+	editor->setColumnRulers( {} );
+	window->clear();
+	editor->draw();
+	EXPECT_EQ( before.getPixel( pixelAtColumn( 6 ), y ).r,
+			   window->getFrontBufferImage().getPixel( pixelAtColumn( 6 ), y ).r );
+}
+
 UTEST( UICodeEditor, MinimapUsesSolidPixelRowsAtFractionalDensity ) {
 	class MinimapEditor : public UICodeEditor {
 	  public:

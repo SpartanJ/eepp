@@ -490,6 +490,8 @@ Sachez que de nombreux raccourcis clavier de base peuvent y être trouvés.</str
 	<string name="line">Ligne</string>
 	<string name="line_abbr">ligne</string>
 	<string name="line_breaking_column">Colonne de coupure de ligne</string>
+	<string name="column_rulers">Repères de colonne supplémentaires</string>
+	<string name="column_rulers_desc">Repères visuels uniquement. Saisissez des numéros de colonne de 1 à 1000, séparés par des virgules (par ex. 80, 120). Laissez le champ vide pour les désactiver.</string>
 	<string name="line_endings">Fin de ligne</string>
 	<string name="line_number">Numéro de ligne</string>
 	<string name="line_spacing">Espacement des lignes</string>
