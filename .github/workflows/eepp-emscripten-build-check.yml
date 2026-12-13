@@ -12,6 +12,7 @@ on:
 env:
   EM_VERSION: 4.0.1
   EM_CACHE_FOLDER: emsdk-cache
+  CCACHE_VERSION: 4.14.4
 
 permissions:
   contents: read
@@ -55,6 +56,20 @@ jobs:
         STARTED: ${{ steps.sdk_timer.outputs.start }}
         OUTCOME: ${{ steps.emsdk.outcome }}
       run: bash projects/scripts/ci/time.sh --record "Emscripten SDK and system cache" "$STARTED" "$OUTCOME"
+    - name: Install pinned ccache
+      run: |
+        # Ubuntu 24.04 ships 4.9.1, which rejects HarfBuzz's generated #line paths.
+        release="ccache-$CCACHE_VERSION-linux-x86_64-musl-static"
+        tools_dir="$RUNNER_TEMP/eepp-ccache-tools"
+        mkdir -p "$tools_dir"
+        archive="$tools_dir/$release.tar.xz"
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$release.tar.xz" -o "$archive"
+        printf '%s  %s\n' fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b "$archive" |
+          sha256sum --check
+        tar -xJf "$archive" -C "$tools_dir" --strip-components=1 "$release/ccache"
+        "$tools_dir/ccache" --version
+        echo "$tools_dir" >> "$GITHUB_PATH"
     - name: Set up compiler cache
       uses: ./.github/actions/setup-compiler-cache
       with:
@@ -65,22 +80,35 @@ jobs:
               format('[{0},{1},{2},{3}]', toJSON(vars.R2_BUCKET), toJSON(vars.R2_ENDPOINT),
                      toJSON(secrets.R2_ACCESS_KEY_ID), toJSON(secrets.R2_SECRET_ACCESS_KEY)) || '' }}
         r2-mode: archive
-        key: linux-emscripten-${{ env.EM_VERSION }}-wasm32-sdl2
-        # A clean build occupies about 100 MB with ccache compression.
-        max-size: 300M
+        key: linux-emscripten-${{ env.EM_VERSION }}-wasm32-sdl2-ccache${{ env.CCACHE_VERSION }}
+        # The restored cache reached 300 MB and ran 75 cleanups before the build finished.
+        max-size: 600M
+        fallback-max-size: 300M
         benchmark-namespace: ${{ inputs.benchmark_namespace }}
     - name: Verify Emscripten compiler cache
       env:
         EM_COMPILER_WRAPPER: ${{ env.EEPP_COMPILER_CACHE }}
       run: bash projects/scripts/ci/time.sh "Emscripten compiler cache probe" bash projects/scripts/ci/probe-emscripten-cache.sh
     - name: Build
+      id: build
+      shell: bash
       env:
         EM_COMPILER_WRAPPER: ${{ env.EEPP_COMPILER_CACHE }}
         EEPP_COMPILER_TIMINGS: ${{ github.workspace }}/.ci-metrics/compiler-timings.tsv
       run: |
         timer="bash $GITHUB_WORKSPACE/projects/scripts/ci/time-compiler.sh"
+        mkdir -p .ci-metrics
         bash projects/scripts/ci/time.sh Build bash projects/emscripten/make.sh config=release_wasm32 \
-          "CC=$timer emcc" "CXX=$timer em++" "AR=$timer emar"
+          "CC=$timer emcc" "CXX=$timer em++" "AR=$timer emar" 2>&1 | tee .ci-metrics/emscripten-build.log
+
+    - name: Upload failed build diagnostics
+      if: failure() && steps.build.outcome == 'failure'
+      uses: actions/upload-artifact@v4
+      with:
+        name: emscripten-build-diagnostics
+        path: |
+          .ci-metrics/emscripten-build.log
+          .ci-metrics/compiler-timings.tsv
 
     - name: Save compiler cache
       continue-on-error: true

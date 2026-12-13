@@ -10,6 +10,8 @@ R2 archives use one snapshot per variant and trust group under `eepp/v1/archives
 
 Emscripten 4.0.1 supplies `-Xclang -iwithsysroot/include/compat` and, when SDL is disabled, `-Xclang -iwithsysroot/include/fakesdl`. Both sccache 0.18.0 and 0.21.0 reject these Clang frontend options. CI uses `EM_COMPILER_WRAPPER=ccache` and runs a separate compile-twice and Node execution probe. The SDK and its generated system libraries keep the versioned `setup-emsdk` cache, which restored a 420 MiB archive in the reference job. [Emscripten driver](https://github.com/emscripten-core/emscripten/blob/4.0.1/emcc.py), [sccache 0.21.0 Clang argument parser](https://github.com/mozilla/sccache/blob/v0.21.0/src/compiler/clang.rs), [SDK caching](https://github.com/emscripten-core/setup-emsdk#cache)
 
+The Emscripten job pins ccache 4.14.4 and includes that version in its cache key. Ubuntu 24.04's ccache 4.9.1 reports a cache error when a HarfBuzz `#line` directive names a generated input absent from the checkout. That counter reproduced locally with a successful compiler fallback. The hosted job reported the counter before Make failed without a compiler diagnostic in the job log. Future failures upload the full build output and compiler timings. On the failing revision, `eepp-emscripten-build` passed with the pinned compiler cache. A clean rebuild reused 1,968 of 2,058 requests, and the generated WebAssembly passed three focused Chromium tests. [Hosted failure](https://github.com/SpartanJ/eepp/actions/runs/49168603626/job/151253864265), [ccache release notes](https://ccache.dev/releasenotes.html)
+
 Haiku uses the VM action's SSH connection with workspace sync disabled. The Linux runner sends tracked sources and submodule contents as a gzip archive and sends the ccache directory as a plain tar. The guest extracts both on BFS and reconfigures SDL3 with ccache enabled. The host streams the build log during the build, fetches the package and metrics after the build, and retrieves compiler results only when a successful build can publish new cache contents. The release and compiler cache credentials stay on the runner. [Haiku VM action](https://github.com/vmactions/haiku-vm#2-share-code)
 
 ### Owner configuration
@@ -46,7 +48,7 @@ The shared GitHub cache action stores `$RUNNER_TEMP/eepp-ccache` on native Unix 
 
 | Variant | Prior limit | R2 trial | GitHub fallback | Baseline evidence |
 | --- | ---: | ---: | ---: | --- |
-| Emscripten | 300 MB | 300 MB | 300 MB | An isolated full build occupied about 100 MB with compression |
+| Emscripten | 300 MB | 600 MB | 300 MB | The first hosted run with the restored cache reported 99.83% capacity and 75 cleanups |
 | Windows MSVC SDK | 2 GB | 5 GB | 2 GB | 99.65% full and 113 cleanups |
 | Haiku SDK | 1 GB | 2 GB | 1 GB | 100.7% full and 74 cleanups |
 | FreeBSD SDK | 1.5 GB | 2.5 GB | 1.5 GB | 99.82% full and 115 cleanups |
