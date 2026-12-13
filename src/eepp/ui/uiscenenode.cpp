@@ -255,6 +255,9 @@ struct UISceneNode::DensityTransitionState {
 		UIDensityReflow::RestoreCallback callback;
 	};
 	SmallVector<UINode*, 64> densityNodes;
+	// The levels of the repair after the layout pass: a node deleted meanwhile is cleared here.
+	SmallVector<UINode*, 64> repairLevel;
+	SmallVector<UINode*, 64> repairNext;
 	SmallVector<Restore, 8> restores;
 	size_t densityNodesStarted{ 0 };
 	Float previousDensity;
@@ -279,6 +282,8 @@ Float UISceneNode::removeDensityTransitionNode( UINode* node ) {
 	if ( !mDensityTransition )
 		return mPixelDensity;
 	Float density = mPixelDensity;
+	for ( auto* level : { &mDensityTransition->repairLevel, &mDensityTransition->repairNext } )
+		std::replace( level->begin(), level->end(), node, static_cast<UINode*>( nullptr ) );
 	auto& nodes = mDensityTransition->densityNodes;
 	for ( size_t i = 0; i < nodes.size(); ++i ) {
 		if ( nodes[i] == node ) {
@@ -355,8 +360,12 @@ void UISceneNode::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 		else
 			hasPlainNodes = true;
 	} );
-	ScopedOp resetTransition( nullptr, [this] { mDensityTransition = nullptr; } );
+	ScopedOp resetTransition( nullptr, [this] {
+		mDensityTransition = nullptr;
+		mSettlingDensityGeometry = false;
+	} );
 	mDensityTransition = &state;
+	mSettlingDensityGeometry = true;
 	// The scene context follows mPixelDensity when the transition installs the new value.
 	auto context = makeCurrent();
 	for ( UINode*& node : densityNodes ) {
@@ -396,6 +405,41 @@ void UISceneNode::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	reloadStyle( true, true, true );
 	refreshWebViewDocumentLayoutAfterStyleChange( mRoot );
 	flushDirtyStyleAndLayout();
+	// The layout pass gave every node its final size: geometry that depends on the final size of
+	// others (anchors, limits) is repaired now, through the normal setters, level by level from
+	// the top, each level followed by a layout pass. A level resolves against the pass that
+	// followed the repair of the levels above, so nested layouts settle in one walk. The live tree
+	// is walked: widgets created during the change are repaired too.
+	auto& level = state.repairLevel;
+	auto& next = state.repairNext;
+	const auto isCurrent = [this]( UINode* node ) {
+		return node && node->getUISceneNode() == this && !node->isClosing();
+	};
+	const auto collectChildren = [&next]( auto&& self, Node* parent ) -> void {
+		for ( Node* child = parent->getFirstChild(); child; child = child->getNextNode() ) {
+			if ( child->isUISceneNode() )
+				continue;
+			if ( child->isUINode() )
+				next.push_back( child->asType<UINode>() );
+			else
+				self( self, child );
+		}
+	};
+	collectChildren( collectChildren, this );
+	while ( !next.empty() ) {
+		std::swap( level, next );
+		next.clear();
+		for ( size_t i = 0; i < level.size(); ++i ) {
+			if ( isCurrent( level[i] ) )
+				level[i]->onAfterPixelDensityLayout();
+		}
+		flushDirtyStyleAndLayout();
+		for ( size_t i = 0; i < level.size(); ++i ) {
+			if ( isCurrent( level[i] ) )
+				collectChildren( collectChildren, level[i] );
+		}
+	}
+	mSettlingDensityGeometry = false;
 	for ( auto& restore : state.restores ) {
 		UIDensityReflow reflow( this, *restore.widget, oldDensity, newDensity );
 		if ( reflow.isWidgetCurrent() )

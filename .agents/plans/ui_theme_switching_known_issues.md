@@ -24,11 +24,17 @@ a fix can start from a failing test.
   internal `UISizeAxis`; the tools and eterm's scroll bar use them.
 - [x] The scene actions in `src/eepp/scene/actions/resize*` set both axes. Done: `ResizeWidth` and
   `ResizeHeight` resize one axis of a UI node, keeping the other's unit.
-- [ ] `UILinearLayout` sets its own match-parent size with `setInternalPixelsSize( size )`, which
-  marks both axes as pixels even when only one is matched: a linear layout with a match-parent
-  width and a fixed 20dp height keeps a 20px height when the density doubles
-  (`uilinearlayout.cpp`, the `sizeChanged` block of the horizontal pack). Same as before this
-  work; found by the final review.
+- [x] `UILinearLayout` set its own match-parent size with `setInternalPixelsSize( size )`, marking
+  both axes as pixels even when only one is matched. Done: layouts that compute some axes (linear,
+  relative, flow, grid, `UILayout`, `UIScrollView`, `UIImage` auto-size) keep in pixels only the
+  axes they compute (`UIWidget::getMatchParentAxes`), whether or not their value changes; the
+  others keep their size and unit, also when a limit as max-width changes them. A density change
+  stays silent until its layout pass decides sizes; after it, `UINode::onAfterPixelDensityLayout`
+  repairs the live tree level by level from the top, each level followed by a layout pass,
+  through the normal setters, what depends on final sizes: anchors (once, from their logical
+  distances, which the change does not re-record), dp sizes against their limits, and a scroll
+  view matching a parent that is not a layout. A rebind into another scene keeps resolving
+  anchors in its density hook.
 - [ ] A layout that sizes itself in `updateLayout` (as `UIRelativeLayout` and `UILinearLayout` do,
   through `setInternalPixelsSize`) does not send `OnParentSizeChange` to children that ask for it
   (`enableReportSizeChangeToChildren`). Reading a dirty layout's size through `getSize()` runs that
@@ -36,10 +42,16 @@ a fix can start from a failing test.
   the stored size for this reason (`UISceneDensity.OneAxisResizeReachesTheChildrenOfAPendingLayout`);
   the first size event of a dirty layout then shows the other axis as it was before the pending
   layout pass, which follows. Same as before this work.
-- [ ] `UIHTMLWidget::updateCSSContentBoxFixedSize` sets the CSS box with `UINode::setPixelsSize`
-  on both axes, even when only the width comes from CSS: a code-set dp height turns into pixels
-  when `box-sizing` changes, and stays at its old pixel value when the density doubles. Same as
-  before this work; found by the final review.
+- [x] `UIHTMLWidget::updateCSSContentBoxFixedSize` set the CSS box on both axes. Done: only the
+  axes the CSS sets are set and kept in pixels; the block and table layouters do the same.
+- [x] A density change rebuilt a size in dp without its min/max limits: a 200dp height under a
+  300px max-height reached 400px at 2× until something resized it. Done: the repair after the
+  layout pass fits it, against final parent sizes.
+- [ ] `UIImage` re-fits its auto size in its own density hook, before the layout pass: a
+  percentage max-width can cap it against a parent's size from before that pass.
+- [x] A vertical `UILinearLayout` matching its parent's height sized itself twice per pass, with
+  two values under a plain parent with padding. Done: its packing uses `getMatchParentHeight()`
+  as its growth step does.
 
 ## Gradients
 

@@ -1638,6 +1638,21 @@ class EE_API UIWidget : public UINode {
 
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
+	virtual void onAfterPixelDensityLayout();
+
+	/** The geometry its anchors give it against its parent's pixel size, from the logical anchor
+	 * distances it keeps: sets pos and size, in dp, and returns the axes they give, as UINode's
+	 * PhysicalPositionX/Y, PhysicalWidth and PhysicalHeight flags. None when it is not anchored. */
+	Uint8 getAnchoredGeometry( Vector2f& pos, Sizef& size ) const;
+
+	/** Records the anchor distances again after a geometry change, as updateAnchorsDistances(),
+	 * except during a scene's density change, which resolves anchors from the ones kept. */
+	void recaptureAnchorsDistances();
+
+	/** The axes getSizeFromLayoutPolicy() computes, those matching the parent, as UINode's
+	 * PhysicalWidth and PhysicalHeight flags. */
+	Uint8 getMatchParentAxes() const;
+
 	// Keep byte-sized members first so they can reuse UINode's tail padding.
 	mutable bool mIntrinsicWidthsDirty{ true };
 	Uint8 mCursor{ static_cast<Uint8>( Cursor::Arrow ) };

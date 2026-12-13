@@ -51,6 +51,17 @@ void UINode::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	rebuildPixelDensityGeometry();
 }
 
+void UINode::onAfterPixelDensityLayout() {
+	// A size in dp keeps within its limits at the new density, against final sizes, as setting it
+	// does: one a limit changes keeps the limited size, in dp.
+	// An axis a collapsed parent has no size on yet keeps its size until it has one.
+	const Sizef parentSize( mParentNode ? mParentNode->getPixelsSize() : Sizef( 1.f, 1.f ) );
+	const bool fitsWidth = !( mPhysicalGeometry & PhysicalWidth ) && parentSize.x > 0.f;
+	const bool fitsHeight = !( mPhysicalGeometry & PhysicalHeight ) && parentSize.y > 0.f;
+	setRepairedPixelsSize( mSize, ( fitsWidth ? PhysicalWidth : 0 ) |
+									  ( fitsHeight ? PhysicalHeight : 0 ) );
+}
+
 void UINode::rebuildPixelDensityGeometry() {
 	Transformable::setPosition(
 		{ mPhysicalGeometry & PhysicalPositionX ? mPosition.x : PixelDensity::dpToPx( mDpPos.x ),
@@ -220,8 +231,25 @@ void UINode::setInternalPixelsSize( const Sizef& size ) {
 }
 
 void UINode::setInternalPixelsSize( const Sizef& size, Uint8 physicalAxes ) {
+	applyInternalPixelsSize( fitMinMaxSizePx( size ), physicalAxes );
+}
+
+void UINode::setRepairedPixelsSize( const Sizef& target, Uint8 axes ) {
+	const Sizef fitted( fitMinMaxSizePx( target ) );
+	const Sizef size( axes & PhysicalWidth ? fitted.x : mSize.x,
+					  axes & PhysicalHeight ? fitted.y : mSize.y );
+	if ( size == mSize )
+		return;
+	const Sizef previous( mSize );
+	applyInternalPixelsSize( size, 0 );
+	if ( reportSizeChangeToChildren() && mSize != previous ) {
+		sendParentSizeChange(
+			PixelDensity::pxToDp( Vector2f( mSize.x - previous.x, mSize.y - previous.y ) ) );
+	}
+}
+
+void UINode::applyInternalPixelsSize( const Sizef& s, Uint8 physicalAxes ) {
 	mPhysicalGeometry |= physicalAxes;
-	Sizef s( fitMinMaxSizePx( size ) );
 
 	if ( s != mSize ) {
 		// An axis this call neither sets nor changes keeps its dp, also one kept in pixels.
@@ -239,6 +267,12 @@ void UINode::setInternalPixelsSize( const Sizef& size, Uint8 physicalAxes ) {
 		sendCommonEvent( Event::OnSizeChange );
 		invalidateDraw();
 	}
+}
+
+void UINode::setInternalPixelsSizeOfChangedAxes( const Sizef& size ) {
+	const Sizef target( fitMinMaxSizePx( size ) );
+	setInternalPixelsSize( size, ( target.x != mSize.x ? PhysicalWidth : 0 ) |
+									 ( target.y != mSize.y ? PhysicalHeight : 0 ) );
 }
 
 Node* UINode::setSize( const Sizef& size ) {

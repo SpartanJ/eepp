@@ -1130,6 +1130,9 @@ class EE_API UISceneNode : public SceneNode {
 	bool mIsLoading{ false };
 	bool mUpdatingLayouts{ false };
 	bool mApplyingDensityRebinds{ false };
+	// From the start of a density change until its restore callbacks: anchors resolve from the
+	// logical distances kept, in the repair after the layout pass, not as geometry changes.
+	bool mSettlingDensityGeometry{ false };
 	bool mStyleDuringLoad{ false };
 	Uint8 mAccessibilityState{ static_cast<Uint8>( AccessibilityPolicy::Auto ) };
 	Uint32 mPendingHTTPStyleSheetLoads{ 0 };

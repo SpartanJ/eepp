@@ -326,16 +326,19 @@ void TableLayouter::updateLayout() {
 	UIWidget* widget = mContainer->asType<UIWidget>();
 	if ( widget->getLayoutWidthPolicy() == SizePolicy::Fixed && widget->getUIStyle() &&
 		 ( prop = widget->getUIStyle()->getProperty( PropertyId::Width ) ) ) {
+		// The CSS width sets that axis only: the height keeps its unit.
 		widget->asType<UINode>()->setInternalPixelsSize(
 			{ widget->cssWidthPropertyToBorderBoxWidth( *prop ),
-			  widget->getPixelsSize().getHeight() } );
+			  widget->getPixelsSize().getHeight() },
+			UINode::PhysicalWidth );
 	}
 
 	if ( widget->getLayoutHeightPolicy() == SizePolicy::Fixed && widget->getUIStyle() &&
 		 ( prop = widget->getUIStyle()->getProperty( PropertyId::Height ) ) ) {
 		widget->asType<UINode>()->setInternalPixelsSize(
 			{ widget->getPixelsSize().getWidth(),
-			  widget->cssHeightPropertyToBorderBoxHeight( *prop ) } );
+			  widget->cssHeightPropertyToBorderBoxHeight( *prop ) },
+			UINode::PhysicalHeight );
 	}
 
 	computeIntrinsicWidths();

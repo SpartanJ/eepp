@@ -1679,6 +1679,11 @@ class EE_API UINode : public Node {
 	/** Repairs persistent density-derived state; UISceneNode owns traversal and reflow. */
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
+	/** Called by the scene after the layout pass of a density change, parents first: repairs the
+	 * geometry that depends on the final size of other nodes, through the normal setters. Fits a
+	 * size in dp into its limits. */
+	virtual void onAfterPixelDensityLayout();
+
 	void rebuildPixelDensityGeometry();
 
 	struct FontSizeSource {
@@ -2148,6 +2153,21 @@ class EE_API UINode : public Node {
 	 */
 	void setInternalPixelsSize( const Sizef& size );
 	void setInternalPixelsSize( const Sizef& size, Uint8 physicalAxes );
+
+	/** Internal: sets the size in pixels as setInternalPixelsSize() does, keeping in pixels only
+	 * the axes whose size changes, within the size limits; the others keep their size and their
+	 * unit. For a size computed on some axes, as a match-parent one, and given on the others. */
+	void setInternalPixelsSizeOfChangedAxes( const Sizef& size );
+
+	/** Internal: applies a size in pixels as setInternalPixelsSize() does, without fitting it into
+	 * the size limits. */
+	void applyInternalPixelsSize( const Sizef& size, Uint8 physicalAxes );
+
+	/** Internal, for the repair after a density change's layout pass: sets the given axes
+	 * (PhysicalWidth, PhysicalHeight) of the size to the target, each within its limits, keeping
+	 * their units; the other axes are not touched, not even refitted. The change is reported to
+	 * the children as setting the size does. */
+	void setRepairedPixelsSize( const Sizef& target, Uint8 axes );
 
 	/**
 	 * @brief Sets the internal width in pixels.

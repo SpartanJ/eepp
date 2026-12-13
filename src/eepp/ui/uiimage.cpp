@@ -194,7 +194,12 @@ void UIImage::onAutoSize() {
 	}
 
 	if ( mSize != size ) {
-		setInternalPixelsSize( size );
+		// The axes it sizes are in pixels from then on: its natural size, or a wrap-content axis.
+		// Another keeps its unit, also when a limit as max-width changes it.
+		const Uint8 sizedAxes = ( needsNaturalSize ? PhysicalSize : 0 ) |
+								( mWidthPolicy == SizePolicy::WrapContent ? PhysicalWidth : 0 ) |
+								( mHeightPolicy == SizePolicy::WrapContent ? PhysicalHeight : 0 );
+		setInternalPixelsSize( size, sizedAxes );
 		mSizeFromDrawable = needsNaturalSize && mWidthPolicy == SizePolicy::Fixed &&
 							mHeightPolicy == SizePolicy::Fixed && mSize == size;
 	}

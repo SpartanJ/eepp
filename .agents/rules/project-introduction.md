@@ -78,6 +78,11 @@ When working on this project, rely on the following resources to understand exis
     *   Native application UI: `ui_authoring.md` for design patterns, `ui_layout_reference.md`
         for sizing and layout behavior, and `ui_css_for_applications.md` for styling and the
         native CSS cascade. Start with `ui_introduction.md` for a basic XML/CSS example.
+    *   UI runtime rules: `ui_runtime_rules.md` states what application code may do while the UI
+        runs (removing widgets with `close()`, the main thread, what may happen during a pixel
+        density change). Follow it when writing UI code. When reviewing UI code, or briefing a
+        reviewer, a scenario that breaks these rules is out of contract, not a bug; report usage
+        the rules do not settle as a question for the user.
     *   HTML in `UIWebView` or `UIMarkdownView`: `ui_html_compatibility.md` for the supported
         behavior and boundaries; `css_specification.md` for eepp CSS properties and values.
     *   Runtime UI debugging or interaction: `ui_inspector.md` explains how to enable the

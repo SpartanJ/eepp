@@ -69,14 +69,23 @@ void UIScrollView::onBeforePixelDensityReflow( UIDensityReflow& reflow ) {
 	} );
 }
 
+void UIScrollView::onAfterPixelDensityLayout() {
+	// A density change sends no size events: a size matching a parent that is not a layout
+	// follows the parent's final size here, before the restored callbacks read it, and before its
+	// anchors resolve against that size. A layout parent sizes it in its pass.
+	if ( mParentRef && !mParentRef->isLayout() )
+		updateInternalSize();
+	UITouchDraggableWidget::onAfterPixelDensityLayout();
+}
+
 UIScrollView::~UIScrollView() {
 	clearListeners();
 }
 
 void UIScrollView::updateInternalSize() {
-	Sizef size( getSizeFromLayoutPolicy() );
-	if ( size != getPixelsSize() )
-		setInternalPixelsSize( size );
+	// The axes matching the parent are its to size, in pixels; another keeps its size and unit.
+	if ( const Uint8 matchedAxes = getMatchParentAxes() )
+		setInternalPixelsSize( getSizeFromLayoutPolicy(), matchedAxes );
 }
 
 void UIScrollView::listenParent() {
@@ -91,7 +100,12 @@ void UIScrollView::listenParent() {
 				   getLayoutHeightPolicy() == SizePolicy::MatchParent ) &&
 				 getParent()->getPixelsSize() != Sizef::Zero &&
 				 getParent()->getPixelsSize() != mSize ) {
-				runOnMainThread( [this]() { updateInternalSize(); } );
+				// In a density reflow at once: the callbacks restored after its layout pass read
+				// this size.
+				if ( getUISceneNode() && getUISceneNode()->isReflowingPixelDensity() )
+					updateInternalSize();
+				else
+					runOnMainThread( [this]() { updateInternalSize(); } );
 			}
 		} );
 

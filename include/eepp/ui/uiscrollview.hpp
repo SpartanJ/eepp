@@ -65,6 +65,8 @@ class EE_API UIScrollView : public UITouchDraggableWidget {
   protected:
 	virtual void onBeforePixelDensityReflow( UIDensityReflow& reflow );
 
+	virtual void onAfterPixelDensityLayout();
+
 	ScrollViewType mViewType;
 	ScrollBarMode mVScrollMode;
 	ScrollBarMode mHScrollMode;

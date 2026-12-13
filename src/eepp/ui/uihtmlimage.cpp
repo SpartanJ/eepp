@@ -394,14 +394,15 @@ void UIHTMLImage::autoSizeImage() {
 				size.y = eemin( size.y, maxHeight );
 		}
 	}
-	// The axes it sizes are in pixels from then on; one it leaves keeps its size and unit.
-	const bool sizesWidth = mWidthPolicy == SizePolicy::WrapContent || size.x != mSize.x;
-	const bool sizesHeight = mHeightPolicy == SizePolicy::WrapContent || size.y != mSize.y;
-	const Sizef target( sizesWidth ? eefloor( size.x ) : mSize.x,
-						sizesHeight ? eefloor( size.y ) : mSize.y );
+	// The wrap-content axes it sizes are in pixels from then on. Another axis keeps its unit,
+	// also when a limit as max-width changes it, and its size when nothing does.
+	const bool wrapsWidth = mWidthPolicy == SizePolicy::WrapContent;
+	const bool wrapsHeight = mHeightPolicy == SizePolicy::WrapContent;
+	const Sizef target( wrapsWidth || size.x != mSize.x ? eefloor( size.x ) : mSize.x,
+						wrapsHeight || size.y != mSize.y ? eefloor( size.y ) : mSize.y );
 	if ( mSize != target )
-		setInternalPixelsSize( target, ( sizesWidth ? PhysicalWidth : 0 ) |
-										   ( sizesHeight ? PhysicalHeight : 0 ) );
+		setInternalPixelsSize( target, ( wrapsWidth ? PhysicalWidth : 0 ) |
+										   ( wrapsHeight ? PhysicalHeight : 0 ) );
 }
 
 bool UIHTMLImage::hasUnresolvedPercentageSize() const {

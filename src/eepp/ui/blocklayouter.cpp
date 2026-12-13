@@ -161,8 +161,10 @@ void BlockLayouter::updateLayout() {
 	const StyleSheetProperty* prop = nullptr;
 	if ( mContainer->getLayoutWidthPolicy() == SizePolicy::Fixed && mContainer->getUIStyle() &&
 		 ( prop = mContainer->getUIStyle()->getProperty( PropertyId::Width ) ) ) {
+		// The CSS width sets that axis only: the height keeps its unit.
 		mContainer->setInternalPixelsSize( { mContainer->cssWidthPropertyToBorderBoxWidth( *prop ),
-											 mContainer->getPixelsSize().getHeight() } );
+											 mContainer->getPixelsSize().getHeight() },
+										   UINode::PhysicalWidth );
 	}
 
 	if ( !isTableCellInTableRow( mContainer ) &&
@@ -170,7 +172,8 @@ void BlockLayouter::updateLayout() {
 		 ( prop = mContainer->getUIStyle()->getProperty( PropertyId::Height ) ) ) {
 		mContainer->setInternalPixelsSize(
 			{ mContainer->getPixelsSize().getWidth(),
-			  mContainer->cssHeightPropertyToBorderBoxHeight( *prop ) } );
+			  mContainer->cssHeightPropertyToBorderBoxHeight( *prop ) },
+			UINode::PhysicalHeight );
 	}
 
 	if ( mInlineContentDirty || !mInlineContentReusable ) {

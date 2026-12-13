@@ -15,6 +15,7 @@ supported behavior; class headers and current source code remain the reference f
 | Inspect or automate a running UI | [Runtime UI inspector](ui_inspector.md) | [Application UI authoring](ui_authoring.md) for a layout debugging workflow |
 | Look up environment variables, defaults, or runtime overrides | [Environment variables](environment_variables.md) | [Runtime UI inspector](ui_inspector.md) for automation, [UI introduction](ui_introduction.md) for rendering preferences |
 | Bind application data or commands to widgets | [UI data binding](ui_databinding.md) | [Application UI authoring](ui_authoring.md) for screen structure |
+| Write code that creates, changes or removes widgets at runtime (handlers, hooks, threads, density changes) | [UI runtime rules](ui_runtime_rules.md) | [Application UI authoring](ui_authoring.md) |
 | Make native widgets accessible | [UI accessibility](ui_accessibility.md) | [Application UI authoring](ui_authoring.md) for screen structure |
 | Work on the accessibility implementation | [UI accessibility architecture](ui_accessibility_architecture.md) | [UI accessibility](ui_accessibility.md) for the application-facing behavior |
 | Add an interactive chart | [UI charts](ui_charts.md) | [Application UI authoring](ui_authoring.md) for placement and sizing |

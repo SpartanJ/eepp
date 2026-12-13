@@ -126,9 +126,12 @@ void UILayout::updateLayoutTree() {
 bool UILayout::setMatchParentIfNeededVerticalGrowth() {
 	bool sizeChanged = false;
 	Sizef size( getPixelsSize() );
+	// The axes matching the parent are its to size, in pixels; another keeps its size and unit.
+	Uint8 matchedAxes = 0;
 
 	if ( getLayoutWidthPolicy() == SizePolicy::MatchParent && 0 == getLayoutWeight() ) {
 		Float w = getMatchParentWidth();
+		matchedAxes |= PhysicalWidth;
 
 		if ( (int)w != (int)getPixelsSize().getWidth() ) {
 			sizeChanged = true;
@@ -138,6 +141,7 @@ bool UILayout::setMatchParentIfNeededVerticalGrowth() {
 
 	if ( getLayoutHeightPolicy() == SizePolicy::MatchParent ) {
 		Float h = getMatchParentHeight();
+		matchedAxes |= PhysicalHeight;
 
 		if ( (int)h != (int)getPixelsSize().getHeight() ) {
 			sizeChanged = true;
@@ -145,8 +149,8 @@ bool UILayout::setMatchParentIfNeededVerticalGrowth() {
 		}
 	}
 
-	if ( sizeChanged )
-		setInternalPixelsSize( size );
+	if ( matchedAxes )
+		setInternalPixelsSize( size, matchedAxes );
 
 	return sizeChanged;
 }

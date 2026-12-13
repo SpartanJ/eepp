@@ -37,8 +37,10 @@
 #include <eepp/ui/uicombobox.hpp>
 #include <eepp/ui/uiconsole.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
+#include <eepp/ui/uiflowlayout.hpp>
 #include <eepp/ui/uihtmlimage.hpp>
 #include <eepp/ui/uihtmltextinput.hpp>
+#include <eepp/ui/uihtmlwidget.hpp>
 #include <eepp/ui/uiicon.hpp>
 #include <eepp/ui/uiimage.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
@@ -58,6 +60,7 @@
 #include <eepp/ui/uiselectbutton.hpp>
 #include <eepp/ui/uispinbox.hpp>
 #include <eepp/ui/uisprite.hpp>
+#include <eepp/ui/uistackwidget.hpp>
 #include <eepp/ui/uisvg.hpp>
 #include <eepp/ui/uitabwidget.hpp>
 #include <eepp/ui/uitextedit.hpp>
@@ -1356,6 +1359,961 @@ UTEST( UISceneDensity, OneAxisResizeInDpKeepsTheOtherAxisInPixels ) {
 	EXPECT_EQ( 40.f, width->getPixelsSize().getHeight() );
 	EXPECT_EQ( 100.f, height->getPixelsSize().getWidth() );
 	EXPECT_EQ( 60.f, height->getPixelsSize().getHeight() );
+}
+
+// A layout matching its parent on one axis keeps the other axis in the unit it was given.
+UTEST( UISceneDensity, MatchParentAxisLeavesTheOtherAxisUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = UIWidget::New();
+	parent->setParent( scene->getRoot() );
+	parent->setSize( 300, 200 );
+	const std::vector<std::pair<std::string, UIWidget*>> layouts{
+		{ "horizontal linear", UILinearLayout::NewHorizontal() },
+		{ "vertical linear", UILinearLayout::NewVertical() },
+		{ "relative", UIRelativeLayout::New() },
+		{ "flow", UIFlowLayout::New() },
+		{ "scroll view", UIScrollView::New() } };
+	for ( const auto& [name, layout] : layouts ) {
+		layout->setParent( parent );
+		layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+		layout->setHeight( 20 );
+	}
+	scene->update( Milliseconds( 16 ) );
+	for ( const auto& [name, layout] : layouts ) {
+		EXPECT_EQ_MSG( 300.f, layout->getPixelsSize().getWidth(), name.c_str() );
+		EXPECT_EQ_MSG( 20.f, layout->getPixelsSize().getHeight(), name.c_str() );
+	}
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	for ( const auto& [name, layout] : layouts ) {
+		EXPECT_EQ_MSG( 600.f, layout->getPixelsSize().getWidth(), name.c_str() );
+		EXPECT_EQ_MSG( 40.f, layout->getPixelsSize().getHeight(), name.c_str() );
+	}
+}
+
+// A layout keeps in pixels an axis matching its parent also when that axis did not change: a
+// density change does not scale it away from its parent before the layout sizes it again, and a
+// child anchored to both edges keeps the width it shares with it.
+UTEST( UISceneDensity, UnchangedMatchParentAxisFollowsItsParent ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = UIWidget::New();
+	parent->setParent( scene->getRoot() );
+	parent->setPixelsSize( 300, 200 );
+	auto* layout = UIRelativeLayout::New();
+	layout->setParent( parent );
+	layout->setSize( 300, 50 );
+	layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	auto* child = UIWidget::New();
+	child->setParent( layout );
+	child->setPixelsSize( 300, 20 );
+	child->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, layout->getPixelsSize().getWidth() );
+	EXPECT_EQ( 200.f, layout->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, layout->getPixelsSize().getWidth() );
+	EXPECT_EQ( 300.f, child->getPixelsSize().getWidth() );
+}
+
+// A maximum that caps an axis a layout does not size leaves that axis in its unit.
+UTEST( UISceneDensity, MaximumCapLeavesAnAxisTheLayoutDoesNotSize ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = UIWidget::New();
+	parent->setParent( scene->getRoot() );
+	parent->setSize( 300, 400 );
+	auto* row = UILinearLayout::NewHorizontal();
+	row->setParent( parent );
+	row->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	row->setMaxHeightEq( "300px" );
+	row->setHeight( 200 );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 200.f, row->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, row->getPixelsSize().getHeight() );
+	// The capped size is the one kept, in dp: 150dp.
+	scene->setPixelDensity( 1.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 150.f, row->getPixelsSize().getHeight() );
+}
+
+// A scroll view matching a parent that is not a layout has its new size when anything restored
+// after the layout pass reads it, its parent included.
+UTEST( UISceneDensity, ScrollViewHasItsSizeForItsParentsRestore ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = eeNew( DensityReflowProbe, () );
+	parent->setParent( scene->getRoot() );
+	parent->setSize( 300, 200 );
+	auto* view = UIScrollView::New();
+	view->setParent( parent );
+	view->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, view->getPixelsSize().getWidth() );
+	Float seen = 0.f;
+	parent->capture = [&]( UIDensityReflow& reflow ) {
+		reflow.restoreAfterLayout(
+			[&]( const UIDensityReflow& ) { seen = view->getPixelsSize().getWidth(); } );
+	};
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 600.f, seen );
+}
+
+// A layout matching its parent takes the parent's new size in the density change, before its
+// children resolve their anchors against it: a child anchored to both edges follows it.
+UTEST( UISceneDensity, AnchoredChildOfAMatchParentLayoutFollowsADensityChange ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = UIWidget::New();
+	parent->setParent( scene->getRoot() );
+	parent->setSize( 300, 200 );
+	auto* layout = UIRelativeLayout::New();
+	layout->setParent( parent );
+	layout->setSize( 300, 50 );
+	layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	auto* child = UIWidget::New();
+	child->setParent( layout );
+	child->setPixelsSize( 300, 20 );
+	child->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, layout->getPixelsSize().getWidth() );
+	EXPECT_EQ( 300.f, child->getPixelsSize().getWidth() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 600.f, layout->getPixelsSize().getWidth() );
+	EXPECT_EQ( 600.f, child->getPixelsSize().getWidth() );
+}
+
+// A scroll view matching a plain parent that a layout resizes in the density change's layout pass
+// has its new size when the callbacks restored after that pass read it.
+UTEST( UISceneDensity, ScrollViewFollowsAParentALayoutResizesBeforeTheRestores ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* outer = UILinearLayout::NewVertical();
+	outer->setParent( scene->getRoot() );
+	outer->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	outer->setSize( 300, 200 );
+	auto* parent = eeNew( DensityReflowProbe, () );
+	parent->setParent( outer );
+	parent->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	parent->setHeight( 100 );
+	auto* view = UIScrollView::New();
+	view->setParent( parent );
+	view->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	scene->update( Milliseconds( 16 ) );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, parent->getPixelsSize().getWidth() );
+	EXPECT_EQ( 300.f, view->getPixelsSize().getWidth() );
+	Float seenParent = 0.f, seen = 0.f;
+	parent->capture = [&]( UIDensityReflow& reflow ) {
+		reflow.restoreAfterLayout( [&]( const UIDensityReflow& ) {
+			seenParent = parent->getPixelsSize().getWidth();
+			seen = view->getPixelsSize().getWidth();
+		} );
+	};
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 600.f, seenParent );
+	EXPECT_EQ( 600.f, seen );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 600.f, view->getPixelsSize().getWidth() );
+}
+
+// An HTML element whose CSS sets its width only keeps its height in the unit it was given.
+UTEST( UISceneDensity, CSSWidthLeavesTheHeightUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* widget = UIHTMLWidget::New();
+	widget->setParent( scene->getRoot() );
+	widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	widget->setStyleSheetInlineProperty( "width", "100px" );
+	widget->setHeight( 30 );
+	widget->setBoxSizing( CSSBoxSizing::BorderBox );
+	EXPECT_EQ( 100.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 30.f, widget->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 60.f, widget->getPixelsSize().getHeight() );
+}
+
+// A block whose CSS sets its width keeps its height in the unit it was given across its layout
+// passes.
+UTEST( UISceneDensity, LaidOutBlockCSSWidthLeavesTheHeightUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	scene->loadLayoutFromString(
+		R"html(<div id="density-block" style="width: 100px">Text</div>)html" );
+	auto* widget = scene->getRoot()->find<UIWidget>( "density-block" );
+	ASSERT_TRUE( widget != nullptr );
+	scene->update( Milliseconds( 16 ) );
+	widget->setLayoutHeightPolicy( SizePolicy::Fixed );
+	widget->setHeight( 30 );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 100.f, widget->getPixelsSize().getWidth() );
+	EXPECT_EQ( 30.f, widget->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 60.f, widget->getPixelsSize().getHeight() );
+}
+
+// A wrap-content flow keeps the width of its content across a density change: it fills its
+// parent only while it packs.
+UTEST( UISceneDensity, WrapContentFlowKeepsItsContentWidth ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = UIWidget::New();
+	parent->setParent( scene->getRoot() );
+	parent->setPixelsSize( 300, 200 );
+	auto* flow = UIFlowLayout::New();
+	flow->setParent( parent );
+	flow->setLayoutSizePolicy( SizePolicy::WrapContent, SizePolicy::Fixed );
+	flow->setHeight( 50 );
+	auto* child = UIWidget::New();
+	child->setParent( flow );
+	child->setPixelsSize( 100, 20 );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 100.f, flow->getPixelsSize().getWidth() );
+	child->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 100.f, flow->getPixelsSize().getWidth() );
+	EXPECT_EQ( 100.f, child->getPixelsSize().getWidth() );
+}
+
+// A vertical layout matching the height of a plain parent with padding takes the same height
+// from its growth step and its packing, and keeps it across a density change.
+UTEST( UISceneDensity, VerticalLayoutMatchHeightInAPaddedPlainParent ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = UIWidget::New();
+	parent->setParent( scene->getRoot() );
+	parent->setSize( 300, 200 );
+	parent->setPadding( Rectf( 0, 10, 0, 10 ) );
+	auto* layout = UILinearLayout::NewVertical();
+	layout->setParent( parent );
+	layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 180.f, layout->getPixelsSize().getHeight() );
+	Uint32 sizeEvents = 0;
+	layout->on( Event::OnSizeChange, [&]( const Event* ) { ++sizeEvents; } );
+	layout->setLayoutDirty( LayoutInvalidation::ContainerLayout );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 0u, sizeEvents );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 360.f, layout->getPixelsSize().getHeight() );
+}
+
+// A size in dp keeps within its limits at a new density, before any layout pass: a child
+// anchored to it resolves against the limited size.
+UTEST( UISceneDensity, DensityChangeKeepsADpSizeWithinItsLimits ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = UIWidget::New();
+	parent->setParent( scene->getRoot() );
+	parent->setSize( 300, 600 );
+	auto* row = UIRelativeLayout::New();
+	row->setParent( parent );
+	row->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	row->setMaxHeightEq( "300px" );
+	row->setHeight( 200 );
+	auto* child = UIWidget::New();
+	child->setParent( row );
+	child->setPixelsSize( 50, 200 );
+	child->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_BOTTOM );
+	auto* plain = UIWidget::New();
+	plain->setParent( scene->getRoot() );
+	plain->setMaxHeightEq( "300px" );
+	plain->setSize( 100, 200 );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 200.f, row->getPixelsSize().getHeight() );
+	EXPECT_EQ( 200.f, child->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, row->getPixelsSize().getHeight() );
+	EXPECT_EQ( 300.f, child->getPixelsSize().getHeight() );
+	EXPECT_EQ( 300.f, plain->getPixelsSize().getHeight() );
+}
+
+// A child of a plain widget that a linear layout sizes resolves a percentage limit against the
+// parent's new size in a density change, not against the size the layout pass has yet to give.
+UTEST( UISceneDensity, PercentageLimitResolvesAgainstALinearLayoutChildsNewSize ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* layout = UILinearLayout::NewVertical();
+	layout->setParent( scene->getRoot() );
+	layout->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	layout->setSize( 300, 200 );
+	auto* parent = UIWidget::New();
+	parent->setParent( layout );
+	parent->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	parent->setHeight( 50 );
+	auto* child = UIWidget::New();
+	child->setParent( parent );
+	scene->update( Milliseconds( 16 ) );
+	child->setMaxWidthEq( "100%" );
+	child->setSize( 200, 20 );
+	EXPECT_EQ( 300.f, parent->getPixelsSize().getWidth() );
+	EXPECT_EQ( 200.f, child->getPixelsSize().getWidth() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 600.f, parent->getPixelsSize().getWidth() );
+	EXPECT_EQ( 400.f, child->getPixelsSize().getWidth() );
+}
+
+// An inline block whose CSS width is a percentage keeps its height in the unit it was given when
+// the percentage resolves again.
+UTEST( UISceneDensity, PercentageCSSWidthLeavesTheHeightUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	scene->loadLayoutFromString(
+		R"html(<div id="density-outer" style="box-sizing: border-box; width: 200px">Text <div id="density-inner" style="display: inline-block; width: 50%">Inner</div></div>)html" );
+	auto* outer = scene->getRoot()->find<UIWidget>( "density-outer" );
+	auto* inner = scene->getRoot()->find<UIWidget>( "density-inner" );
+	ASSERT_TRUE( outer != nullptr && inner != nullptr );
+	scene->update( Milliseconds( 16 ) );
+	inner->setLayoutHeightPolicy( SizePolicy::Fixed );
+	inner->setHeight( 30 );
+	scene->update( Milliseconds( 16 ) );
+	const Float widthBefore = inner->getPixelsSize().getWidth();
+	outer->setStyleSheetInlineProperty( "padding-left", "20px" );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_NE( widthBefore, inner->getPixelsSize().getWidth() );
+	EXPECT_EQ( 30.f, inner->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 60.f, inner->getPixelsSize().getHeight() );
+}
+
+// A stack widget a linear layout sizes keeps its active page at its size across a density change:
+// the layout pass resizes it through its setter.
+UTEST( UISceneDensity, StackWidgetPageFollowsItsLinearLayoutSize ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* layout = UILinearLayout::NewVertical();
+	layout->setParent( scene->getRoot() );
+	layout->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	layout->setSize( 300, 200 );
+	auto* stack = UIStackWidget::New();
+	stack->setParent( layout );
+	stack->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	stack->setHeight( 100 );
+	auto* page = UIWidget::New();
+	page->setParent( stack );
+	stack->setActiveWidget( page );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, page->getPixelsSize().getWidth() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 600.f, stack->getPixelsSize().getWidth() );
+	EXPECT_EQ( 600.f, page->getPixelsSize().getWidth() );
+}
+
+// A percentage limit resolves against the final size of a parent that a bordered linear layout
+// sizes in a density change.
+UTEST( UISceneDensity, PercentageLimitInABorderedLinearLayout ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* layout = UILinearLayout::NewVertical();
+	layout->setParent( scene->getRoot() );
+	layout->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	layout->setSize( 300, 200 );
+	layout->setBorderEnabled( true );
+	layout->setBorderWidth( 10 );
+	auto* parent = UIWidget::New();
+	parent->setParent( layout );
+	parent->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	parent->setHeight( 50 );
+	auto* child = UIWidget::New();
+	child->setParent( parent );
+	scene->update( Milliseconds( 16 ) );
+	child->setMaxWidthEq( "100%" );
+	child->setSize( 295, 20 );
+	EXPECT_EQ( 295.f, child->getPixelsSize().getWidth() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 590.f, child->getPixelsSize().getWidth() );
+}
+
+// A percentage limit resolves against the final size of a pane a linear layout sizes by weight in
+// a density change.
+UTEST( UISceneDensity, PercentageLimitInAWeightedPane ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* layout = UILinearLayout::NewVertical();
+	layout->setParent( scene->getRoot() );
+	layout->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	layout->setSize( 300, 200 );
+	UIWidget* panes[2];
+	for ( auto*& pane : panes ) {
+		pane = UIWidget::New();
+		pane->setParent( layout );
+		pane->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+		pane->setLayoutWeight( 0.5f );
+	}
+	auto* child = UIWidget::New();
+	child->setParent( panes[0] );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 100.f, panes[0]->getPixelsSize().getHeight() );
+	child->setMaxHeightEq( "100%" );
+	child->setSize( 50, 80 );
+	EXPECT_EQ( 80.f, child->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 200.f, panes[0]->getPixelsSize().getHeight() );
+	EXPECT_EQ( 160.f, child->getPixelsSize().getHeight() );
+}
+
+// A decorated window anchored to both edges keeps its gaps after a density change: anchors size
+// the whole window, decoration included.
+UTEST( UISceneDensity, AnchoredWindowKeepsItsGaps ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	UIWindow::StyleConfig config;
+	config.TitlebarAutoSize = false;
+	config.TitlebarSize = Sizei( 0, 24 );
+	config.BorderAutoSize = false;
+	config.BorderSize = Sizei( 4, 4 );
+	auto* window = UIWindow::NewOpt( UIWindow::SIMPLE_LAYOUT, config );
+	window->setParent( scene->getRoot() );
+	window->setSize( 300, 200 );
+	const Float decoration = window->getSize().getWidth() - 300.f;
+	const Float rootWidth = scene->getRoot()->getPixelsSize().getWidth();
+	window->setPosition( 20, 20 );
+	window->setSize( rootWidth - 40.f - decoration, 200 );
+	EXPECT_EQ( rootWidth - 20.f,
+			   window->getPixelsPosition().x + window->getPixelsSize().getWidth() );
+	window->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 40.f, window->getPixelsPosition().x );
+	EXPECT_EQ( rootWidth - 40.f,
+			   window->getPixelsPosition().x + window->getPixelsSize().getWidth() );
+}
+
+// A limit the repair applies after the layout pass reaches the children that ask for size
+// changes: a layout matching the panel follows it.
+UTEST( UISceneDensity, LimitRepairReachesAMatchParentLayout ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* panel = UIWidget::New();
+	panel->setParent( scene->getRoot() );
+	panel->enableReportSizeChangeToChildren();
+	panel->setMaxWidthEq( "300px" );
+	panel->setSize( 200, 100 );
+	auto* layout = UIRelativeLayout::New();
+	layout->setParent( panel );
+	layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 200.f, layout->getPixelsSize().getWidth() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, panel->getPixelsSize().getWidth() );
+	EXPECT_EQ( 300.f, layout->getPixelsSize().getWidth() );
+}
+
+// A child a linear layout moves during a density change keeps the anchor distances it had: its
+// repair resolves them against the final size.
+UTEST( UISceneDensity, AnchoredChildOfALinearLayoutKeepsItsDistances ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* layout = UILinearLayout::NewVertical();
+	layout->setParent( scene->getRoot() );
+	layout->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	layout->setPixelsSize( 300, 400 );
+	auto* header = UIWidget::New();
+	header->setParent( layout );
+	header->setSize( 100, 20 );
+	auto* child = UIWidget::New();
+	child->setParent( layout );
+	child->setSize( 280, 50 );
+	scene->update( Milliseconds( 16 ) );
+	child->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 260.f, child->getPixelsSize().getWidth() );
+}
+
+// A child anchored inside a layout that its parent's repair resizes resolves against the layout's
+// new pass.
+UTEST( UISceneDensity, AnchoredChildResolvesAfterItsLayoutFollowsARepairedParent ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* host = UIWidget::New();
+	host->setParent( scene->getRoot() );
+	host->setPixelsSize( 600, 400 );
+	auto* panel = UIWidget::New();
+	panel->setParent( host );
+	panel->enableReportSizeChangeToChildren();
+	panel->setSize( 600, 200 );
+	panel->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	auto* layout = UIRelativeLayout::New();
+	layout->setParent( panel );
+	layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	auto* child = UIWidget::New();
+	child->setParent( layout );
+	scene->update( Milliseconds( 16 ) );
+	child->setPixelsSize( 600, 20 );
+	child->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 600.f, panel->getPixelsSize().getWidth() );
+	EXPECT_EQ( 600.f, layout->getPixelsSize().getWidth() );
+	EXPECT_EQ( 600.f, child->getPixelsSize().getWidth() );
+}
+
+// A limit inside a hidden, collapsed layout is not resolved against its zero size: the child
+// comes back at its size when the layout is shown.
+UTEST( UISceneDensity, LimitInAHiddenLayoutWaitsForItsSize ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* host = UIWidget::New();
+	host->setParent( scene->getRoot() );
+	host->setPixelsSize( 300, 200 );
+	auto* layout = UIRelativeLayout::New();
+	layout->setParent( host );
+	layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	auto* child = UIWidget::New();
+	child->setParent( layout );
+	scene->update( Milliseconds( 16 ) );
+	child->setMaxWidthEq( "100%" );
+	child->setSize( 120, 20 );
+	EXPECT_EQ( 120.f, child->getPixelsSize().getWidth() );
+	layout->setVisible( false );
+	scene->update( Milliseconds( 16 ) );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	layout->setVisible( true );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 240.f, child->getPixelsSize().getWidth() );
+}
+
+// A child a relative layout centers and anchors to both edges keeps its gaps across a density
+// change: the stretch starts from the gap it keeps, not from where the layout put it.
+UTEST( UISceneDensity, CenteredAnchoredChildOfARelativeLayoutKeepsItsGaps ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* layout = UIRelativeLayout::New();
+	layout->setParent( scene->getRoot() );
+	layout->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	layout->setPixelsSize( 600, 200 );
+	auto* child = UIWidget::New();
+	child->setParent( layout );
+	child->setLayoutGravity( UI_HALIGN_CENTER | UI_VALIGN_TOP );
+	child->setSize( 400, 20 );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 100.f, child->getPixelsPosition().x );
+	child->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 1.5f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, child->getPixelsSize().getWidth() );
+	EXPECT_EQ( 150.f, child->getPixelsPosition().x );
+}
+
+// A parent the repair resizes does not move its anchored children by that change: they resolve
+// from the gaps they keep, in their own repair.
+UTEST( UISceneDensity, RepairedParentLeavesItsAnchoredChildrenToTheirRepair ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* host = UIWidget::New();
+	host->setParent( scene->getRoot() );
+	host->setPixelsSize( 400, 300 );
+	auto* panel = UIWidget::New();
+	panel->setParent( host );
+	panel->enableReportSizeChangeToChildren();
+	panel->setSize( 400, 200 );
+	panel->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	auto* child = UIWidget::New();
+	child->setParent( panel );
+	child->setPixelsSize( 40, 20 );
+	child->setPixelsPosition( 350, 0 );
+	child->setAnchors( UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 400.f, panel->getPixelsSize().getWidth() );
+	EXPECT_EQ( 40.f, child->getPixelsSize().getWidth() );
+	EXPECT_EQ( 380.f, child->getPixelsPosition().x + child->getPixelsSize().getWidth() );
+}
+
+// A widget a restore callback moves keeps the anchor gaps of that move.
+UTEST( UISceneDensity, RestoreCallbackMoveRecordsItsAnchorGaps ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = eeNew( DensityReflowProbe, () );
+	parent->setParent( scene->getRoot() );
+	parent->setPixelsSize( 400, 300 );
+	auto* child = UIWidget::New();
+	child->setParent( parent );
+	child->setPixelsSize( 40, 20 );
+	child->setPixelsPosition( 350, 0 );
+	child->setAnchors( UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	parent->capture = [&]( UIDensityReflow& reflow ) {
+		reflow.restoreAfterLayout(
+			[&]( const UIDensityReflow& ) { child->setPixelsPosition( 300, 0 ); } );
+	};
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 300.f, child->getPixelsPosition().x );
+	parent->capture = nullptr;
+	scene->setPixelDensity( 1.f );
+	// A 60px gap at 2x is 30dp, 30px at 1x.
+	EXPECT_EQ( 330.f, child->getPixelsPosition().x );
+}
+
+class CountingLinearLayout : public UILinearLayout {
+  public:
+	CountingLinearLayout() : UILinearLayout( "linearlayout", UIOrientation::Vertical ) {}
+
+	Uint32 passes{ 0 };
+
+	virtual void updateLayout() {
+		++passes;
+		UILinearLayout::updateLayout();
+	}
+};
+
+// The repair after a density change lays a list out a bounded number of times, however many of
+// its rows a limit resizes.
+UTEST( UISceneDensity, RepairLaysOutAListABoundedNumberOfTimes ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* list = eeNew( CountingLinearLayout, () );
+	list->setParent( scene->getRoot() );
+	list->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	list->setPixelsSize( 300, 600 );
+	std::vector<UIWidget*> rows;
+	for ( int i = 0; i < 100; ++i ) {
+		auto* row = UIWidget::New();
+		row->setParent( list );
+		rows.push_back( row );
+	}
+	scene->update( Milliseconds( 16 ) );
+	for ( auto* row : rows ) {
+		row->setMaxWidthEq( "100%" );
+		row->setSize( 280, 5 );
+	}
+	scene->update( Milliseconds( 16 ) );
+	list->passes = 0;
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 300.f, rows.back()->getPixelsSize().getWidth() );
+	EXPECT_LE( list->passes, 6u );
+}
+
+// A scroll view anchored to its parent's right edge and matching it takes its new size before
+// resolving its anchor against it.
+UTEST( UISceneDensity, RightAnchoredScrollViewStaysInItsParent ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* panel = UIWidget::New();
+	panel->setParent( scene->getRoot() );
+	panel->setSize( 300, 200 );
+	auto* view = UIScrollView::New();
+	view->setParent( panel );
+	view->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, view->getPixelsSize().getWidth() );
+	view->setAnchors( UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 600.f, view->getPixelsSize().getWidth() );
+	EXPECT_EQ( 0.f, view->getPixelsPosition().x );
+}
+
+class DensityChildCreator : public UIWidget {
+  public:
+	DensityChildCreator() : UIWidget( "density-child-creator" ) {}
+
+	UIWidget* created{ nullptr };
+
+  protected:
+	virtual void onPixelDensityChange( Float oldDensity, Float newDensity ) {
+		UIWidget::onPixelDensityChange( oldDensity, newDensity );
+		if ( created )
+			return;
+		created = UIWidget::New();
+		created->setParent( this );
+		created->setPixelsSize( 40, 20 );
+		created->setPixelsPosition( getPixelsSize().getWidth() - 60.f, 0 );
+		created->setAnchors( UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	}
+};
+
+// A widget a density hook creates is repaired with the others: it keeps the anchor gap it was
+// created with when the repair resizes its parent.
+UTEST( UISceneDensity, WidgetCreatedDuringADensityChangeIsRepaired ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* host = UIWidget::New();
+	host->setParent( scene->getRoot() );
+	host->setPixelsSize( 400, 300 );
+	auto* panel = eeNew( DensityChildCreator, () );
+	panel->setParent( host );
+	panel->enableReportSizeChangeToChildren();
+	panel->setSize( 400, 200 );
+	panel->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( panel->created != nullptr );
+	EXPECT_EQ( 400.f, panel->getPixelsSize().getWidth() );
+	EXPECT_EQ( 340.f, panel->created->getPixelsPosition().x );
+}
+
+// A limit is not resolved on an axis a collapsed parent has no size on: the child keeps its width
+// until the parent opens again.
+UTEST( UISceneDensity, LimitOnACollapsedAxisWaitsForItsSize ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* pane = UIWidget::New();
+	pane->setParent( scene->getRoot() );
+	pane->setPixelsSize( 300, 600 );
+	auto* child = UIWidget::New();
+	child->setParent( pane );
+	child->setMaxWidthEq( "100%" );
+	child->setSize( 100, 20 );
+	EXPECT_EQ( 100.f, child->getPixelsSize().getWidth() );
+	pane->setPixelsSize( 0, 600 );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	pane->setPixelsSize( 300, 600 );
+	EXPECT_EQ( 200.f, child->getPixelsSize().getWidth() );
+}
+
+// A limit applied on one axis leaves the other axis, on which a collapsed parent has no size yet,
+// as it was.
+UTEST( UISceneDensity, LimitOnOneAxisLeavesACollapsedAxisAlone ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* pane = UIWidget::New();
+	pane->setParent( scene->getRoot() );
+	pane->setPixelsSize( 300, 600 );
+	auto* preview = UIWidget::New();
+	preview->setParent( pane );
+	preview->setMaxWidthEq( "100%" );
+	preview->setMaxHeightEq( "300px" );
+	preview->setSize( 100, 200 );
+	EXPECT_EQ( 100.f, preview->getPixelsSize().getWidth() );
+	pane->setPixelsSize( 0, 600 );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, preview->getPixelsSize().getHeight() );
+	pane->setPixelsSize( 300, 600 );
+	EXPECT_EQ( 200.f, preview->getPixelsSize().getWidth() );
+}
+
+// The anchor repair keeps a dp width in dp: with the anchor cleared, it follows the density again.
+UTEST( UISceneDensity, ClearedAnchorLeavesADpWidth ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* parent = UIWidget::New();
+	parent->setParent( scene->getRoot() );
+	parent->setSize( 400, 300 );
+	auto* panel = UIWidget::New();
+	panel->setParent( parent );
+	panel->setPosition( 20, 0 );
+	panel->setSize( 360, 20 );
+	panel->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 720.f, panel->getPixelsSize().getWidth() );
+	panel->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP );
+	scene->setPixelDensity( 1.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 360.f, panel->getPixelsSize().getWidth() );
+}
+
+// Anchored panels nested through layouts settle in one density change, however deep.
+UTEST( UISceneDensity, NestedAnchoredPanelsSettleInOneChange ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* host = UIWidget::New();
+	host->setParent( scene->getRoot() );
+	host->setPixelsSize( 400, 600 );
+	Node* parent = host;
+	UIWidget* panels[5]{};
+	for ( int i = 0; i < 5; ++i ) {
+		auto* panel = UIWidget::New();
+		panel->setParent( parent );
+		panel->enableReportSizeChangeToChildren();
+		panel->setSize( 400, 100 );
+		panels[i] = panel;
+		if ( i == 4 )
+			break;
+		auto* layout = UIRelativeLayout::New();
+		layout->setParent( panel );
+		layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+		parent = layout;
+	}
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 400.f, panels[4]->getPixelsSize().getWidth() );
+	for ( auto* panel : panels )
+		panel->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	for ( auto* panel : panels )
+		EXPECT_EQ( 400.f, panel->getPixelsSize().getWidth() );
+}
+
+// A size change the repair makes can run a handler that deletes a widget the repair has yet to
+// reach: the repair skips it.
+UTEST( UISceneDensity, RepairSkipsAWidgetDeletedDuringIt ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* panel = UIWidget::New();
+	panel->setParent( scene->getRoot() );
+	panel->setPixelsSize( 400, 300 );
+	auto* stretched = UIWidget::New();
+	stretched->setParent( panel );
+	stretched->setPosition( 20, 0 );
+	stretched->setSize( 360, 20 );
+	stretched->setAnchors( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	UIWidget* sibling = UIWidget::New();
+	sibling->setParent( panel );
+	auto* grandchild = UIWidget::New();
+	grandchild->setParent( sibling );
+	stretched->on( Event::OnSizeChange, [&]( const Event* ) {
+		if ( sibling ) {
+			eeDelete( sibling );
+			sibling = nullptr;
+		}
+	} );
+	scene->setPixelDensity( 2.f );
+	EXPECT_TRUE( sibling == nullptr );
+	EXPECT_EQ( 320.f, stretched->getPixelsSize().getWidth() );
+}
+
+// A right-anchored scroll view whose width is not a whole number of dp keeps its gap exactly.
+UTEST( UISceneDensity, RightAnchoredOddWidthKeepsItsGap ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* panel = UIWidget::New();
+	panel->setParent( scene->getRoot() );
+	panel->setPixelsSize( 641, 200 );
+	panel->setPadding( Rectf( 10, 0, 10, 0 ) );
+	auto* view = UIScrollView::New();
+	view->setParent( panel );
+	view->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	view->setPixelsPosition( 10, 0 );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 621.f, view->getPixelsSize().getWidth() );
+	view->setAnchors( UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 601.f, view->getPixelsSize().getWidth() );
+	EXPECT_EQ( 20.f, view->getPixelsPosition().x );
+}
+
+// An image that sizes its height from its width leaves the width in the unit it was given.
+UTEST( UISceneDensity, PlainImageSizingItsHeightKeepsItsWidthUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	Image bitmap( 200, 100, 4, Color::Red );
+	auto texture = TextureFactory::instance()->loadFromPixels(
+		bitmap.getPixelsPtr(), bitmap.getWidth(), bitmap.getHeight(), bitmap.getChannels() );
+	ASSERT_TRUE( texture != nullptr );
+	auto context = scene->makeCurrent();
+	auto* image = UIImage::New();
+	image->setParent( scene->getRoot() );
+	image->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::WrapContent );
+	image->setDrawable( texture );
+	image->setWidth( 150 );
+	EXPECT_EQ( 150.f, image->getPixelsSize().getWidth() );
+	EXPECT_EQ( 75.f, image->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 300.f, image->getPixelsSize().getWidth() );
+}
+
+// A max-width that caps an image's fixed width leaves that width in its unit: the capped size is
+// the one kept, in dp, and follows the density back.
+UTEST( UISceneDensity, ImageMaxWidthCapKeepsTheWidthUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	Image bitmap( 200, 100, 4, Color::Red );
+	auto texture = TextureFactory::instance()->loadFromPixels(
+		bitmap.getPixelsPtr(), bitmap.getWidth(), bitmap.getHeight(), bitmap.getChannels() );
+	ASSERT_TRUE( texture != nullptr );
+	auto context = scene->makeCurrent();
+	auto* image = UIImage::New();
+	image->setParent( scene->getRoot() );
+	image->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::WrapContent );
+	image->setMaxWidthEq( "200px" );
+	image->setDrawable( texture );
+	image->setWidth( 150 );
+	EXPECT_EQ( 150.f, image->getPixelsSize().getWidth() );
+	EXPECT_EQ( 75.f, image->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 200.f, image->getPixelsSize().getWidth() );
+	EXPECT_EQ( 100.f, image->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 1.f );
+	EXPECT_EQ( 100.f, image->getPixelsSize().getWidth() );
+	EXPECT_EQ( 50.f, image->getPixelsSize().getHeight() );
 }
 
 // A window takes the size of its content: resizing one axis adds the decoration to that axis

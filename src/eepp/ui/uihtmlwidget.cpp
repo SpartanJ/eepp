@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/css/stylesheetlength.hpp>
 #include <eepp/ui/flexlayouter.hpp>
@@ -160,8 +161,11 @@ bool UIHTMLWidget::resolvePercentageSize( UIWidget* widget ) {
 		eemax( 0.f, containingSize.getHeight() - contentOffset.Top - contentOffset.Bottom );
 	Sizef size = widget->getPixelsSize();
 	bool changed = false;
+	// The axes a percentage resolves are in pixels; another keeps its unit.
+	Uint8 resolvedAxes = 0;
 
 	if ( percentageWidth ) {
+		resolvedAxes |= UINode::PhysicalWidth;
 		if ( widget->getLayoutWidthPolicy() != SizePolicy::Fixed ) {
 			widget->setLayoutWidthPolicy( SizePolicy::Fixed );
 			changed = true;
@@ -176,6 +180,7 @@ bool UIHTMLWidget::resolvePercentageSize( UIWidget* widget ) {
 
 	if ( percentageHeight ) {
 		if ( hasDefiniteCSSHeight( containingBlock ) ) {
+			resolvedAxes |= UINode::PhysicalHeight;
 			if ( widget->getLayoutHeightPolicy() != SizePolicy::Fixed ) {
 				widget->setLayoutHeightPolicy( SizePolicy::Fixed );
 				changed = true;
@@ -194,7 +199,11 @@ bool UIHTMLWidget::resolvePercentageSize( UIWidget* widget ) {
 
 	if ( size != widget->getPixelsSize() ) {
 		if ( widget->isType( UI_TYPE_HTML_WIDGET ) )
-			widget->asType<UIHTMLWidget>()->setInternalPixelsSize( size );
+			widget->asType<UIHTMLWidget>()->setInternalPixelsSize( size, resolvedAxes );
+		else if ( resolvedAxes == UINode::PhysicalWidth )
+			widget->setPixelsWidth( size.getWidth() );
+		else if ( resolvedAxes == UINode::PhysicalHeight )
+			widget->setPixelsHeight( size.getHeight() );
 		else
 			widget->setPixelsSize( size );
 	}
@@ -363,13 +372,13 @@ void UIHTMLWidget::updateCSSContentBoxFixedSize() {
 		return;
 
 	Sizef size( getPixelsSize() );
-	bool changed = false;
+	Uint8 axes = 0;
 
 	if ( getLayoutWidthPolicy() == SizePolicy::Fixed ) {
 		const auto* width = getUIStyle()->getProperty( PropertyId::Width );
 		if ( width && width->value() != "auto" ) {
 			size.setWidth( cssWidthPropertyToBorderBoxWidth( *width ) );
-			changed = true;
+			axes |= PhysicalWidth;
 		}
 	}
 
@@ -377,14 +386,17 @@ void UIHTMLWidget::updateCSSContentBoxFixedSize() {
 		const auto* height = getUIStyle()->getProperty( PropertyId::Height );
 		if ( height && height->value() != "auto" ) {
 			size.setHeight( cssHeightPropertyToBorderBoxHeight( *height ) );
-			changed = true;
+			axes |= PhysicalHeight;
 		}
 	}
 
 	// The element's own CSS box, not a size given to it: past what an override of the setter
-	// takes as one.
-	if ( changed )
+	// takes as one. Only the axes the CSS sets; another keeps its size and its unit.
+	if ( axes ) {
+		ScopedOp sized( [this, axes] { mSizedAxes = axes; },
+						[this] { mSizedAxes = PhysicalSize; } );
 		UINode::setPixelsSize( size );
+	}
 }
 
 void UIHTMLWidget::setBoxSizing( CSSBoxSizing boxSizing ) {

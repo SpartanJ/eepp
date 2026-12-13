@@ -209,12 +209,17 @@ void UIFlowLayout::updateLayout() {
 	}
 
 	Sizef size( getSizeFromLayoutPolicy() );
+	// The axes it sizes, in pixels: those matching the parent, and a wrap-content width, which
+	// fills the parent. Another keeps its size and unit.
+	Uint8 sizedAxes = getMatchParentAxes();
 
-	if ( getLayoutWidthPolicy() == SizePolicy::WrapContent )
+	if ( getLayoutWidthPolicy() == SizePolicy::WrapContent ) {
 		size.x = getMatchParentWidth();
+		sizedAxes |= PhysicalWidth;
+	}
 
-	if ( size != getPixelsSize() )
-		setInternalPixelsSize( size );
+	if ( sizedAxes )
+		setInternalPixelsSize( size, sizedAxes );
 
 	applySizePolicyOnChildren();
 

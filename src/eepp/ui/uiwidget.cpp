@@ -457,6 +457,14 @@ void UIWidget::detachAccessibilitySource() {
 		mUISceneNode->onWidgetAccessibilitySourceDelete( this );
 }
 
+void UIWidget::recaptureAnchorsDistances() {
+	// A scene's density change moves and sizes widgets with geometry not final yet: the logical
+	// distances kept are the source its repair resolves anchors from.
+	if ( mUISceneNode && mUISceneNode->mSettlingDensityGeometry )
+		return;
+	updateAnchorsDistances();
+}
+
 void UIWidget::updateAnchorsDistances() {
 	if ( NULL != mParentNode ) {
 		mAnchorDistancesDp = PixelDensity::pxToDp( Rectf(
@@ -1433,19 +1441,22 @@ void UIWidget::calculateAutoMargin() {
 }
 
 void UIWidget::onParentSizeChange( const Vector2f& sizeChange ) {
-	updateAnchors( sizeChange );
+	// A density change resolves anchors in its repair after the layout pass, from the kept
+	// distances: a parent resized before that is not applied to them as a change.
+	if ( !mUISceneNode || !mUISceneNode->mSettlingDensityGeometry )
+		updateAnchors( sizeChange );
 	if ( mMarginAuto != 0 )
 		calculateAutoMargin();
 	UINode::onParentSizeChange( sizeChange );
 }
 
 void UIWidget::onPositionChange() {
-	updateAnchorsDistances();
+	recaptureAnchorsDistances();
 	UINode::onPositionChange();
 }
 
 void UIWidget::onVisibilityChange() {
-	updateAnchorsDistances();
+	recaptureAnchorsDistances();
 	notifyLayoutAttrChange( toLayoutInvalidationFlags( LayoutInvalidationReason::SelfGeometry ) );
 	notifyLayoutAttrChangeParent(
 		toLayoutInvalidationFlags( LayoutInvalidationReason::NormalFlowChild ) );
@@ -1460,6 +1471,77 @@ void UIWidget::onEnabledChange() {
 
 void UIWidget::onSizeChange() {
 	onSizeChange( true );
+}
+
+Uint8 UIWidget::getAnchoredGeometry( Vector2f& pos, Sizef& size ) const {
+	pos = mDpPos;
+	size = mDpSize;
+	if ( !mParentNode || ( mUISceneNode && mUISceneNode->getRoot() == this ) ||
+		 !( mFlags & ( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT | UI_ANCHOR_BOTTOM ) ) )
+		return 0;
+	Uint8 axes = 0;
+	const Sizef parentSize = PixelDensity::pxToDp( mParentNode->getPixelsSize() );
+	// A parent that positions its children may have moved it: the leading gaps are the kept ones.
+	const bool parentOwnsPosition =
+		mParentNode->isUINode() && mParentNode->asType<UINode>()->ownsChildPosition();
+	const Float left = parentOwnsPosition ? mAnchorDistancesDp.Left : mDpPos.x;
+	const Float top = parentOwnsPosition ? mAnchorDistancesDp.Top : mDpPos.y;
+	if ( !( mFlags & UI_ANCHOR_LEFT ) ) {
+		pos.x = parentSize.x - mAnchorDistancesDp.Right - PixelDensity::pxToDp( mSize.x );
+		axes |= PhysicalPositionX;
+	} else if ( mFlags & UI_ANCHOR_RIGHT ) {
+		size.x = eemax( mMinSize.x, parentSize.x - left - mAnchorDistancesDp.Right );
+		axes |= PhysicalWidth;
+	}
+	if ( !( mFlags & UI_ANCHOR_TOP ) ) {
+		pos.y = parentSize.y - mAnchorDistancesDp.Bottom - PixelDensity::pxToDp( mSize.y );
+		axes |= PhysicalPositionY;
+	} else if ( mFlags & UI_ANCHOR_BOTTOM ) {
+		size.y = eemax( mMinSize.y, parentSize.y - top - mAnchorDistancesDp.Bottom );
+		axes |= PhysicalHeight;
+	}
+	return axes;
+}
+
+void UIWidget::onAfterPixelDensityLayout() {
+	UINode::onAfterPixelDensityLayout();
+	// Anchors resolve once, against the parent's final size, through the setters. An axis a
+	// collapsed parent has no size on yet is left until it has one; a layout that positions its
+	// children keeps the positions it packed.
+	Vector2f pos;
+	Sizef size;
+	Uint8 axes = getAnchoredGeometry( pos, size );
+	if ( !axes )
+		return;
+	if ( mParentNode->getPixelsSize().x <= 0.f )
+		axes &= ~( PhysicalPositionX | PhysicalWidth );
+	if ( mParentNode->getPixelsSize().y <= 0.f )
+		axes &= ~( PhysicalPositionY | PhysicalHeight );
+	if ( mParentNode->isUINode() && mParentNode->asType<UINode>()->ownsChildPosition() )
+		axes &= ~PhysicalPosition;
+	// The whole node is sized, as anchors measure it (a window with its decoration), in the units
+	// its axes have, as the anchors size it at runtime; an axis left out is not refitted.
+	if ( const Uint8 sizedAxes = axes & PhysicalSize )
+		setRepairedPixelsSize( PixelDensity::dpToPx( size ), sizedAxes );
+	if ( !( axes & PhysicalPosition ) )
+		return;
+	if ( axes & PhysicalPositionX )
+		mPhysicalGeometry &= ~PhysicalPositionX;
+	else
+		pos.x = mDpPos.x;
+	if ( axes & PhysicalPositionY )
+		mPhysicalGeometry &= ~PhysicalPositionY;
+	else
+		pos.y = mDpPos.y;
+	if ( pos == mDpPos )
+		return;
+	mDpPos = pos;
+	Transformable::setPosition(
+		{ mPhysicalGeometry & PhysicalPositionX ? mPosition.x : PixelDensity::dpToPx( mDpPos.x ),
+		  mPhysicalGeometry & PhysicalPositionY ? mPosition.y
+												: PixelDensity::dpToPx( mDpPos.y ) } );
+	setDirty();
+	onPositionChange();
 }
 
 void UIWidget::onPixelDensityChange( Float oldDensity, Float newDensity ) {
@@ -1477,24 +1559,18 @@ void UIWidget::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	repairEdges( mLayoutMargin, mLayoutMarginPx, mPhysicalEdges >> 4 );
 	// Anchors retain logical edge distances, including across a root viewport whose physical
 	// size stays fixed. Recomputing distances from the new geometry here would lose that source.
-	if ( mParentNode && ( !mUISceneNode || mUISceneNode->getRoot() != this ) &&
-		 ( mFlags & ( UI_ANCHOR_LEFT | UI_ANCHOR_TOP | UI_ANCHOR_RIGHT | UI_ANCHOR_BOTTOM ) ) ) {
-		const Sizef parentSize = PixelDensity::pxToDp( mParentNode->getPixelsSize() );
-		if ( !( mFlags & UI_ANCHOR_LEFT ) ) {
-			mDpPos.x = parentSize.x - mAnchorDistancesDp.Right - mDpSize.x;
-			mPhysicalGeometry &= ~PhysicalPositionX;
-		} else if ( mFlags & UI_ANCHOR_RIGHT ) {
-			mDpSize.x = eemax( mMinSize.x, parentSize.x - mDpPos.x - mAnchorDistancesDp.Right );
-			mPhysicalGeometry &= ~PhysicalWidth;
+	// A scene's density change resolves them after its layout pass, against final parent sizes
+	// (onAfterPixelDensityLayout); a rebind into another scene has no such pass, so here, against
+	// the parent repaired before.
+	if ( !mUISceneNode || !mUISceneNode->mDensityTransition ) {
+		Vector2f pos;
+		Sizef size;
+		if ( const Uint8 axes = getAnchoredGeometry( pos, size ) ) {
+			mDpPos = pos;
+			mDpSize = size;
+			mPhysicalGeometry &= ~axes;
+			rebuildPixelDensityGeometry();
 		}
-		if ( !( mFlags & UI_ANCHOR_TOP ) ) {
-			mDpPos.y = parentSize.y - mAnchorDistancesDp.Bottom - mDpSize.y;
-			mPhysicalGeometry &= ~PhysicalPositionY;
-		} else if ( mFlags & UI_ANCHOR_BOTTOM ) {
-			mDpSize.y = eemax( mMinSize.y, parentSize.y - mDpPos.y - mAnchorDistancesDp.Bottom );
-			mPhysicalGeometry &= ~PhysicalHeight;
-		}
-		rebuildPixelDensityGeometry();
 	}
 	if ( mBorder )
 		mBorder->invalidate();
@@ -4163,6 +4239,11 @@ Float UIWidget::getMatchParentHeight() const {
 	}
 
 	return eemax( 0.f, height );
+}
+
+Uint8 UIWidget::getMatchParentAxes() const {
+	return ( getLayoutWidthPolicy() == SizePolicy::MatchParent ? PhysicalWidth : 0 ) |
+		   ( getLayoutHeightPolicy() == SizePolicy::MatchParent ? PhysicalHeight : 0 );
 }
 
 Sizef UIWidget::getSizeFromLayoutPolicy() {

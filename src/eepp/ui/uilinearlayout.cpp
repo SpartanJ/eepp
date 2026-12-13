@@ -267,13 +267,8 @@ void UILinearLayout::packVertical() {
 			notifyLayoutAttrChangeParent( LayoutInvalidation::ParentChildChange );
 		}
 	} else if ( getLayoutHeightPolicy() == SizePolicy::MatchParent ) {
-		int h =
-			getParent()->getPixelsSize().getHeight() - mLayoutMarginPx.Top - mLayoutMarginPx.Bottom;
-
-		if ( getParent()->isType( UI_TYPE_LAYOUT ) ) {
-			UILayout* pLay = static_cast<UILayout*>( getParent() );
-			h = h - pLay->getPixelsPadding().Top - pLay->getPixelsPadding().Bottom;
-		}
+		// As its growth step sized it before packing, so both agree.
+		int h = getMatchParentHeight();
 
 		if ( h != (int)getPixelsSize().getHeight() )
 			setInternalPixelsHeight( h );
@@ -306,29 +301,28 @@ void UILinearLayout::packHorizontal() {
 	if ( mPacking )
 		return;
 	mPacking = true;
-	bool sizeChanged = false;
 	Sizef size( getPixelsSize() );
+	// The axes matching the parent are its to size, in pixels; another keeps its size and unit.
+	Uint8 matchedAxes = 0;
 
 	if ( getLayoutWidthPolicy() == SizePolicy::MatchParent ) {
 		Float w = getMatchParentWidth();
+		matchedAxes |= PhysicalWidth;
 
-		if ( (int)w != (int)getPixelsSize().getWidth() ) {
-			sizeChanged = true;
+		if ( (int)w != (int)getPixelsSize().getWidth() )
 			size.setWidth( w );
-		}
 	}
 
 	if ( getLayoutHeightPolicy() == SizePolicy::MatchParent && 0 == getLayoutWeight() ) {
 		Float h = getMatchParentHeight();
+		matchedAxes |= PhysicalHeight;
 
-		if ( (int)h != (int)getPixelsSize().getHeight() ) {
-			sizeChanged = true;
+		if ( (int)h != (int)getPixelsSize().getHeight() )
 			size.setHeight( h );
-		}
 	}
 
-	if ( sizeChanged )
-		setInternalPixelsSize( size );
+	if ( matchedAxes )
+		setInternalPixelsSize( size, matchedAxes );
 
 	applyHeightPolicyOnChildren();
 

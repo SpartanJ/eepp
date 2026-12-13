@@ -1340,11 +1340,10 @@ void UIWindow::internalSize( Sizef Size, bool keepUnits ) {
 	if ( Size != mSize ) {
 		// The axes a resize by the user changes, within the size limits, are in pixels from then
 		// on; a correction leaves each axis in its unit.
-		const Sizef target( fitMinMaxSizePx( Size ) );
-		const Uint8 axes = keepUnits ? 0
-									 : ( target.x != mSize.x ? PhysicalWidth : 0 ) |
-										   ( target.y != mSize.y ? PhysicalHeight : 0 );
-		setInternalPixelsSize( Size, axes );
+		if ( keepUnits )
+			setInternalPixelsSize( Size, 0 );
+		else
+			setInternalPixelsSizeOfChangedAxes( Size );
 		onSizeChange();
 	}
 }

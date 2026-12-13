@@ -43,10 +43,10 @@ void UIRelativeLayout::updateLayout() {
 			setInternalPosition( Vector2f( mLayoutMargin.Left, mLayoutMargin.Top ) );
 		}
 
-		Sizef s( getSizeFromLayoutPolicy() );
-
-		if ( s != getPixelsSize() )
-			setInternalPixelsSize( s );
+		// The axes matching the parent are its to size, in pixels; another keeps its size and
+		// unit.
+		if ( const Uint8 matchedAxes = getMatchParentAxes() )
+			setInternalPixelsSize( getSizeFromLayoutPolicy(), matchedAxes );
 
 		Node* child = mChild;
 
