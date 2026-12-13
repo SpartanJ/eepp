@@ -1,5 +1,4 @@
 #include "css/cssfunctionbounds.hpp"
-#include "layerinitialvalue.hpp"
 #include <algorithm>
 #include <eepp/core/small_vector.hpp>
 #include <eepp/scene/actions/actions.hpp>
@@ -26,7 +25,7 @@ namespace {
 std::string asDeclaredValue( const PropertyDefinition* definition, std::string value ) {
 	const PropertyId id = definition->getPropertyId();
 	if ( id == PropertyId::Tooltip || id == PropertyId::Text )
-		return CSS::quoteString( value );
+		return CSS::CSSFunctionBounds::quoteString( value );
 	return value;
 }
 
@@ -436,9 +435,9 @@ void UIStyle::applyLightDarkValue( std::string& value ) {
 	std::string::size_type tokenEnd = 0;
 
 	while ( true ) {
-		tokenStart = CSS::findFunction( value, "light-dark(", tokenStart );
+		tokenStart = CSS::CSSFunctionBounds::findFunction( value, "light-dark(", tokenStart );
 		if ( tokenStart != std::string::npos ) {
-			tokenEnd = CSS::findFunctionEnd( value, tokenStart );
+			tokenEnd = CSS::CSSFunctionBounds::findFunctionEnd( value, tokenStart );
 			if ( tokenEnd != std::string::npos ) {
 				auto fn( value.substr( tokenStart, tokenEnd - tokenStart + 1 ) );
 				auto function( FunctionString::parse( fn ) );
@@ -468,7 +467,7 @@ void UIStyle::applyLightDarkValue( std::string& value ) {
 						quoted += '"';
 						chosen = std::move( quoted );
 					}
-					CSS::replaceOutsideQuotes( value, fn, chosen );
+					CSS::CSSFunctionBounds::replaceOutsideQuotes( value, fn, chosen );
 					tokenStart += chosen.size();
 					continue;
 				}
@@ -515,8 +514,8 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property ) {
 						const bool keepQuotes =
 							property->getPropertyDefinition() &&
 							property->getPropertyDefinition()->getType() == PropertyType::String;
-						const bool quoted = CSS::isWholeQuoted( val );
-						CSS::replaceOutsideQuotes(
+						const bool quoted = CSS::CSSFunctionBounds::isWholeQuoted( val );
+						CSS::CSSFunctionBounds::replaceOutsideQuotes(
 							value, var->definition,
 							quoted && !keepQuotes
 								? std::string_view( val ).substr( 1, val.size() - 2 )
@@ -526,7 +525,8 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property ) {
 					}
 					const StyleSheetVariable* variable = getVariableRef( val );
 					if ( nullptr != variable ) {
-						CSS::replaceOutsideQuotes( value, var->definition, variable->getValue() );
+						CSS::CSSFunctionBounds::replaceOutsideQuotes( value, var->definition,
+																	  variable->getValue() );
 						changed = true;
 						break;
 					}
@@ -1043,7 +1043,7 @@ void UIStyle::resetUndeclaredLayerProperty( const PropertyDefinition* definition
 		declaredLayers =
 			static_cast<int>( resolveProperty( declared ).get()->getPropertyIndexCount() );
 	}
-	const std::string initial( layerInitialValue( definition, layers ) );
+	const std::string initial( layers->getLayerInitialValue( definition ) );
 	for ( int index = fromIndex; index < declaredLayers && layers->layerExists( index ); ++index ) {
 		if ( std::any_of( mPropertyFallbacks.begin(), mPropertyFallbacks.end(),
 						  [id, index]( const PropertyFallback& fallback ) {
@@ -1276,7 +1276,7 @@ bool UIStyle::restoreBaseValue( PropertyId propertyId,
 			// The widget's own value, never CSS: a string is quoted, so it is read as it is.
 			StyleSheetProperty value( it->definition,
 									  it->definition->getType() == PropertyType::String
-										  ? CSS::quoteString( it->value )
+										  ? CSS::CSSFunctionBounds::quoteString( it->value )
 										  : it->value );
 			const bool fromCode = it->fromCode;
 			// Restored, the value is the widget's own again, which the application may change

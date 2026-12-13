@@ -15,6 +15,10 @@ using namespace EE::Scene;
 
 namespace EE { namespace UI {
 
+namespace CSS {
+class PropertyDefinition;
+}
+
 class UINode;
 class VectorRaster;
 
@@ -259,6 +263,13 @@ class EE_API UINodeDrawable : public Drawable {
 	BackgroundMode getBackgroundMode() const;
 
   protected:
+	friend class UIStyle;
+	friend class UIWidget;
+
+	/** The value a layer property has on a layer nothing declares it for: an untinted layer draws
+	 * in white, and an HTML element's image repeats. */
+	std::string getLayerInitialValue( const CSS::PropertyDefinition* definition ) const;
+
 	/** Redraws the owner. Only for style changes: drawing also updates this drawable. */
 	void invalidateOwner();
 

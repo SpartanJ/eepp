@@ -124,11 +124,11 @@ static void resolveVarValue( std::string& value, const StyleSheetVariables& vari
 	std::string::size_type tokenStart = 0;
 
 	while ( true ) {
-		tokenStart = findFunction( value, "var(", tokenStart );
+		tokenStart = CSSFunctionBounds::findFunction( value, "var(", tokenStart );
 		if ( tokenStart == std::string::npos )
 			return;
 
-		std::string::size_type tokenEnd = findFunctionEnd( value, tokenStart );
+		std::string::size_type tokenEnd = CSSFunctionBounds::findFunctionEnd( value, tokenStart );
 		if ( tokenEnd == std::string::npos )
 			return;
 
@@ -149,7 +149,7 @@ static void resolveVarValue( std::string& value, const StyleSheetVariables& vari
 					visited.insert( it->second.getNameHash() );
 					std::string deepValue( it->second.getValue() );
 					resolveVarValue( deepValue, variables, visited, depth + 1 );
-					replaceOutsideQuotes( value, varDef, deepValue );
+					CSSFunctionBounds::replaceOutsideQuotes( value, varDef, deepValue );
 					resolved = true;
 					break;
 				}

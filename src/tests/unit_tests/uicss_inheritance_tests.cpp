@@ -3997,27 +3997,39 @@ UTEST( ThemeSwitch, EscapedBangIsNotImportant ) {
 // text, escaped quotes included, is left as it is.
 UTEST( CSSVariables, ReplaceOutsideQuotesReplacesEveryMatch ) {
 	std::string value( "var(--a)var(--a)" );
-	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "var(--a)", "" ) );
+	EXPECT_TRUE( CSS::CSSFunctionBounds::replaceOutsideQuotes( value, "var(--a)", "" ) );
 	EXPECT_STDSTREQ( "", value );
 
 	value = "var(--a)var(--a)";
-	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "var(--a)", "x" ) );
+	EXPECT_TRUE( CSS::CSSFunctionBounds::replaceOutsideQuotes( value, "var(--a)", "x" ) );
 	EXPECT_STDSTREQ( "xx", value );
 
 	// A replacement holding what it replaces is not replaced again.
 	value = "aa";
-	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "a", "aa" ) );
+	EXPECT_TRUE( CSS::CSSFunctionBounds::replaceOutsideQuotes( value, "a", "aa" ) );
 	EXPECT_STDSTREQ( "aaaa", value );
 
 	value = R"q("var(--a)" var(--a) 'var(--a)')q";
-	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "var(--a)", "" ) );
+	EXPECT_TRUE( CSS::CSSFunctionBounds::replaceOutsideQuotes( value, "var(--a)", "" ) );
 	EXPECT_STDSTREQ( R"q("var(--a)"  'var(--a)')q", value );
 
 	value = R"q("a\"var(--a)" var(--a))q";
-	EXPECT_TRUE( CSS::replaceOutsideQuotes( value, "var(--a)", "" ) );
+	EXPECT_TRUE( CSS::CSSFunctionBounds::replaceOutsideQuotes( value, "var(--a)", "" ) );
 	EXPECT_STDSTREQ( R"q("a\"var(--a)" )q", value );
 
 	value = R"q('var(--a)')q";
-	EXPECT_FALSE( CSS::replaceOutsideQuotes( value, "var(--a)", "" ) );
+	EXPECT_FALSE( CSS::CSSFunctionBounds::replaceOutsideQuotes( value, "var(--a)", "" ) );
 	EXPECT_STDSTREQ( R"q('var(--a)')q", value );
+}
+
+// A value is one quoted string only when its last quote closes it: an escaped quote does not.
+UTEST( CSSVariables, WholeQuotedStringEndsAtAnUnescapedQuote ) {
+	EXPECT_TRUE( CSS::CSSFunctionBounds::isWholeQuoted( R"q("a\"b")q" ) );
+	EXPECT_TRUE( CSS::CSSFunctionBounds::isWholeQuoted( R"q('a\\')q" ) );
+	EXPECT_FALSE( CSS::CSSFunctionBounds::isWholeQuoted( R"q("abc\")q" ) );
+	EXPECT_FALSE( CSS::CSSFunctionBounds::isWholeQuoted( R"q("a", "b")q" ) );
+
+	// A text property unquotes a whole string only.
+	EXPECT_STDSTREQ( R"q(a"b)q", StyleSheetProperty( "text", R"q("a\"b")q" ).getValue() );
+	EXPECT_STDSTREQ( R"q("abc\")q", StyleSheetProperty( "text", R"q("abc\")q" ).getValue() );
 }

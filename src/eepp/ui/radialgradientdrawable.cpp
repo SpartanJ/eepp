@@ -177,7 +177,7 @@ void RadialGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 		stops.back().positioned = s.positioned;
 	}
 	// As CSS orders them: clamped, then the ones left for now placed between their neighbours.
-	orderStops( stops );
+	GradientStopPlacement::orderStops( stops );
 
 	// How far along the ray the farthest corner of the box is: everything to it is painted.
 	Float cover = 0.f;
@@ -261,16 +261,16 @@ void RadialGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 		const Float patternLen = lastPos - firstPos;
 		// Nothing to repeat, or a pattern finer than a pixel: the color its repeats average to.
 		if ( patternLen < 0.0001f || patternLen * rx < 0.5f ) {
-			const Color average( averageStopColor( stops ) );
+			const Color average( GradientStopPlacement::averageStopColor( stops ) );
 			band( 0.f, cover, average, average );
 			sBR->draw();
 			return;
 		}
 		int rStart = (int)std::floor( -lastPos / patternLen );
 		int rEnd = (int)std::ceil( ( cover - firstPos ) / patternLen );
-		const bool capped = rEnd - rStart > MaxGradientRepeats;
+		const bool capped = rEnd - rStart > GradientStopPlacement::MaxRepeats;
 		if ( capped )
-			rEnd = rStart + MaxGradientRepeats;
+			rEnd = rStart + GradientStopPlacement::MaxRepeats;
 		const Float drawnTo = capped ? eemin( cover, (Float)rEnd * patternLen + lastPos ) : cover;
 		for ( int r = rStart; r <= rEnd; r++ ) {
 			const Float offset = (Float)r * patternLen;
@@ -287,7 +287,7 @@ void RadialGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 		}
 		// Past the repeats drawn, the color they average to.
 		if ( capped ) {
-			const Color average( averageStopColor( stops ) );
+			const Color average( GradientStopPlacement::averageStopColor( stops ) );
 			band( drawnTo, cover, average, average );
 		}
 	} else {

@@ -127,7 +127,7 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 		stops.back().positioned = s.positioned;
 	}
 	// As CSS orders them: clamped, then the ones left for now placed between their neighbours.
-	orderStops( stops );
+	GradientStopPlacement::orderStops( stops );
 
 	BatchRenderer* sBR = GlobalBatchRenderer::instance();
 	sBR->setTexture( NULL );
@@ -186,7 +186,7 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 		Float patternLen = lastPos - firstPos;
 		// Nothing to repeat, or a pattern finer than a pixel: the color its repeats average to.
 		if ( patternLen < 0.0001f || patternLen * txLen < 0.5f ) {
-			const Color average( averageStopColor( stops ) );
+			const Color average( GradientStopPlacement::averageStopColor( stops ) );
 			drawBand( 0.f, average, 1.f, average );
 			sBR->draw();
 			return;
@@ -194,9 +194,9 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 
 		int rStart = (int)std::floor( ( -firstPos ) / patternLen );
 		int rEnd = (int)std::ceil( ( 1.f - lastPos ) / patternLen );
-		const bool capped = rEnd - rStart > MaxGradientRepeats;
+		const bool capped = rEnd - rStart > GradientStopPlacement::MaxRepeats;
 		if ( capped )
-			rEnd = rStart + MaxGradientRepeats;
+			rEnd = rStart + GradientStopPlacement::MaxRepeats;
 
 		for ( int r = rStart; r <= rEnd; r++ ) {
 			Float repeatOff = (Float)r * patternLen;
@@ -213,7 +213,7 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 		}
 		// Past the repeats drawn, the color they average to.
 		if ( capped ) {
-			const Color average( averageStopColor( stops ) );
+			const Color average( GradientStopPlacement::averageStopColor( stops ) );
 			drawBand( (Float)rEnd * patternLen + lastPos, average, 1.f, average );
 		}
 	} else {

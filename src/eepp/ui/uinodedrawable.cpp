@@ -18,6 +18,7 @@
 #include <eepp/network/http.hpp>
 #include <eepp/system/functionstring.hpp>
 #include <eepp/system/log.hpp>
+#include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/css/stylesheetlength.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/roundedclipshape.hpp>
@@ -330,6 +331,17 @@ void UINodeDrawable::setBackgroundMode( BackgroundMode mode ) {
 
 BackgroundMode UINodeDrawable::getBackgroundMode() const {
 	return mBackgroundMode;
+}
+
+std::string
+UINodeDrawable::getLayerInitialValue( const CSS::PropertyDefinition* definition ) const {
+	const CSS::PropertyId id = definition->getPropertyId();
+	if ( id == CSS::PropertyId::BackgroundTint || id == CSS::PropertyId::ForegroundTint )
+		return "white";
+	if ( ( id == CSS::PropertyId::BackgroundRepeat || id == CSS::PropertyId::ForegroundRepeat ) &&
+		 mBackgroundMode == BackgroundMode::Html )
+		return "repeat";
+	return definition->getDefaultValue();
 }
 
 Sizef UINodeDrawable::getSize() {

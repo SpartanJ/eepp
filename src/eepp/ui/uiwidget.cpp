@@ -1,4 +1,3 @@
-#include "layerinitialvalue.hpp"
 #include <algorithm>
 #include <eepp/graphics/text.hpp>
 #include <eepp/scene/actions/actions.hpp>
@@ -3076,7 +3075,7 @@ void UIWidget::applyInlinePropertyIfItWins( const PropertyDefinition* definition
 				 ? hasBackground()
 				 : String::startsWith( definition->getName(), "foreground-" ) && hasForeground() ) {
 			UINodeDrawable* drawable = background ? getBackground() : getForeground();
-			const std::string initial( layerInitialValue( definition, drawable ) );
+			const std::string initial( drawable->getLayerInitialValue( definition ) );
 			for ( int index = layers; drawable->layerExists( index ); ++index ) {
 				if ( getPropertyString( definition, index ) != initial )
 					applyProperty( StyleSheetProperty( definition, initial, index ) );

@@ -292,12 +292,13 @@ void StyleSheetProperty::checkVars() {
 			return;
 		// A single quoted fallback keeps its quotes, its escapes kept as they are: the style
 		// gives it without them, as a parameter is, but where it is the whole string value.
-		if ( isWholeQuoted( fallback ) ) {
+		if ( CSSFunctionBounds::isWholeQuoted( fallback ) ) {
 			varCache.addVariable( fallback );
 			return;
 		}
 		if ( String::startsWith( fallback, "var(" ) &&
-			 findFunctionEnd( std::string( fallback ), 0 ) == fallback.size() - 1 )
+			 CSSFunctionBounds::findFunctionEnd( std::string( fallback ), 0 ) ==
+				 fallback.size() - 1 )
 			self( self, varCache, fallback );
 		else
 			varCache.addVariable( fallback );
@@ -306,10 +307,12 @@ void StyleSheetProperty::checkVars() {
 	std::string::size_type tokenStart = 0;
 
 	while ( true ) {
-		tokenStart =
-			mIsLiteralString ? std::string::npos : findFunction( mValue, "var(", tokenStart );
+		tokenStart = mIsLiteralString
+						 ? std::string::npos
+						 : CSSFunctionBounds::findFunction( mValue, "var(", tokenStart );
 		if ( tokenStart != std::string::npos ) {
-			const std::string::size_type tokenEnd = findFunctionEnd( mValue, tokenStart );
+			const std::string::size_type tokenEnd =
+				CSSFunctionBounds::findFunctionEnd( mValue, tokenStart );
 			if ( tokenEnd != std::string::npos ) {
 				mIsVarValue = true;
 				if ( mVarCacheSize >= mVarCache.size() )
@@ -328,8 +331,8 @@ void StyleSheetProperty::checkVars() {
 		}
 	};
 
-	mIsLightDarkValue =
-		!mIsLiteralString && findFunction( mValue, "light-dark(" ) != std::string::npos;
+	mIsLightDarkValue = !mIsLiteralString && CSSFunctionBounds::findFunction(
+												 mValue, "light-dark(" ) != std::string::npos;
 }
 
 std::string StyleSheetProperty::asString( const std::string& defaultValue ) const {
@@ -667,44 +670,6 @@ Uint64 StyleSheetProperty::nextDeclarationOrder() {
 	return order > MaxDeclarationOrder ? MaxDeclarationOrder : order;
 }
 
-static bool isWholeQuotedString( const std::string& value ) {
-	if ( value.size() < 2 )
-		return false;
-
-	const char quote = value.front();
-
-	if ( quote != '"' && quote != '\'' )
-		return false;
-
-	if ( value.back() != quote )
-		return false;
-
-	bool escaped = false;
-
-	for ( size_t i = 1; i + 1 < value.size(); ++i ) {
-		const char c = value[i];
-
-		if ( escaped ) {
-			escaped = false;
-			continue;
-		}
-
-		if ( c == '\\' ) {
-			escaped = true;
-			continue;
-		}
-
-		if ( c == quote ) {
-			// Found the closing quote before the end.
-			// So this is something like:
-			// "Noto Sans", "Trebuchet MS"
-			return false;
-		}
-	}
-
-	return true;
-}
-
 void StyleSheetProperty::cleanValue() {
 	mIsLiteralString = false;
 	if ( NULL == mPropertyDefinition )
@@ -713,13 +678,11 @@ void StyleSheetProperty::cleanValue() {
 	if ( mPropertyDefinition->getType() != PropertyType::String )
 		return;
 
-	if ( !isWholeQuotedString( mValue ) )
+	if ( !CSSFunctionBounds::isWholeQuoted( mValue ) )
 		return;
 
-	if ( mValue.size() >= 2 ) {
-		mValue = unquoteString( mValue );
-		mIsLiteralString = true;
-	}
+	mValue = CSSFunctionBounds::unquoteString( mValue );
+	mIsLiteralString = true;
 }
 
 Float StyleSheetProperty::asDpDimension( UINode* node, const std::string& defaultValue ) const {
