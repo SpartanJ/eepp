@@ -36,10 +36,10 @@ widget->ensureMainThread( [widget] { widget->invalidateDraw(); } );
 
 ## Size and place widgets through the public API
 
-Size and place widgets with the public setters (`setSize()`, `setPixelsSize()`, `setWidth()`,
-`setHeight()`, `setPosition()`), layout policies (`match_parent`, `wrap_content`,
-`layout-weight`), anchors and CSS. The protected size and position internals (`setInternal…`) are
-for widget subclasses that implement their own sizing.
+In application code, size and place widgets with the public setters (`setSize()`,
+`setPixelsSize()`, `setWidth()`, `setHeight()`, `setPosition()`), layout policies
+(`match_parent`, `wrap_content`, `layout-weight`), anchors and CSS. A widget subclass can use
+its protected setters (`setInternal…`) for geometry it computes itself.
 
 ## During a pixel density change
 

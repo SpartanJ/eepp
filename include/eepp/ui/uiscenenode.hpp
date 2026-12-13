@@ -43,6 +43,7 @@ class UIThemeManager;
 class UIIconThemeManager;
 class UIEventDispatcher;
 class UIWidget;
+class UIImage;
 class UINode;
 class UIDensityReflow;
 class UINodeDrawable;
@@ -92,7 +93,9 @@ class EE_API UISceneNode : public SceneNode {
 
 	bool hasPixelDensityOverride() const;
 
-	/** Reflows the scene at a positive finite density. Zero clears the override. */
+	/** Reflows the scene at a positive finite density. Zero clears the override.
+	 * @note Call only outside [density changes](../../../docs/articles/ui_runtime_rules.md).
+	 */
 	UISceneNode* setPixelDensity( Float density );
 
 	UISceneNode* clearPixelDensityOverride();
@@ -1086,6 +1089,7 @@ class EE_API UISceneNode : public SceneNode {
   protected:
 	friend class EE::UI::UIWindow;
 	friend class EE::UI::UIWidget;
+	friend class EE::UI::UIImage;
 	friend class EE::UI::UIStyle;
 	friend class EE::UI::UINode;
 	friend class EE::UI::UIDensityReflow;

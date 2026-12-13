@@ -1676,7 +1676,9 @@ class EE_API UINode : public Node {
 	 * The scene invokes this before repairing geometry or applying styles for the new viewport. */
 	virtual void onBeforePixelDensityReflow( UIDensityReflow& ) {}
 
-	/** Repairs persistent density-derived state; UISceneNode owns traversal and reflow. */
+	/** Repairs persistent density-derived state; UISceneNode owns traversal and reflow.
+	 * @see [UI runtime rules for density changes](../../../docs/articles/ui_runtime_rules.md)
+	 */
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
 	/** Called by the scene after the layout pass of a density change, parents first: repairs the

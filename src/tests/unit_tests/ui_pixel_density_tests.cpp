@@ -2316,6 +2316,59 @@ UTEST( UISceneDensity, ImageMaxWidthCapKeepsTheWidthUnit ) {
 	EXPECT_EQ( 50.f, image->getPixelsSize().getHeight() );
 }
 
+UTEST( UISceneDensity, ImageAutoSizeUsesItsParentsReflowedWidth ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	Image bitmap( 300, 150, 4, Color::Red );
+	auto texture = TextureFactory::instance()->loadFromPixels(
+		bitmap.getPixelsPtr(), bitmap.getWidth(), bitmap.getHeight(), bitmap.getChannels() );
+	ASSERT_TRUE( texture != nullptr );
+
+	auto* layout = UILinearLayout::NewVertical();
+	layout->setParent( scene->getRoot() );
+	layout->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	layout->setSize( 220, 200 );
+	auto* parent = UIWidget::New();
+	parent->setParent( layout );
+	parent->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	parent->setHeight( 150 );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_EQ( 220.f, parent->getPixelsSize().getWidth() );
+
+	auto* wrapped = UIImage::New();
+	wrapped->setParent( parent );
+	wrapped->setLayoutSizePolicy( SizePolicy::WrapContent, SizePolicy::WrapContent );
+	wrapped->setMaxWidthEq( "50%" );
+	wrapped->setDrawable( texture );
+	wrapped->setPosition( 10, 0 );
+	wrapped->setAnchors( UI_ANCHOR_TOP | UI_ANCHOR_RIGHT );
+	auto* fixedWidth = UIImage::New();
+	fixedWidth->setParent( parent );
+	fixedWidth->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::WrapContent );
+	fixedWidth->setMaxWidthEq( "50%" );
+	fixedWidth->setDrawable( texture );
+	fixedWidth->setWidth( 90 );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( wrapped->getPixelsSize() == Sizef( 110, 55 ) );
+	ASSERT_TRUE( fixedWidth->getPixelsSize() == Sizef( 90, 45 ) );
+
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_EQ( 440.f, parent->getPixelsSize().getWidth() );
+	EXPECT_TRUE( wrapped->getPixelsSize() == Sizef( 220, 110 ) );
+	EXPECT_TRUE( fixedWidth->getPixelsSize() == Sizef( 180, 90 ) );
+	EXPECT_EQ( 20.f, wrapped->getPixelsPosition().x );
+
+	scene->setPixelDensity( 1.f );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_EQ( 220.f, parent->getPixelsSize().getWidth() );
+	EXPECT_TRUE( wrapped->getPixelsSize() == Sizef( 110, 55 ) );
+	EXPECT_TRUE( fixedWidth->getPixelsSize() == Sizef( 90, 45 ) );
+	EXPECT_EQ( 10.f, wrapped->getPixelsPosition().x );
+}
+
 // A window takes the size of its content: resizing one axis adds the decoration to that axis
 // only, and the other keeps its size however often it is called.
 UTEST( UISceneDensity, WindowOneAxisResizeKeepsTheOtherAxis ) {

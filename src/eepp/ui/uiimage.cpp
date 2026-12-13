@@ -34,6 +34,11 @@ UIImage::UIImage() : UIImage( "image" ) {}
 
 void UIImage::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	UIWidget::onPixelDensityChange( oldDensity, newDensity );
+	// A size limit can depend on a parent that still has its pre-layout size. Keep the
+	// drawable current for layout and fit the image once that parent has settled.
+	mPendingDensityAutoSize = mUISceneNode && mUISceneNode->mDensityTransition &&
+							  ( !mMinWidthEq.empty() || !mMaxWidthEq.empty() ||
+								!mMinHeightEq.empty() || !mMaxHeightEq.empty() );
 	if ( mNamedIcon ) {
 		// An owner-sized icon is recreated by its owner.
 		if ( !mNamedIcon->sizedByOwner ) {
@@ -44,16 +49,27 @@ void UIImage::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 		return;
 	}
 	if ( auto drawable = UIIcon::recreateDrawableForDensity( mDrawable, newDensity ) ) {
-		if ( mSizeFromDrawable ) {
-			const auto size = drawable->getPixelsSize().asInt().asFloat();
-			setInternalPixelsSize( size );
-			mSizeFromDrawable = mSize == size;
-		}
+		if ( mSizeFromDrawable && !mPendingDensityAutoSize )
+			resizeToDrawable( *drawable );
 		setDrawable( std::move( drawable ) );
 	} else {
 		onAutoSize();
 	}
 	calcDestSize();
+}
+
+void UIImage::onAfterPixelDensityLayout() {
+	if ( mPendingDensityAutoSize ) {
+		mPendingDensityAutoSize = false;
+		const Sizef oldSize( mSize );
+		if ( mSizeFromDrawable && mDrawable )
+			resizeToDrawable( *mDrawable );
+		onAutoSize();
+		if ( mSize != oldSize )
+			notifyLayoutAttrChangeParent( LayoutInvalidation::ParentReplacedFormatting );
+		calcDestSize();
+	}
+	UIWidget::onAfterPixelDensityLayout();
 }
 
 UIImage::~UIImage() {
@@ -121,7 +137,7 @@ UIImage* UIImage::setDrawable( TexturePtr texture ) {
 }
 
 void UIImage::onAutoSize() {
-	if ( nullptr == mDrawable )
+	if ( mPendingDensityAutoSize || !mDrawable )
 		return;
 
 	Sizef drawableSize = mDrawable->getNaturalPixelsSize();
@@ -203,6 +219,12 @@ void UIImage::onAutoSize() {
 		mSizeFromDrawable = needsNaturalSize && mWidthPolicy == SizePolicy::Fixed &&
 							mHeightPolicy == SizePolicy::Fixed && mSize == size;
 	}
+}
+
+void UIImage::resizeToDrawable( Drawable& drawable ) {
+	const auto size = drawable.getPixelsSize().asInt().asFloat();
+	setInternalPixelsSize( size );
+	mSizeFromDrawable = mSize == size;
 }
 
 void UIImage::calcDestSize() {

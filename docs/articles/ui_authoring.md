@@ -21,6 +21,9 @@ The goal is not to duplicate the API reference or CSS property reference. Instea
 
 When examples or analogies from Android, HTML, CSS, Qt, or other frameworks conflict with eepp behavior, **eepp's own layout rules and implementation take precedence**.
 
+For changes to live widgets in event handlers, callbacks, and overrides, follow the
+[UI runtime rules](ui_runtime_rules.md).
+
 ## 1. The most important distinction
 
 eepp exposes **two different layout worlds**.

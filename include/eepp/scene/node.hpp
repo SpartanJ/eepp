@@ -132,6 +132,7 @@ class EE_API Node : public Transformable {
 	 *
 	 * Cleans up the node and its children, removes it from parent, and handles
 	 * cleanup of actions, event listeners, and focus state.
+	 * @see [UI runtime rules for removing widgets](../../../docs/articles/ui_runtime_rules.md)
 	 */
 	virtual ~Node();
 
@@ -389,6 +390,7 @@ class EE_API Node : public Transformable {
 	 * Marks the node for closure. The node will be removed from the scene during
 	 * the next update cycle. This is the safe way to remove nodes as it prevents
 	 * iterator invalidation issues.
+	 * @see [UI runtime rules for removing widgets](../../../docs/articles/ui_runtime_rules.md)
 	 */
 	virtual void close();
 
@@ -2197,6 +2199,7 @@ class EE_API Node : public Transformable {
 	 *
 	 * Sends an OnPositionChange event and invalidates the node for redraw.
 	 * Can be overridden for custom position handling.
+	 * @see [UI runtime rules for widget hooks](../../../docs/articles/ui_runtime_rules.md)
 	 */
 	virtual void onPositionChange();
 
@@ -2205,6 +2208,7 @@ class EE_API Node : public Transformable {
 	 *
 	 * Updates origin points, invalidates the node, and sends OnSizeChange event.
 	 * Can be overridden for custom size handling.
+	 * @see [UI runtime rules for widget hooks](../../../docs/articles/ui_runtime_rules.md)
 	 */
 	virtual void onSizeChange();
 
@@ -2215,6 +2219,7 @@ class EE_API Node : public Transformable {
 	 * should call base implementation to maintain this behavior.
 	 *
 	 * @param SizeChange The size change delta.
+	 * @see [UI runtime rules for widget hooks](../../../docs/articles/ui_runtime_rules.md)
 	 */
 	virtual void onParentSizeChange( const Vector2f& SizeChange );
 

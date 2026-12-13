@@ -73,6 +73,8 @@ class EE_API UIImage : public UIWidget {
   protected:
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
+	virtual void onAfterPixelDensityLayout();
+
 	UIScaleType mScaleType;
 	DrawablePtr mDrawable;
 	Color mColor;
@@ -85,6 +87,7 @@ class EE_API UIImage : public UIWidget {
 	bool mDeferLoad{ false };
 	bool mSizeFromDrawable{ false };
 	bool mUpdatingIcon{ false };
+	bool mPendingDensityAutoSize{ false };
 	struct NamedIcon {
 		std::string name;
 		// Size the current drawable was rasterized at; 0 before the first rasterization.
@@ -109,6 +112,8 @@ class EE_API UIImage : public UIWidget {
 	virtual void onAlignChange();
 
 	void onAutoSize();
+
+	void resizeToDrawable( Drawable& drawable );
 
 	void calcDestSize();
 
