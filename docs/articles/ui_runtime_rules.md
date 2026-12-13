@@ -41,6 +41,16 @@ In application code, size and place widgets with the public setters (`setSize()`
 (`match_parent`, `wrap_content`, `layout-weight`), anchors and CSS. A widget subclass can use
 its protected setters (`setInternal…`) for geometry it computes itself.
 
+## Runtime values and inline declarations
+
+A direct setter such as `setBackgroundColor()` changes the widget's current value. That value
+stays in effect until another operation changes it. A theme switch can replace it when the
+new theme applies a declaration for the same property.
+
+Use `setStyleSheetInlineProperty( "background-color", "#336699" )` to store a CSS declaration
+on the widget. The declaration stays with the widget across theme switches. The CSS cascade
+still determines the effective value, including `!important` precedence.
+
 ## During a pixel density change
 
 A pixel density change (`UISceneNode::setPixelDensity()`, or the window moving to a display with

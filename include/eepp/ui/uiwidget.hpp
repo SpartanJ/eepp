@@ -723,12 +723,13 @@ class EE_API UIWidget : public UINode {
 	/**
 	 * @brief Sets an inline CSS property.
 	 *
-	 * Applies a CSS property directly to this widget with high specificity.
-	 * This overrides styles from stylesheets and themes.
+	 * Stores a CSS declaration on this widget across theme switches. The CSS cascade determines
+	 * whether the declaration takes effect, including `!important` precedence.
 	 *
 	 * @param name The CSS property name.
 	 * @param value The CSS property value.
 	 * @param specificity The specificity level (default is inline specificity).
+	 * @see [UI runtime rules for styling](../../../docs/articles/ui_runtime_rules.md)
 	 */
 	void setStyleSheetInlineProperty( const std::string& name, const std::string& value,
 									  const Uint32& specificity = UINT32_MAX -
