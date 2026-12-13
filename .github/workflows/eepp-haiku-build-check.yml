@@ -1,6 +1,13 @@
 name: Haiku
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      benchmark_namespace:
+        description: Optional isolated R2 cache namespace for cold and warm runs
+        type: string
 
 permissions:
   actions: write
@@ -10,11 +17,14 @@ jobs:
   Haiku:
     runs-on: ubuntu-latest
     steps:
+    - name: Start job timer
+      run: echo "EEPP_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
     - name: Checkout repository
       uses: actions/checkout@v6
       with:
         fetch-depth: 2
         submodules: recursive
+        persist-credentials: false
     - name: Set SDK version
       id: sdk_version
       run: |
@@ -34,69 +44,50 @@ jobs:
                      toJSON(secrets.R2_ACCESS_KEY_ID), toJSON(secrets.R2_SECRET_ACCESS_KEY)) || '' }}
         r2-mode: archive
         key: haiku-r1beta6-x86_64-sdl3-sdk
-        max-size: 1G
+        max-size: 2G
+        fallback-max-size: 1G
+        benchmark-namespace: ${{ inputs.benchmark_namespace }}
         vm: 'true'
-    - name: Build all targets and package SDK
-      # A cold compiler cache takes about 70 minutes to build.
-      timeout-minutes: 120
+    - name: Start Haiku VM
       uses: vmactions/haiku-vm@v1
-      env:
-        SDK_VERSION: ${{ steps.sdk_version.outputs.version }}
       with:
         release: r1beta6
         arch: x86_64
         mem: 8192
-        # Concurrent build-directory creation stalls on the SSHFS-mounted workspace.
-        # Compile and package on BFS, then copy results back to the runner.
-        sync: scp
-        envs: SDK_VERSION CCACHE_DIR CCACHE_BASEDIR CCACHE_COMPILERCHECK CCACHE_MAXSIZE CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_NOHARDLINK CCACHE_NOFILECLONE
+        # Transfer only inputs and outputs. The build runs on BFS without SSHFS.
+        sync: 'no'
+        copyback: false
         prepare: |
           set -eu
           pkgman install -y cmake curl unzip python3.10 pkgconfig mesa_devel git gcc premake5 ccache
-        run: |
-          set -eu
-          mkdir -p build-logs
-          # Copy-back sends the whole workspace to the runner through SSH, which took 18 minutes
-          # with the build tree in it. Keep only what later steps use: the logs, metrics, compiler
-          # cache, and SDK archive.
-          trap 'rm -rf obj make/haiku libs/haiku bin
-            find projects/haiku/sdk -mindepth 1 -maxdepth 1 ! -name "eepp-sdk-*.tar.gz" \
-              -exec rm -rf {} + 2>/dev/null || true' EXIT
-          bash -e -o pipefail <<'BUILD'
-          sdl_prefix="$HOME/config/non-packaged"
-          bash projects/scripts/build-sdl3.sh /tmp/eepp-sdl3-build --install \
-            -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib
-          export PKG_CONFIG_PATH="$sdl_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-          source projects/scripts/ci/setup-ccache.sh
-          mkdir -p .ci-metrics
-          trap 'ccache --show-stats > .ci-metrics/ccache.txt; ccache --print-stats > .ci-metrics/ccache-stats.tsv' EXIT
-          {
-            uname -a
-            premake5 --disable-static-build --with-debug-symbols --with-backend=SDL3 gmake
-            bash projects/scripts/ci/time.sh Build make -C make/haiku -j"$(nproc)" config=release_x86_64 all
-            bash projects/scripts/ci/time.sh "Package SDK" bash projects/scripts/package_sdk.sh haiku x86_64 --strip --version "$SDK_VERSION"
-
-            # Exercise the archive outside the checkout, including its runtime libraries.
-            sdk_check=$(mktemp -d)
-            tar -xzf projects/haiku/sdk/eepp-sdk-haiku-x86_64-*.tar.gz -C "$sdk_check"
-            for manifest in src/tools/*/assets.list; do
-              app=$(basename "$(dirname "$manifest")")
-              test -x "$sdk_check/eepp-sdk/bin/$app"
-            done
-            test -f "$sdk_check/eepp-sdk/bin/libSDL3.so.0"
-            test -f "$sdk_check/eepp-sdk/libs/haiku/x86_64/libeepp.so"
-            (cd "$sdk_check" && EEPP_WINDOW_HIDDEN=1 ./eepp-sdk/bin/ecode --version)
-            rm -rf "$sdk_check"
-          } 2>&1 | tee build-logs/haiku.log
-          BUILD
+    - name: Upload build inputs to Haiku
+      id: inputs
+      run: bash projects/scripts/ci/haiku-vm.sh upload
+    - name: Build all targets and package SDK
+      id: build
+      # A cold compiler cache takes about 70 minutes to build.
+      timeout-minutes: 120
+      env:
+        SDK_VERSION: ${{ steps.sdk_version.outputs.version }}
+      run: bash projects/scripts/ci/haiku-vm.sh build sdk "$SDK_VERSION"
+    - name: Download build results from Haiku
+      if: always() && steps.inputs.outcome == 'success'
+      env:
+        SAVE_CACHE: >-
+          ${{ steps.build.outcome == 'success' &&
+              (env.EEPP_COMPILER_CACHE_BACKEND == 'ccache-r2' ||
+               (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+                (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))) }}
+      run: bash projects/scripts/ci/haiku-vm.sh download sdk "$SAVE_CACHE"
     - name: Upload SDK package
       uses: actions/upload-artifact@v4
       with:
         name: haiku-eepp-sdk-x86_64
         path: projects/haiku/sdk/eepp-sdk-*.tar.gz
         if-no-files-found: error
+        compression-level: 0
     - name: Publish SDK package
-      if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/eepp-'))
+      if: inputs.benchmark_namespace == '' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/eepp-'))
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.sdk_version.outputs.version }}

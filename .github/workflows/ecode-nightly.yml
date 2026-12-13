@@ -677,7 +677,10 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v6
-        with: { fetch-depth: 0, submodules: 'recursive' }
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
       - name: Set Environment Variables
         run: |
           echo "INSTALL_REF=${{ needs.release.outputs.version }}" >> "$GITHUB_ENV"
@@ -688,34 +691,42 @@ jobs:
           r2: *r2-cache-config
           r2-mode: archive
           key: haiku-x86_64-sdl3
-          max-size: 250M
+          max-size: 500M
+          fallback-max-size: 250M
           vm: 'true'
-      - uses: vmactions/haiku-vm@v1
-        env:
-          INSTALL_REF: ${{ needs.release.outputs.version }}
+      - name: Start Haiku VM
+        uses: vmactions/haiku-vm@v1
         with:
           release: r1beta6
-          sync: scp
-          envs: 'INSTALL_REF CCACHE_DIR CCACHE_BASEDIR CCACHE_COMPILERCHECK CCACHE_MAXSIZE CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_NOHARDLINK CCACHE_NOFILECLONE'
-          usesh: true
+          sync: 'no'
+          copyback: false
           mem: 8192
           disable-cache: true
           prepare: |
             pkgman install -y cmake curl unzip pkgconfig mesa_devel git gcc premake5 ccache
-          run: |
-            set -eu
-            bash -e -o pipefail <<'BUILD'
-            sdl_prefix="$HOME/config/non-packaged"
-            bash projects/scripts/build-sdl3.sh /tmp/eepp-sdl3-build --install \
-              -DCMAKE_INSTALL_PREFIX="$sdl_prefix" -DCMAKE_INSTALL_LIBDIR=lib
-            export PKG_CONFIG_PATH="$sdl_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-            source projects/scripts/ci/setup-ccache.sh
-            mkdir -p .ci-metrics
-            trap 'ccache --show-stats > .ci-metrics/ccache.txt; ccache --print-stats > .ci-metrics/ccache-stats.tsv' EXIT
-            git config --global --add safe.directory "$GITHUB_WORKSPACE"
-            bash projects/scripts/patch_commit_number.sh
-            bash projects/scripts/ci/time.sh "Build and package ecode" bash projects/haiku/ecode/build.app.sh --version "$INSTALL_REF"
-            BUILD
+      - name: Upload build inputs to Haiku
+        id: inputs
+        run: |
+          bash projects/scripts/patch_commit_number.sh
+          bash projects/scripts/ci/haiku-vm.sh upload
+      - name: Build and package ecode
+        id: build
+        run: bash projects/scripts/ci/haiku-vm.sh build nightly "$INSTALL_REF"
+      - name: Download build results from Haiku
+        if: always() && steps.inputs.outcome == 'success'
+        env:
+          SAVE_CACHE: >-
+            ${{ steps.build.outcome == 'success' &&
+                (env.EEPP_COMPILER_CACHE_BACKEND == 'ccache-r2' ||
+                 (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+                  (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))) }}
+        run: bash projects/scripts/ci/haiku-vm.sh download nightly "$SAVE_CACHE"
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: haiku-nightly-build-logs
+          path: build-logs/haiku.log
       - name: Upload Files
         uses: softprops/action-gh-release@v3
         with:
@@ -755,7 +766,8 @@ jobs:
         r2: *r2-cache-config
         r2-mode: archive
         key: windows-msvc-x86_64-sdl3
-        max-size: 1100M
+        max-size: 2500M
+        fallback-max-size: 1100M
     - name: Build
       shell: pwsh
       run: |
@@ -799,7 +811,8 @@ jobs:
         r2: *r2-cache-config
         r2-mode: archive
         key: windows-msvc-arm64-sdl3
-        max-size: 1100M
+        max-size: 2500M
+        fallback-max-size: 1100M
     - name: Build
       shell: pwsh
       run: |

@@ -10,6 +10,12 @@ inputs:
   max-size:
     description: Maximum size of this variant's compiler cache
     default: 500M
+  fallback-max-size:
+    description: Smaller limit for GitHub cache snapshots when R2 is unavailable
+    default: ''
+  benchmark-namespace:
+    description: Optional isolated R2 archive namespace
+    default: ''
   r2:
     description: R2 configuration supplied by trusted workflows
     default: ''
@@ -19,12 +25,19 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Start job metrics
+      shell: bash
+      run: |
+        # As early as the workflow calls this action, unless it started timing at checkout.
+        if [[ -z "${EEPP_JOB_STARTED:-}" ]]; then
+          echo "EEPP_METRICS_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        fi
     - name: Install sccache
       id: sccache
       if: inputs.r2 != '' && inputs.r2-mode != 'archive'
       shell: bash
       run: |
-        if ! bash projects/scripts/ci/r2-sccache.sh install; then
+        if ! bash projects/scripts/ci/time.sh "Install sccache" bash projects/scripts/ci/r2-sccache.sh install; then
           echo '::warning::Could not install sccache. Using the GitHub compiler cache.'
         fi
     - name: Start R2 sccache
@@ -35,7 +48,7 @@ runs:
         R2_CACHE_CONFIG: ${{ inputs.r2 }}
         R2_MODE: ${{ inputs.r2-mode }}
       run: |
-        if ! bash projects/scripts/ci/r2-sccache.sh start '' "$R2_MODE"; then
+        if ! bash projects/scripts/ci/time.sh "Start and probe R2" bash projects/scripts/ci/r2-sccache.sh start '' "$R2_MODE"; then
           echo '::warning::R2 sccache setup failed. Using the GitHub compiler cache.'
         fi
     - name: Select cache directory
@@ -45,8 +58,13 @@ runs:
       env:
         CACHE_IN_VM: ${{ inputs.vm }}
         CACHE_MAX_SIZE: ${{ inputs.max-size }}
+        CACHE_BENCHMARK: ${{ inputs.benchmark-namespace }}
         CACHE_VARIANT: ${{ inputs.key }}
       run: |
+        if [[ -n "$CACHE_BENCHMARK" && ! "$CACHE_BENCHMARK" =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]]; then
+          echo '::error::Invalid compiler cache benchmark namespace.'
+          exit 1
+        fi
         if [[ "$CACHE_IN_VM" == true ]]; then
           cache_dir="$GITHUB_WORKSPACE/.ci-cache/ccache"
         elif [[ "$RUNNER_OS" == Windows ]]; then
@@ -68,6 +86,7 @@ runs:
           echo "EEPP_COMPILER_CACHE=ccache"
           echo "EEPP_CCACHE_IN_VM=$CACHE_IN_VM"
           echo "EEPP_CCACHE_VARIANT=$CACHE_VARIANT"
+          echo "EEPP_CCACHE_BENCHMARK=$CACHE_BENCHMARK"
           echo "EEPP_CCACHE_PREFIX=ccache-v2-$CACHE_VARIANT--"
           echo "EEPP_CCACHE_KEY=ccache-v2-$CACHE_VARIANT--$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
         } >> "$GITHUB_ENV"
@@ -93,7 +112,7 @@ runs:
           --timeout 10 --retries 1 --target "$RUNNER_TEMP/eepp-r2-sdk" botocore==1.44.21; then
           echo "python=$R2_PYTHON" >> "$GITHUB_OUTPUT"
         else
-          echo '::warning::Could not install the R2 archive client. Using the GitHub compiler cache.'
+          echo '::warning::Could not install the R2 archive client.'
         fi
     - name: Restore R2 compiler cache archive
       id: archive
@@ -103,23 +122,54 @@ runs:
         R2_CACHE_CONFIG: ${{ inputs.r2 }}
         R2_PYTHON: ${{ steps.sdk.outputs.python }}
       run: |
-        if "$R2_PYTHON" -I projects/scripts/ci/r2-ccache.py restore; then
+        if bash projects/scripts/ci/time.sh "R2 cache restore" "$R2_PYTHON" -I projects/scripts/ci/r2-ccache.py restore; then
           echo "EEPP_R2_PYTHON=$R2_PYTHON" >> "$GITHUB_ENV"
           echo 'EEPP_COMPILER_CACHE_BACKEND=ccache-r2' >> "$GITHUB_ENV"
           echo 'selected=true' >> "$GITHUB_OUTPUT"
         else
-          echo '::warning::R2 archive restore failed. Using the GitHub compiler cache.'
+          echo '::warning::R2 archive restore failed.'
         fi
-    - name: Restore compiler cache
+    - name: Start GitHub cache restore timer
+      id: github_restore
       # Publishing is explicit, after this job's builds, tests, and packaging succeed. An empty R2
       # archive is seeded from this cache: otherwise every build would start cold, and a cold build
       # that times out never publishes the archive that would make the next one fast.
-      if: steps.native.outputs.ready != 'true' && (steps.archive.outputs.selected != 'true' || steps.archive.outputs.hit == 'false')
+      if: steps.native.outputs.ready != 'true' && inputs.benchmark-namespace == '' && (steps.archive.outputs.selected != 'true' || steps.archive.outputs.hit == 'false')
+      shell: bash
+      run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+    - name: Restore compiler cache
+      id: github_cache
+      if: steps.github_restore.outputs.start != ''
       uses: actions/cache/restore@v5
       with:
         path: ${{ steps.directory.outputs.path }}
         key: ccache-v2-${{ inputs.key }}--${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: ccache-v2-${{ inputs.key }}--
+    - name: Record GitHub cache restore time
+      if: always() && steps.github_restore.outputs.start != ''
+      shell: bash
+      env:
+        STARTED: ${{ steps.github_restore.outputs.start }}
+        OUTCOME: ${{ steps.github_cache.outcome }}
+      run: bash projects/scripts/ci/time.sh --record "GitHub cache restore" "$STARTED" "$OUTCOME"
+    - name: Select GitHub cache backend
+      if: steps.native.outputs.ready != 'true' && steps.archive.outputs.selected != 'true'
+      shell: bash
+      env:
+        FALLBACK_MAX_SIZE: ${{ inputs.fallback-max-size }}
+        EXPECT_R2: ${{ inputs.r2 != '' }}
+      run: |
+        if [[ -n "$EEPP_CCACHE_BENCHMARK" ]]; then
+          echo '::error::An isolated compiler cache benchmark requires R2.'
+          exit 1
+        fi
+        if [[ "$EXPECT_R2" == true ]]; then
+          echo '::warning::R2 compiler cache unavailable. Using GitHub Actions cache.'
+        fi
+        echo 'EEPP_COMPILER_CACHE_BACKEND=ccache-github' >> "$GITHUB_ENV"
+        if [[ -n "$FALLBACK_MAX_SIZE" ]]; then
+          echo "CCACHE_MAXSIZE=$FALLBACK_MAX_SIZE" >> "$GITHUB_ENV"
+        fi
     - name: Configure GCC and Clang cache
       if: steps.native.outputs.ready != 'true' && inputs.vm != 'true' && runner.os != 'Windows'
       shell: bash
@@ -127,10 +177,15 @@ runs:
         if ! command -v ccache >/dev/null 2>&1; then
           if [[ "$RUNNER_OS" == macOS ]]; then
             brew install ccache
-          elif [[ $(id -u) == 0 ]]; then
-            apt-get install -y ccache
           else
-            sudo apt-get install -y ccache
+            apt=(apt-get)
+            if [[ $(id -u) != 0 ]]; then
+              apt=(sudo apt-get)
+            fi
+            if ! "${apt[@]}" install -y ccache; then
+              "${apt[@]}" update
+              "${apt[@]}" install -y ccache
+            fi
           fi
         fi
         source projects/scripts/ci/setup-ccache.sh

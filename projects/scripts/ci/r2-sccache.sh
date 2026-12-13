@@ -143,6 +143,11 @@ report_sccache() {
 		elif jq -e '.stats | .cache_read_errors + .cache_write_errors + .cache_timeouts > 0' .ci-metrics/sccache.json >/dev/null; then
 			echo '::warning::R2 compiler cache reported errors or timeouts. See the build metrics.'
 		fi
+		if jq -e '.stats | .compile_requests >= 20
+			and (.requests_not_cacheable + .requests_unsupported_compiler + .non_cacheable_compilations >= 20)
+			and (([.cache_hits.counts[], .cache_misses.counts[]] | add // 0) == 0)' .ci-metrics/sccache.json >/dev/null; then
+			echo '::warning::sccache had at least 20 requests and no cacheable compilations.'
+		fi
 	else
 		echo '::warning::Could not collect R2 compiler cache statistics.'
 	fi

@@ -1,6 +1,6 @@
-"""Restore and save ccache data on the host for MSVC and guest builds."""
+"""Restore and save ccache archives on the runner."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 import base64
 import hashlib
 import json
@@ -20,7 +20,29 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 
-MAX_BYTES = 4 * 1024**3
+# R2's single PUT limit leaves room for tar headers above ccache's decimal 5 GB.
+MAX_BYTES = 5 * 1024**3 - 5 * 1024**2
+METRICS_DIR = Path(__file__).resolve().parents[3] / ".ci-metrics"
+
+
+@contextmanager
+def measure(label):
+    start = time.monotonic()
+    result = "failed"
+    try:
+        yield
+        result = "success"
+    finally:
+        METRICS_DIR.mkdir(exist_ok=True)
+        with (METRICS_DIR / "timings.tsv").open("a", encoding="utf-8") as output:
+            output.write(f"{label}\t{time.monotonic() - start:.2f}\t{result}\n")
+
+
+def report_size(label, size):
+    print(f"{label}: {size:,} bytes")
+    METRICS_DIR.mkdir(exist_ok=True)
+    with (METRICS_DIR / "sizes.tsv").open("a", encoding="utf-8") as output:
+        output.write(f"{label}\t{size}\n")
 
 
 def cache_entry(name):
@@ -81,18 +103,20 @@ def restore(client, location, cache):
         generation = int(response["Metadata"].get("generation", "0"))
         archive = Path(temporary) / "snapshot.tar"
         digest = hashlib.sha256()
-        deadline = time.monotonic() + 300
-        with archive.open("wb") as output:
+        deadline = time.monotonic() + 600
+        with measure("R2 archive download"), archive.open("wb") as output:
             for chunk in body.iter_chunks(chunk_size=1024**2):
                 if output.tell() + len(chunk) > MAX_BYTES or time.monotonic() > deadline:
                     raise ValueError("cache download exceeded its limit")
                 output.write(chunk)
                 digest.update(chunk)
+        report_size("R2 archive downloaded", archive.stat().st_size)
         if digest.hexdigest() != response["Metadata"].get("sha256"):
             raise ValueError("invalid cache checksum")
         unpacked = Path(temporary) / "unpacked"
         unpacked.mkdir()
-        unpack(archive, unpacked)
+        with measure("R2 archive extraction"):
+            unpack(archive, unpacked)
         if cache.exists():
             cache.rmdir()
         unpacked.replace(cache)
@@ -109,19 +133,22 @@ def save(client, location, cache):
     condition = {"IfNoneMatch": "*"} if etag == "missing" else {"IfMatch": etag}
     with tempfile.TemporaryDirectory() as temporary:
         archive = Path(temporary) / "snapshot.tar"
-        pack(cache, archive)
+        with measure("R2 archive packing"):
+            pack(cache, archive)
         if not 0 < archive.stat().st_size <= MAX_BYTES:
             raise ValueError("invalid cache size")
-        with archive.open("rb") as body:
+        report_size("R2 archive packed", archive.stat().st_size)
+        with measure("R2 archive checksums"), archive.open("rb") as body:
             sha256 = hashlib.file_digest(body, "sha256").hexdigest()
             body.seek(0)
             md5 = base64.b64encode(hashlib.file_digest(body, "md5").digest()).decode("ascii")
-            body.seek(0)
+        with archive.open("rb") as body:
             try:
-                client.put_object(
-                    **location, **condition, Body=body, ContentMD5=md5,
-                    Metadata={"sha256": sha256, "generation": str(generation)},
-                )
+                with measure("R2 archive upload"):
+                    client.put_object(
+                        **location, **condition, Body=body, ContentMD5=md5,
+                        Metadata={"sha256": sha256, "generation": str(generation)},
+                    )
             except ClientError as error:
                 if error.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
                     raise
@@ -138,7 +165,13 @@ def main():
             and re.fullmatch(r"[a-zA-Z0-9_.+-]+", variant)):
         raise ValueError("missing or invalid R2 configuration")
     branch = "release" if os.environ["GITHUB_REF"].startswith("refs/tags/") else "develop"
-    location = {"Bucket": bucket, "Key": f"eepp/v1/archives/ccache-v2/{branch}/{variant}.tar"}
+    namespace = os.environ.get("EEPP_CCACHE_BENCHMARK", "")
+    prefix = "eepp/v1"
+    if namespace:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", namespace):
+            raise ValueError("invalid benchmark namespace")
+        prefix += f"/benchmarks/{namespace}"
+    location = {"Bucket": bucket, "Key": f"{prefix}/archives/ccache-v2/{branch}/{variant}.tar"}
     client = botocore.session.get_session().create_client(
         "s3", endpoint_url=endpoint, region_name="auto", aws_access_key_id=access_key,
         aws_secret_access_key=secret_key, config=Config(
@@ -150,12 +183,14 @@ def main():
     cache = Path(os.environ["CCACHE_DIR"])
     if sys.argv[1] == "restore":
         etag, generation = restore(client, location, cache)
+        hit = etag != "missing"
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
             output.write(f"EEPP_R2_CCACHE_ETAG={etag}\nEEPP_R2_CCACHE_GENERATION={generation}\n")
+            output.write(f"EEPP_R2_CCACHE_RESTORE={'hit' if hit else 'miss'}\n")
         # On a miss the workflow seeds the archive from the GitHub compiler cache.
         if "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                output.write(f"hit={'false' if etag == 'missing' else 'true'}\n")
+                output.write(f"hit={'true' if hit else 'false'}\n")
     else:
         save(client, location, cache)
 

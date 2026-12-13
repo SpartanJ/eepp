@@ -1,6 +1,13 @@
 name: Windows
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      benchmark_namespace:
+        description: Optional isolated R2 cache namespace for cold and warm runs
+        type: string
 
 permissions:
   actions: write
@@ -10,6 +17,9 @@ jobs:
   Windows:
     runs-on: windows-latest
     steps:
+    - name: Start job timer
+      shell: bash
+      run: echo "EEPP_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
     - name: Add msbuild to PATH
       uses: microsoft/setup-msbuild@v3
     - name: Configure Git
@@ -19,7 +29,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v6
       with:
-        ref: ${{ github.ref }}
+        ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.ref }}
         fetch-depth: 2
     - name: Checkout submodules
       run: |
@@ -40,7 +50,9 @@ jobs:
                      toJSON(secrets.R2_ACCESS_KEY_ID), toJSON(secrets.R2_SECRET_ACCESS_KEY)) || '' }}
         r2-mode: archive
         key: windows-msvc-x86_64-sdl3-sdk
-        max-size: 2G
+        max-size: 5G
+        fallback-max-size: 2G
+        benchmark-namespace: ${{ inputs.benchmark_namespace }}
     - name: Create project
       shell: powershell
       run: |
@@ -49,7 +61,7 @@ jobs:
       shell: pwsh
       run: |
         & projects/scripts/ci/time.ps1 -Label Build -Command {
-          msbuild .\make\windows\eepp.sln -m /p:Platform="x64" /p:Configuration="release"
+          msbuild .\make\windows\eepp.sln -m -clp:PerformanceSummary /p:Platform="x64" /p:Configuration="release"
         }
     - name: Application packaging tests
       shell: pwsh
@@ -81,7 +93,7 @@ jobs:
         name: windows-eepp-sdk-x86_64-msvc
         path: projects\windows\sdk\eepp-sdk-*.zip
     - name: Publish nightly SDK package
-      if: github.ref == 'refs/heads/develop'
+      if: inputs.benchmark_namespace == '' && github.ref == 'refs/heads/develop'
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.sdk_version.outputs.version }}
@@ -92,7 +104,7 @@ jobs:
         files: |
           projects\windows\sdk\eepp-sdk-windows-x86_64-msvc-nightly.zip
     - name: Publish stable release package
-      if: startsWith(github.ref, 'refs/tags/eepp-')
+      if: inputs.benchmark_namespace == '' && startsWith(github.ref, 'refs/tags/eepp-')
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.sdk_version.outputs.version }}

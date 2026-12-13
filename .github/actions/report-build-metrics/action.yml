@@ -14,17 +14,63 @@ runs:
       run: |
         mkdir -p .ci-metrics
         if [[ "${EEPP_COMPILER_CACHE_BACKEND:-}" != sccache-r2 && "$CACHE_IN_VM" != true ]] && command -v ccache >/dev/null 2>&1; then
-          ccache --show-stats > .ci-metrics/ccache.txt
+          bash projects/scripts/ci/ccache-stats.sh || echo '::warning::Could not collect ccache statistics.'
+        fi
+        if [[ -s .ci-metrics/ccache-stats.tsv ]]; then
+          # The human-readable summary also accounts for new uncacheable reasons
+          # introduced by ccache versions newer than the runner's.
+          if awk '/^Cacheable calls:/ && $3 == 0 && $5 >= 20 { found = 1 }
+            END { exit !found }' .ci-metrics/ccache.txt; then
+            echo '::warning::ccache had at least 20 requests and no cacheable compilations.'
+          fi
+          awk -F '\t' '
+            { stat[$1] = $2 }
+            END {
+              errors = stat["internal_error"] + stat["remote_storage_error"] + stat["remote_storage_timeout"]
+              if (errors > 0)
+                print "::warning::ccache reported cache errors or timeouts. See the build metrics."
+              if (stat["max_cache_size_kibibyte"] > 0 &&
+                  stat["cache_size_kibibyte"] >= 0.95 * stat["max_cache_size_kibibyte"] &&
+                  stat["cleanups_performed"] >= 10)
+                print "::warning::ccache is near capacity and performed at least 10 cleanups in this build."
+            }
+          ' .ci-metrics/ccache-stats.tsv
         fi
         {
           echo '### Build metrics'
+          echo
           if [[ -n "${EEPP_COMPILER_CACHE:-}" ]]; then
-            printf '\nCompiler cache %s\n' "${EEPP_COMPILER_CACHE_BACKEND:-$EEPP_COMPILER_CACHE}"
+            printf 'Compiler cache %s\n\n' "${EEPP_COMPILER_CACHE_BACKEND:-$EEPP_COMPILER_CACHE}"
           fi
-          if [[ -f .ci-metrics/timings.tsv ]]; then
-            echo '| Step | Seconds | Exit code |'
+          if [[ -n "${EEPP_R2_CCACHE_RESTORE:-}" ]]; then
+            printf 'R2 archive restore %s\n\n' "$EEPP_R2_CCACHE_RESTORE"
+          fi
+          if [[ -f .ci-metrics/timings.tsv || -n "${EEPP_JOB_STARTED:-}${EEPP_METRICS_STARTED:-}" ]]; then
+            echo '| Step | Wall seconds | Result |'
             echo '| --- | ---: | ---: |'
-            awk -F '\t' '{ printf "| %s | %s | %s |\n", $1, $2, $3 }' .ci-metrics/timings.tsv
+            if [[ -f .ci-metrics/timings.tsv ]]; then
+              awk -F '\t' '{ printf "| %s | %s | %s |\n", $1, $2, $3 }' .ci-metrics/timings.tsv
+            fi
+          fi
+          if [[ -n "${EEPP_JOB_STARTED:-}" ]]; then
+            printf '| Job elapsed through metrics report | %s | |\n' "$(( $(date +%s) - EEPP_JOB_STARTED ))"
+          elif [[ -n "${EEPP_METRICS_STARTED:-}" ]]; then
+            printf '| Cache setup through metrics report | %s | |\n' "$(( $(date +%s) - EEPP_METRICS_STARTED ))"
+          fi
+          if [[ -s .ci-metrics/compiler-timings.tsv ]]; then
+            echo
+            echo 'Compilation includes cache lookup. Linking includes static archiving. Wall seconds count time with at least one active command in that phase. Phases can overlap.'
+            echo
+            echo '| Phase | Invocations | Cumulative seconds | Wall seconds |'
+            echo '| --- | ---: | ---: | ---: |'
+            LC_ALL=C sort -k1,1 -k2,2n .ci-metrics/compiler-timings.tsv |
+              LC_ALL=C awk -f projects/scripts/ci/compiler-timings.awk
+          fi
+          if [[ -s .ci-metrics/sizes.tsv ]]; then
+            echo
+            echo '| Transfer or archive | Bytes |'
+            echo '| --- | ---: |'
+            awk -F '\t' '{ printf "| %s | %s |\n", $1, $2 }' .ci-metrics/sizes.tsv
           fi
           stats=.ci-metrics/ccache.txt
           if [[ "${EEPP_COMPILER_CACHE_BACKEND:-}" == sccache-r2 ]]; then

@@ -34,7 +34,8 @@ jobs:
                      toJSON(secrets.R2_ACCESS_KEY_ID), toJSON(secrets.R2_SECRET_ACCESS_KEY)) || '' }}
         r2-mode: archive
         key: freebsd-14.4-x86_64-sdl3-sdk
-        max-size: 1500M
+        max-size: 2500M
+        fallback-max-size: 1500M
         vm: 'true'
     - name: Build all targets and package SDK
       uses: vmactions/freebsd-vm@v1
@@ -56,10 +57,11 @@ jobs:
           set -eu
           mkdir -p build-logs
           bash -e -o pipefail <<'BUILD'
-          bash projects/scripts/build-sdl3.sh /tmp/eepp-sdl3-build --install -DCMAKE_INSTALL_PREFIX=/usr/local
+          bash projects/scripts/ci/time.sh "Build and install SDL3" bash projects/scripts/build-sdl3.sh \
+            /tmp/eepp-sdl3-build --install -DCMAKE_INSTALL_PREFIX=/usr/local
           source projects/scripts/ci/setup-ccache.sh
           mkdir -p .ci-metrics
-          trap 'ccache --show-stats > .ci-metrics/ccache.txt; ccache --print-stats > .ci-metrics/ccache-stats.tsv' EXIT
+          trap 'bash projects/scripts/ci/ccache-stats.sh' EXIT
           {
             uname -a
             pkg-config --print-errors --exists dbus-1 xcb xcb-xkb xkbcommon xkbcommon-x11
