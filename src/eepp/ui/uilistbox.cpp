@@ -1,4 +1,3 @@
-#include "uisizeaxis.hpp"
 #include <algorithm>
 #include <eepp/graphics/font.hpp>
 #include <eepp/graphics/text.hpp>
@@ -337,14 +336,14 @@ void UIListBox::updateScrollBar() {
 	// Placed in pixels: a width in dp is rounded, which would leave a strip after an odd one.
 	mVScrollBar->setPixelsPosition(
 		getPixelsSize().getWidth() - mVScrollBar->getPixelsSize().getWidth(), 0 );
-	UISizeAxis::setHeight( mVScrollBar, getSize().getHeight() );
+	mVScrollBar->setHeight( getSize().getHeight() );
 
 	// The horizontal bar leaves room for the vertical one only while it shows.
 	mHScrollBar->setPixelsPosition( 0, getPixelsSize().getHeight() -
 										   mHScrollBar->getPixelsSize().getHeight() );
 	const Float vbarWidth =
 		mVScrollBar->isVisible() ? mVScrollBar->getPixelsSize().getWidth() : 0.f;
-	UISizeAxis::setPixelsWidth( mHScrollBar, getPixelsSize().getWidth() - vbarWidth );
+	mHScrollBar->setPixelsWidth( getPixelsSize().getWidth() - vbarWidth );
 }
 
 void UIListBox::updatePageStep() {

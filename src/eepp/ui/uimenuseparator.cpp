@@ -26,7 +26,7 @@ void UIMenuSeparator::setTheme( UITheme* Theme ) {
 	setThemeSkin( Theme, "separator" );
 
 	if ( NULL != getSkin() ) {
-		resizeHeight( getSkinSize().getHeight() );
+		setHeight( getSkinSize().getHeight() );
 	}
 
 	onThemeLoaded();

@@ -124,7 +124,7 @@ void UIProgressBar::onThemeLoaded() {
 					   eemax( mMinSize.y, getSkinSize().getHeight() ) ) );
 
 	if ( mFlags & UI_AUTO_SIZE ) {
-		resizeHeight( getSkinSize().getHeight() );
+		setHeight( getSkinSize().getHeight() );
 	}
 
 	UIWidget::onThemeLoaded();

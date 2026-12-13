@@ -770,9 +770,9 @@ void UIWindow::applyMinWinSize() {
 	if ( getSize().getWidth() < size.getWidth() && getSize().getHeight() < size.getHeight() ) {
 		setSize( mStyleConfig.MinWindowSize );
 	} else if ( getSize().getWidth() < size.getWidth() ) {
-		resizeWidth( mStyleConfig.MinWindowSize.getWidth() );
+		setWidth( mStyleConfig.MinWindowSize.getWidth() );
 	} else if ( getSize().getHeight() < size.getHeight() ) {
-		resizeHeight( mStyleConfig.MinWindowSize.getHeight() );
+		setHeight( mStyleConfig.MinWindowSize.getHeight() );
 	}
 }
 
@@ -786,16 +786,13 @@ void UIWindow::onSizeChange() {
 		UIWidget::onSizeChange();
 		return;
 	}
-	Sizef size( getMinWindowSizeWithDecoration() );
+	// In pixels, as internalSize() takes them.
+	Sizef size( PixelDensity::dpToPx( getMinWindowSizeWithDecoration() ) );
 
-	if ( getSize().getWidth() < size.getWidth() || getSize().getHeight() < size.getHeight() ) {
-		if ( getSize().getWidth() < size.getWidth() && getSize().getHeight() < size.getHeight() ) {
-			internalSize( size );
-		} else if ( getSize().getWidth() < size.getWidth() ) {
-			internalSize( Sizef( size.getWidth(), getSize().getHeight() ) );
-		} else if ( getSize().getHeight() < size.getHeight() ) {
-			internalSize( Sizef( getSize().getWidth(), size.getHeight() ) );
-		}
+	if ( mSize.getWidth() < size.getWidth() || mSize.getHeight() < size.getHeight() ) {
+		internalSize( Sizef( eemax( mSize.getWidth(), size.getWidth() ),
+							 eemax( mSize.getHeight(), size.getHeight() ) ),
+					  true );
 	} else {
 		fixChildrenSize();
 
@@ -818,8 +815,11 @@ UINode* UIWindow::setSize( const Sizef& Size ) {
 	if ( NULL != mWindowDecoration ) {
 		Sizef size = Size;
 
-		size.x += mBorderLeft->getSize().getWidth() + mBorderRight->getSize().getWidth();
-		size.y += getTitlebarLayoutHeight() + mBorderBottom->getSize().getHeight();
+		// A resize of one axis passes the other as the window has it, decoration included.
+		if ( mSizedAxes & PhysicalWidth )
+			size.x += mBorderLeft->getSize().getWidth() + mBorderRight->getSize().getWidth();
+		if ( mSizedAxes & PhysicalHeight )
+			size.y += getTitlebarLayoutHeight() + mBorderBottom->getSize().getHeight();
 
 		UIWidget::setSize( size );
 	} else {
@@ -853,8 +853,9 @@ void UIWindow::fixChildrenSize() {
 
 	if ( ( !mUISceneNode || !mUISceneNode->isDensityTransitionNode( this ) ) &&
 		 ( mSize.getWidth() < size.getWidth() || mSize.getHeight() < size.getHeight() ) ) {
-		internalSize( eemin( mSize.getWidth(), size.getWidth() ),
-					  eemin( mSize.getHeight(), size.getHeight() ) );
+		internalSize( Sizef( eemin( mSize.getWidth(), size.getWidth() ),
+							 eemin( mSize.getHeight(), size.getHeight() ) ),
+					  true );
 	}
 
 	if ( NULL == mWindowDecoration && NULL != mContainer ) {
@@ -1330,14 +1331,20 @@ void UIWindow::internalSize( const Float& w, const Float& h ) {
 	internalSize( Sizef( w, h ) );
 }
 
-void UIWindow::internalSize( Sizef Size ) {
+void UIWindow::internalSize( Sizef Size, bool keepUnits ) {
 	Sizef realMin = PixelDensity::dpToPx( getMinWindowSizeWithDecoration() );
 
 	Size.x = eemax( realMin.x, Size.x );
 	Size.y = eemax( realMin.y, Size.y );
 
 	if ( Size != mSize ) {
-		setInternalPixelsSize( Size );
+		// The axes a resize by the user changes, within the size limits, are in pixels from then
+		// on; a correction leaves each axis in its unit.
+		const Sizef target( fitMinMaxSizePx( Size ) );
+		const Uint8 axes = keepUnits ? 0
+									 : ( target.x != mSize.x ? PhysicalWidth : 0 ) |
+										   ( target.y != mSize.y ? PhysicalHeight : 0 );
+		setInternalPixelsSize( Size, axes );
 		onSizeChange();
 	}
 }
@@ -1987,10 +1994,10 @@ bool UIWindow::applyProperty( const StyleSheetProperty& attribute ) {
 
 	switch ( attribute.getPropertyDefinition()->getPropertyId() ) {
 		case PropertyId::Width:
-			resizeWidth( attribute.asDpDimension() );
+			setWidth( attribute.asDpDimension() );
 			break;
 		case PropertyId::Height:
-			resizeHeight( attribute.asDpDimension( this ) );
+			setHeight( attribute.asDpDimension( this ) );
 			break;
 		case PropertyId::WindowTitle:
 			setTitle( getUISceneNode()->getTranslatorString( attribute.value() ) );

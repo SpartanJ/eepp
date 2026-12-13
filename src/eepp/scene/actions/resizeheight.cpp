@@ -1,5 +1,6 @@
 #include <eepp/scene/actions/resizeheight.hpp>
 #include <eepp/scene/node.hpp>
+#include <eepp/ui/uinode.hpp>
 
 namespace EE { namespace Scene { namespace Actions {
 
@@ -21,7 +22,11 @@ void ResizeHeight::onStart() {
 
 void ResizeHeight::onUpdate( const Time& ) {
 	if ( NULL != mNode ) {
-		mNode->setSize( mNode->getSize().getWidth(), mInterpolation.getPosition() );
+		// A UI node keeps the other axis's unit.
+		if ( mNode->isUINode() )
+			mNode->asType<UI::UINode>()->setHeight( mInterpolation.getPosition() );
+		else
+			mNode->setSize( mNode->getSize().getWidth(), mInterpolation.getPosition() );
 	}
 }
 

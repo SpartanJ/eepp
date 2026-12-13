@@ -14,6 +14,8 @@
 #include <eepp/graphics/texturefactory.hpp>
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/network/http.hpp>
+#include <eepp/scene/actions/resizeheight.hpp>
+#include <eepp/scene/actions/resizewidth.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/clock.hpp>
 #include <eepp/system/filesystem.hpp>
@@ -48,6 +50,7 @@
 #include <eepp/ui/uiprogressbar.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiradiobutton.hpp>
+#include <eepp/ui/uirelativelayout.hpp>
 #include <eepp/ui/uirichtext.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
@@ -135,8 +138,6 @@ template <typename Base> class PasswordInputProbe : public Base {
 class PixelSetterWidget : public UIWidget {
   public:
 	PixelSetterWidget() : UIWidget( "pixel-setter-test" ) {}
-	using UIWidget::resizePixelsHeight;
-	using UIWidget::resizePixelsWidth;
 	using UIWidget::setInternalPixelsHeight;
 	using UIWidget::setInternalPixelsWidth;
 
@@ -1329,13 +1330,216 @@ UTEST( UISceneDensity, OneAxisResizeKeepsTheOtherAxisUnit ) {
 	auto* height = eeNew( PixelSetterWidget, () );
 	width->setSize( 100, 40 );
 	height->setSize( 100, 40 );
-	width->resizePixelsWidth( 120 );
-	height->resizePixelsHeight( 50 );
+	width->setPixelsWidth( 120 );
+	height->setPixelsHeight( 50 );
 	scene->setPixelDensity( 2.f );
 	EXPECT_EQ( 120.f, width->getPixelsSize().getWidth() );
 	EXPECT_EQ( 80.f, width->getPixelsSize().getHeight() );
 	EXPECT_EQ( 200.f, height->getPixelsSize().getWidth() );
 	EXPECT_EQ( 50.f, height->getPixelsSize().getHeight() );
+}
+
+// Resizing one axis in dp leaves the other in pixels.
+UTEST( UISceneDensity, OneAxisResizeInDpKeepsTheOtherAxisInPixels ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* width = UIWidget::New();
+	auto* height = UIWidget::New();
+	width->setPixelsSize( 100, 40 );
+	height->setPixelsSize( 100, 40 );
+	EXPECT_TRUE( width == width->setWidth( 80 ) );
+	EXPECT_TRUE( height == height->setHeight( 30 ) );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 160.f, width->getPixelsSize().getWidth() );
+	EXPECT_EQ( 40.f, width->getPixelsSize().getHeight() );
+	EXPECT_EQ( 100.f, height->getPixelsSize().getWidth() );
+	EXPECT_EQ( 60.f, height->getPixelsSize().getHeight() );
+}
+
+// A window takes the size of its content: resizing one axis adds the decoration to that axis
+// only, and the other keeps its size however often it is called.
+UTEST( UISceneDensity, WindowOneAxisResizeKeepsTheOtherAxis ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	UIWindow::StyleConfig config;
+	config.TitlebarAutoSize = false;
+	config.TitlebarSize = Sizei( 0, 24 );
+	config.BorderAutoSize = false;
+	config.BorderSize = Sizei( 4, 4 );
+	auto* window = UIWindow::NewOpt( UIWindow::SIMPLE_LAYOUT, config );
+	window->setParent( scene->getRoot() );
+	window->setSize( 300, 200 );
+	const Sizef full( window->getSize() );
+	ASSERT_TRUE( full.y > 200.f );
+	const Sizef decoration( full.x - 300.f, full.y - 200.f );
+	window->setWidth( 320 );
+	window->setWidth( 340 );
+	EXPECT_EQ( 340.f + decoration.x, window->getSize().getWidth() );
+	EXPECT_EQ( full.y, window->getSize().getHeight() );
+	window->setHeight( 220 );
+	window->setHeight( 240 );
+	EXPECT_EQ( 340.f + decoration.x, window->getSize().getWidth() );
+	EXPECT_EQ( 240.f + decoration.y, window->getSize().getHeight() );
+}
+
+// A window growing one axis to its minimum leaves the other in its unit.
+UTEST( UISceneDensity, WindowMinimumKeepsTheOtherAxisUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 2.f );
+	auto context = scene->makeCurrent();
+	auto* window = UIWindow::New();
+	window->setParent( scene->getRoot() );
+	window->setMinWindowSize( 150, 50 );
+	window->setSize( 300, 200 );
+	const Float height = window->getSize().getHeight();
+	window->setPixelsWidth( 10 );
+	EXPECT_TRUE( window->getSize().getWidth() >= 150.f );
+	EXPECT_EQ( height, window->getSize().getHeight() );
+	scene->setPixelDensity( 1.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( height, window->getPixelsSize().getHeight() );
+}
+
+// Resizing a layout whose match-parent child waits to lay itself out tells that child's
+// children of the size it takes.
+UTEST( UISceneDensity, OneAxisResizeReachesTheChildrenOfAPendingLayout ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* outer = UIRelativeLayout::New();
+	outer->setParent( scene->getRoot() );
+	outer->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	outer->setSize( 200, 100 );
+	scene->update( Milliseconds( 16 ) );
+	auto* inner = UIRelativeLayout::New();
+	inner->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
+	inner->setHeight( 50 );
+	inner->enableReportSizeChangeToChildren();
+	auto* child = UIWidget::New();
+	child->setParent( inner );
+	int parentSizeChanges = 0;
+	child->on( Event::OnParentSizeChange, [&]( const Event* ) { ++parentSizeChanges; } );
+	inner->setParent( outer );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 200.f, inner->getPixelsSize().getWidth() );
+	// Both wait to lay themselves out, the outer one first.
+	outer->setWidth( 300 );
+	UIWidget::New()->setParent( inner );
+	parentSizeChanges = 0;
+	outer->getSize();
+	EXPECT_EQ( 300.f, inner->getPixelsSize().getWidth() );
+	EXPECT_TRUE( parentSizeChanges > 0 );
+}
+
+// A window grown to its minimum keeps the unit its size was given in.
+UTEST( UISceneDensity, WindowGrownToItsMinimumKeepsItsUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 2.f );
+	auto context = scene->makeCurrent();
+	UIWindow::StyleConfig config;
+	config.TitlebarAutoSize = false;
+	config.TitlebarSize = Sizei( 0, 24 );
+	config.BorderAutoSize = false;
+	config.BorderSize = Sizei( 4, 4 );
+	auto* window = UIWindow::NewOpt( UIWindow::SIMPLE_LAYOUT, config );
+	window->setParent( scene->getRoot() );
+	window->setMinWindowSize( 150, 50 );
+	window->setSize( 300, 200 );
+	window->setWidth( 10 );
+	const Float width = window->getSize().getWidth();
+	EXPECT_TRUE( width >= 150.f );
+	scene->setPixelDensity( 1.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( width, window->getPixelsSize().getWidth() );
+}
+
+namespace {
+class ResizableWindow : public UIWindow {
+  public:
+	using UIWindow::internalSize;
+};
+} // namespace
+
+// Dragging a window's edge past its maximum, which leaves its size as it was, leaves its unit too.
+UTEST( UISceneDensity, WindowDragPastItsMaximumKeepsItsUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* window = eeNew( ResizableWindow, () );
+	window->setParent( scene->getRoot() );
+	window->setSize( 300, 200 );
+	const Float width = window->getSize().getWidth();
+	window->setMaxWidthEq( String::fromFloat( width, "dp" ) );
+	window->internalSize(
+		Sizef( window->getPixelsSize().getWidth() + 50, window->getPixelsSize().getHeight() ) );
+	EXPECT_EQ( width, window->getPixelsSize().getWidth() );
+	scene->setPixelDensity( 2.f );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( width * 2.f, window->getPixelsSize().getWidth() );
+}
+
+// An image that sizes its height from its width leaves the width in the unit it was given.
+UTEST( UISceneDensity, ImageSizingItsHeightKeepsItsWidthUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	Image bitmap( 200, 100, 4, Color::Red );
+	auto texture = TextureFactory::instance()->loadFromPixels(
+		bitmap.getPixelsPtr(), bitmap.getWidth(), bitmap.getHeight(), bitmap.getChannels() );
+	ASSERT_TRUE( texture != nullptr );
+	auto context = scene->makeCurrent();
+	auto* image = UIHTMLImage::New();
+	image->setParent( scene->getRoot() );
+	image->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::WrapContent );
+	image->setDrawable( texture );
+	image->setWidth( 150 );
+	EXPECT_EQ( 150.f, image->getPixelsSize().getWidth() );
+	EXPECT_EQ( 75.f, image->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 300.f, image->getPixelsSize().getWidth() );
+}
+
+// Resizing one axis in pixels leaves the dp of the other, also one kept in pixels.
+UTEST( UISceneDensity, PixelResizeKeepsTheOtherAxisDp ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* widget = UIWidget::New();
+	widget->setPixelsSize( 100, 41 );
+	scene->setPixelDensity( 2.f );
+	const Float height = widget->getSize().getHeight();
+	widget->setPixelsWidth( 120 );
+	EXPECT_EQ( height, widget->getSize().getHeight() );
+	EXPECT_EQ( 41.f, widget->getPixelsSize().getHeight() );
+}
+
+// An action resizing one axis of a widget leaves the other axis in its unit.
+UTEST( UISceneDensity, ResizeActionKeepsTheOtherAxisUnit ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* width = UIWidget::New();
+	auto* height = UIWidget::New();
+	width->setPixelsSize( 100, 40 );
+	height->setPixelsSize( 100, 40 );
+	// Started at once, at their start value.
+	width->runAction( Actions::ResizeWidth::New( 80, 80, Seconds( 1 ) ) );
+	height->runAction( Actions::ResizeHeight::New( 30, 30, Seconds( 1 ) ) );
+	EXPECT_EQ( 80.f, width->getPixelsSize().getWidth() );
+	EXPECT_EQ( 30.f, height->getPixelsSize().getHeight() );
+	scene->setPixelDensity( 2.f );
+	EXPECT_EQ( 40.f, width->getPixelsSize().getHeight() );
+	EXPECT_EQ( 100.f, height->getPixelsSize().getWidth() );
 }
 
 // The resize of one axis is that call only: a size set from its size-change event, in dp, puts
@@ -1354,7 +1558,7 @@ UTEST( UISceneDensity, SizeSetFromAOneAxisResizeEventSetsBothAxes ) {
 		reentered = true;
 		widget->setSize( widget->getSize() );
 	} );
-	widget->resizePixelsWidth( 120 );
+	widget->setPixelsWidth( 120 );
 	EXPECT_TRUE( reentered );
 	scene->setPixelDensity( 2.f );
 	EXPECT_EQ( 240.f, widget->getPixelsSize().getWidth() );
@@ -1370,7 +1574,7 @@ UTEST( UISceneDensity, MinimumGrowsAMixedUnitSizeOnce ) {
 	auto context = scene->makeCurrent();
 	auto* widget = eeNew( PixelSetterWidget, () );
 	widget->setSize( 100, 40 );
-	widget->resizePixelsWidth( 100 );
+	widget->setPixelsWidth( 100 );
 	widget->sizeChanges = 0;
 	widget->setMinSize( Sizef( 150, 60 ) );
 	EXPECT_EQ( 1, widget->sizeChanges );

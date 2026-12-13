@@ -1,4 +1,3 @@
-#include "uisizeaxis.hpp"
 #include <cmath>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiscrollablewidget.hpp>
@@ -163,12 +162,11 @@ void UIScrollableWidget::onContentSizeChange() {
 													  mHScroll->getPixelsSize().getHeight() -
 													  mPaddingPx.Bottom );
 
-	UISizeAxis::setPixelsHeight( mVScroll,
-								 getPixelsSize().getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
+	mVScroll->setPixelsHeight( getPixelsSize().getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
 
-	UISizeAxis::setPixelsWidth(
-		mHScroll, getPixelsSize().getWidth() - mPaddingPx.Left - mPaddingPx.Right -
-					  ( mVScroll->isVisible() ? mVScroll->getPixelsSize().getWidth() : 0 ) );
+	mHScroll->setPixelsWidth(
+		getPixelsSize().getWidth() - mPaddingPx.Left - mPaddingPx.Right -
+		( mVScroll->isVisible() ? mVScroll->getPixelsSize().getWidth() : 0 ) );
 
 	if ( size.getWidth() > 0 )
 		mHScroll->setPageStep( size.getWidth() / contentSize.getWidth() );

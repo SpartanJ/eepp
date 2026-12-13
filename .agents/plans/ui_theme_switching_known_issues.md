@@ -18,17 +18,24 @@ a fix can start from a failing test.
   later theme relaxes the limit, the widget does not grow back to the size originally asked for.
 - [ ] Widgets inside hidden tabs or closed popups keep a stale layout until shown: a theme switch
   that changes their metrics is only laid out once they become visible.
-- [ ] The ecode and eefm tools (`src/tools`) still resize one axis by passing the other axis's
-  current size back to the public two-axis setters (`setSize` / `setPixelsSize`). Since those
-  setters now set the unit of both axes, the passed-back axis takes the setter's unit. Convert
-  them to per-axis resizes where the passed-back axis must keep its unit.
-- [ ] The scene actions in `src/eepp/scene/actions/resize*` set both axes; check whether an action
-  resizing one axis should keep the other axis's unit.
+- [x] The ecode and eefm tools (`src/tools`) still resize one axis by passing the other axis's
+  current size back to the public two-axis setters (`setSize` / `setPixelsSize`). Done: `UINode`
+  has public `setWidth`, `setHeight`, `setPixelsWidth` and `setPixelsHeight`, which replace the
+  internal `UISizeAxis`; the tools and eterm's scroll bar use them.
+- [x] The scene actions in `src/eepp/scene/actions/resize*` set both axes. Done: `ResizeWidth` and
+  `ResizeHeight` resize one axis of a UI node, keeping the other's unit.
 - [ ] `UILinearLayout` sets its own match-parent size with `setInternalPixelsSize( size )`, which
   marks both axes as pixels even when only one is matched: a linear layout with a match-parent
   width and a fixed 20dp height keeps a 20px height when the density doubles
   (`uilinearlayout.cpp`, the `sizeChanged` block of the horizontal pack). Same as before this
   work; found by the final review.
+- [ ] A layout that sizes itself in `updateLayout` (as `UIRelativeLayout` and `UILinearLayout` do,
+  through `setInternalPixelsSize`) does not send `OnParentSizeChange` to children that ask for it
+  (`enableReportSizeChangeToChildren`). Reading a dirty layout's size through `getSize()` runs that
+  pass, so a resize that reads it first sees no change left to report. The one-axis setters read
+  the stored size for this reason (`UISceneDensity.OneAxisResizeReachesTheChildrenOfAPendingLayout`);
+  the first size event of a dirty layout then shows the other axis as it was before the pending
+  layout pass, which follows. Same as before this work.
 - [ ] `UIHTMLWidget::updateCSSContentBoxFixedSize` sets the CSS box with `UINode::setPixelsSize`
   on both axes, even when only the width comes from CSS: a code-set dp height turns into pixels
   when `box-sizing` changes, and stays at its old pixel value when the density doubles. Same as

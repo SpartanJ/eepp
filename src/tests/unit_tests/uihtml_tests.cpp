@@ -8760,6 +8760,13 @@ UTEST( UIHTML, ImageHeightAutoMaxWidthFollowsTheContainingBlock ) {
 	setWidth( "1020px" );
 	EXPECT_NEAR( img->getPixelsSize().getWidth(), 1000.f, 1.f );
 
+	// A height given in code leaves the width it had before max-width limited it.
+	setWidth( "800px" );
+	img->setHeight( img->getSize().getHeight() );
+	img->setPixelsHeight( img->getPixelsSize().getHeight() );
+	setWidth( "900px" );
+	EXPECT_NEAR( img->getPixelsSize().getWidth(), 900.f, 1.f );
+
 	// Given in code exactly the width max-width limited it to, that is its width from then on,
 	// in dp as in pixels.
 	setWidth( "800px" );

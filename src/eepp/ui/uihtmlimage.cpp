@@ -319,14 +319,16 @@ Sizef UIHTMLImage::layoutDrawableSize() const {
 }
 
 UINode* UIHTMLImage::setPixelsSize( const Sizef& size ) {
-	// Given in code, not by a layout pass, it is no longer the width max-width limited it to.
-	if ( nullptr == getUISceneNode() || !getUISceneNode()->isUpdatingLayouts() )
+	// A width given in code, not by a layout pass, is no longer the one max-width limited it to.
+	if ( ( mSizedAxes & PhysicalWidth ) &&
+		 ( nullptr == getUISceneNode() || !getUISceneNode()->isUpdatingLayouts() ) )
 		mMaxWidthLimited = -1.f;
 	return UIHTMLWidget::setPixelsSize( size );
 }
 
 Node* UIHTMLImage::setSize( const Sizef& size ) {
-	if ( nullptr == getUISceneNode() || !getUISceneNode()->isUpdatingLayouts() )
+	if ( ( mSizedAxes & PhysicalWidth ) &&
+		 ( nullptr == getUISceneNode() || !getUISceneNode()->isUpdatingLayouts() ) )
 		mMaxWidthLimited = -1.f;
 	return UIHTMLWidget::setSize( size );
 }
@@ -392,8 +394,14 @@ void UIHTMLImage::autoSizeImage() {
 				size.y = eemin( size.y, maxHeight );
 		}
 	}
-	if ( mSize != size )
-		setInternalPixelsSize( size.floor() );
+	// The axes it sizes are in pixels from then on; one it leaves keeps its size and unit.
+	const bool sizesWidth = mWidthPolicy == SizePolicy::WrapContent || size.x != mSize.x;
+	const bool sizesHeight = mHeightPolicy == SizePolicy::WrapContent || size.y != mSize.y;
+	const Sizef target( sizesWidth ? eefloor( size.x ) : mSize.x,
+						sizesHeight ? eefloor( size.y ) : mSize.y );
+	if ( mSize != target )
+		setInternalPixelsSize( target, ( sizesWidth ? PhysicalWidth : 0 ) |
+										   ( sizesHeight ? PhysicalHeight : 0 ) );
 }
 
 bool UIHTMLImage::hasUnresolvedPercentageSize() const {

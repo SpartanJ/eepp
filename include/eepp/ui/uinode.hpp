@@ -39,7 +39,6 @@ class EE_API UINode : public Node {
 	friend class GridLayouter;
 	friend class InlineLayouter;
 	friend class TableLayouter;
-	friend class UISizeAxis;
 	/**
 	 * @brief Creates a new UINode instance.
 	 *
@@ -240,6 +239,53 @@ class EE_API UINode : public Node {
 	 * @return Pointer to this node for method chaining.
 	 */
 	UINode* setPixelsSize( const Float& x, const Float& y );
+
+	/**
+	 * @brief Sets the node width in density-independent pixels (dp).
+	 *
+	 * Resizes the width alone, as setSize() does: constrained by the size limits, and reported to
+	 * the children when the node reports its size changes to them (see
+	 * enableReportSizeChangeToChildren()). The width is in dp from then on; the height keeps its
+	 * size and its unit. Use it instead of passing the current height back to setSize(), which
+	 * would set its unit too.
+	 *
+	 * @param width The new width in dp.
+	 * @return Pointer to this node for method chaining.
+	 */
+	UINode* setWidth( Float width );
+
+	/**
+	 * @brief Sets the node height in density-independent pixels (dp).
+	 *
+	 * Resizes the height alone, as setSize() does. The height is in dp from then on; the width
+	 * keeps its size and its unit.
+	 *
+	 * @param height The new height in dp.
+	 * @return Pointer to this node for method chaining.
+	 */
+	UINode* setHeight( Float height );
+
+	/**
+	 * @brief Sets the node width in actual screen pixels.
+	 *
+	 * Resizes the width alone, as setPixelsSize() does. The width is kept in pixels from then on,
+	 * through pixel density changes; the height keeps its size and its unit.
+	 *
+	 * @param width The new width in pixels.
+	 * @return Pointer to this node for method chaining.
+	 */
+	UINode* setPixelsWidth( Float width );
+
+	/**
+	 * @brief Sets the node height in actual screen pixels.
+	 *
+	 * Resizes the height alone, as setPixelsSize() does. The height is kept in pixels from then
+	 * on, through pixel density changes; the width keeps its size and its unit.
+	 *
+	 * @param height The new height in pixels.
+	 * @return Pointer to this node for method chaining.
+	 */
+	UINode* setPixelsHeight( Float height );
 
 	/**
 	 * @brief Gets the node size in density-independent pixels (dp).
@@ -2128,13 +2174,6 @@ class EE_API UINode : public Node {
 	/** Internal: sets the height in dp, unconstrained, leaving the width and its unit as they
 	 * are. */
 	void setInternalHeight( const Float& height );
-
-	/** Internal: resizes one axis as setSize() or setPixelsSize() does, constrained and telling
-	 * the children, leaving the other axis and its unit as they are. */
-	void resizeWidth( Float width );
-	void resizeHeight( Float height );
-	void resizePixelsWidth( Float width );
-	void resizePixelsHeight( Float height );
 
 	/** Internal: fits the size to a minimum or maximum that changed, each axis in its own unit. */
 	void fitSizeToLimits();

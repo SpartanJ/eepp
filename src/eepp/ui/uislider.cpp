@@ -1,5 +1,4 @@
 #include "uilayoutpart.hpp"
-#include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
@@ -201,7 +200,7 @@ void UISlider::adjustChildren() {
 			if ( thumbMinSize.getHeight() > 0 && !thumbDeclares( PropertyId::Height ) )
 				mSlider->setSize( size, thumbMinSize.getHeight() );
 			else
-				UISizeAxis::setWidth( mSlider, size );
+				mSlider->setWidth( size );
 		} else {
 			Float size = eeceil( eemax(
 				( (Float)( getSize().getHeight() - mPadding.Top - mPadding.Bottom ) * percent ),
@@ -210,7 +209,7 @@ void UISlider::adjustChildren() {
 			if ( thumbMinSize.getWidth() > 0 && !thumbDeclares( PropertyId::Width ) )
 				mSlider->setSize( thumbMinSize.getWidth(), size );
 			else
-				UISizeAxis::setHeight( mSlider, size );
+				mSlider->setHeight( size );
 		}
 	}
 

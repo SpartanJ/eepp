@@ -1279,14 +1279,13 @@ void App::layoutLocationBars() {
 		if ( mSplit ) {
 			Float rightPaneX = mPaneManager->pane( 1 ).root->getScreenPos().x;
 			leftWidth = std::max( 0.f, rightPaneX - leftX - gap );
-			right->setPixelsSize( std::max( 0.f, endX - gap - rightPaneX ),
-								  right->getPixelsSize().getHeight() );
+			right->setPixelsWidth( std::max( 0.f, endX - gap - rightPaneX ) );
 		} else {
 			leftWidth = std::max( 0.f, endX - gap - leftX );
 		}
 		left->setLayoutWidthPolicy( SizePolicy::Fixed );
 		right->setLayoutWidthPolicy( SizePolicy::Fixed );
-		left->setPixelsSize( leftWidth, left->getPixelsSize().getHeight() );
+		left->setPixelsWidth( leftWidth );
 		// The toolbar must lay its children out again with the new widths.
 		left->notifyLayoutAttrChangeParent();
 	} );

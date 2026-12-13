@@ -2302,7 +2302,7 @@ void LLMChatUI::resizeToFit( UICodeEditor* editor ) {
 	Float lineHeight = editor->getLineHeight();
 	Float height = lineHeight * visibleLineCount + editor->getPixelsPadding().Top +
 				   editor->getPixelsPadding().Bottom;
-	editor->setPixelsSize( editor->getPixelsSize().getWidth(), height );
+	editor->setPixelsHeight( height );
 }
 
 void LLMChatUI::replaceFileLinksToContents( std::string& text ) {
@@ -3069,8 +3069,7 @@ void LLMChatUI::addToolCallUpdate( const nlohmann::json& msg ) {
 				if ( uiTerm ) {
 					uiTerm->setParent( bubble );
 					uiTerm->setLayoutHeightPolicy( SizePolicy::Fixed );
-					uiTerm->setPixelsSize( uiTerm->getPixelsSize().getWidth(),
-										   PixelDensity::dpToPx( 300 ) );
+					uiTerm->setHeight( 300 );
 					terminalBubble->close();
 					mTerminalBubbles.erase( it );
 				}

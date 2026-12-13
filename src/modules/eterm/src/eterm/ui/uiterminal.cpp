@@ -196,8 +196,7 @@ void UITerminal::onContentSizeChange() {
 									 mPaddingPx.Right,
 								 mPaddingPx.Top );
 
-	mVScroll->setPixelsSize( mVScroll->getPixelsSize().getWidth(),
-							 getPixelsSize().getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
+	mVScroll->setPixelsHeight( getPixelsSize().getHeight() - mPaddingPx.Top - mPaddingPx.Bottom );
 
 	// Changing the page step resizes the thumb and therefore changes the mouse-to-value mapping.
 	// Keep both the thumb and its range stable while an asynchronous drag scroll is in flight.

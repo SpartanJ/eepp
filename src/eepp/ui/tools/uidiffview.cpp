@@ -1,4 +1,3 @@
-#include "../uisizeaxis.hpp"
 #include <eepp/graphics/font.hpp>
 #include <eepp/graphics/image.hpp>
 #include <eepp/graphics/primitives.hpp>
@@ -392,7 +391,7 @@ void UIDiffView::MultiFileScrollView::onChildCountChange( Node* child, const boo
 void UIDiffView::MultiFileScrollView::onSizeChange() {
 	UIScrollView::onSizeChange();
 	if ( mFindArea && mFindArea->getParent() == this )
-		UISizeAxis::setWidth( mFindArea, getSize().getWidth() );
+		mFindArea->setWidth( getSize().getWidth() );
 }
 
 bool UIDiffView::MultiFileScrollView::handleFindKey( const KeyEvent& event ) {
@@ -1252,9 +1251,9 @@ void UIDiffView::onAutoSize() {
 		return;
 
 	if ( mEditor && mLeftEditor && !mIsImageDiff ) {
-		resizePixelsHeight( std::ceil( mViewMode == ViewMode::Unified
-										   ? mEditor->getPixelsSize().getHeight()
-										   : mLeftEditor->getPixelsSize().getHeight() ) );
+		setPixelsHeight( std::ceil( mViewMode == ViewMode::Unified
+										? mEditor->getPixelsSize().getHeight()
+										: mLeftEditor->getPixelsSize().getHeight() ) );
 	}
 
 	if ( mIsImageDiff ) {
@@ -1313,20 +1312,18 @@ void UIDiffView::onSizeChange() {
 	if ( mViewMode == ViewMode::Unified ) {
 		// An editor that wraps its content keeps the height it has, in its unit.
 		if ( mHeightPolicy == SizePolicy::WrapContent )
-			UISizeAxis::setPixelsWidth( mEditor, getPixelsSize().getWidth() );
+			mEditor->setPixelsWidth( getPixelsSize().getWidth() );
 		else
 			mEditor->setPixelsSize( getPixelsSize() );
 	} else {
 		if ( mHeightPolicy == SizePolicy::WrapContent )
-			UISizeAxis::setPixelsWidth( mLeftEditor,
-										std::ceil( getPixelsSize().getWidth() * 0.5f ) );
+			mLeftEditor->setPixelsWidth( std::ceil( getPixelsSize().getWidth() * 0.5f ) );
 		else
 			mLeftEditor->setPixelsSize( std::ceil( getPixelsSize().getWidth() * 0.5f ),
 										getPixelsSize().getHeight() );
 
 		if ( mHeightPolicy == SizePolicy::WrapContent )
-			UISizeAxis::setPixelsWidth( mRightEditor,
-										std::floor( getPixelsSize().getWidth() * 0.5f ) );
+			mRightEditor->setPixelsWidth( std::floor( getPixelsSize().getWidth() * 0.5f ) );
 		else
 			mRightEditor->setPixelsSize( std::floor( getPixelsSize().getWidth() * 0.5f ),
 										 getPixelsSize().getHeight() );

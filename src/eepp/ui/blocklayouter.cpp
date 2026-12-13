@@ -1,4 +1,3 @@
-#include "uisizeaxis.hpp"
 #include <eepp/core/containers.hpp>
 #include <eepp/graphics/richtext.hpp>
 #include <eepp/system/scopedop.hpp>
@@ -704,7 +703,7 @@ void BlockLayouter::positionRichTextChildren( Graphics::RichText* rt, bool reuse
 						Float contentWidth =
 							eemax( 0.f, atomicBounds.getWidth() - margin.Left - margin.Right );
 						if ( contentWidth + 0.01f < widget->getPixelsSize().getWidth() ) {
-							UISizeAxis::setPixelsWidth( widget, contentWidth );
+							widget->setPixelsWidth( contentWidth );
 							mResizedCount++;
 						}
 					}
@@ -716,7 +715,7 @@ void BlockLayouter::positionRichTextChildren( Graphics::RichText* rt, bool reuse
 							0.f, mContainer->getPixelsSize().getWidth() - contentOffset.Left -
 									 contentOffset.Right - margin.Left - margin.Right );
 						if ( widget->getPixelsSize().getWidth() == 0 && contentWidth > 0 ) {
-							UISizeAxis::setPixelsWidth( widget, contentWidth );
+							widget->setPixelsWidth( contentWidth );
 							mResizedCount++;
 						}
 					}
@@ -741,7 +740,7 @@ void BlockLayouter::positionRichTextChildren( Graphics::RichText* rt, bool reuse
 						Float contentWidth =
 							eemax( 0.f, span->size.getWidth() - margin.Left - margin.Right );
 						if ( contentWidth + 0.01f < widget->getPixelsSize().getWidth() ) {
-							UISizeAxis::setPixelsWidth( widget, contentWidth );
+							widget->setPixelsWidth( contentWidth );
 							mResizedCount++;
 						}
 					}
@@ -759,7 +758,7 @@ void BlockLayouter::positionRichTextChildren( Graphics::RichText* rt, bool reuse
 											mContainer->getPixelsContentOffset().Right -
 											margin.Left - margin.Right );
 						if ( widget->getPixelsSize().getWidth() == 0 && contentWidth > 0 ) {
-							UISizeAxis::setPixelsWidth( widget, contentWidth );
+							widget->setPixelsWidth( contentWidth );
 							mResizedCount++;
 						}
 					}

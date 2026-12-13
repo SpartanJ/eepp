@@ -224,15 +224,14 @@ void UINode::setInternalPixelsSize( const Sizef& size, Uint8 physicalAxes ) {
 	Sizef s( fitMinMaxSizePx( size ) );
 
 	if ( s != mSize ) {
+		// An axis this call neither sets nor changes keeps its dp, also one kept in pixels.
 		const Sizef logicalSize = PixelDensity::pxToDp( s );
-		if ( mPhysicalGeometry & PhysicalWidth )
-			mDpSize.x = eeceil( logicalSize.x );
-		else if ( s.x != mSize.x )
-			mDpSize.x = logicalSize.x;
-		if ( mPhysicalGeometry & PhysicalHeight )
-			mDpSize.y = eeceil( logicalSize.y );
-		else if ( s.y != mSize.y )
-			mDpSize.y = logicalSize.y;
+		if ( s.x != mSize.x || ( physicalAxes & PhysicalWidth ) )
+			mDpSize.x =
+				( mPhysicalGeometry & PhysicalWidth ) ? eeceil( logicalSize.x ) : logicalSize.x;
+		if ( s.y != mSize.y || ( physicalAxes & PhysicalHeight ) )
+			mDpSize.y =
+				( mPhysicalGeometry & PhysicalHeight ) ? eeceil( logicalSize.y ) : logicalSize.y;
 		mSize = s;
 		mNodeFlags |= NODE_FLAG_POLYGON_DIRTY;
 		updateCenter();
@@ -301,26 +300,30 @@ void UINode::setInternalHeight( const Float& height ) {
 	setInternalSize( Sizef( mDpSize.x, height ) );
 }
 
-void UINode::resizeWidth( Float width ) {
+UINode* UINode::setWidth( Float width ) {
 	ScopedOp sized( [this] { mSizedAxes = PhysicalWidth; }, [this] { mSizedAxes = PhysicalSize; } );
 	setSize( Sizef( width, mDpSize.y ) );
+	return this;
 }
 
-void UINode::resizeHeight( Float height ) {
+UINode* UINode::setHeight( Float height ) {
 	ScopedOp sized( [this] { mSizedAxes = PhysicalHeight; },
 					[this] { mSizedAxes = PhysicalSize; } );
 	setSize( Sizef( mDpSize.x, height ) );
+	return this;
 }
 
-void UINode::resizePixelsWidth( Float width ) {
+UINode* UINode::setPixelsWidth( Float width ) {
 	ScopedOp sized( [this] { mSizedAxes = PhysicalWidth; }, [this] { mSizedAxes = PhysicalSize; } );
 	setPixelsSize( Sizef( width, mSize.y ) );
+	return this;
 }
 
-void UINode::resizePixelsHeight( Float height ) {
+UINode* UINode::setPixelsHeight( Float height ) {
 	ScopedOp sized( [this] { mSizedAxes = PhysicalHeight; },
 					[this] { mSizedAxes = PhysicalSize; } );
 	setPixelsSize( Sizef( mSize.x, height ) );
+	return this;
 }
 
 void UINode::fitSizeToLimits() {

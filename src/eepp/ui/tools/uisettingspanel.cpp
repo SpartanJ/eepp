@@ -1,4 +1,3 @@
-#include "../uisizeaxis.hpp"
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -876,7 +875,7 @@ void UISettingsPanel::addUIScaleSettings( const std::string& category, EE::Windo
 
 			auto* picker = box->getDropDownList();
 			picker->setId( "display_scale_picker" );
-			UISizeAxis::setWidth( picker, 320 );
+			picker->setWidth( 320 );
 			auto* list = picker->getListBox();
 			list->addListBoxItems( labels );
 			list->setSelected( selected );
@@ -1450,7 +1449,7 @@ void UISettingsPanel::filter( Impl& panel ) {
 			row->addClass( "settings_full_page_option" );
 		} else {
 			row->removeClass( "settings_full_page_option" );
-			UISizeAxis::setHeight( content, 440 );
+			content->setHeight( 440 );
 		}
 		fullPage |= fill;
 	}

@@ -1,5 +1,4 @@
 #include "uilayoutpart.hpp"
-#include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/scene/scenenode.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
@@ -181,12 +180,11 @@ void UISpinBox::adjustChildren() {
 		// lower button's minimum height needs from the upper half.
 		const Float half = eefloor( available * 0.5f );
 		const Float downMin = eeceil( buttonMinSizePx( mPushDown ).getHeight() );
-		UISizeAxis::setPixelsHeight( mPushUp, eemax( 0.f, eemin( half, available - downMin ) ) );
+		mPushUp->setPixelsHeight( eemax( 0.f, eemin( half, available - downMin ) ) );
 		// The lower button ends at the bottom; one that its minimum height made start past the
 		// middle takes everything under the upper one, and none starts above its end.
 		const Float upHeight = mPushUp->getPixelsSize().getHeight();
-		UISizeAxis::setPixelsHeight( mPushDown,
-									 eemax( 0.f, upHeight < half ? available - upHeight : half ) );
+		mPushDown->setPixelsHeight( eemax( 0.f, upHeight < half ? available - upHeight : half ) );
 		const Float downHeight = mPushDown->getPixelsSize().getHeight();
 		mPushUp->setPixelsPosition( mSize.getWidth() - mPushUp->getPixelsSize().getWidth() -
 										upMargin.Right,

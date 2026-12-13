@@ -1,5 +1,4 @@
 #include "uilayoutpart.hpp"
-#include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/ui/uicombobox.hpp>
 
@@ -113,11 +112,10 @@ void UIComboBox::updateWidgets() {
 		}
 
 		mDropDownList->setPosition( 0, 0 );
-		UISizeAxis::setPixelsWidth( mDropDownList,
-									eemax( 0.f, getPixelsSize().getWidth() -
-													mButton->getPixelsSize().getWidth() -
-													mButton->getLayoutPixelsMargin().Right ) );
-		UISizeAxis::setWidth( mDropDownList->getListBox(), getSize().getWidth() );
+		mDropDownList->setPixelsWidth( eemax( 0.f, getPixelsSize().getWidth() -
+													   mButton->getPixelsSize().getWidth() -
+													   mButton->getLayoutPixelsMargin().Right ) );
+		mDropDownList->getListBox()->setWidth( getSize().getWidth() );
 		mDropDownList->centerVertical();
 	}
 
@@ -126,8 +124,7 @@ void UIComboBox::updateWidgets() {
 		// A button that matches the combo box's height fills it inside its margins; otherwise it
 		// keeps its own height and is centered.
 		if ( mButton->getLayoutHeightPolicy() == SizePolicy::MatchParent ) {
-			UISizeAxis::setPixelsHeight(
-				mButton,
+			mButton->setPixelsHeight(
 				eemax( 0.f, eefloor( getPixelsSize().getHeight() - margin.Top - margin.Bottom ) ) );
 			mButton->setPixelsPosition( getPixelsSize().getWidth() -
 											mButton->getPixelsSize().getWidth() - margin.Right,

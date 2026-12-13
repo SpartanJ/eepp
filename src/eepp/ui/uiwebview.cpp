@@ -1,4 +1,3 @@
-#include "uisizeaxis.hpp"
 #include <eepp/graphics/pixeldensity.hpp>
 #include <eepp/network/cookiemanager.hpp>
 #include <eepp/system/filesystem.hpp>
@@ -303,7 +302,7 @@ void UIWebView::updateHTMLMinHeight( UIHTMLHtml* html, UIHTMLBody* body ) {
 	const Rectf bodyMargin = body->getLayoutPixelsMargin();
 	const Float bodyMarginHeight = PixelDensity::pxToDp( bodyMargin.Top + bodyMargin.Bottom );
 	html->setMinHeight( h );
-	UISizeAxis::setPixelsWidth( body, viewport.getWidth() );
+	body->setPixelsWidth( viewport.getWidth() );
 	body->setDocumentViewportMinHeight( eemax( 0.f, h - bodyMarginHeight ) );
 	html->setPixelsSize( viewport );
 }

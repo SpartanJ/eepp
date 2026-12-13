@@ -2351,9 +2351,9 @@ void UIWidget::shrinkToMinSize( Float previous, Float minimum, bool horizontal, 
 		return;
 	if ( resize ) {
 		if ( horizontal )
-			resizeWidth( minimum );
+			setWidth( minimum );
 		else
-			resizeHeight( minimum );
+			setHeight( minimum );
 	}
 	notifyLayoutAttrChange();
 }

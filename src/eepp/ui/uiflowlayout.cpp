@@ -1,4 +1,3 @@
-#include "uisizeaxis.hpp"
 #include <eepp/ui/uiflowlayout.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 
@@ -50,7 +49,7 @@ void UIFlowLayout::applySizePolicyOnChildren() {
 					int w = getMatchParentWidth();
 
 					if ( (int)widget->getPixelsSize().getWidth() != w && w > 0 )
-						UISizeAxis::setPixelsWidth( widget, w );
+						widget->setPixelsWidth( w );
 
 					break;
 				}
@@ -68,7 +67,7 @@ void UIFlowLayout::applySizePolicyOnChildren() {
 					int h = getMatchParentHeight();
 
 					if ( h != (int)widget->getPixelsSize().getHeight() && h > 0 )
-						UISizeAxis::setPixelsHeight( widget, h );
+						widget->setPixelsHeight( h );
 
 					break;
 				}
@@ -347,7 +346,7 @@ void UIFlowLayout::updateLayout() {
 
 			if ( widget->getLayoutHeightPolicy() == SizePolicy::MatchParent &&
 				 widget->getPixelsSize().getHeight() != line.maxY )
-				UISizeAxis::setPixelsHeight( widget, line.maxY );
+				widget->setPixelsHeight( line.maxY );
 
 			switch ( Font::getHorizontalAlign( getHorizontalAlign() ) ) {
 				case UI_HALIGN_CENTER:

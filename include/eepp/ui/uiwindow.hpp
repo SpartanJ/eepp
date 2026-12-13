@@ -100,6 +100,9 @@ class EE_API UIWindow : public UIWidget {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	/** Sets the size of the content, inside the decoration, in dp, as setWidth() and setHeight()
+	 * take theirs. setPixelsSize(), setPixelsWidth() and setPixelsHeight() take the window's
+	 * whole size, decoration included, as setSizeWithDecoration() does in dp. */
 	virtual UINode* setSize( const Sizef& size );
 
 	UINode* setSize( const Float& Width, const Float& Height );
@@ -327,7 +330,9 @@ class EE_API UIWindow : public UIWidget {
 
 	void updateResize();
 
-	void internalSize( Sizef size );
+	/** Resizes the window in pixels, to no less than its minimum. A resize by the user, as a drag,
+	 * keeps in pixels the axes it changes; a correction, with keepUnits, keeps each axis's unit. */
+	void internalSize( Sizef size, bool keepUnits = false );
 
 	void internalSize( const Float& w, const Float& h );
 

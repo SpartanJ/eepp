@@ -1,5 +1,4 @@
 #include "uilayoutpart.hpp"
-#include "uisizeaxis.hpp"
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
@@ -152,10 +151,10 @@ void UIScrollBar::onAutoSize() {
 		if ( mFlags & UI_AUTO_SIZE ) {
 			if ( mSlider->isVertical() ) {
 				mSlider->setSize( size.getWidth(), getSize().getHeight() );
-				resizeWidth( size.getWidth() );
+				setWidth( size.getWidth() );
 			} else {
 				mSlider->setSize( getSize().getWidth(), size.getHeight() );
-				resizeHeight( size.getHeight() );
+				setHeight( size.getHeight() );
 			}
 		}
 	} else if ( NULL != mSlider->getSliderButton() ) {
@@ -168,9 +167,9 @@ void UIScrollBar::onAutoSize() {
 
 			if ( mFlags & UI_AUTO_SIZE ) {
 				if ( mSlider->isVertical() ) {
-					resizeWidth( size.getWidth() );
+					setWidth( size.getWidth() );
 				} else {
-					resizeHeight( size.getHeight() );
+					setHeight( size.getHeight() );
 				}
 			}
 		}
@@ -285,13 +284,13 @@ void UIScrollBar::adjustChildren() {
 	if ( isVertical() ) {
 		const Float width = getSize().getWidth() - mPadding.Left - mPadding.Right;
 		if ( mSlider->getSize().getWidth() > width ) {
-			UISizeAxis::setWidth( mSlider, width );
+			mSlider->setWidth( width );
 			mSlider->centerHorizontal();
 		}
 	} else {
 		const Float height = getSize().getHeight() - mPadding.Top - mPadding.Bottom;
 		if ( mSlider->getSize().getHeight() > height ) {
-			UISizeAxis::setHeight( mSlider, height );
+			mSlider->setHeight( height );
 			mSlider->centerVertical();
 		}
 	}
@@ -565,9 +564,9 @@ void UIScrollBar::fitThicknessToMinSize() {
 	if ( thickness == current )
 		return;
 	if ( isVertical() )
-		resizeWidth( thickness );
+		setWidth( thickness );
 	else
-		resizeHeight( thickness );
+		setHeight( thickness );
 }
 
 UIScrollBar::ScrollBarType UIScrollBar::getScrollBarType() const {

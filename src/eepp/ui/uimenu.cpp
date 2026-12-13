@@ -1,4 +1,3 @@
-#include "uisizeaxis.hpp"
 #include <eepp/graphics/font.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiiconthememanager.hpp>
@@ -178,7 +177,7 @@ UIWidget* UIMenu::add( UIWidget* widget ) {
 
 void UIMenu::setWidgetSize( UIWidget* widget ) {
 	mResizing = true;
-	UISizeAxis::setPixelsWidth( widget, mSize.getWidth() );
+	widget->setPixelsWidth( mSize.getWidth() );
 	mResizing = false;
 }
 
@@ -388,7 +387,7 @@ void UIMenu::resizeMe() {
 	if ( mFlags & UI_AUTO_SIZE ) {
 		setPixelsSize( mMaxWidth, mNextPosY + mPaddingPx.Top + mPaddingPx.Bottom );
 	} else {
-		resizePixelsHeight( mNextPosY + mPaddingPx.Top + mPaddingPx.Bottom );
+		setPixelsHeight( mNextPosY + mPaddingPx.Top + mPaddingPx.Bottom );
 	}
 }
 

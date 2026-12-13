@@ -1,4 +1,3 @@
-#include "uisizeaxis.hpp"
 #include <eepp/ui/tablelayouter.hpp>
 #include <eepp/ui/uihtmltable.hpp>
 #include <eepp/ui/uistyle.hpp>
@@ -531,7 +530,7 @@ void TableLayouter::updateLayout() {
 			}
 			if ( cellColspan > 1 )
 				cellWidth += ( cellColspan - 1 ) * mCellspacing;
-			UISizeAxis::setPixelsWidth( cell, cellWidth );
+			cell->setPixelsWidth( cellWidth );
 			cell->UIRichText::updateLayout();
 			cell->mHeightPolicy = SizePolicy::Fixed;
 			// CSS Tables: a single-row table-cell height contributes to the row minimum
