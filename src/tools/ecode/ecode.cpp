@@ -2398,6 +2398,8 @@ std::vector<std::string> App::getUnlockedCommands() {
 		"fullscreen-toggle",
 		"open-file",
 		"open-folder",
+		"new-folder-in-project",
+		"new-folder-in-current-directory",
 		"reopen-closed-tab",
 		"console-toggle",
 		"close-app",
@@ -3980,6 +3982,37 @@ void App::newFile( const FileInfo& file ) {
 			fileAlreadyExistsMsgBox();
 		}
 	} );
+}
+
+void App::newFolderInProject() {
+	if ( !projectIsOpen() )
+		return;
+	const FileInfo project( mCurrentProject );
+	if ( project.isDirectory() )
+		newFolder( project );
+}
+
+void App::newFolderInCurrentDirectory() {
+	if ( mProjectTreeView &&
+		 ( mProjectTreeView->hasFocusWithin() || mUniversalLocator->usesProjectTreeContext() ) ) {
+		if ( mProjectTreeView->getSelection().isEmpty() ) {
+			newFolderInProject();
+		} else if ( mProjectTreeView->getSelection().size() == 1 ) {
+			const auto path = mProjectTreeView->getSelectionPathAtIndex( 0 );
+			if ( !path.empty() )
+				newFolder( FileInfo( path ) );
+		}
+		return;
+	}
+
+	if ( !mSplitter->curEditorExistsAndFocused() )
+		return;
+	auto* editor = mSplitter->getCurEditor();
+	if ( !editor->hasDocument() || !editor->getDocument().hasFilepath() )
+		return;
+	const auto& file = editor->getDocument().getFileInfo();
+	if ( FileSystem::isDirectory( file.getDirectoryPath() ) )
+		newFolder( file );
 }
 
 void App::newFolder( const FileInfo& file ) {

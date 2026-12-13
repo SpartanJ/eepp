@@ -3,6 +3,7 @@
 #include "mathexpressionevaluator.hpp"
 #include "pathhelper.hpp"
 #include "settingsmenu.hpp"
+#include "uitreeviewfs.hpp"
 
 #include <algorithm>
 
@@ -764,7 +765,17 @@ void UniversalLocator::updateLocateBar() {
 	mLocateBarLayout->runOnMainThread( [this] { updateLocateBarSync(); } );
 }
 
+bool UniversalLocator::usesProjectTreeContext() const {
+	return mOpenedFromProjectTree &&
+		   ( mLocateInput->hasFocusWithin() || mLocateTable->hasFocusWithin() );
+}
+
 void UniversalLocator::showBar() {
+	// Switching locator modes should keep the focus context from before it opened.
+	if ( !mLocateInput->hasFocusWithin() && !mLocateTable->hasFocusWithin() ) {
+		auto* tree = mApp->getProjectTreeView();
+		mOpenedFromProjectTree = tree && tree->hasFocusWithin();
+	}
 	mApp->hideGlobalSearchBar();
 	mApp->hideSearchBar();
 	mApp->hideStatusTerminal();

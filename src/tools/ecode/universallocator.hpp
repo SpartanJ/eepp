@@ -86,6 +86,8 @@ class UniversalLocator {
 
 	void onCodeEditorFocusChange( UICodeEditor* editor );
 
+	bool usesProjectTreeContext() const;
+
 	void showOpenDocuments();
 
 	void showSwitchBuild();
@@ -116,6 +118,7 @@ class UniversalLocator {
 	std::string mWorkspaceSymbolQuery;
 	App* mApp{ nullptr };
 	CommandPalette mCommandPalette;
+	bool mOpenedFromProjectTree{ false };
 	std::string mCurDocURI;
 	std::string mCurDocQuery;
 	std::shared_ptr<LSPSymbolInfoModel> mTextDocumentSymbolModel{ nullptr };

@@ -163,6 +163,10 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void newFolder( const FileInfo& file );
 
+	void newFolderInProject();
+
+	void newFolderInCurrentDirectory();
+
 	void consoleToggle();
 
 	String i18n( const std::string& key, const String& def ) override;
@@ -277,6 +281,8 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 		t.setCommand( "fullscreen-toggle", [this]() { fullscreenToggle(); } );
 		t.setCommand( "open-file", [this] { openFileDialog(); } );
 		t.setCommand( "open-folder", [this] { openFolderDialog(); } );
+		t.setCommand( "new-folder-in-project", [this] { newFolderInProject(); } );
+		t.setCommand( "new-folder-in-current-directory", [this] { newFolderInCurrentDirectory(); } );
 		t.setCommand( "console-toggle", [this] { consoleToggle(); } );
 		t.setCommand( "find-replace", [this] { showFindView(); } );
 		t.setCommand( "open-global-search", [this] { showGlobalSearch( false ); } );
