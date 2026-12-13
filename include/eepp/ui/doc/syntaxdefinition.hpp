@@ -46,6 +46,11 @@ struct EE_API SyntaxPattern {
 		IsSourceInclude = 1 << 6,
 		IsAutomaticallyAdded = 1 << 7,
 		IsApplyEndPatternLast = 1 << 8,
+		// Line-only subsyntax fence. The end rule's first capture is the repeated delimiter.
+		// The begin rule matches just the delimiter, or metadata if the fence starts on the next
+		// line.
+		IsLineFence = 1 << 9,
+		IsNextLineFence = 1 << 10,
 	};
 
 	static SyntaxDefMap<SyntaxStyleType, std::string> SyntaxStyleTypeCache;
@@ -122,6 +127,10 @@ struct EE_API SyntaxPattern {
 	}
 
 	inline bool isApplyEndPatternLast() const { return flags & Flags::IsApplyEndPatternLast; }
+
+	inline bool isLineFence() const { return flags & Flags::IsLineFence; }
+
+	inline bool isNextLineFence() const { return flags & Flags::IsNextLineFence; }
 
 	std::string_view getRepositoryName() const {
 		eeASSERT( isRepositoryInclude() || isSourceInclude() );

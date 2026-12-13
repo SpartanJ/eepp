@@ -2,6 +2,7 @@
 #include <eepp/ui/doc/languages/adept.hpp>
 #include <eepp/ui/doc/languages/angelscript.hpp>
 #include <eepp/ui/doc/languages/armassembly.hpp>
+#include <eepp/ui/doc/languages/asciidoc.hpp>
 #include <eepp/ui/doc/languages/awkscript.hpp>
 #include <eepp/ui/doc/languages/batchscript.hpp>
 #include <eepp/ui/doc/languages/bend.hpp>
@@ -166,6 +167,15 @@ static void preDefinitionLangsChunk1( SyntaxDefinitionManager* sdm ) {
 		"ARM Assembly",
 		[]() -> SyntaxDefinition& { return addARMAssembly(); },
 		{ "%.s$", "%.S$", "%.asm$", "%.sx$" },
+	} );
+
+	sdm->addPreDefinition( {
+		"AsciiDoc",
+		[]() -> SyntaxDefinition& { return addAsciiDoc(); },
+		{ "%.adoc$", "%.asciidoc$" },
+		{},
+		"asciidoc",
+		{ "adoc" },
 	} );
 
 	sdm->addPreDefinition( {
@@ -720,7 +730,7 @@ static void preDefinitionLangsChunk2( SyntaxDefinitionManager* sdm ) {
 							   "%.zsh$", "%.fish$", "^PKGBUILD$", "%.winlib$", "^APKBUILD$" },
 							 { "^#!.*[ /]bash", "^#!.*[ /]sh", "^#!.*[ /]zsh", "^#!.*[ /]fish" },
 							 "shellscript",
-							 { "bash", "zsh", "sh", "fish" } } );
+							 { "bash", "zsh", "sh", "fish", "shell" } } );
 
 	sdm->addPreDefinition( {
 		"SmallBASIC",

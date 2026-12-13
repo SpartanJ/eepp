@@ -160,6 +160,21 @@ static NonEscapedMatch findNonEscaped( const std::string& text, const std::strin
 	return {};
 }
 
+// Opt-in line fences reserve one extra stack slot for their width. Zero means the next
+// line must supply an opener. Keep SyntaxState the same size for every editor line.
+struct LineFenceState {
+	static void setWidth( SyntaxState& state, size_t level, Uint32 width ) {
+		state.state[level + 1] = { static_cast<Uint16>( width ),
+								   static_cast<Uint16>( width >> 16 ) };
+	}
+
+	static Uint32 getWidth( const SyntaxState& state, size_t level ) {
+		const auto& slot = state.state[level + 1];
+		return static_cast<Uint32>( slot.state ) |
+			   ( static_cast<Uint32>( slot.repositoryIdx ) << 16 );
+	}
+};
+
 SyntaxStateRestored SyntaxTokenizer::retrieveSyntaxState( const SyntaxDefinition& syntax,
 														  const SyntaxState& state ) {
 	SyntaxStateRestored syntaxState{ &syntax, nullptr, state.state[0], 0 };
@@ -171,20 +186,21 @@ SyntaxStateRestored SyntaxTokenizer::retrieveSyntaxState( const SyntaxDefinition
 				syntaxState.subsyntaxInfo = curPattern;
 				auto langIndex = state.langStack[i];
 
-				if ( langIndex ) {
+				if ( langIndex || curPattern->isLineFence() )
 					syntaxState.currentSyntax =
-						langIndex != 0
-							? &SyntaxDefinitionManager::instance()->getByLanguageIndex( langIndex )
-							: &SyntaxDefinitionManager::instance()->getByLanguageName(
-								  syntaxState.subsyntaxInfo->syntax );
-				}
+						&SyntaxDefinitionManager::instance()->getByLanguageIndex( langIndex );
 
 				if ( curPattern->hasContentScope() ) {
 					syntaxState.currentPatternIdx = state.state[i];
 					syntaxState.currentLevel = i;
 				} else {
 					syntaxState.currentPatternIdx = {};
-					syntaxState.currentLevel++;
+					if ( curPattern->isLineFence() ) {
+						++i; // Skip the fence-width slot.
+						syntaxState.currentLevel = i + 1;
+					} else {
+						syntaxState.currentLevel++;
+					}
 				}
 			} else {
 				syntaxState.currentPatternIdx = state.state[i];
@@ -207,7 +223,8 @@ static inline void pushStack( SyntaxStateRestored& curState, SyntaxState& retSta
 							  const SyntaxPattern& enteringSubsyntax,
 							  const SyntaxStateType& patternIndex,
 							  std::string_view patternTextStr ) {
-	if ( curState.currentLevel == MAX_SUB_SYNTAXS - 1 )
+	if ( curState.currentLevel == MAX_SUB_SYNTAXS - 1 ||
+		 ( enteringSubsyntax.isLineFence() && curState.currentLevel == MAX_SUB_SYNTAXS - 2 ) )
 		return;
 
 	if ( !enteringSubsyntax.hasSyntax() ) {
@@ -229,7 +246,14 @@ static inline void pushStack( SyntaxStateRestored& curState, SyntaxState& retSta
 			: curState.subsyntaxInfo->syntax );
 
 	retState.langStack[curState.currentLevel] = curState.currentSyntax->getLanguageIndex();
-	curState.currentLevel++;
+	if ( enteringSubsyntax.isLineFence() ) {
+		LineFenceState::setWidth( retState, curState.currentLevel,
+								  enteringSubsyntax.isNextLineFence()
+									  ? 0
+									  : static_cast<Uint32>( patternTextStr.size() ) );
+		++curState.currentLevel;
+	}
+	++curState.currentLevel;
 
 	setSubsyntaxPatternIdx( curState, retState, SyntaxStateType{} );
 }
@@ -385,6 +409,52 @@ pushTokensToOpenCloseSubsyntax( int i, std::string_view textv, const SyntaxPatte
 	} else {
 		pushToken( tokens, types[0], textv.substr( i, rangeSubsyntax.range.second - i ) );
 	}
+}
+
+template <typename T>
+static size_t handleLineFences( const SyntaxDefinition& syntax, const std::string& text,
+								SyntaxState& state, SyntaxStateRestored& restored,
+								SmallVector<T, 4>& tokens, bool skipSeparator ) {
+	const auto* owner = &syntax;
+	for ( size_t level = 0; level + 1 < restored.currentLevel; ++level ) {
+		const auto* pattern = owner->getPatternFromState( state.state[level] );
+		if ( !pattern )
+			break;
+		const auto language = state.langStack[level];
+		if ( pattern->isLineFence() ) {
+			const auto expected = LineFenceState::getWidth( state, level );
+			const auto match =
+				findNonEscaped( text, pattern->patterns[1], 0, {}, pattern->matchType, true );
+			const Uint32 width = match.numMatches > 1 && match.matches[1].start >= 0
+									 ? match.matches[1].end - match.matches[1].start
+									 : 0;
+			if ( expected == 0 || expected == width ) {
+				if ( expected == 0 && width != 0 ) {
+					LineFenceState::setWidth( state, level, width );
+				} else {
+					// The outer fence wins even inside a still-open string or nested subsyntax.
+					for ( size_t i = level; i < MAX_SUB_SYNTAXS; ++i ) {
+						state.state[i] = {};
+						state.langStack[i] = 0;
+					}
+					restored = SyntaxTokenizer::retrieveSyntaxState( syntax, state );
+				}
+				if ( width == 0 )
+					return 0; // No opener: tokenize this line in the parent language.
+				if ( !skipSeparator ) {
+					const auto style =
+						pattern->endTypes.empty() ? pattern->types[0] : pattern->endTypes[0];
+					pushToken( tokens, style,
+							   std::string_view( text ).substr( 0, match.range.second ) );
+				}
+				return match.range.second;
+			}
+			++level; // Skip the fence-width slot.
+		}
+		if ( language || pattern->isLineFence() )
+			owner = &SyntaxDefinitionManager::instance()->getByLanguageIndex( language );
+	}
+	return 0;
 }
 
 template <typename T>
@@ -674,6 +744,17 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 
 	size_t size = text.size();
 	size_t startIdx = startIndex;
+	if ( startIndex == 0 && curState.currentLevel >= 2 )
+		startIdx =
+			handleLineFences( syntax, text, retState, curState, tokens, skipSubSyntaxSeparator );
+	if ( curState.subsyntaxInfo && curState.subsyntaxInfo->isLineFence() &&
+		 curState.currentSyntax->getPatterns().empty() ) {
+		const auto* fence = curState.subsyntaxInfo;
+		const auto style = fence->contentType != SyntaxStyleEmpty() ? fence->contentType
+																	: SyntaxStyleTypes::Normal;
+		pushToken( tokens, style, textv.substr( startIdx ) );
+		return std::make_pair( std::move( tokens ), retState );
+	}
 	const SyntaxPattern* activePattern = nullptr;
 
 	SmallVector<PatternStackItem, MAX_PATTERN_STACK_SIZE> patternStack;
@@ -838,7 +919,7 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 			} else {
 				bool skip = false;
 
-				if ( curState.subsyntaxInfo != nullptr &&
+				if ( curState.subsyntaxInfo != nullptr && !curState.subsyntaxInfo->isLineFence() &&
 					 curState.subsyntaxInfo->patterns.size() > 1 &&
 					 curState.currentSyntax->getLanguageIndex() != syntax.getLanguageIndex() ) {
 					auto rangeSubsyntax =
@@ -886,7 +967,8 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 			break;
 		}
 
-		if ( curState.subsyntaxInfo != nullptr && curState.subsyntaxInfo->patterns.size() > 1 ) {
+		if ( curState.subsyntaxInfo != nullptr && !curState.subsyntaxInfo->isLineFence() &&
+			 curState.subsyntaxInfo->patterns.size() > 1 ) {
 			auto rangeSubsyntax = findNonEscaped(
 				text, curState.subsyntaxInfo->patterns[1], startIdx,
 				curState.subsyntaxInfo->patterns.size() >= 3 ? curState.subsyntaxInfo->patterns[2]
