@@ -6,11 +6,14 @@ a fix can start from a failing test.
 
 ## Style cascade
 
-- [ ] A value set from code on a property a theme declares does not survive a theme switch: the
-  new theme's declaration replaces it. Decide whether code-set values should act as an inline
-  layer above the stylesheet, as in CSS.
-- [ ] There is no `:dir()` selector. Themes that need direction-specific rules use the logical
-  properties (`*-inline-start`, `start`/`end` positions) instead.
+- [x] Decided how code-set values behave on theme switches. A direct setter changes the
+  current value, which a later theme declaration can replace. Inline declarations set with
+  `setStyleSheetInlineProperty()` stay on the widget across switches and follow the cascade.
+  See the [UI runtime rules](../../docs/articles/ui_runtime_rules.md).
+- [x] Added `:dir(ltr)` and `:dir(rtl)` to match the document direction set by markup or
+  C++, including inherited direction. The CSS `direction` property controls rendering
+  independently. Direction changes refresh affected rules, including ancestor and sibling
+  selectors. See [UI direction](../../docs/articles/ui_rtl.md).
 
 ## Layout and sizes
 
@@ -47,8 +50,9 @@ a fix can start from a failing test.
 - [x] A density change rebuilt a size in dp without its min/max limits: a 200dp height under a
   300px max-height reached 400px at 2× until something resized it. Done: the repair after the
   layout pass fits it, against final parent sizes.
-- [ ] `UIImage` re-fits its auto size in its own density hook, before the layout pass: a
-  percentage max-width can cap it against a parent's size from before that pass.
+- [x] `UIImage` used the parent's pre-layout size to resolve percentage limits on a density
+  change. It now re-fits its auto size against the parent's settled size during the post-layout
+  repair.
 - [x] A vertical `UILinearLayout` matching its parent's height sized itself twice per pass, with
   two values under a plain parent with padding. Done: its packing uses `getMatchParentHeight()`
   as its growth step does.

@@ -19,15 +19,6 @@ static const char* StatePseudoClasses[] = { "focus",   "selected", "hover",
 											"pressed", "disabled", "focus-within",
 											"active",  "link",	   "visited" };
 
-static bool isPseudoClassState( const std::string& pseudoClass ) {
-	for ( Uint32 i = 0; i < eeARRAY_SIZE( StatePseudoClasses ); i++ ) {
-		if ( pseudoClass == StatePseudoClasses[i] )
-			return true;
-	}
-
-	return false;
-}
-
 static const char* StructuralPseudoClasses[] = {
 	"checked",	   "disabled",		"empty",		  "enabled",
 	"first-child", "first-of-type", "last-child",	  "last-of-type",
@@ -91,6 +82,26 @@ StyleSheetSelectorRule::toPseudoClass( std::string_view cls ) {
 		return StyleSheetSelectorRule::PseudoClasses::Visited;
 	// eeASSERT( false );
 	return StyleSheetSelectorRule::PseudoClasses::None;
+}
+
+Uint32 StyleSheetSelectorRule::pseudoClassMask( std::string_view name ) {
+	if ( const auto state = toPseudoClass( name ) )
+		return state;
+	if ( !String::istartsWith( name, "dir(" ) || name.back() != ')' )
+		return 0;
+	const auto direction = String::trim( name.substr( 4, name.size() - 5 ), " \t\n\r\f" );
+	if ( String::iequals( direction, "ltr" ) )
+		return DirectionLTR;
+	if ( String::iequals( direction, "rtl" ) )
+		return DirectionRTL;
+	return 0;
+}
+
+Uint32 StyleSheetSelectorRule::effectivePseudoClasses( const UIWidget& element, Uint32 mask ) {
+	Uint32 state = element.getStyleSheetPseudoClasses();
+	if ( mask & DirectionMask )
+		state |= element.isDocumentRTL() ? DirectionRTL : DirectionLTR;
+	return state;
 }
 
 std::vector<const char*> StyleSheetSelectorRule::fromPseudoClass( Uint32 cls ) {
@@ -186,8 +197,11 @@ void StyleSheetSelectorRule::parseFragment( const std::string& selectorFragment 
 			pushSelectorTypeIdentifier( curSelectorType, buffer );
 		} else if ( curSelectorType == PSEUDO_CLASS ||
 					curSelectorType == STRUCTURAL_PSEUDO_CLASS ) {
-			if ( isPseudoClassState( buffer ) ) {
-				mPseudoClasses |= toPseudoClass( buffer );
+			if ( const Uint32 pseudoClass = pseudoClassMask( buffer ) ) {
+				// Each occurrence of :dir() adds specificity, even when it tests the same bit.
+				if ( mPseudoClasses & pseudoClass & DirectionMask )
+					mSpecificity += SpecificityPseudoClass;
+				mPseudoClasses |= pseudoClass;
 			} else if ( isStructuralPseudoClass( buffer ) ) {
 				mStructuralPseudoClasses.push_back( buffer );
 
@@ -291,7 +305,7 @@ bool StyleSheetSelectorRule::hasPseudoClasses() const {
 }
 
 bool StyleSheetSelectorRule::hasPseudoClass( const std::string& cls ) const {
-	return mPseudoClasses & toPseudoClass( cls );
+	return mPseudoClasses & pseudoClassMask( cls );
 }
 
 Uint32 StyleSheetSelectorRule::getPseudoClasses() const {
@@ -419,7 +433,7 @@ bool StyleSheetSelectorRule::matches( UIWidget* element, const bool& applyPseudo
 
 	if ( applyPseudo ) {
 		if ( mPseudoClasses ) {
-			const Uint32 elementPseudoClasses = element->getStyleSheetPseudoClasses();
+			const Uint32 elementPseudoClasses = effectivePseudoClasses( *element, mPseudoClasses );
 			if ( ( elementPseudoClasses & mPseudoClasses ) == mPseudoClasses )
 				flags |= PseudoClass;
 		}

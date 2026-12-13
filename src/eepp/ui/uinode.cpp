@@ -21,6 +21,7 @@
 #include <eepp/ui/uiskin.hpp>
 #include <eepp/ui/uiskinstate.hpp>
 #include <eepp/ui/uistate.hpp>
+#include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uitheme.hpp>
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uiwindow.hpp>
@@ -1579,12 +1580,25 @@ UINode* UINode::setDirection( UIDirection direction ) {
 }
 
 UINode* UINode::setDirectionOverride( UIDirectionValue direction ) {
-	if ( getDirectionOverride() == direction )
-		return this;
+	if ( getDirectionOverride() != direction || getDocumentDirectionOverride() != direction )
+		applyDirectionOverride( direction, true );
+	return this;
+}
+
+void UINode::storeDocumentDirectionOverride( UIDirectionValue direction ) {
+	mLogicalAlign =
+		( mLogicalAlign & ~DocumentDirectionMask ) |
+		( ( static_cast<Uint8>( direction ) & DirectionSpecifiedMask ) << DocumentDirectionShift );
+}
+
+void UINode::applyDirectionOverride( UIDirectionValue direction, bool updateDocumentDirection ) {
+	if ( updateDocumentDirection )
+		storeDocumentDirectionOverride( direction );
+	else if ( getDirectionOverride() == direction )
+		return;
 	mDirectionState = ( mDirectionState & ~DirectionSpecifiedMask ) |
 					  ( static_cast<Uint8>( direction ) & DirectionSpecifiedMask );
 	refreshEffectiveDirection();
-	return this;
 }
 
 UINode* UINode::clearDirectionOverride() {
@@ -1635,8 +1649,23 @@ void UINode::onDirectionChanged() {
 }
 
 void UINode::refreshEffectiveDirection() {
-	Uint8 effective = 0;
-	switch ( getDirectionOverride() ) {
+	const auto direction = getDirectionOverride();
+	const auto documentDirection = getDocumentDirectionOverride();
+	Uint8 inherited = 0;
+	if ( direction == UIDirectionValue::Inherit ||
+		 documentDirection == UIDirectionValue::Inherit ) {
+		// Both directions inherit from the same UI ancestor, within the current scene.
+		for ( Node* parent = getDirectionParent(); parent && !parent->isSceneNode();
+			  parent = parent->getParent() ) {
+			if ( parent->isUINode() ) {
+				inherited = parent->asType<UINode>()->mDirectionState;
+				break;
+			}
+		}
+	}
+
+	Uint8 effective;
+	switch ( direction ) {
 		case UIDirectionValue::RightToLeft:
 			effective = DirectionEffectiveRTL | DirectionEffectiveExplicit;
 			break;
@@ -1644,29 +1673,34 @@ void UINode::refreshEffectiveDirection() {
 			effective = DirectionEffectiveExplicit;
 			break;
 		case UIDirectionValue::Inherit:
-		default: {
-			// Direction does not cross scene boundaries: a nested document scene starts from
-			// its own default, as a browser document does inside its embedder.
-			Node* parent = getDirectionParent();
-			while ( parent && !parent->isSceneNode() ) {
-				if ( parent->isUINode() ) {
-					effective = parent->asType<UINode>()->mDirectionState & DirectionEffectiveMask;
-					break;
-				}
-				parent = parent->getParent();
-			}
+		default:
+			effective = inherited & DirectionEffectiveMask;
 			break;
-		}
 	}
 
-	if ( ( mDirectionState & DirectionEffectiveMask ) == effective )
+	if ( documentDirection == UIDirectionValue::RightToLeft ||
+		 ( documentDirection == UIDirectionValue::Inherit &&
+		   ( inherited & DocumentDirectionRTL ) ) )
+		effective |= DocumentDirectionRTL;
+
+	const Uint8 changed = ( mDirectionState ^ effective ) & InheritedDirectionMask;
+	if ( !changed )
 		return;
 
 	const bool propagationPending = ( mDirectionState & DirectionPropagationPending ) != 0;
 	mDirectionState =
-		( mDirectionState & ~DirectionEffectiveMask ) | effective | DirectionPropagationPending;
-	updateLogicalDirectionState();
-	onDirectionChanged();
+		( mDirectionState & ~InheritedDirectionMask ) | effective | DirectionPropagationPending;
+	if ( ( changed & DocumentDirectionRTL ) && isWidget() ) {
+		if ( auto* style = asType<UIWidget>()->getUIStyle() )
+			style->onDocumentDirectionChanged();
+	}
+	if ( changed & DirectionEffectiveMask ) {
+		updateLogicalDirectionState();
+		onDirectionChanged();
+	} else {
+		// Owned menus inherit document direction through their owner, outside the subtree.
+		sendCommonEvent( Event::OnDirectionChange );
+	}
 	propagateDirectionToChildren( this );
 	if ( !propagationPending )
 		mDirectionState &= ~DirectionPropagationPending;

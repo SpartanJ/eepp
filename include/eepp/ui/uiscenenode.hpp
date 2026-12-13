@@ -1434,6 +1434,9 @@ class EE_API UISceneNode : public SceneNode {
 	 * Used on deletion and before a widget changes its owning UI scene. */
 	void removeWidgetFromDirtyQueues( UIWidget* widget );
 
+	static bool hasDirtyWidgetAncestor( const UIWidget* widget,
+										const UnorderedSet<UIWidget*>& dirty );
+
 	void onWidgetAccessibilitySourceDelete( UIWidget* widget );
 
 	/** The manager this scene's widgets report to, or nullptr when none exists yet. Never creates

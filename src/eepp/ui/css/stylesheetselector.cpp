@@ -57,6 +57,7 @@ void StyleSheetSelector::parseSelector( std::string selector ) {
 		std::string buffer;
 		StyleSheetSelectorRule::PatternMatch curPatternMatch = StyleSheetSelectorRule::ANY;
 		bool inAttribute = false;
+		int functionDepth = 0;
 		char quote = 0;
 
 		for ( auto charIt = selector.rbegin(); charIt != selector.rend(); ++charIt ) {
@@ -80,6 +81,24 @@ void StyleSheetSelector::parseSelector( std::string selector ) {
 
 			if ( curChar == ']' ) {
 				inAttribute = true;
+				buffer = curChar + buffer;
+				continue;
+			}
+
+			if ( curChar == ':' && !mUsesDirection ) {
+				const size_t afterColon = charIt.base() - selector.begin();
+				mUsesDirection = ( afterColon < 2 || selector[afterColon - 2] != ':' ) &&
+								 String::istartsWith(
+									 std::string_view( selector ).substr( afterColon ), "dir(" );
+			}
+
+			if ( curChar == ')' )
+				functionDepth++;
+			if ( functionDepth ) {
+				if ( curChar == '(' )
+					functionDepth--;
+				else if ( curChar == '"' || curChar == '\'' )
+					quote = curChar;
 				buffer = curChar + buffer;
 				continue;
 			}

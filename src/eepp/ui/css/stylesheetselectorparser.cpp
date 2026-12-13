@@ -1,19 +1,21 @@
 #include <eepp/ui/css/stylesheetselectorparser.hpp>
 
+#include <eepp/system/functionstring.hpp>
+
 namespace EE { namespace UI { namespace CSS {
 
 StyleSheetSelectorParser::StyleSheetSelectorParser() {}
 
 StyleSheetSelectorParser::StyleSheetSelectorParser( std::string name ) {
-	std::vector<std::string> sels = String::split( name, ',' );
-
-	for ( auto it = sels.begin(); it != sels.end(); ++it ) {
-		std::string cur = String::trim( *it );
-		String::replaceAll( cur, "\n", "" );
-		String::replaceAll( cur, "\t", "" );
-
-		selectors.push_back( StyleSheetSelector( cur ) );
-	}
+	System::FunctionString::forEachParameter( name, [this]( std::string_view item, bool quoted ) {
+		if ( !quoted ) {
+			std::string selector( item );
+			String::replaceAll( selector, "\n", "" );
+			String::replaceAll( selector, "\t", "" );
+			selectors.emplace_back( selector );
+		}
+		return true;
+	} );
 }
 
 }}} // namespace EE::UI::CSS

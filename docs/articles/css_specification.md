@@ -3565,6 +3565,9 @@ Most common pseudo-class selectors are supported. The list is:
 
 * [:disabled](https://developer.mozilla.org/en-US/docs/Web/CSS/:disabled)
 
+* `:dir(ltr)`, `:dir(rtl)` match a widget's [document direction](ui_rtl.md) from markup or C++,
+  including inherited direction. CSS `direction` declarations affect rendering independently.
+
 * [:empty](https://developer.mozilla.org/en-US/docs/Web/CSS/:empty)
 
 * [:enabled](https://developer.mozilla.org/en-US/docs/Web/CSS/:enabled)

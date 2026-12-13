@@ -7,6 +7,7 @@
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/scopedop.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
+#include <eepp/ui/css/stylesheetselector.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
 #include <eepp/ui/uiapplication.hpp>
@@ -202,6 +203,191 @@ UTEST( UIDirection, inheritanceOverridesAndRuntimeChanges ) {
 	root->clearDirectionOverride();
 	EXPECT_TRUE( grandChild->isLTR() );
 	EXPECT_FALSE( grandChild->isDirectionExplicit() );
+}
+
+UTEST( UIDirection, dirSelectorMatchesDocumentDirection ) {
+	UIApplication app( rtlWindowSettings(), rtlTestSettings() );
+	auto* ui = app.getUI();
+	auto* root = ui->loadLayoutFromString( R"xml(
+		<vbox direction="rtl">
+			<Widget id="inherited" />
+			<Widget id="overridden" direction="ltr" />
+		</vbox>
+	)xml" );
+	ASSERT_TRUE( root );
+	auto* inherited = root->find<UIWidget>( "inherited" );
+	auto* overridden = root->find<UIWidget>( "overridden" );
+	ASSERT_TRUE( inherited && overridden );
+
+	EXPECT_TRUE( StyleSheetSelector( ":dir(rtl)" ).select( inherited ) );
+	EXPECT_TRUE( StyleSheetSelector( ":DIR( RTL )" ).select( inherited ) );
+	EXPECT_FALSE( StyleSheetSelector( ":dir(ltr)" ).select( inherited ) );
+	EXPECT_TRUE( StyleSheetSelector( ":dir(ltr)" ).select( overridden ) );
+	EXPECT_FALSE( StyleSheetSelector( ":dir(rtl):dir(ltr)" ).select( inherited ) );
+	EXPECT_TRUE( StyleSheetSelector( ":not(:dir(rtl))" ).select( overridden ) );
+	EXPECT_FALSE( StyleSheetSelector( ":not(:dir(rtl))" ).select( inherited ) );
+	EXPECT_TRUE( StyleSheetSelector( ":is(:dir(rtl))" ).select( inherited ) );
+
+	for ( const char* invalid :
+		  { "#inherited:dir", "#inherited:dir()", "#inherited:dir(auto)", "#inherited:dir('rtl')",
+			"#inherited:dir(rtl", "#inherited:dir(rtl ltr)" } )
+		EXPECT_FALSE( StyleSheetSelector( invalid ).select( inherited ) );
+
+	EXPECT_EQ( StyleSheetSelector( ".probe.extra" ).getSpecificity(),
+			   StyleSheetSelector( ".probe:dir(rtl)" ).getSpecificity() );
+	EXPECT_EQ( StyleSheetSelector( ".probe.extra.another" ).getSpecificity(),
+			   StyleSheetSelector( ".probe:dir(rtl):dir(rtl)" ).getSpecificity() );
+}
+
+UTEST( UIDirection, dirSelectorRestylesWidgetsAndTheirDependents ) {
+	UIApplication app( rtlWindowSettings(), rtlTestSettings() );
+	auto* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		.probe:dir( ltr ) { background-color: #112233; }
+		.probe:dir(rtl) { background-color: #445566; }
+		.probe { background-color: #aabbcc; }
+		#scope:dir(rtl) > #fixed { background-color: #778899; }
+		#source:is(:dir(rtl), .pinned) + #peer { background-color: #778899; }
+	)css" );
+	auto* scope = ui->loadLayoutFromString( R"xml(
+		<vbox id="scope">
+			<Widget id="inherited" class="probe" />
+			<Widget id="fixed" direction="ltr" />
+			<Widget id="source" />
+			<Widget id="peer" direction="ltr" />
+		</vbox>
+	)xml" );
+	ASSERT_TRUE( scope );
+	auto* inherited = scope->find<UIWidget>( "inherited" );
+	auto* fixed = scope->find<UIWidget>( "fixed" );
+	auto* source = scope->find<UIWidget>( "source" );
+	auto* peer = scope->find<UIWidget>( "peer" );
+	ASSERT_TRUE( inherited && fixed && source && peer );
+	fixed->setBackgroundColor( Color::Black );
+	peer->setBackgroundColor( Color::Black );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( inherited->getBackgroundColor() == Color( "#112233" ) );
+	EXPECT_TRUE( fixed->getBackgroundColor() == Color::Black );
+	EXPECT_TRUE( peer->getBackgroundColor() == Color::Black );
+
+	scope->setDirection( UIDirection::RightToLeft );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( inherited->isRTL() );
+	EXPECT_TRUE( inherited->getBackgroundColor() == Color( "#445566" ) );
+	EXPECT_TRUE( fixed->isLTR() );
+	EXPECT_TRUE( fixed->getBackgroundColor() == Color( "#778899" ) );
+	EXPECT_TRUE( peer->isLTR() );
+	EXPECT_TRUE( peer->getBackgroundColor() == Color( "#778899" ) );
+
+	source->setDirection( UIDirection::LeftToRight );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( peer->getBackgroundColor() == Color::Black );
+	scope->clearDirectionOverride();
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( inherited->getBackgroundColor() == Color( "#112233" ) );
+	EXPECT_TRUE( fixed->getBackgroundColor() == Color::Black );
+}
+
+UTEST( UIDirection, dirSelectorIsIndependentOfCSSDirection ) {
+	UIApplication app( rtlWindowSettings(), rtlTestSettings() );
+	auto* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#probe:dir(rtl) { direction: ltr !important; background-color: #112233; }
+		#styled { direction: rtl; }
+		#styled:dir(ltr) { background-color: #445566; }
+	)css" );
+	auto* root = ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<Widget id="probe" dir="rtl" />
+			<Widget id="styled" />
+		</vbox>
+	)xml" );
+	ASSERT_TRUE( root );
+	auto* probe = root->find<UIWidget>( "probe" );
+	auto* styled = root->find<UIWidget>( "styled" );
+	ASSERT_TRUE( probe && styled );
+
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( ui->isStyleAndLayoutReady() );
+	EXPECT_TRUE( probe->isLTR() );
+	EXPECT_TRUE( styled->isRTL() );
+	EXPECT_TRUE( StyleSheetSelector( ":dir(rtl)" ).select( probe ) );
+	EXPECT_TRUE( StyleSheetSelector( ":dir(ltr)" ).select( styled ) );
+	EXPECT_TRUE( probe->getBackgroundColor() == Color( "#112233" ) );
+	EXPECT_TRUE( styled->getBackgroundColor() == Color( "#445566" ) );
+}
+
+UTEST( UIDirection, dirSelectorRestoresTheCurrentDirectionOverride ) {
+	UIApplication app( rtlWindowSettings(), rtlTestSettings() );
+	auto* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#p:dir(rtl) { direction: ltr; }
+		#scope:dir(ltr) > #q:dir(rtl) { direction: ltr; }
+		#scope.css-rtl { direction: rtl; }
+	)css" );
+	auto* scope = ui->loadLayoutFromString( R"xml(
+		<vbox id="scope"><Widget id="p" /><Widget id="q" /></vbox>
+	)xml" );
+	ASSERT_TRUE( scope );
+	auto* explicitDirection = scope->find<UIWidget>( "p" );
+	auto* inheritedDirection = scope->find<UIWidget>( "q" );
+	ASSERT_TRUE( explicitDirection && inheritedDirection );
+
+	explicitDirection->setDirection( UIDirection::RightToLeft );
+	inheritedDirection->setDirection( UIDirection::RightToLeft );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( explicitDirection->isLTR() && inheritedDirection->isLTR() );
+
+	explicitDirection->setDirection( UIDirection::LeftToRight );
+	inheritedDirection->clearDirectionOverride();
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( StyleSheetSelector( ":dir(ltr)" ).select( explicitDirection ) );
+	EXPECT_TRUE( explicitDirection->isLTR() );
+	EXPECT_TRUE( explicitDirection->getDirectionOverride() == UIDirectionValue::LeftToRight );
+	EXPECT_TRUE( inheritedDirection->isLTR() );
+	EXPECT_TRUE( inheritedDirection->getDirectionOverride() == UIDirectionValue::Inherit );
+
+	scope->addClass( "css-rtl" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( explicitDirection->isLTR() );
+	EXPECT_TRUE( inheritedDirection->isRTL() );
+	EXPECT_TRUE( StyleSheetSelector( ":dir(ltr)" ).select( inheritedDirection ) );
+}
+
+UTEST( UIDirection, dirSelectorReparentingUsesDocumentDirectionWhenCSSDirectionIsEqual ) {
+	UIApplication app( rtlWindowSettings(), rtlTestSettings() );
+	auto* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#left, #right { direction: ltr !important; }
+		#child:dir(ltr), #moved:dir(ltr) { background-color: #112233; }
+		#child:dir(rtl), #moved:dir(rtl) { background-color: #445566; }
+	)css" );
+	auto* root = ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<vbox id="left" direction="ltr">
+				<vbox id="moved"><Widget id="child" /></vbox>
+			</vbox>
+			<vbox id="right" direction="rtl" />
+		</vbox>
+	)xml" );
+	ASSERT_TRUE( root );
+	auto* moved = root->find<UIWidget>( "moved" );
+	auto* child = root->find<UIWidget>( "child" );
+	auto* right = root->find<UIWidget>( "right" );
+	ASSERT_TRUE( moved && child && right );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( right->isLTR() && child->isLTR() );
+	ASSERT_TRUE( child->getBackgroundColor() == Color( "#112233" ) );
+
+	auto* bridge = Node::New();
+	bridge->setParent( moved );
+	child->setParent( bridge );
+	ui->update( Milliseconds( 16 ) );
+	moved->setParent( right );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( moved->getBackgroundColor() == Color( "#445566" ) );
+	EXPECT_TRUE( child->isLTR() );
+	EXPECT_TRUE( child->getBackgroundColor() == Color( "#445566" ) );
 }
 
 UTEST( UIDirection, secondaryWindowAttachmentAndReparentingRefreshDirection ) {

@@ -7,6 +7,12 @@
 #include <eepp/ui/css/stylesheetstyle.hpp>
 #include <eepp/ui/css/transitiondefinition.hpp>
 
+namespace EE { namespace UI {
+
+class UIStyle;
+
+}} // namespace EE::UI
+
 namespace EE { namespace UI { namespace CSS {
 
 class EE_API ElementDefinition : NonCopyable {
@@ -36,6 +42,8 @@ class EE_API ElementDefinition : NonCopyable {
 	void refresh();
 
   protected:
+	friend class EE::UI::UIStyle;
+
 	StyleSheetStyleVector mStyles;
 	StyleSheetProperties mProperties;
 	StyleSheetVariables mVariables;
@@ -44,6 +52,7 @@ class EE_API ElementDefinition : NonCopyable {
 	ComputedTransitions mTransitions;
 	std::vector<const CSS::StyleSheetProperty*> mAnimationProperties;
 	bool mStructurallyVolatile;
+	bool mUsesDirection{ false };
 
 	void findVariables( const CSS::StyleSheetStyle* style );
 

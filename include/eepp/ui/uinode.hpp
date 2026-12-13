@@ -32,6 +32,12 @@ class UINodeDrawable;
 class UIBorderDrawable;
 class UIWidget;
 
+namespace CSS {
+
+class StyleSheetSelectorRule;
+
+} // namespace CSS
+
 class EE_API UINode : public Node {
   public:
 	friend class BlockLayouter;
@@ -1671,6 +1677,7 @@ class EE_API UINode : public Node {
 
   protected:
 	friend class UISceneNode;
+	friend class CSS::StyleSheetSelectorRule;
 
 	/** Reads semantic state under the old density and registers optional post-layout restores.
 	 * The scene invokes this before repairing geometry or applying styles for the new viewport. */
@@ -1723,17 +1730,21 @@ class EE_API UINode : public Node {
 	static constexpr Uint8 DirectionMirrorRequested = 1 << 4;
 	static constexpr Uint8 DirectionMirrorApplied = 1 << 5;
 	static constexpr Uint8 DirectionPropagationPending = 1 << 6;
+	static constexpr Uint8 DocumentDirectionRTL = 1 << 7;
 	static constexpr Uint8 DirectionEffectiveMask =
 		DirectionEffectiveRTL | DirectionEffectiveExplicit;
+	static constexpr Uint8 InheritedDirectionMask = DirectionEffectiveMask | DocumentDirectionRTL;
 	static constexpr Uint8 LogicalAlignSlotBits = 2;
 	static constexpr Uint8 LogicalAlignSlotMask = ( 1 << LogicalAlignSlotBits ) - 1;
+	static constexpr Uint8 DocumentDirectionShift = 6;
+	static constexpr Uint8 DocumentDirectionMask = DirectionSpecifiedMask << DocumentDirectionShift;
 
 	// Bits 0-1: specified UIDirectionValue; bit 2: effective RTL; bit 3: effective direction is
 	// explicit; bit 4: mirror on RTL requested; bit 5: mirror currently applied; bit 6: direction
-	// propagation is in progress, so a reentrant reparent must refresh its inherited state.
+	// propagation is in progress; bit 7: inherited document direction for :dir().
 	Uint8 mDirectionState{ 0 };
 	// Three 2-bit LogicalAlignSlot values: 0 = physical, 1 = start, 2 = end. Every slot defaults
-	// to start, which resolves to the historical physical left alignment in LTR contexts.
+	// to start. Bits 6-7 store the document direction override from markup or C++.
 	Uint8 mLogicalAlign{ 0x15 };
 	// Physical setters retain physical geometry across environment changes. Internal layout
 	// passes can assign new geometry afterward; ordinary DP setters clear the respective bits.
@@ -1858,6 +1869,16 @@ class EE_API UINode : public Node {
 
 	/** Recomputes the cached effective direction and notifies the subtree if it changed. */
 	void refreshEffectiveDirection();
+
+	UIDirectionValue getDocumentDirectionOverride() const {
+		return static_cast<UIDirectionValue>( mLogicalAlign >> DocumentDirectionShift );
+	}
+
+	bool isDocumentRTL() const { return ( mDirectionState & DocumentDirectionRTL ) != 0; }
+
+	void storeDocumentDirectionOverride( UIDirectionValue direction );
+
+	void applyDirectionOverride( UIDirectionValue direction, bool updateDocumentDirection );
 
 	/** Propagates an effective direction change through the descendants of @p node. */
 	static void propagateDirectionToChildren( Node* node );
@@ -2032,9 +2053,9 @@ class EE_API UINode : public Node {
 	/** Refreshes inherited UI direction before parent-change handling. */
 	virtual void onParentTreeChange();
 
-	/** Includes explicitness because implicit and explicit LTR have different text directions. */
+	/** Includes both direction sources and whether the rendered direction is explicit. */
 	virtual Uint32 getParentTreeContext() const {
-		return ( mDirectionState & DirectionEffectiveMask ) |
+		return ( mDirectionState & InheritedDirectionMask ) |
 			   ( ( mDirectionState & DirectionPropagationPending ) ? ParentTreeContextUnstable
 																   : 0 );
 	}

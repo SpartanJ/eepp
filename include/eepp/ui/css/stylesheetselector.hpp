@@ -42,12 +42,15 @@ class EE_API StyleSheetSelector {
 	const std::string& getSelectorTagName() const;
 
   protected:
+	friend class ElementDefinition;
+
 	std::string mName;
 	Int64 mSpecificity;
 	std::vector<StyleSheetSelectorRule> mSelectorRules;
 	bool mCacheable{ true };
 	bool mStructurallyVolatile{ false };
 	bool mIsSingleRule{ false };
+	bool mUsesDirection{ false };
 
 	void addSelectorRule( std::string& buffer,
 						  StyleSheetSelectorRule::PatternMatch& curPatternMatch,

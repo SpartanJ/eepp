@@ -177,6 +177,16 @@ class EE_API StyleSheetSelectorRule {
 	const std::string& getId() const;
 
   protected:
+	friend class EE::UI::UIWidget;
+
+	static constexpr Uint32 DirectionLTR = 1u << PseudoClassesTotal;
+	static constexpr Uint32 DirectionRTL = DirectionLTR << 1;
+	static constexpr Uint32 DirectionMask = DirectionLTR | DirectionRTL;
+
+	static Uint32 pseudoClassMask( std::string_view name );
+
+	static Uint32 effectivePseudoClasses( const UIWidget& element, Uint32 mask );
+
 	Int64 mSpecificity{ 0 };
 	PatternMatch mPatternMatch;
 	std::string mTagName;

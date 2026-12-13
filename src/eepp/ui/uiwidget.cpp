@@ -2195,7 +2195,8 @@ void UIWidget::toggleClass( const std::string& cls ) {
 }
 
 bool UIWidget::hasPseudoClass( const std::string& pseudoCls ) const {
-	return ( mPseudoClasses & StyleSheetSelectorRule::toPseudoClass( pseudoCls ) ) != 0;
+	const Uint32 mask = StyleSheetSelectorRule::pseudoClassMask( pseudoCls );
+	return ( StyleSheetSelectorRule::effectivePseudoClasses( *this, mask ) & mask ) != 0;
 }
 
 bool UIWidget::hasPseudoClass( StyleSheetSelectorRule::PseudoClasses pseudoCls ) const {
@@ -3490,7 +3491,7 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 			break;
 		}
 		case PropertyId::Direction:
-			setDirectionOverride( UIDirectionHelper::fromString( attribute.value() ) );
+			applyDirectionOverride( UIDirectionHelper::fromString( attribute.value() ), false );
 			break;
 		case PropertyId::MirrorOnRTL:
 			setMirrorOnRTL( attribute.asBool() );
@@ -3806,6 +3807,7 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 
 void UIWidget::loadFromXmlNode( const pugi::xml_node& node ) {
 	beginAttributesTransaction();
+	bool hasDocumentDirection = false;
 
 	for ( pugi::xml_attribute_iterator ait = node.attributes_begin(); ait != node.attributes_end();
 		  ++ait ) {
@@ -3843,6 +3845,10 @@ void UIWidget::loadFromXmlNode( const pugi::xml_node& node ) {
 		Int64 specificity =
 			( mFlags & UI_HTML_ELEMENT ) ? 0 : StyleSheetSelectorRule::SpecificityInline;
 		StyleSheetProperty prop( ait->name(), ait->value(), false, specificity );
+		if ( prop.getPropertyId() == PropertyId::Direction ) {
+			storeDocumentDirectionOverride( UIDirectionHelper::fromString( prop.value() ) );
+			hasDocumentDirection = true;
+		}
 		// Attributes cascade in document order when they map to the same computed value
 		// (for example margin-left and margin-inline-start).
 		prop.assignNextDeclarationOrder();
@@ -3863,6 +3869,8 @@ void UIWidget::loadFromXmlNode( const pugi::xml_node& node ) {
 		}
 	}
 
+	if ( hasDocumentDirection )
+		refreshEffectiveDirection();
 	endAttributesTransaction();
 }
 

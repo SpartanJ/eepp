@@ -53,12 +53,12 @@ panel->clearDirectionOverride(); // inherit again
   are cheap to call from layout and draw code; no parent walk happens.
 * Owned menus inherit direction from their trigger, including after reparenting to the window
   container. Explicit menu overrides still take precedence.
-* The effective direction is the node's own override or the direction of its nearest UI ancestor.
-  Scene roots default to LTR. Directions do not cross scene boundaries, so a `UIWebView` document
-  starts as LTR, like a browser document inside its embedder.
-* Changing a direction at runtime re-resolves logical alignments, logical margins/padding and
-  logical relations, and invalidates the affected layouts. Styles are not reloaded and widgets are
-  not rebuilt. Reparenting a widget into a differently directed parent updates its subtree.
+* The rendered and document directions each inherit from the nearest UI ancestor when there is
+  no override for that direction. Scene roots default to LTR. Directions do not cross scene
+  boundaries, so a `UIWebView` document starts as LTR.
+* Changing the rendered direction re-resolves logical alignments, margins, padding and relations,
+  and invalidates the affected layouts. Changing the document direction updates affected
+  `:dir()` rules. Reparenting a widget refreshes both directions for its subtree.
 * Widgets override `onDirectionChanged()` (calling the base implementation) to refresh
   direction-sensitive internals.
 
@@ -66,6 +66,20 @@ panel->clearDirectionOverride(); // inherit again
 conventional direction of a locale name (`ar`, `he_IL`, `fa-IR`, `ur.UTF-8`, ...). eepp never
 changes the direction on its own when the locale changes: applications decide their policy and
 call `setDirection()` explicitly, which also allows a manual override.
+
+## Direction selectors
+
+Use `:dir(ltr)` and `:dir(rtl)` to match the direction set by the markup's `dir` or `direction`
+attribute or by C++ direction setters, including inherited directions. Rules update when that
+direction changes, including selectors that test an ancestor or sibling.
+
+The CSS `direction` property controls the rendered direction independently of selector matching.
+A `direction` declaration inside a `:dir()` rule can change how the widget renders while the
+rule continues to match its document direction.
+
+```css
+.navigation:dir(rtl) > .back-button { background-image: url( back-rtl.svg ); }
+```
 
 ## Logical alignment
 

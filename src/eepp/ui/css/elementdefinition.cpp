@@ -62,12 +62,14 @@ void ElementDefinition::refresh() {
 	mAnimationProperties.clear();
 	mPropertyIds.clear();
 	mStructurallyVolatile = false;
+	mUsesDirection = false;
 	for ( auto& styleSheetStyle : mStyles ) {
 		const StyleSheetProperties& properties = styleSheetStyle->getProperties();
 		const auto firstAnimation = mAnimationProperties.size();
 
 		if ( styleSheetStyle->getSelector().isStructurallyVolatile() )
 			mStructurallyVolatile = true;
+		mUsesDirection |= styleSheetStyle->getSelector().mUsesDirection;
 
 		for ( auto iterator = properties.begin(); iterator != properties.end(); ++iterator ) {
 			const StyleSheetProperty& property = iterator->second;

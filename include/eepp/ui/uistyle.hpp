@@ -135,6 +135,7 @@ class EE_API UIStyle : public UIState {
   protected:
 	// Saves a descendant's own value before an inherited one reaches it.
 	friend class UIWidget;
+	friend class UINode;
 
 	class EE_API PropertyResolution {
 	  public:
@@ -219,6 +220,8 @@ class EE_API UIStyle : public UIState {
 	Uint8 mResolvedVisibilityState[4]{};
 
 	explicit UIStyle( UIWidget* widget );
+
+	void onDocumentDirectionChanged();
 
 	void applyLightDarkValues( StyleSheetProperty* style );
 

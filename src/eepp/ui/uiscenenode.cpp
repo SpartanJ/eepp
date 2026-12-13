@@ -1884,13 +1884,13 @@ UIDirection UISceneNode::getDirection() const {
 	return mRoot ? mRoot->getDirection() : UIDirection::LeftToRight;
 }
 
-template <typename DirtyContainer>
-static bool hasDirtyWidgetAncestor( const UIWidget* node, const DirtyContainer& dirty ) {
-	Node* parent = node->getParent();
-	while ( parent != nullptr ) {
-		if ( parent->isWidget() && dirty.count( parent->asType<UIWidget>() ) > 0 )
+bool UISceneNode::hasDirtyWidgetAncestor( const UIWidget* widget,
+										  const UnorderedSet<UIWidget*>& dirty ) {
+	// Recursive style passes visit widget children. A non-widget parent breaks that coverage.
+	for ( Node* parent = widget->getParent(); parent && parent->isWidget();
+		  parent = parent->getParent() ) {
+		if ( dirty.count( parent->asType<UIWidget>() ) > 0 )
 			return true;
-		parent = parent->getParent();
 	}
 	return false;
 }

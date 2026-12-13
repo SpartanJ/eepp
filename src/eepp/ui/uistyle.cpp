@@ -186,6 +186,21 @@ void UIStyle::load() {
 	// applyInheritedProperties();
 }
 
+void UIStyle::onDocumentDirectionChanged() {
+	auto usesDirection = []( const UIStyle* style ) {
+		return style && style->mGlobalDefinition && style->mGlobalDefinition->mUsesDirection;
+	};
+	auto* scene = mWidget->getUISceneNode();
+	if ( scene &&
+		 ( usesDirection( this ) || std::any_of( mRelatedWidgets.begin(), mRelatedWidgets.end(),
+												 [&]( const UIWidget* widget ) {
+													 return usesDirection( widget->getUIStyle() );
+												 } ) ) ) {
+		// Inheritance and related widgets must see the direction after propagation completes.
+		scene->invalidateStyleState( mWidget );
+	}
+}
+
 void UIStyle::applyInheritedProperties() {
 	const auto& props = StyleSheetSpecification::instance()->getInheritableProperties();
 	mWidget->beginAttributesTransaction();
@@ -706,6 +721,12 @@ void UIStyle::onStateChange() {
 			}
 
 			if ( nullptr == property || NULL == property->getPropertyDefinition() ) {
+				if ( prop == PropertyId::Direction ) {
+					// C++ can update the document override while a CSS direction is active.
+					mWidget->applyDirectionOverride( mWidget->getDocumentDirectionOverride(),
+													 false );
+					continue;
+				}
 				const auto def = StyleSheetSpecification::instance()->getProperty( prop );
 				// No rule declares it any longer: a transition toward a declared value is over.
 				stopTransition( def, 0, true );
@@ -918,7 +939,7 @@ UIStyle::getStatelessStyleSheetProperty( const PropertyId& propertyId ) const {
 
 void UIStyle::capturePropertyFallback( const StyleSheetProperty& property ) {
 	const PropertyDefinition* definition = property.getPropertyDefinition();
-	if ( nullptr == definition )
+	if ( nullptr == definition || property.getPropertyId() == PropertyId::Direction )
 		return;
 	// Count the stateless layers after substitution: a variable can hold several of them.
 	const StyleSheetProperty* stateless =
@@ -1167,6 +1188,9 @@ bool UIStyle::restorePropertyFallbacks( PropertyId propertyId,
 }
 
 void UIStyle::captureBaseValue( PropertyId propertyId ) {
+	if ( propertyId == PropertyId::Direction )
+		return;
+
 	const PropertyDefinition* definition =
 		StyleSheetSpecification::instance()->getProperty( propertyId );
 	// Layers that stop being declared are removed instead. An inline declaration stays declared
