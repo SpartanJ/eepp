@@ -1202,7 +1202,7 @@ void LSPClientServer::initialize() {
 			  { "synchronization", json{ { "didSave", true } } },
 			  { "selectionRange", json{ { "dynamicRegistration", false } } },
 			  { "hover", json{ { "contentFormat", { "markdown", "plaintext" } } } },
-			  { "completion", completionItem },
+			  { "completion", json{ { "completionItem", completionItem } } },
 			  { "rename", json{ { "dynamicRegistration", true } } },
 			  { "formatting", json{ { "dynamicRegistration", true } } },
 			  { "rangeFormatting", json{ { "dynamicRegistration", true } } },
