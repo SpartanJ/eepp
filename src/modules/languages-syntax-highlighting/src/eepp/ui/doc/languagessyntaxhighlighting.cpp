@@ -117,6 +117,7 @@
 #include <eepp/ui/doc/languages/starlark.hpp>
 #include <eepp/ui/doc/languages/svelte.hpp>
 #include <eepp/ui/doc/languages/swift.hpp>
+#include <eepp/ui/doc/languages/swig.hpp>
 #include <eepp/ui/doc/languages/tcl.hpp>
 #include <eepp/ui/doc/languages/teal.hpp>
 #include <eepp/ui/doc/languages/toml.hpp>
@@ -766,6 +767,14 @@ static void preDefinitionLangsChunk2( SyntaxDefinitionManager* sdm ) {
 		"Svelte",
 		[]() -> SyntaxDefinition& { return addSvelte(); },
 		{ "%.svelte$" },
+	} );
+
+	sdm->addPreDefinition( {
+		"SWIG",
+		[]() -> SyntaxDefinition& { return addSwig(); },
+		{ "%.i$", "%.swg$" },
+		{},
+		"swig",
 	} );
 
 	sdm->addPreDefinition(
