@@ -2182,6 +2182,45 @@ DiffView > SelectButton {
 	font-size: 10dp;
 }
 
+/* eefm's embedded actions share their field or tab strip instead of drawing another bevel. */
+.location_frame > PushButton.location_clear,
+.location_frame > PushButton.location_history,
+.pane_filter_bar .filter_frame > SelectButton,
+.pane_filter_bar > PushButton.filter_close,
+.pane_tabs TabWidget::TabBar > PushButton.new_tab {
+	background-image: none;
+	border-width: 0;
+	border-radius: 0;
+}
+
+.location_frame > PushButton.location_clear:hover,
+.location_frame > PushButton.location_history:hover,
+.pane_filter_bar .filter_frame > SelectButton:hover,
+.pane_filter_bar > PushButton.filter_close:hover,
+.pane_tabs TabWidget::TabBar > PushButton.new_tab:hover {
+	background-color: var(--tab-hover);
+}
+
+.location_frame > PushButton.location_clear:focus,
+.location_frame > PushButton.location_history:focus,
+.pane_filter_bar .filter_frame > SelectButton:focus,
+.pane_filter_bar > PushButton.filter_close:focus,
+.pane_tabs TabWidget::TabBar > PushButton.new_tab:focus {
+	border-width: 1dprd;
+	border-color: var(--focus);
+}
+
+.pane_filter_bar .filter_frame > SelectButton:selected,
+.pane_filter_bar .filter_frame > SelectButton:selected:hover {
+	background-color: var(--toggle-back);
+	tint: var(--toggle-icon);
+}
+
+.location_frame > TextInput.location_input,
+.pane_filter_bar .filter_frame > TextInput.filter_input {
+	background-image: none;
+}
+
 /* Civil date/time controls */
 
 DatePicker::button, DateTimePicker::button {
@@ -2198,6 +2237,8 @@ DatePicker::button, DateTimePicker::button {
 	background-size: var(--bevel-size);
 	border-width: 0;
 	border-radius: 0;
+	/* Leave the field's recessed edge and inner frame visible around the button. */
+	margin: 2dprd 2dprd 2dprd 0;
 	padding: 0;
 	cursor: arrow;
 }
@@ -2361,6 +2402,20 @@ Menu::Separator {
 	background-size: 100% 1px, 100% 1px;
 }
 
+}
+
+/* Status buttons have no recessed rim. Align their bevel with the button's outer box
+   and let its edge separate the buttons instead of drawing a full-height CSS border. */
+StatusBar#status_bar > PushButton.status_but {
+	border-right-color: transparent;
+	background-position-x: 0, 0, right, 0, 1dprd, 0, right 1dprd, 0, 0;
+	background-position-y: 0, 0, 0, bottom, 0, 1dprd, 0, bottom 1dprd, 0;
+}
+
+/* ecode's Locate results use the list selection surface, not an accent-filled button. */
+.appbackground > TableView#locate_bar_table > TableView::row:selected > TableView::cell:nth-child(2),
+.appbackground > TableView#locate_bar_table > TableView::row:selected > TableView::cell:nth-child(3) {
+	color: var(--font-strong);
 }
 
 @media (prefers-color-scheme: light) {
@@ -2573,8 +2628,59 @@ Menu::Separator {
 	--window-close-hover: #ff4136;
 }
 
+/* ecode: keep document wells distinct from the surrounding panel chrome. */
+#settings_panel #settings_sidebar,
+#project_settings_panel #settings_sidebar,
+StatusBar#status_bar,
+#status_bar > PushButton.status_but {
+	background-color: var(--back);
+}
+
+/* Sidebar panes and read-only list surfaces share the same gray as the project tree.
+   Keep the separate hover/selection colors and leave form fields and editors alone. */
+#panel.icon-tabs > TabWidget::container > *,
+#panel.icon-tabs TreeView,
+#panel.icon-tabs ListView,
+#panel.icon-tabs TableView,
+#panel.icon-tabs TreeView::row:not(:selected):not(:hover),
+#panel.icon-tabs ListView::row:not(:selected):not(:hover),
+#panel.icon-tabs TableView::row:not(:selected):not(:hover),
+#build_settings_panel .build_step,
+#build_settings_panel .os_select {
+	background-color: var(--button-back);
+}
+
+#panel.icon-tabs Tab:selected {
+	background-color: var(--tab-active);
+	background-image: rectangle(solid, var(--tab-font-active), 0º, 1dp);
+}
+
+#panel.icon-tabs Tab:selected > Tab::icon {
+	tint: var(--tab-font-active);
+}
+
+#status_bar > PushButton.status_but:hover {
+	background-color: var(--tab-hover);
+}
+
+#status_bar > PushButton.status_but.selected {
+	background-color: var(--selection-back);
+	color: var(--font-strong);
+	tint: var(--font-strong);
+}
+
 TabWidget {
 	droppable-hovering-color: #0000e520;
+}
+
+/* eefm: gray frame surfaces, with the file views still using document colors. */
+.pane > LinearLayout.pane_status_bar,
+.pane:not(.active) > LinearLayout.pane_status_bar {
+	background-color: var(--back);
+}
+
+.pane_filter_bar > LinearLayout.filter_frame {
+	background-color: var(--button-back);
 }
 
 }

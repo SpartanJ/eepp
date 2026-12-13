@@ -42,6 +42,8 @@ UIDatePicker::UIDatePicker( DateTimeEditMode mode, const std::string& tag ) :
 	} );
 	mConnections[3] =
 		connect( Event::OnFocusWithinLoss, [this]( const Event* ) { closeOnFocusLoss(); } );
+	mConnections[4] =
+		mCalendarButton->connect( Event::OnMarginChange, [this]( const Event* ) { updateButton(); } );
 	updateButton();
 }
 
@@ -231,10 +233,19 @@ void UIDatePicker::updateButton() {
 	if ( !mCalendarButton || mUpdatingButton )
 		return;
 	mUpdatingButton = true;
-	const Float width = eeclamp( getSize().getHeight(), 0.f, getSize().getWidth() );
-	mCalendarButton->setSize( width, getSize().getHeight() );
-	mCalendarButton->setPosition( getSize().getWidth() - width, 0 );
-	mReservedButtonWidth = width;
+	// Lay out the button in the picker's pixel box so a fractional dp conversion cannot
+	// make the button cover a row of the picker's border.
+	const auto& size = getPixelsSize();
+	const auto& margin = mCalendarButton->getLayoutPixelsMargin();
+	const Float top = eeclamp( margin.Top, 0.f, size.getHeight() );
+	const Float right = eeclamp( margin.Right, 0.f, size.getWidth() );
+	const Float height = eemax( 0.f, size.getHeight() - top - eemax( 0.f, margin.Bottom ) );
+	const Float width =
+		eeclamp( height, 0.f, eemax( 0.f, size.getWidth() - right - eemax( 0.f, margin.Left ) ) );
+	mCalendarButton->setPixelsSize( width, height );
+	mCalendarButton->setPixelsPosition( size.getWidth() - width - right, top );
+	mReservedButtonWidth = PixelDensity::pxToDp(
+		eemin( size.getWidth(), width + right + eemax( 0.f, margin.Left ) ) );
 	setPaddingRight( mEditorRightPadding + width );
 	mUpdatingButton = false;
 }

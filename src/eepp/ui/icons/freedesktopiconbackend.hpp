@@ -17,14 +17,15 @@ class FreedesktopIconBackend : public SystemIconBackend {
 
 	std::string themeName() override;
 
-	std::unique_ptr<Graphics::Image> load( const Request& request, int size ) override;
+	std::unique_ptr<Graphics::Image> load( const Request& request, int size, bool* symbolic ) override;
 
   private:
 	/** Detects the theme and indexes it. Blocking, once. */
 	void init();
 
 	/** Reads and rasterizes an icon file (SVG or PNG) at size pixels. */
-	static std::unique_ptr<Graphics::Image> loadIconFile( const std::string& path, int size );
+	static std::unique_ptr<Graphics::Image> loadIconFile( const std::string& path, int size,
+													   bool* symbolic );
 
 	std::string mRequestedTheme;
 	std::once_flag mInit;

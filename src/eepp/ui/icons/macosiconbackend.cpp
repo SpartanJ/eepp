@@ -17,7 +17,7 @@ using namespace EE::Graphics;
 
 namespace EE { namespace UI { namespace Private {
 
-std::unique_ptr<Image> MacOSIconBackend::load( const Request& request, int size ) {
+std::unique_ptr<Image> MacOSIconBackend::load( const Request& request, int size, bool* /*symbolic*/ ) {
 	std::vector<const char*> names;
 	names.reserve( request.names.size() );
 	for ( const auto& name : request.names )

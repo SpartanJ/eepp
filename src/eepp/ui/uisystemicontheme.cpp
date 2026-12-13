@@ -2,6 +2,7 @@
 
 #include <eepp/core/small_vector.hpp>
 #include <eepp/core/string.hpp>
+#include <eepp/graphics/glyphdrawable.hpp>
 #include <eepp/graphics/texturefactory.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
@@ -168,9 +169,12 @@ void UISystemIconTheme::load( Icon* target, int size ) {
 	Executor* uiExecutor = &mUI;
 	// The request is copied: the icon is owned by (and may die with) the theme meanwhile.
 	mWorker.execute( [weak, backend, uiExecutor, key = target->getName(),
-					  request = target->mRequest, size]() mutable {
-		std::shared_ptr<Image> image( backend ? backend->load( request, size ) : nullptr );
-		uiExecutor->execute( [weak, key = std::move( key ), size, image = std::move( image )] {
+					  request = target->mRequest, size, tintSymbolic = mTintSymbolicIcons]() mutable {
+		bool symbolic = false;
+		std::shared_ptr<Image> image(
+			backend ? backend->load( request, size, tintSymbolic ? &symbolic : nullptr ) : nullptr );
+		uiExecutor->execute( [weak, key = std::move( key ), size, image = std::move( image ),
+							  symbolic] {
 			auto self = weak.lock();
 			if ( !self )
 				return;
@@ -187,7 +191,16 @@ void UISystemIconTheme::load( Icon* target, int size ) {
 				image->getChannels() );
 			if ( !texture )
 				return;
-			icon->setSource( size, std::move( texture ) );
+			if ( symbolic ) {
+				texture->setCoordinateType( Texture::CoordinateType::Pixels );
+				auto width = image->getWidth();
+				auto height = image->getHeight();
+				auto glyph = makeResource<GlyphDrawable>(
+					std::move( texture ), Rect( 0, 0, width, height ), Sizef( width, height ) );
+				icon->setSource( size, std::move( glyph ) );
+			} else {
+				icon->setSource( size, std::move( texture ) );
+			}
 			self->onLoaded();
 		} );
 	} );

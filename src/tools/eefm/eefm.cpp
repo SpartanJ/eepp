@@ -791,6 +791,7 @@ bool App::init( const std::vector<std::string>& locations, bool forceSplit ) {
 
 	// Theme detection and icon loading run on the pool: startup does not wait for them.
 	mSystemIcons = UISystemIconTheme::New( *mPool, *mExecutor );
+	mSystemIcons->setTintSymbolicIcons( true );
 	mSystemIcons->setOnIconsLoaded( [this] {
 		if ( mPreviewPanel )
 			mPreviewPanel->refreshIcon();

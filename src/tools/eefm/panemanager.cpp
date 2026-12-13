@@ -9,6 +9,7 @@
 #include "thumbnails.hpp"
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <ctime>
 
 namespace eefm {
@@ -307,6 +308,9 @@ void PaneManager::createPane( int index, UIWidget* parent ) {
 	p.newTabButton->setParent( p.tabs->getTabBar() );
 	p.newTabButton->addClass( "new_tab" );
 	p.newTabButton->setIcon( mApp.icon( "action-new-tab" ) );
+	p.newTabButton->on( Event::OnSizeChange, [this, index]( const Event* ) {
+		positionNewTabButton( pane( index ) );
+	} );
 	// App::updateShortcutLabels() sets the tooltip once the panes exist.
 	p.newTabButton->onClick( [this, index]( const MouseEvent* ) {
 		Pane& pane = this->pane( index );
@@ -491,8 +495,9 @@ void PaneManager::positionNewTabButton( Pane& target ) {
 		}
 		Float barHeight = p.tabs->getTabBar()->getPixelsSize().getHeight();
 		Float height = p.newTabButton->getPixelsSize().getHeight();
-		p.newTabButton->setPixelsPosition( x + PixelDensity::dpToPx( 2 ),
-										   std::max( 0.f, ( barHeight - height ) * 0.5f ) );
+		p.newTabButton->setPixelsPosition(
+			std::ceil( x + PixelDensity::dpToPx( 2 ) ),
+			std::floor( std::max( 0.f, ( barHeight - height ) * 0.5f ) ) );
 		p.newTabButton->toFront();
 	} );
 }

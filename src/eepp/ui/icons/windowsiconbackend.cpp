@@ -236,7 +236,7 @@ std::unique_ptr<Image> resourceImage( const std::string& resource, int size ) {
 
 } // namespace
 
-std::unique_ptr<Image> WindowsIconBackend::load( const Request& request, int size ) {
+std::unique_ptr<Image> WindowsIconBackend::load( const Request& request, int size, bool* /*symbolic*/ ) {
 	ComScope com;
 	int index = -1;
 	using Kind = Request::Kind;

@@ -70,6 +70,10 @@ class EE_API UISystemIconTheme : public std::enable_shared_from_this<UISystemIco
 	 * show them. */
 	void setOnIconsLoaded( std::function<void()> callback );
 
+	/** Expose monochrome symbolic images as tintable masks. Set before requesting icons.
+	 * Ordinary colored images and native shell icons are unchanged. */
+	void setTintSymbolicIcons( bool enabled ) { mTintSymbolicIcons = enabled; }
+
 	/** A request for an icon image. Public for the platform backends. */
 	struct Request {
 		enum class Kind : Uint8 { Names, File, Path, Resource };
@@ -100,6 +104,7 @@ class EE_API UISystemIconTheme : public std::enable_shared_from_this<UISystemIco
 	std::unordered_map<std::string, UIIconPtr> mIcons;
 	std::function<void()> mOnIconsLoaded;
 	bool mNotifyPending{ false };
+	bool mTintSymbolicIcons{ false };
 };
 
 }} // namespace EE::UI

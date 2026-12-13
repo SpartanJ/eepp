@@ -649,6 +649,26 @@ UTEST( UIDatePicker, ButtonPaddingDoesNotGrowWhenOtherPaddingChanges ) {
 	eeDelete( picker );
 }
 
+UTEST( UIDateTimePicker, CalendarButtonMarginsPreserveThePixelBox ) {
+	auto app = testApp();
+	app.getUI()->setPixelDensity( 1.5f );
+
+	auto* picker = UIDateTimePicker::New();
+	picker->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	picker->setPixelsSize( 200, 41 );
+	auto* button = picker->getCalendarButton();
+	EXPECT_TRUE( button->getPixelsSize() == Sizef( 41, 41 ) );
+
+	button->setLayoutPixelsMargin( Rectf( 0, 3, 3, 3 ) );
+	EXPECT_TRUE( button->getPixelsSize() == Sizef( 35, 35 ) );
+	EXPECT_TRUE( button->getPixelsPosition() == Vector2f( 162, 3 ) );
+
+	button->setLayoutPixelsMargin( Rectf() );
+	EXPECT_TRUE( button->getPixelsSize() == Sizef( 41, 41 ) );
+	EXPECT_TRUE( button->getPixelsPosition() == Vector2f( 159, 0 ) );
+	eeDelete( picker );
+}
+
 UTEST( UIDatePicker, ReadOnlyCalendarIconTracksEditingPermission ) {
 	for ( int theme = 0; theme < 3; ++theme ) {
 		auto app = testApp();

@@ -89,7 +89,7 @@ class EE_API UIDatePicker : public UIDateTimeEdit {
 	bool mUpdatingButton{ false };
 	bool mCalendarVisible{ false };
 	bool mPopUpToRoot{ false };
-	std::array<EventConnection, 4> mConnections;
+	std::array<EventConnection, 5> mConnections;
 	std::array<EventConnection, 6> mCalendarConnections;
 };
 

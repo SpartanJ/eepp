@@ -31,8 +31,9 @@ class SystemIconBackend {
 	 * the first time (detection and indexing). */
 	virtual std::string themeName() { return {}; }
 
-	/** @return The image for request rasterized at size pixels, null when there is none. */
-	virtual std::unique_ptr<Graphics::Image> load( const Request& request, int size ) = 0;
+	/** @return The image for request rasterized at size pixels, null when there is none.
+	 * If symbolic is provided, set it to true only for an image normalized to a white mask. */
+	virtual std::unique_ptr<Graphics::Image> load( const Request& request, int size, bool* symbolic ) = 0;
 
 	/** @return True when the platform's shell knows file types by extension and gives special
 	 * folders their own icons (Request::Kind::File and Request::Kind::Path); otherwise only
