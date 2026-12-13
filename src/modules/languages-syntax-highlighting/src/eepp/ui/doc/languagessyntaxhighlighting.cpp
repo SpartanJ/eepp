@@ -13,6 +13,7 @@
 #include <eepp/ui/doc/languages/buzz.hpp>
 #include <eepp/ui/doc/languages/c2.hpp>
 #include <eepp/ui/doc/languages/c3.hpp>
+#include <eepp/ui/doc/languages/calc.hpp>
 #include <eepp/ui/doc/languages/carbon.hpp>
 #include <eepp/ui/doc/languages/clojure.hpp>
 #include <eepp/ui/doc/languages/cmake.hpp>
@@ -228,6 +229,14 @@ static void preDefinitionLangsChunk1( SyntaxDefinitionManager* sdm ) {
 	sdm->addPreDefinition( { "C2", []() -> SyntaxDefinition& { return addC2(); }, { "%.c2$" } } );
 
 	sdm->addPreDefinition( { "C3", []() -> SyntaxDefinition& { return addC3(); }, { "%.c3t?$" } } );
+
+	sdm->addPreDefinition( {
+		"Calc",
+		[]() -> SyntaxDefinition& { return addCalc(); },
+		{ "%.cal$", "^%.calcrc$", "^%.calcinit$" },
+		{},
+		"calc",
+	} );
 
 	sdm->addPreDefinition( {
 		"Carbon",
