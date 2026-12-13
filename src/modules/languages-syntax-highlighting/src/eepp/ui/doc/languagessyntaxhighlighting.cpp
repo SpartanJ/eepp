@@ -53,6 +53,7 @@
 #include <eepp/ui/doc/languages/htaccess.hpp>
 #include <eepp/ui/doc/languages/idl.hpp>
 #include <eepp/ui/doc/languages/ignorefile.hpp>
+#include <eepp/ui/doc/languages/innosetup.hpp>
 #include <eepp/ui/doc/languages/ispc.hpp>
 #include <eepp/ui/doc/languages/jai.hpp>
 #include <eepp/ui/doc/languages/janet.hpp>
@@ -422,6 +423,14 @@ static void preDefinitionLangsChunk1( SyntaxDefinitionManager* sdm ) {
 
 	sdm->addPreDefinition(
 		{ "IDL", []() -> SyntaxDefinition& { return addIdl(); }, { "%.idl$" } } );
+
+	sdm->addPreDefinition( {
+		"Inno Setup",
+		[]() -> SyntaxDefinition& { return addInnoSetup(); },
+		{ "%.iss$", "%.[iI][sS][sS]$" },
+		{},
+		"innosetup",
+	} );
 
 	sdm->addPreDefinition( {
 		"ISPC",

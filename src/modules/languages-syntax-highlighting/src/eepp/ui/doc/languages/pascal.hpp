@@ -5,6 +5,10 @@
 
 namespace EE { namespace UI { namespace Doc { namespace Language {
 
+struct PascalSyntax {
+	static SyntaxDefinition make( const std::string& name, std::vector<std::string> files = {} );
+};
+
 extern SyntaxDefinition& addPascal();
 
 }}}} // namespace EE::UI::Doc::Language

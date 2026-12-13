@@ -1,29 +1,29 @@
-#include <eepp/ui/doc/languages/x86assembly.hpp>
+#include <eepp/ui/doc/languages/pascal.hpp>
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 
 namespace EE { namespace UI { namespace Doc { namespace Language {
 
-SyntaxDefinition& addPascal() {
-
-	return SyntaxDefinitionManager::instance()->add(
-
-		{ "Pascal",
-		  { "%.pas$", "%.dpr$", "%.dpk$" },
+SyntaxDefinition PascalSyntax::make( const std::string& name, std::vector<std::string> files ) {
+	constexpr auto RegEx = SyntaxPatternMatchType::RegEx;
+	SyntaxDefinition def(
+		{ name,
+		  std::move( files ),
 		  {
-			  { { "//.*" }, "comment" },
-			  { { "%(%*", "%*%)" }, "comment" },
-			  { { "{", "}" }, "comment" },
-			  { { "'", "'", "\\" }, "string" },
-			  { { "'\\?.'" }, "string" },
-			  { { "-?%$%x+" }, "number" },
-			  { { "-?%%[0-1]+" }, "number" },
-			  { { "-?%d+[%d%.eE]*" }, "number" },
-			  { { "-?%.?%d+" }, "number" },
-			  { { "[%+%-=/%*%^@<>]" }, "operator" },
-			  { { ":=" }, "operator" },
-			  { { "[%a_][%w_]*%f[(]" }, "function" },
+			  { { R"rx(//[^\r\n]*)rx" }, "comment", "", RegEx },
+			  { { R"rx(\(\*)rx", R"rx(\*\))rx" }, "comment", "", RegEx },
+			  { { R"rx(\{)rx", R"rx(\})rx" }, "comment", "", RegEx },
+			  { { R"rx('(?:''|[^'\r\n])*(?:'|(?=\r?\n|\z)))rx" }, "string", "", RegEx },
+			  { { R"rx(#(?:\$[0-9a-fA-F]+|[0-9]+))rx" }, "string", "", RegEx },
+			  { { R"rx(-?(?:\$[0-9a-fA-F]+|%[01]+|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?))rx" },
+				"number",
+				"",
+				RegEx },
+			  { { R"rx(:=|\.\.|<>|<=|>=|[+\-*/=<>&.,:;()\[\]@^])rx" }, "operator", "", RegEx },
+			  { { R"rx((?i)(?!(?:and|as|case|div|if|in|is|mod|not|or|shl|shr|while|xor)\b)[a-z_][a-z0-9_]*(?=\())rx" },
+				"function",
+				"",
+				RegEx },
 			  { { "[%a_][%w_]*" }, "symbol" },
-
 		  },
 		  {
 			  { "xor", "keyword" },
@@ -183,10 +183,14 @@ SyntaxDefinition& addPascal() {
 			  { "single", "type" },
 
 		  },
-		  "//",
-		  {}
+		  "//" } );
+	def.setCaseInsensitive( true );
+	return def;
+}
 
-		} );
+SyntaxDefinition& addPascal() {
+	return SyntaxDefinitionManager::instance()->add(
+		PascalSyntax::make( "Pascal", { "%.pas$", "%.dpr$", "%.dpk$" } ) );
 }
 
 }}}} // namespace EE::UI::Doc::Language
