@@ -157,6 +157,7 @@ struct CodeEditorConfig {
 	bool wrapKeepIndentation{ true };
 	std::string autoCloseBrackets{ "" };
 	Time cursorBlinkingTime{ Seconds( 0.5f ) };
+	UICodeEditor::CursorShape cursorShape{ UICodeEditor::CursorShape::Bar };
 	Time codeFoldingRefreshFreq{ Seconds( 2.f ) };
 	std::string tabIndentCharacter{ "" };
 	CharacterAlignment tabIndentAlignment{ CharacterAlignment::Center };

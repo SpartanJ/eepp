@@ -303,6 +303,67 @@ static void dispatchDebouncedEditorWork() {
 	SceneManager::instance()->update();
 }
 
+UTEST( UICodeEditor, CursorShapesDrawOneCellWithoutChangingBlinkTime ) {
+	class CursorEditor : public UICodeEditor {
+	  public:
+		using UICodeEditor::drawCursor;
+	};
+
+	UIApplication app(
+		WindowSettings( 160, 100, "Editor Cursor Shape", WindowStyle::Default ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.5f ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	ASSERT_TRUE( app.getWindow() != nullptr && app.getWindow()->isOpen() );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* editor = eeNew( CursorEditor, () );
+	editor->setParent( app.getUI()->getRoot() );
+	editor->setCaretColor( Color::White );
+	editor->setCursorBlinkTime( Milliseconds( 250 ) );
+	editor->resetCursor();
+
+	auto* window = app.getWindow();
+	window->setClearColor( Color::Black );
+	const Vector2f origin( 20.f, 12.f );
+	const auto x = static_cast<Uint32>( origin.x );
+	const auto y =
+		static_cast<Uint32>( origin.y + editor->getLineOffset() + editor->getFontHeight() / 2 );
+	ASSERT_GT( editor->getGlyphWidth(), 5.f );
+	const auto cell = static_cast<Uint32>( editor->getGlyphWidth() );
+
+	EXPECT_TRUE( editor->getCursorShape() == UICodeEditor::CursorShape::Bar );
+	window->clear();
+	editor->drawCursor( origin, editor->getLineHeight(), { 0, 0 } );
+	auto bar = window->getFrontBufferImage();
+	EXPECT_GT( bar.getPixel( x, y ).r, 0 );
+	EXPECT_EQ( 0, bar.getPixel( x + 4, y ).r );
+
+	// An empty line has no following glyph; it should still have a full block.
+	editor->setCursorShape( UICodeEditor::CursorShape::Block );
+	EXPECT_TRUE( editor->getCursorBlinkTime() == Milliseconds( 250 ) );
+	window->clear();
+	editor->drawCursor( origin, editor->getLineHeight(), { 0, 0 } );
+	auto block = window->getFrontBufferImage();
+	EXPECT_GT( block.getPixel( x + cell - 1, y ).r, 0 );
+	EXPECT_LT( block.getPixel( x, y ).r, bar.getPixel( x, y ).r );
+	EXPECT_EQ( 0, block.getPixel( x + cell + 1, y ).r );
+
+	editor->setCursorShape( UICodeEditor::CursorShape::Underline );
+	EXPECT_TRUE( editor->getCursorBlinkTime() == Milliseconds( 250 ) );
+	window->clear();
+	editor->drawCursor( origin, editor->getLineHeight(), { 0, 0 } );
+	auto underline = window->getFrontBufferImage();
+	const auto bottom = static_cast<Uint32>( origin.y + editor->getLineOffset() +
+											 editor->getFontHeight() - 2 );
+	EXPECT_EQ( 0, underline.getPixel( x, y ).r );
+	EXPECT_GT( underline.getPixel( x + cell - 1, bottom ).r, 0 );
+	EXPECT_EQ( 0, underline.getPixel( x + cell + 1, bottom ).r );
+
+	editor->setLocked( true );
+	window->clear();
+	editor->drawCursor( origin, editor->getLineHeight(), { 0, 0 } );
+	EXPECT_EQ( 0, window->getFrontBufferImage().getPixel( x, bottom ).r );
+}
+
 UTEST( UICodeEditor, MinimapUsesSolidPixelRowsAtFractionalDensity ) {
 	class MinimapEditor : public UICodeEditor {
 	  public:

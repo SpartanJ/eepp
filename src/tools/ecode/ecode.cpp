@@ -3220,6 +3220,7 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 	editor->setAutoCloseXMLTags( config.autoCloseXMLTags );
 	editor->setLineSpacing( config.lineSpacing );
 	editor->setCursorBlinkTime( config.cursorBlinkingTime );
+	editor->setCursorShape( config.cursorShape );
 	editor->setLineWrapKeepIndentation( config.wrapKeepIndentation );
 	editor->setLineWrapMode( config.wrapMode );
 	editor->setLineWrapType( config.wrapType );

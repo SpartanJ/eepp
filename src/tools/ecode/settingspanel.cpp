@@ -15,6 +15,7 @@
 #include <eepp/ui/tools/uikeybindingseditor.hpp>
 #include <eepp/ui/uifiledialog.hpp>
 #include <eterm/ui/terminalsettings.hpp>
+#include <iterator>
 #include <limits>
 
 namespace ecode {
@@ -383,6 +384,31 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 
 	addCategory( panel, "editor.appearance", mApp->i18n( "editor", "Editor" ),
 				 mApp->i18n( "appearance", "Appearance" ) );
+	using CursorShape = UICodeEditor::CursorShape;
+	static constexpr CursorShape cursorShapes[] = { CursorShape::Bar, CursorShape::Block,
+													 CursorShape::Underline };
+	addChoice(
+		panel,
+		{ "editorCursorShape", "editor.appearance",
+		  mApp->i18n( "editor_cursor_shape", "Cursor Shape" ),
+		  mApp->i18n( "editor_cursor_shape_desc",
+					  "Choose the shape of the editor cursor. Change its blink interval in Advanced." ) },
+		{ mApp->i18n( "editor_cursor_bar", "Bar" ), mApp->i18n( "editor_cursor_block", "Block" ),
+		  mApp->i18n( "editor_cursor_underline", "Underline" ) },
+		[this] {
+			const auto* end = std::end( cursorShapes );
+			const auto* selected =
+				std::find( std::begin( cursorShapes ), end, mApp->getConfig().editor.cursorShape );
+			return selected == end ? 0 : static_cast<size_t>( selected - cursorShapes );
+		},
+		[this]( size_t selected ) {
+			if ( selected >= std::size( cursorShapes ) )
+				return;
+			const auto shape = cursorShapes[selected];
+			mApp->getConfig().editor.cursorShape = shape;
+			mApp->getSplitter()->forEachEditor(
+				[shape]( UICodeEditor* editor ) { editor->setCursorShape( shape ); } );
+		} );
 	std::vector<String> editorSchemeNames;
 	std::vector<std::string> editorSchemeIds;
 	for ( const auto& [name, scheme] : mApp->getSplitter()->getColorSchemes() ) {

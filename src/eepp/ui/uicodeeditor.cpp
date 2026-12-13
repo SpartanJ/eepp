@@ -2248,10 +2248,39 @@ void UICodeEditor::drawCursor( const Vector2f& startScroll, const Float& lineHei
 		auto offset = getTextPositionOffset( cursor, lineHeight, false, false,
 											 Text::LigatureCaretMode::ClosestGlyph );
 		Vector2f cursorPos( startScroll.x + offset.x, startScroll.y + offset.y + getLineOffset() );
+		const Float thickness = PixelDensity::dpToPx( 2 );
+		Float width = thickness;
+		Float height = getFontHeight();
+		Color color = Color( mCaretColor ).blendAlpha( mAlpha );
+		if ( mCursorShape != CursorShape::Bar ) {
+			width = eemax( width, getGlyphWidth() );
+			// Tabs use one cell. For shaped text, prefer the next visual caret stop
+			// when it is nearby and on this row, not across a bidi run or wrap.
+			if ( !isMonospaceLine( cursor.line() ) && mDoc->getChar( cursor ) != '\t' ) {
+				const auto next = mDoc->nextChar( cursor );
+				if ( next.line() == cursor.line() && next != cursor ) {
+					const auto end = getTextPositionOffset( next, lineHeight, true, false,
+																Text::LigatureCaretMode::ClosestGlyph );
+					const Float advance = end.x - offset.x;
+					if ( end.y == offset.y && std::abs( advance ) >= 1.f &&
+						 std::abs( advance ) <= width * 2.f ) {
+						cursorPos.x += eemin( 0.f, advance );
+						width = std::abs( advance );
+					}
+				}
+			}
+			if ( mCursorShape == CursorShape::Underline ) {
+				const Float underlineHeight = eemin( thickness, height );
+				cursorPos.y += height - underlineHeight;
+				height = underlineHeight;
+			} else {
+				// The block is painted over the text, so keep the glyph readable.
+				color.a /= 2;
+			}
+		}
 		Primitives primitives;
-		primitives.setColor( Color( mCaretColor ).blendAlpha( mAlpha ) );
-		primitives.drawRectangle(
-			Rectf( cursorPos, Sizef( PixelDensity::dpToPx( 2 ), getFontHeight() ) ) );
+		primitives.setColor( color );
+		primitives.drawRectangle( Rectf( cursorPos, Sizef( width, height ) ) );
 	}
 }
 
@@ -5880,6 +5909,17 @@ void UICodeEditor::setCursorBlinkTime( const Time& blinkTime ) {
 		 getUISceneNode()->getWindow()->hasFocus() ) {
 		resetCursor();
 	}
+}
+
+UICodeEditor::CursorShape UICodeEditor::getCursorShape() const {
+	return mCursorShape;
+}
+
+void UICodeEditor::setCursorShape( CursorShape shape ) {
+	if ( mCursorShape == shape )
+		return;
+	mCursorShape = shape;
+	invalidateDraw();
 }
 
 bool UICodeEditor::getAutoCloseXMLTags() const {

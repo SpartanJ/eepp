@@ -284,6 +284,13 @@ void AppConfig::load( const std::string& confPath, std::string& keybindingsPath,
 	editor.lineSpacing = ini.getValue( "editor", "line_spacing", "0dp" );
 	editor.cursorBlinkingTime =
 		Time::fromString( ini.getValue( "editor", "cursor_blinking_time", "0.5s" ) );
+	const auto cursorShape = ini.getValue( "editor", "cursor_shape", "bar" );
+	if ( cursorShape == "block" )
+		editor.cursorShape = UICodeEditor::CursorShape::Block;
+	else if ( cursorShape == "underline" )
+		editor.cursorShape = UICodeEditor::CursorShape::Underline;
+	else
+		editor.cursorShape = UICodeEditor::CursorShape::Bar;
 	editor.linesRelativePosition = ini.getValueB( "editor", "lines_relative_position", false );
 	editor.autoReloadOnDiskChange = ini.getValueB( "editor", "auto_reload_on_disk_change", false );
 
@@ -500,6 +507,17 @@ void AppConfig::save( const std::vector<std::string>& recentFiles,
 	ini.setValueB( "editor", "auto_close_xml_tags", editor.autoCloseXMLTags );
 	ini.setValue( "editor", "line_spacing", editor.lineSpacing.toString() );
 	ini.setValue( "editor", "cursor_blinking_time", editor.cursorBlinkingTime.toString() );
+	switch ( editor.cursorShape ) {
+		case UICodeEditor::CursorShape::Bar:
+			ini.setValue( "editor", "cursor_shape", "bar" );
+			break;
+		case UICodeEditor::CursorShape::Block:
+			ini.setValue( "editor", "cursor_shape", "block" );
+			break;
+		case UICodeEditor::CursorShape::Underline:
+			ini.setValue( "editor", "cursor_shape", "underline" );
+			break;
+	}
 	ini.setValueB( "editor", "lines_relative_position", editor.linesRelativePosition );
 	ini.setValueB( "editor", "auto_reload_on_disk_change", editor.autoReloadOnDiskChange );
 

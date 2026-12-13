@@ -178,6 +178,11 @@ File path is: </string>
 	<string name="current_document">Current Document</string>
 	<string name="current_terminal">Current Terminal</string>
 	<string name="cursor_blinking_time">Cursor Blinking Time</string>
+	<string name="editor_cursor_shape">Cursor Shape</string>
+	<string name="editor_cursor_shape_desc">Choose the shape of the editor cursor. Change its blink interval in Advanced.</string>
+	<string name="editor_cursor_bar">Bar</string>
+	<string name="editor_cursor_block">Block</string>
+	<string name="editor_cursor_underline">Underline</string>
 	<string name="custom_environment_variables">Custom Environment Variables</string>
 	<string name="custom_executable">Custom Executable</string>
 	<string name="custom_executable_num">Custom Executable %d</string>

@@ -205,6 +205,8 @@ class EE_API DocSyntaxDefEvent : public DocEvent {
 
 class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::Client {
   public:
+	enum class CursorShape : Uint8 { Bar, Block, Underline };
+
 	struct MinimapConfig {
 		Float width{ 100 }; // dp width
 		Float maxPercentWidth{
@@ -665,6 +667,11 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 
 	void setCursorBlinkTime( const Time& blinkTime );
 
+	CursorShape getCursorShape() const;
+
+	/** Set the editor caret shape without changing its blink interval. */
+	void setCursorShape( CursorShape shape );
+
 	Int64 getCurrentColumnCount() const;
 
 	bool getFindReplaceEnabled() const;
@@ -968,6 +975,7 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 	bool mDisableScrollInvalidation{ false };
 	bool mDynamicTheming{ false };
 	bool mUpdatingScrollBar{ false };
+	CursorShape mCursorShape{ CursorShape::Bar };
 	DocumentView mDocView;
 	Clock mBlinkTimer;
 	Time mBlinkTime;
