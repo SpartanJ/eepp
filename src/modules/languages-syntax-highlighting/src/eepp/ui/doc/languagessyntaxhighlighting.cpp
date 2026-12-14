@@ -102,6 +102,7 @@
 #include <eepp/ui/doc/languages/rave.hpp>
 #include <eepp/ui/doc/languages/rcscript.hpp>
 #include <eepp/ui/doc/languages/rescript.hpp>
+#include <eepp/ui/doc/languages/restructuredtext.hpp>
 #include <eepp/ui/doc/languages/ring.hpp>
 #include <eepp/ui/doc/languages/rpmspec.hpp>
 #include <eepp/ui/doc/languages/ruby.hpp>
@@ -713,6 +714,15 @@ static void preDefinitionLangsChunk2( SyntaxDefinitionManager* sdm ) {
 		{ "%.rb$", "%.gemspec$", "%.ruby$" },
 		{ "^#!.*[ /]ruby" },
 
+	} );
+
+	sdm->addPreDefinition( {
+		"reStructuredText",
+		[]() -> SyntaxDefinition& { return addReStructuredText(); },
+		{ "%.rst$" },
+		{},
+		"restructuredtext",
+		{ "rst" },
 	} );
 
 	sdm->addPreDefinition(

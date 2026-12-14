@@ -45,6 +45,20 @@ struct TokenizerLines {
 		return definition;
 	}
 
+	static const SyntaxDefinition& indentedSyntax() {
+		static const auto& definition = []() -> const SyntaxDefinition& {
+			SyntaxPattern embed( { R"(^[ \t]*:embed(?=\r?\n|\z))" }, "keyword", "HTML",
+								 SyntaxPatternMatchType::RegEx );
+			embed.flags |= SyntaxPattern::IsIndentedScope;
+			return SyntaxDefinitionManager::createSingleton()->add(
+				{ "Tokenizer indent fixture",
+				  {},
+				  { std::move( embed ),
+					{ { R"(^[ \t]*heading)" }, "keyword", "", SyntaxPatternMatchType::RegEx } } } );
+		}();
+		return definition;
+	}
+
 	static bool has( const EE::SmallVector<SyntaxTokenComplete, 4>& tokens, std::string_view text,
 					 SyntaxStyleType style ) {
 		for ( const auto& token : tokens )
@@ -128,4 +142,52 @@ UTEST( SyntaxTokenizer, existingHtmlAndMarkdownKeepTheirNestedLanguageBoundaries
 	EXPECT_TRUE( TokenizerLines::has( tokens, "return", SyntaxStyleTypes::Keyword ) );
 	markdown.line( "\x60\x60\x60\n" );
 	EXPECT_TRUE( &markdown.language() == &markdown.parent );
+}
+
+UTEST( SyntaxTokenizer, indentedScopeDedentsEvenInsideNestedSyntax ) {
+	TokenizerLines doc{ TokenizerLines::indentedSyntax() };
+	doc.line( "  :embed\r\n" );
+	ASSERT_TRUE( doc.language().getLanguageName() == "HTML" );
+	doc.line( "\n" );
+	doc.line( "     \t\r\n" );
+	ASSERT_TRUE( doc.language().getLanguageName() == "HTML" );
+	auto tokens = doc.line( "    <script>\n" );
+	EXPECT_TRUE( TokenizerLines::has( tokens, "<script>", SyntaxStyleTypes::Function ) );
+	ASSERT_TRUE( doc.language().getLanguageName() == "JavaScript" );
+	doc.line( "    /* unfinished comment\n" );
+
+	const std::string dedented = "  heading in parent\n";
+	const auto [positions, state] =
+		SyntaxTokenizer::tokenizePosition( doc.parent, dedented, doc.state );
+	tokens = doc.line( dedented );
+	EXPECT_TRUE( TokenizerLines::has( tokens, "heading", SyntaxStyleTypes::Keyword ) );
+	EXPECT_TRUE( &doc.language() == &doc.parent );
+	EXPECT_TRUE( doc.state == state );
+	ASSERT_EQ( tokens.size(), positions.size() );
+	for ( std::size_t i = 0; i < tokens.size(); ++i ) {
+		EXPECT_EQ( tokens[i].type, positions[i].type );
+		EXPECT_EQ( tokens[i].len, positions[i].len );
+	}
+}
+
+UTEST( SyntaxTokenizer, indentedScopeUsesTabStopsAndRestartsOnDedent ) {
+	TokenizerLines doc{ TokenizerLines::indentedSyntax() };
+	doc.line( "\t:embed\n" );
+	ASSERT_TRUE( doc.language().getLanguageName() == "HTML" );
+	doc.line( "         <span>nine columns</span>\n" );
+	ASSERT_TRUE( doc.language().getLanguageName() == "HTML" );
+	auto tokens = doc.line( "        heading at eight columns\n" );
+	EXPECT_TRUE( TokenizerLines::has( tokens, "heading", SyntaxStyleTypes::Keyword ) );
+	EXPECT_TRUE( &doc.language() == &doc.parent );
+
+	doc.line( "   :embed\n" );
+	ASSERT_TRUE( doc.language().getLanguageName() == "HTML" );
+	doc.line( "    <td>\n" );
+	doc.line( " :embed\n" ); // A dedented opener should start its own block.
+	ASSERT_TRUE( doc.language().getLanguageName() == "HTML" );
+	tokens = doc.line( "  <th>\n" );
+	EXPECT_TRUE( TokenizerLines::has( tokens, "th", SyntaxStyleTypes::Function ) );
+	tokens = doc.line( "heading at column zero\n" );
+	EXPECT_TRUE( TokenizerLines::has( tokens, "heading", SyntaxStyleTypes::Keyword ) );
+	EXPECT_TRUE( doc.state == SyntaxState{} );
 }

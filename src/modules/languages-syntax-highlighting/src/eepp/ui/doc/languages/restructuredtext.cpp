@@ -1,0 +1,93 @@
+#include <eepp/ui/doc/languages/restructuredtext.hpp>
+#include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
+
+namespace EE { namespace UI { namespace Doc { namespace Language {
+
+SyntaxDefinition& addReStructuredText() {
+	constexpr auto RegEx = SyntaxPatternMatchType::RegEx;
+	SyntaxPattern rawHtml(
+		{ R"rst((?i)^[ \t]*(\.\.[ \t]+)(raw::)[ \t]+(?:[\w-]+[ \t]+)*(html)(?:[ \t]+[\w-]+)*[ \t]*(?=\r?\n|\z))rst" },
+		std::vector<std::string>{ "normal", "operator", "keyword", "type" }, "HTML", RegEx );
+	rawHtml.flags |= SyntaxPattern::IsIndentedScope;
+	return SyntaxDefinitionManager::instance()->add(
+		{ "reStructuredText",
+		  { "%.rst$" },
+		  {
+			  std::move( rawHtml ),
+			  // Code directives at column zero have a verbatim body until the next dedent.
+			  { { R"rst(^(\.\.[ \t]+(?:code(?:-block)?|sourcecode)::[^\r\n]*))rst",
+				  R"rst(^(?=[^ \t\r\n]))rst" },
+				std::vector<std::string>{ "string", "keyword" },
+				"",
+				RegEx },
+			  { { R"rst(^[ \t]*(\.\.[ \t]+)(\|[^|\r\n]+\|)([ \t]+[\w:-]+::))rst" },
+				std::vector<std::string>{ "normal", "operator", "literal", "keyword" },
+				"",
+				RegEx },
+			  { { R"rst(^[ \t]*(\.\.[ \t]+)([\w:-]+::))rst" },
+				std::vector<std::string>{ "normal", "operator", "keyword" },
+				"",
+				RegEx },
+			  { { R"rst(^[ \t]*\.\.[ \t]+(?:_[^:\r\n]+:|__:|\[[^]\r\n]+\]))rst" },
+				"link",
+				"",
+				RegEx },
+			  { { R"rst(^\.\.(?:[ \t]+[^\r\n]*|[ \t]*)(?=\r?\n|\z))rst",
+				  R"rst(^(?=[^ \t\r\n]))rst" },
+				"comment",
+				"",
+				RegEx },
+			  { { R"rst(^[ \t]+\.\.(?:[ \t]+[^\r\n]*|[ \t]*)(?=\r?\n|\z))rst" },
+				"comment",
+				"",
+				RegEx },
+			  { { R"rst(^([!"#$%&'()*+,\-./:;<=>?@\[\]\\^_\x60{|}~])\1+[ \t]*(?=\r?\n|\z))rst" },
+				"keyword",
+				"",
+				RegEx },
+			  { { R"rst(^[ \t]*(?:\+(?:[-=]+\+)+|={2,}(?:[ \t]+={2,})+)[ \t]*(?=\r?\n|\z))rst" },
+				"operator",
+				"",
+				RegEx },
+			  { { R"rst(^[ \t]*:[^:\r\n]+:(?=[ \t\r\n]|\z))rst" }, "parameter", "", RegEx },
+			  { { R"rst(^[ \t]*(?:[-+*]|(?:\([0-9A-Za-z#]+\)|[0-9A-Za-z#]+[.)]))(?=[ \t]))rst" },
+				"number",
+				"",
+				RegEx },
+			  { { R"rst(\\[^\r\n])rst" }, "normal", "", RegEx },
+			  { { R"rst((?<!\w)\x60\x60(?!\s)(?:\\[^\r\n]|[^\x60\r\n]|\x60(?!\x60))+?(?<!\s)\x60\x60(?!\w))rst" },
+				"string",
+				"",
+				RegEx },
+			  { { R"rst((?<!\w)(:[\w:-]+:)(\x60[^\x60\r\n]+\x60))rst" },
+				std::vector<std::string>{ "normal", "type", "string" },
+				"",
+				RegEx },
+			  { { R"rst(\x60[^\x60\r\n]+\x60:[\w:-]+:)rst" }, "type", "", RegEx },
+			  { { R"rst(\x60[^\x60\r\n]+\x60__?|\[[^]\r\n]+\]_|[A-Za-z0-9][\w.-]*__(?!\w)|[A-Za-z0-9][\w.-]*_(?![\w_]))rst" },
+				"link",
+				"",
+				RegEx },
+			  { { R"rst((?<!\w)\|[^|\r\n]+\|__?)rst" }, "link", "", RegEx },
+			  { { R"rst((?<!\w)\|[^|\r\n]+\|)rst" }, "literal", "", RegEx },
+			  { { R"rst((?<!\w)\*\*(?![\s*])[^*\r\n]+(?<!\s)\*\*(?!\w))rst" },
+				"type,bold",
+				"",
+				RegEx },
+			  { { R"rst((?<!\w)\*(?![\s*])[^*\r\n]+(?<!\s)\*(?!\w))rst" },
+				"type,italic",
+				"",
+				RegEx },
+			  { { R"rst((?<!\w)\x60(?![\s\x60])[^\x60\r\n]+(?<!\s)\x60(?!\w))rst" },
+				"string",
+				"",
+				RegEx },
+			  { { R"rst((?:https?://|mailto:)[^\s<>\x60]+)rst" }, "link", "", RegEx },
+		  },
+		  {},
+		  {},
+		  {},
+		  "restructuredtext" } );
+}
+
+}}}} // namespace EE::UI::Doc::Language

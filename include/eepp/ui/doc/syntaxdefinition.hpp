@@ -51,6 +51,8 @@ struct EE_API SyntaxPattern {
 		// line.
 		IsLineFence = 1 << 9,
 		IsNextLineFence = 1 << 10,
+		// Embed a language until the first non-blank line at or below the opener's indentation.
+		IsIndentedScope = 1 << 11,
 	};
 
 	static SyntaxDefMap<SyntaxStyleType, std::string> SyntaxStyleTypeCache;
@@ -132,6 +134,10 @@ struct EE_API SyntaxPattern {
 
 	inline bool isNextLineFence() const { return flags & Flags::IsNextLineFence; }
 
+	inline bool isIndentedScope() const { return flags & Flags::IsIndentedScope; }
+
+	inline bool hasLineBoundary() const { return isLineFence() || isIndentedScope(); }
+
 	std::string_view getRepositoryName() const {
 		eeASSERT( isRepositoryInclude() || isSourceInclude() );
 		return isSourceInclude() ? std::string_view{ patterns[1] }
@@ -145,7 +151,7 @@ struct EE_API SyntaxPattern {
 	}
 
 	inline bool checkIsRangedMatch() const {
-		return !checkIsIncludePattern() && patterns.size() >= 2;
+		return !checkIsIncludePattern() && ( patterns.size() >= 2 || isIndentedScope() );
 	}
 
 	inline bool checkIsRootSelfInclude() const {
