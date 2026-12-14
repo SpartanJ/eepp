@@ -12,10 +12,6 @@ rm source.tar.gz
 mkdir -p .ci-metrics "$CCACHE_DIR"
 printf 'VM source extraction\t%s\t0\n' "$((SECONDS - started))" >> .ci-metrics/timings.tsv
 ci=projects/scripts/ci
-if [[ -f cache.tar ]]; then
-	bash "$ci/time.sh" "VM compiler cache extraction on BFS" tar -xf cache.tar -C "$CCACHE_DIR"
-	rm cache.tar
-fi
 
 # shellcheck source=projects/scripts/ci/setup-ccache.sh
 source "$ci/setup-ccache.sh"

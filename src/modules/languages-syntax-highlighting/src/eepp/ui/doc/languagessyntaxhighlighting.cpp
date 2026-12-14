@@ -48,6 +48,7 @@
 #include <eepp/ui/doc/languages/go.hpp>
 #include <eepp/ui/doc/languages/graphql.hpp>
 #include <eepp/ui/doc/languages/groovy.hpp>
+#include <eepp/ui/doc/languages/handlebars.hpp>
 #include <eepp/ui/doc/languages/hare.hpp>
 #include <eepp/ui/doc/languages/haskell.hpp>
 #include <eepp/ui/doc/languages/haxe.hpp>
@@ -423,6 +424,16 @@ static void preDefinitionLangsChunk1( SyntaxDefinitionManager* sdm ) {
 
 	sdm->addPreDefinition(
 		{ "Hare", []() -> SyntaxDefinition& { return addHare(); }, { "%.ha$" } } );
+
+	sdm->addPreDefinition( {
+		"Handlebars",
+		[]() -> SyntaxDefinition& { return addHandlebars(); },
+		{ "%.hbs$", "%.handlebars$" },
+		{},
+		"handlebars",
+		{},
+		true,
+	} );
 
 	sdm->addPreDefinition(
 		{ "Haxe", []() -> SyntaxDefinition& { return addHaxe(); }, { "%.hx$" } } );

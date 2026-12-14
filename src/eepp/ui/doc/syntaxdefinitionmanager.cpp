@@ -1551,8 +1551,11 @@ const SyntaxDefinition& SyntaxDefinitionManager::find( const std::string& filePa
 		return *def;
 
 	def = &getByHeader( header, filePath, langType );
-	if ( def != &getPlainDefinition() )
-		return *def;
+	if ( def != &getPlainDefinition() ) {
+		// An explicit extension priority can disambiguate formats that share an HTML header.
+		const auto& extension = getByExtension( filePath );
+		return extension.hasExtensionPriority() ? extension : *def;
+	}
 
 	def = &getByExtension( filePath );
 	if ( def != &getPlainDefinition() )
