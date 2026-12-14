@@ -95,6 +95,7 @@ jobs:
         EEPP_TEST_RESOURCE_BINARY="$PWD/bin/unit_tests/eepp-unit_tests" \
           python3 projects/scripts/tests/test_app_packaging.py
     - name: Package development environment
+      id: dev_environment
       if: github.event_name == 'push'
       run: |
         {
@@ -122,15 +123,6 @@ jobs:
           -cf "$RUNNER_TEMP/eepp-dev-linux-x86_64.tar.zst" \
           .
 
-    - name: Upload development environment
-      if: github.event_name == 'push'
-      uses: ./.github/actions/upload-split-artifact
-      with:
-        archive: ${{ runner.temp }}/eepp-dev-linux-x86_64.tar.zst
-        artifact_prefix: eepp-dev-linux-x86_64
-        chunk_size: 64M
-        retention_days: 5
-        max_parts: 64
     - name: Set SDK version
       id: sdk_version
       run: |
@@ -275,6 +267,18 @@ jobs:
       if: steps.r2.outputs.ready != 'true' && github.event_name != 'workflow_dispatch'
       continue-on-error: true
       uses: ./.github/actions/save-compiler-cache
+    # Finish tests, SDK publication, and cache persistence before the large upload.
+    - name: Upload development environment
+      if: ${{ !cancelled() && steps.dev_environment.outcome == 'success' }}
+      uses: ./.github/actions/upload-split-artifact
+      env:
+        ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: '60000'
+      with:
+        archive: ${{ runner.temp }}/eepp-dev-linux-x86_64.tar.zst
+        artifact_prefix: eepp-dev-linux-x86_64
+        chunk_size: 64M
+        retention_days: 5
+        max_parts: 64
     - name: Report build metrics
       if: always()
       uses: ./.github/actions/report-build-metrics

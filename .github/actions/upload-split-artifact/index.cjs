@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { pipeline } = require('stream/promises');
+const { setTimeout } = require('timers/promises');
 
 function input(name, fallback = '') {
 	return process.env[`INPUT_${name.toUpperCase()}`] || fallback;
@@ -30,6 +31,56 @@ async function writeChunk(source, destination, start, end) {
 		fs.createReadStream(source, { start, end }),
 		fs.createWriteStream(destination)
 	);
+}
+
+function createUploader(installDir, retentionDays) {
+	// The pinned toolkit exposes blob upload separately from artifact creation.
+	// Reuse the signed URL on retry so a stalled upload cannot reserve its name twice.
+	const internal = path.join(installDir, 'node_modules', '@actions', 'artifact', 'lib', 'internal');
+	const { internalArtifactTwirpClient } = require(path.join(internal, 'shared', 'artifact-twirp-client'));
+	const { getBackendIdsFromToken } = require(path.join(internal, 'shared', 'util'));
+	const { validateArtifactName } = require(path.join(internal, 'upload', 'path-and-artifact-name-validation'));
+	const { getExpiration } = require(path.join(internal, 'upload', 'retention'));
+	const { getUploadZipSpecification } = require(path.join(internal, 'upload', 'upload-zip-specification'));
+	const { createZipUploadStream } = require(path.join(internal, 'upload', 'zip'));
+	const { uploadZipToBlobStorage } = require(path.join(internal, 'upload', 'blob-upload'));
+	const client = internalArtifactTwirpClient();
+	const backendIds = getBackendIdsFromToken();
+	const maxAttempts = 3;
+
+	return async (name, partPath) => {
+		validateArtifactName(name);
+		const zipSpec = getUploadZipSpecification([partPath], path.dirname(partPath));
+		const artifact = { ...backendIds, name };
+		const created = await client.CreateArtifact({ ...artifact, version: 4, expiresAt: getExpiration(retentionDays) });
+		if (!created.ok)
+			throw new Error(`Could not create ${name}`);
+
+		let uploaded;
+		for (let attempt = 1; attempt <= maxAttempts; ++attempt) {
+			const zip = await createZipUploadStream(zipSpec, 0);
+			try {
+				uploaded = await uploadZipToBlobStorage(created.signedUploadUrl, zip);
+				break;
+			} catch (error) {
+				if (error.message !== 'Upload progress stalled.' || attempt === maxAttempts)
+					throw new Error(`Could not upload ${name}: ${error.message || error.name}`, { cause: error });
+				console.warn(`::warning::${name} upload stalled on attempt ${attempt}/${maxAttempts}. Retrying.`);
+			} finally {
+				zip.destroy();
+			}
+			await setTimeout(2000 * attempt);
+		}
+
+		const finalized = await client.FinalizeArtifact({
+			...artifact,
+			size: String(uploaded.uploadSize),
+			hash: uploaded.sha256Hash ? { value: `sha256:${uploaded.sha256Hash}` } : undefined,
+		});
+		if (!finalized.ok)
+			throw new Error(`Could not finalize ${name}`);
+		console.log(`Uploaded ${name}: id=${finalized.artifactId}, size=${uploaded.uploadSize}`);
+	};
 }
 
 async function main() {
@@ -83,10 +134,7 @@ async function main() {
 		{ stdio: 'inherit' }
 	);
 
-	const { DefaultArtifactClient } = require(
-		path.join(installDir, 'node_modules', '@actions', 'artifact')
-	);
-	const artifact = new DefaultArtifactClient();
+	const uploadPart = createUploader(installDir, retentionDays);
 	const suffixWidth = Math.max(2, String(partCount - 1).length);
 
 	console.log(
@@ -103,19 +151,9 @@ async function main() {
 		console.log(
 			`Creating ${path.basename(partPath)} (${start}-${end}, ${end - start + 1} bytes)`
 		);
-		await writeChunk(archive, partPath, start, end);
-
 		try {
-			const { id, size } = await artifact.uploadArtifact(
-				artifactName,
-				[partPath],
-				path.dirname(partPath),
-				{
-					retentionDays,
-					compressionLevel: 0,
-				}
-			);
-			console.log(`Uploaded ${artifactName}: id=${id}, size=${size}`);
+			await writeChunk(archive, partPath, start, end);
+			await uploadPart(artifactName, partPath);
 		} finally {
 			await fs.promises.rm(partPath, { force: true });
 		}
