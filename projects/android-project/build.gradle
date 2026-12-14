@@ -1,19 +1,9 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 
 buildscript {
-    repositories {
-        mavenCentral()
-        google()
-    }
+    gradle.eeppAndroidRepositories(repositories, true)
     dependencies {
         classpath 'com.android.tools.build:gradle:8.4.2'
-    }
-}
-
-allprojects {
-    repositories {
-        google()
-        mavenCentral()
     }
 }
 

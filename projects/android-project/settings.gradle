@@ -1,1 +1,26 @@
+def useMavenCentralMirror = providers.environmentVariable('EEPP_ANDROID_MAVEN_CENTRAL_MIRROR')
+    .getOrElse('false').equalsIgnoreCase('true')
+
+// Share repository configuration with the legacy AGP buildscript classpath.
+gradle.ext.eeppAndroidRepositories = { RepositoryHandler repos, boolean buildscript ->
+    if (buildscript && !useMavenCentralMirror) {
+        repos.mavenCentral()
+        repos.google()
+        return
+    }
+
+    repos.google()
+    if (useMavenCentralMirror) {
+        repos.maven {
+            name = 'GoogleMavenCentralMirror'
+            url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+        }
+    }
+    repos.mavenCentral()
+}
+
+dependencyResolutionManagement {
+    gradle.eeppAndroidRepositories(repositories, false)
+}
+
 include ':app'

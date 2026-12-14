@@ -66,6 +66,14 @@ class MonospaceQueryEditor : public UICodeEditor {
 	using UICodeEditor::isMonospaceLine;
 };
 
+class GlyphColorText : public Text {
+  public:
+	const std::vector<Color>& getQuadColors() {
+		ensureColorUpdate();
+		return mColors;
+	}
+};
+
 } // namespace
 
 UTEST( FontRendering, drawingEmptyTextDoesNotCreateFontPage ) {
@@ -85,6 +93,68 @@ UTEST( FontRendering, drawingEmptyTextDoesNotCreateFontPage ) {
 	Text::draw( String{}, Vector2f::Zero, font.get(), 10, Color::White );
 
 	EXPECT_EQ( textureCount, textureFactory->getTextureCount() );
+}
+
+UTEST( FontRendering, monochromeFallbackKeepsTextColorBesideColorEmoji ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "Text and color emoji", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto& scope = *app.getUI()->getResourceScope();
+	const auto fonts = Sys::getProcessPath() + "../assets/fonts/";
+	auto primary = FontTrueType::New( "GlyphColorPrimary", fonts + "NotoSans-Regular.ttf", scope );
+	auto fallback = FontTrueType::New( "GlyphColorFallback", fonts + "DejaVuSansMono.ttf", scope );
+	auto emoji = FontTrueType::New( "GlyphColorEmoji", fonts + "NotoColorEmoji.ttf", scope );
+	auto maskEmoji = FontTrueType::New( "GlyphMaskEmoji", fonts + "NotoEmoji-Regular.ttf", scope );
+	ASSERT_TRUE( primary && fallback && emoji && maskEmoji );
+	ASSERT_EQ( 0u, primary->getGlyphIndex( 0x2713 ) );
+	ASSERT_NE( 0u, fallback->getGlyphIndex( 0x2713 ) );
+	ASSERT_EQ( 0u, emoji->getGlyphIndex( 0x2713 ) );
+	ASSERT_NE( 0u, maskEmoji->getGlyphIndex( 0x1F600 ) );
+	maskEmoji->setEnableEmojiFallback( false );
+	scope.getFontService().setColorEmojiFont( emoji.get() );
+	scope.getFontService().addFallbackFont( fallback );
+
+	for ( bool shaped : { false, true } ) {
+#ifndef EE_TEXT_SHAPER_ENABLED
+		if ( shaped )
+			continue;
+#endif
+		BoolScopedOp shaper( Text::TextShaperEnabled, shaped );
+		GlyphColorText text;
+		const Color ink( 9, 20, 30, 171 );
+		text.setFont( primary.get() );
+		text.setFontSize( 24 );
+		text.setString( String( "✓😀" ) );
+		text.setFillColor( ink );
+		const auto& colors = text.getQuadColors();
+		ASSERT_EQ( static_cast<size_t>( 2 * GLi->quadVertex() ), colors.size() );
+		EXPECT_TRUE( ink == colors.front() );
+		EXPECT_TRUE( Color( 255, 255, 255, ink.a ) == colors.back() );
+
+		const Color tint( 45, 60, 75, 169 );
+		const Color emojiTint( 30, 20, 10, 83 );
+		const Color emojiColor( 255, 255, 255, emojiTint.a );
+		text.setFillColor( std::vector<Color>{ tint, emojiTint } );
+		EXPECT_TRUE( tint == colors.front() );
+		EXPECT_TRUE( emojiColor == colors.back() );
+
+		text.setAlign( TEXT_ALIGN_RIGHT );
+		const auto& alignedColors = text.getQuadColors();
+		ASSERT_EQ( static_cast<size_t>( 2 * GLi->quadVertex() ), alignedColors.size() );
+		EXPECT_TRUE( tint == alignedColors.front() );
+		EXPECT_TRUE( emojiColor == alignedColors.back() );
+
+		text.setFont( maskEmoji.get() );
+		const auto& maskColors = text.getQuadColors();
+		ASSERT_EQ( static_cast<size_t>( 2 * GLi->quadVertex() ), maskColors.size() );
+		EXPECT_TRUE( ink == maskColors.back() );
+
+		text.setFont( primary.get() );
+		const auto& colorGlyphColors = text.getQuadColors();
+		ASSERT_EQ( static_cast<size_t>( 2 * GLi->quadVertex() ), colorGlyphColors.size() );
+		EXPECT_TRUE( Color( 255, 255, 255, ink.a ) == colorGlyphColors.back() );
+	}
 }
 
 UTEST( FontRendering, glyphAdvanceDoesNotCreateTexturePages ) {

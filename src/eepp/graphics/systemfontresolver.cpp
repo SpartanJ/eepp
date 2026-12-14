@@ -561,10 +561,22 @@ FontDesc SystemFontResolver::getFallbackForCodepoint( Uint32 codepoint, FontWeig
 		}
 	}
 
-	FontDesc nativeMatch = matchFallbackForCodepoint( codepoint, weight, italic );
-	if ( !nativeMatch.path.empty() &&
-		 fontContainsCodepoint( nativeMatch.path, codepoint, nativeMatch.faceIndex ) &&
-		 !( isEmoji && fontHasSvgTable( nativeMatch.path, nativeMatch.faceIndex ) ) ) {
+	auto coversCodepoint = [&]( const FontDesc& candidate ) {
+		return !candidate.path.empty() &&
+			   fontContainsCodepoint( candidate.path, codepoint, candidate.faceIndex ) &&
+			   !( isEmoji && fontHasSvgTable( candidate.path, candidate.faceIndex ) );
+	};
+	FontDesc nativeMatch = matchFallbackForCodepoint( codepoint, weight, italic, isEmoji );
+	bool matched = coversCodepoint( nativeMatch );
+#if defined( EE_SYSTEM_FONT_RESOLVER_FORCE_FONTCONFIG ) || EE_PLATFORM == EE_PLATFORM_LINUX || \
+	EE_PLATFORM == EE_PLATFORM_BSD || EE_PLATFORM == EE_PLATFORM_HAIKU
+	// A strong emoji family match can outrank charset coverage (e.g. U+2713).
+	if ( !matched && isEmoji ) {
+		nativeMatch = matchFallbackForCodepoint( codepoint, weight, italic, false );
+		matched = coversCodepoint( nativeMatch );
+	}
+#endif
+	if ( matched ) {
 		Lock lock( mMutex );
 		mCodepointFallbackCache[codepoint] = nativeMatch;
 		return nativeMatch;
@@ -1923,7 +1935,8 @@ void SystemFontResolver::populateFontList() const {}
 #endif
 
 FontDesc SystemFontResolver::matchFallbackForCodepoint( Uint32 codepoint, FontWeight weight,
-														bool italic ) const {
+														bool italic,
+														[[maybe_unused]] bool preferEmoji ) const {
 #if EE_PLATFORM == EE_PLATFORM_WIN
 	using Microsoft::WRL::ComPtr;
 	IDWriteFactory* factory = getDWriteFactory();
@@ -2018,7 +2031,7 @@ FontDesc SystemFontResolver::matchFallbackForCodepoint( Uint32 codepoint, FontWe
 	FcLib::FcCharSet* charset = pattern ? fc.CharSetCreate() : nullptr;
 	FontDesc desc;
 	const bool familyAdded =
-		!Font::isEmojiCodePoint( codepoint ) ||
+		!preferEmoji ||
 		( pattern && fc.PatternAddString( pattern, "family",
 										  reinterpret_cast<const FcLib::FcChar8*>( "emoji" ) ) );
 

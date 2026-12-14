@@ -420,7 +420,8 @@ class EE_API Text {
 	mutable Rectf mBounds; ///< Bounding rectangle of the text (in local coordinates)
 	mutable bool mGeometryNeedUpdate : 1 { false }; ///< Does the geometry need to be recomputed?
 	mutable bool mColorsNeedUpdate : 1 { false };
-	mutable bool mContainsColorEmoji : 1 { false };
+	mutable bool mContainsColorGlyphs : 1 { false };
+	mutable bool mContainsSubpixel : 1 { false };
 	mutable bool mVisualLinesNeedUpdate : 1 { true };
 	mutable bool mCachedWidthNeedUpdate : 1 { true };
 	bool mTabStops : 1 { false };
@@ -457,12 +458,16 @@ class EE_API Text {
 	/** Force to cache the width of the current text */
 	void cacheWidth();
 
+	inline void setQuadRenderMode( const std::vector<VertexCoords>& vertices, GlyphRenderMode mode,
+								   size_t* nextFillMode );
+
 	void addLine( std::vector<VertexCoords>& vertices, Float lineLength, Float lineTop,
-				  Float offset, Float thickness, Float outlineThickness, Int32 centerDiffX );
+				  Float offset, Float thickness, Float outlineThickness, Int32 centerDiffX,
+				  size_t* nextFillMode = nullptr );
 
 	void addGlyphQuad( std::vector<VertexCoords>& vertices, Vector2f position,
 					   const EE::Graphics::Glyph& glyph, Float italic, Float outlineThickness,
-					   Int32 centerDiffX );
+					   Int32 centerDiffX, size_t* nextFillMode = nullptr );
 
 	/** Cache the with of the current text */
 	void updateWidthCache();
@@ -527,8 +532,6 @@ class EE_API Text {
 									   std::optional<Float> tabOffset, Uint32 textHints,
 									   TextDirection direction, LineWrapMode lineWrapMode,
 									   Float maxWrapWidth, const Vector2f& initialOffset = {} );
-
-	void checkColorEmojis();
 };
 
 }} // namespace EE::Graphics

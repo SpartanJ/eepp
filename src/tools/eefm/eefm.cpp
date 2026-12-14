@@ -1270,10 +1270,12 @@ void App::layoutLocationBars() {
 		UIWidget* left = mPaneManager->pane( 0 ).location.box;
 		UIWidget* right = mPaneManager->pane( 1 ).location.box;
 		Float leftX = left->getScreenPos().x;
-		Float endX = mMenuButton->isVisible()
-						 ? mMenuButton->getScreenPos().x
-						 : mToolbar->getScreenPos().x + mToolbar->getPixelsSize().getWidth() -
-							   mToolbar->getPixelsPadding().Right;
+		// The location widths affect the menu's position. Reserve its space from the toolbar edge.
+		Float endX = mToolbar->getScreenPos().x + mToolbar->getPixelsSize().getWidth() -
+					 mToolbar->getPixelsPadding().Right;
+		if ( mMenuButton->isVisible() )
+			endX -= eeceil( mMenuButton->getPixelsSize().getWidth() +
+							mMenuButton->getLayoutPixelsMargin().Right );
 		endX = std::min( endX, mPaneSplitter->getScreenPos().x + mPaneSplitter->getPixelsSize().x );
 		Float leftWidth;
 		if ( mSplit ) {

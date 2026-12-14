@@ -158,7 +158,8 @@ class EE_API SystemFontResolver {
 
 	FontDesc resolveGenericCached( GenericFamily generic, FontWeight weight, bool italic ) const;
 
-	FontDesc matchFallbackForCodepoint( Uint32 codepoint, FontWeight weight, bool italic ) const;
+	FontDesc matchFallbackForCodepoint( Uint32 codepoint, FontWeight weight, bool italic,
+										bool preferEmoji ) const;
 
 	static int scoreMatch( const FontQuery& query, const FontDesc& candidate );
 

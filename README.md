@@ -502,6 +502,38 @@ library with all the dependencies included. Use the example project as a base
 for your project. Notice that there's a `eepp.mk` project file that builds the
 library. That file can be used in you projects.
 
+#### Gradle repositories and CI caching
+
+GitHub Actions checks Google Maven first, then Google's Maven Central mirror,
+then Maven Central. This order applies to the Android Gradle Plugin classpath
+and app dependencies. Local builds use the standard repositories by default.
+Set `EEPP_ANDROID_MAVEN_CENTRAL_MIRROR=true` to use the mirror locally, or set the
+GitHub Actions repository variable `EEPP_ANDROID_MAVEN_CENTRAL_MIRROR` to `false`
+to opt out in CI. [Google-hosted Maven Central mirror](https://storage-download.googleapis.com/maven-central/index.html)
+
+The Gradle setup action restores dependency artifacts, resolution metadata,
+wrapper distributions, and reusable Gradle state from GitHub's cache.
+Default-branch pushes can save the cache, and pull requests restore it read-only.
+Prior cache entries remain usable across C++ changes, and Gradle fetches missing
+dependencies during a normal online build. With a complete cache, add `--offline`
+to a local Gradle command to build without repository access. When an offline
+build reports a missing dependency, rerun it online to populate the cache.
+[Gradle setup action documentation](https://github.com/gradle/actions/blob/v5/docs/setup-gradle.md)
+
+Gradle 8.6 retries transient HTTP and socket failures during dependency
+resolution. The delay follows Gradle's exponential backoff schedule regardless
+of `Retry-After`, and DNS lookup failures can fail the build immediately. Gradle
+keeps resolution metadata per repository URL and can fail if a repository
+returns a server error. A missing module can be looked up in the next
+repository. Repository filters would reduce cold-cache probes, but a Google
+Maven allowlist would need to cover all transitive groups.
+[Gradle dependency cache documentation](https://docs.gradle.org/current/userguide/dependency_caching.html)
+
+Gradle dependency verification can pin SHA-256 hashes for artifacts and metadata.
+Before enabling it, validate the baseline against the original repositories or
+trusted publisher signatures and review new hashes when dependencies change.
+[Android dependency verification documentation](https://developer.android.com/build/dependency-verification)
+
 ### iOS
 
 The project provides two files to build the library and the demos. You can use

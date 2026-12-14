@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <eepp/graphics/fontservice.hpp>
 #include <eepp/graphics/fonttruetype.hpp>
 #include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/pixeldensity.hpp>
@@ -370,12 +369,6 @@ Sizef Text::draw( const StringType& string, const Vector2f& pos, Font* font, Flo
 	String::StringBaseType prevChar = 0;
 	bool isBold = ( style & Text::Bold ) != 0;
 	bool isItalic = ( style & Text::Italic ) != 0;
-	FontTrueType* trueTypeFont =
-		font && font->getType() == FontType::TTF ? static_cast<FontTrueType*>( font ) : nullptr;
-	FontService* fontService = trueTypeFont ? trueTypeFont->getFontService() : nullptr;
-	bool fallbacksToColorEmoji = trueTypeFont && !trueTypeFont->isColorEmojiFont() && fontService &&
-								 fontService->getColorEmojiFont() != nullptr &&
-								 fontService->getColorEmojiFont()->getType() == FontType::TTF;
 	bool isMonospace = font && ( font->isMonospace() ||
 								 ( font->getType() == FontType::TTF &&
 								   static_cast<FontTrueType*>( font )->isMonospaceForAscii() &&
@@ -471,8 +464,9 @@ Sizef Text::draw( const StringType& string, const Vector2f& pos, Font* font, Flo
 					sg.glyphIndex, fontSize, isBold, isItalic, 0, rFont->getPage( fontSize ) );
 				if ( gd ) {
 					drawGlyph( BR, gd, gpos,
-							   fallbacksToColorEmoji && Font::isEmojiCodePoint( ch ) ? Color::White
-																					 : fontColor,
+							   gd->getGlyphRenderMode() == GlyphRenderMode::Color
+								   ? Color( 255, 255, 255, fontColor.a )
+								   : fontColor,
 							   isItalic );
 				}
 			}
@@ -572,8 +566,9 @@ Sizef Text::draw( const StringType& string, const Vector2f& pos, Font* font, Flo
 			}
 
 			drawGlyph( BR, gd, cpos,
-					   fallbacksToColorEmoji && Font::isEmojiCodePoint( ch ) ? Color::White
-																			 : fontColor,
+					   gd->getGlyphRenderMode() == GlyphRenderMode::Color
+						   ? Color( 255, 255, 255, fontColor.a )
+						   : fontColor,
 					   isItalic );
 
 			cpos.x += gd->getAdvance();
@@ -670,25 +665,12 @@ void Text::create( Font* font, const String& text, Color FontColor, Color FontSh
 	invalidate();
 }
 
-void Text::checkColorEmojis() {
-	mContainsColorEmoji = false;
-	if ( mFontStyleConfig.Font && mFontStyleConfig.Font->getType() == FontType::TTF ) {
-		FontTrueType* fontTrueType = static_cast<FontTrueType*>( mFontStyleConfig.Font );
-		FontService* fontService = fontTrueType->getFontService();
-		if ( fontService && fontService->getColorEmojiFont() != nullptr ) {
-			if ( fontTrueType->isColorEmojiFont() || !fontTrueType->isEmojiFont() )
-				mContainsColorEmoji = Font::containsEmojiCodePoint( mString );
-		}
-	}
-}
-
 void Text::onNewString() {
 	mColorsNeedUpdate = true;
 	mGeometryNeedUpdate = true;
 	mCachedWidthNeedUpdate = true;
 	mVisualLinesNeedUpdate = true;
 	mTextHints = mString.getTextHints() | mTextDrawHints;
-	checkColorEmojis();
 }
 
 bool Text::setString( const String::View& string ) {
@@ -728,7 +710,6 @@ void Text::setFont( Font* font ) {
 		mGeometryNeedUpdate = true;
 		mCachedWidthNeedUpdate = true;
 		mVisualLinesNeedUpdate = true;
-		checkColorEmojis();
 	}
 }
 
@@ -1815,10 +1796,11 @@ Float Text::getLineSpacing() const {
 }
 
 static void drawTextVertexRanges( const std::vector<GlyphRenderMode>& renderModes,
-								  unsigned int numVertices, bool allowSubpixel ) {
+								  unsigned int numVertices, bool containsSubpixel,
+								  bool allowSubpixel ) {
 	const unsigned int verticesPerQuad = GLi->quadVertex();
 	const unsigned int primitive = GLi->quadsSupported() ? GL_QUADS : GL_TRIANGLES;
-	if ( renderModes.empty() || renderModes.size() * verticesPerQuad != numVertices ) {
+	if ( !containsSubpixel || renderModes.size() * verticesPerQuad != numVertices ) {
 		GLi->drawArrays( primitive, 0, numVertices );
 		return;
 	}
@@ -1826,13 +1808,15 @@ static void drawTextVertexRanges( const std::vector<GlyphRenderMode>& renderMode
 	size_t rangeStart = 0;
 	while ( rangeStart < renderModes.size() ) {
 		size_t rangeEnd = rangeStart + 1;
-		while ( rangeEnd < renderModes.size() && renderModes[rangeEnd] == renderModes[rangeStart] )
+		const bool subpixel = renderModes[rangeStart] == GlyphRenderMode::Subpixel;
+		while ( rangeEnd < renderModes.size() &&
+				( renderModes[rangeEnd] == GlyphRenderMode::Subpixel ) == subpixel )
 			++rangeEnd;
 
 		const int first = rangeStart * verticesPerQuad;
 		const int count = ( rangeEnd - rangeStart ) * verticesPerQuad;
 		bool drawn = false;
-		if ( renderModes[rangeStart] == GlyphRenderMode::Subpixel ) {
+		if ( subpixel ) {
 			if ( allowSubpixel )
 				drawn = GLi->drawSubpixelArrays( primitive, first, count );
 			if ( !drawn )
@@ -1864,7 +1848,7 @@ void Text::draw( const Float& X, const Float& Y, const Vector2f& scale, const Fl
 		return;
 
 	unsigned int numvert = mVertices.size();
-	const bool containsSubpixel = !mRenderModes.empty();
+	const bool containsSubpixel = mContainsSubpixel;
 	const Float drawX = containsSubpixel && rotation == 0.f && scale == 1.f ? std::trunc( X ) : X;
 	const Float drawY = containsSubpixel && rotation == 0.f && scale == 1.f ? std::trunc( Y ) : Y;
 
@@ -1966,7 +1950,8 @@ void Text::draw( const Float& X, const Float& Y, const Vector2f& scale, const Fl
 							reinterpret_cast<char*>( &mOutlineVertices[0] ) + sizeof( Float ) * 2,
 							outlineAlloc );
 
-		drawTextVertexRanges( mOutlineRenderModes, numOutlineVert, allowSubpixel );
+		drawTextVertexRanges( mOutlineRenderModes, numOutlineVert, !mOutlineRenderModes.empty(),
+							  allowSubpixel );
 	}
 
 	GLi->colorPointer( 4, GL_UNSIGNED_BYTE, 0, reinterpret_cast<const char*>( colors.data() ),
@@ -1976,7 +1961,7 @@ void Text::draw( const Float& X, const Float& Y, const Vector2f& scale, const Fl
 	GLi->vertexPointer( 2, GL_FP, sizeof( VertexCoords ),
 						reinterpret_cast<char*>( &mVertices[0] ) + sizeof( Float ) * 2, alloc );
 
-	drawTextVertexRanges( mRenderModes, numvert, allowSubpixel );
+	drawTextVertexRanges( mRenderModes, numvert, containsSubpixel, allowSubpixel );
 
 	if ( rotation != 0.0f || scale != 1.0f ) {
 		GLi->popMatrix();
@@ -2037,7 +2022,13 @@ void Text::ensureGeometryUpdate() {
 
 	// Clear the previous geometry
 	mVertices.clear();
-	mRenderModes.clear();
+	// Retain old fill modes only when their color glyphs could affect the cached colors.
+	size_t fillModeIndex = 0;
+	size_t* const nextFillMode = mContainsColorGlyphs ? &fillModeIndex : nullptr;
+	if ( !nextFillMode )
+		mRenderModes.clear();
+	mContainsColorGlyphs = false;
+	mContainsSubpixel = false;
 	mOutlineVertices.clear();
 	mOutlineRenderModes.clear();
 
@@ -2046,9 +2037,22 @@ void Text::ensureGeometryUpdate() {
 
 	mBounds = Rectf::Zero;
 
+	// Discard any old modes beyond the rebuilt fill geometry.
+	const auto finishRenderModes = [this, nextFillMode] {
+		mColorsNeedUpdate |= mColors.size() != mVertices.size();
+		if ( nextFillMode ) {
+			if ( mContainsColorGlyphs || mContainsSubpixel )
+				mRenderModes.resize( *nextFillMode );
+			else
+				mRenderModes.clear();
+		}
+	};
+
 	// No font or text: nothing to draw
-	if ( !mFontStyleConfig.Font || mString.empty() )
+	if ( !mFontStyleConfig.Font || mString.empty() ) {
+		finishRenderModes();
 		return;
+	}
 
 	mVertices.reserve( mString.size() * GLi->quadVertex() );
 
@@ -2175,7 +2179,7 @@ void Text::ensureGeometryUpdate() {
 				// Add a quad for the current character
 				if ( glyph.bounds.Right > 0 && glyph.bounds.Bottom > 0 ) {
 					addGlyphQuad( mVertices, Vector2f( currentX, currentY ), glyph, italic, 0,
-								  centerDiffX );
+								  centerDiffX, nextFillMode );
 				}
 
 				// Update the current bounds
@@ -2207,7 +2211,7 @@ void Text::ensureGeometryUpdate() {
 				}
 
 				addLine( mVertices, mLinesWidth[lineIdx], lineTop, underlineOffset,
-						 underlineThickness, 0, centerDiffX );
+						 underlineThickness, 0, centerDiffX, nextFillMode );
 
 				if ( mFontStyleConfig.OutlineThickness != 0 )
 					addLine( mOutlineVertices, mLinesWidth[lineIdx], lineTop, underlineOffset,
@@ -2237,7 +2241,7 @@ void Text::ensureGeometryUpdate() {
 				}
 
 				addLine( mVertices, mLinesWidth[lineIdx], lineTop, strikeThroughOffset,
-						 underlineThickness, 0, centerDiffX );
+						 underlineThickness, 0, centerDiffX, nextFillMode );
 
 				if ( mFontStyleConfig.OutlineThickness != 0 )
 					addLine( mOutlineVertices, mLinesWidth[lineIdx], lineTop, strikeThroughOffset,
@@ -2258,6 +2262,7 @@ void Text::ensureGeometryUpdate() {
 			mCachedWidthNeedUpdate = false;
 		}
 
+		finishRenderModes();
 		return;
 	}
 #endif
@@ -2307,13 +2312,15 @@ void Text::ensureGeometryUpdate() {
 		if ( isSoftWrapLineStart( i ) ) {
 			// Draw underline/strikethrough for the previous visual line
 			if ( underlined && x > 0 ) {
-				addLine( mVertices, x, y, underlineOffset, underlineThickness, 0, centerDiffX );
+				addLine( mVertices, x, y, underlineOffset, underlineThickness, 0, centerDiffX,
+						 nextFillMode );
 				if ( mFontStyleConfig.OutlineThickness != 0 )
 					addLine( mOutlineVertices, x, y, underlineOffset, underlineThickness,
 							 mFontStyleConfig.OutlineThickness, centerDiffX );
 			}
 			if ( strikeThrough && x > 0 ) {
-				addLine( mVertices, x, y, strikeThroughOffset, underlineThickness, 0, centerDiffX );
+				addLine( mVertices, x, y, strikeThroughOffset, underlineThickness, 0, centerDiffX,
+						 nextFillMode );
 				if ( mFontStyleConfig.OutlineThickness != 0 )
 					addLine( mOutlineVertices, x, y, strikeThroughOffset, underlineThickness,
 							 mFontStyleConfig.OutlineThickness, centerDiffX );
@@ -2354,7 +2361,8 @@ void Text::ensureGeometryUpdate() {
 
 		// If we're using the underlined style and there's a new line, draw a line
 		if ( underlined && ( curChar == L'\n' ) ) {
-			addLine( mVertices, x, y, underlineOffset, underlineThickness, 0, centerDiffX );
+			addLine( mVertices, x, y, underlineOffset, underlineThickness, 0, centerDiffX,
+					 nextFillMode );
 
 			if ( mFontStyleConfig.OutlineThickness != 0 )
 				addLine( mOutlineVertices, x, y, underlineOffset, underlineThickness,
@@ -2364,7 +2372,8 @@ void Text::ensureGeometryUpdate() {
 		// If we're using the strike through style and there's a new line, draw a line across all
 		// characters
 		if ( strikeThrough && ( curChar == L'\n' ) ) {
-			addLine( mVertices, x, y, strikeThroughOffset, underlineThickness, 0, centerDiffX );
+			addLine( mVertices, x, y, strikeThroughOffset, underlineThickness, 0, centerDiffX,
+					 nextFillMode );
 
 			if ( mFontStyleConfig.OutlineThickness != 0 )
 				addLine( mOutlineVertices, x, y, strikeThroughOffset, underlineThickness,
@@ -2448,7 +2457,7 @@ void Text::ensureGeometryUpdate() {
 													  reqItalic );
 
 		// Add the glyph to the vertices
-		addGlyphQuad( mVertices, Vector2f( x, y ), glyph, italic, 0, centerDiffX );
+		addGlyphQuad( mVertices, Vector2f( x, y ), glyph, italic, 0, centerDiffX, nextFillMode );
 
 		// Update the current bounds with the non outlined glyph bounds
 		if ( mFontStyleConfig.OutlineThickness == 0 ) {
@@ -2472,7 +2481,8 @@ void Text::ensureGeometryUpdate() {
 
 	// If we're using the underlined style, add the last line
 	if ( underlined && ( x > 0 ) ) {
-		addLine( mVertices, x, y, underlineOffset, underlineThickness, 0, centerDiffX );
+		addLine( mVertices, x, y, underlineOffset, underlineThickness, 0, centerDiffX,
+				 nextFillMode );
 
 		if ( mFontStyleConfig.OutlineThickness != 0 )
 			addLine( mOutlineVertices, x, y, underlineOffset, underlineThickness,
@@ -2481,7 +2491,8 @@ void Text::ensureGeometryUpdate() {
 
 	// If we're using the strike through style, add the last line across all characters
 	if ( strikeThrough && ( x > 0 ) ) {
-		addLine( mVertices, x, y, strikeThroughOffset, underlineThickness, 0, centerDiffX );
+		addLine( mVertices, x, y, strikeThroughOffset, underlineThickness, 0, centerDiffX,
+				 nextFillMode );
 
 		if ( mFontStyleConfig.OutlineThickness != 0 )
 			addLine( mOutlineVertices, x, y, strikeThroughOffset, underlineThickness,
@@ -2509,6 +2520,7 @@ void Text::ensureGeometryUpdate() {
 		if ( !mLinesWidth.empty() )
 			mCachedWidth = *std::max_element( mLinesWidth.begin(), mLinesWidth.end() );
 	}
+	finishRenderModes();
 }
 
 void Text::ensureColorUpdate() {
@@ -2531,12 +2543,12 @@ void Text::ensureColorUpdate() {
 
 		mColorsNeedUpdate = false;
 
-		if ( mContainsColorEmoji ) {
-			auto positions = Font::emojiCodePointsPositions( mString );
-			for ( const auto& position : positions ) {
-				setFillColor( Color( 255, 255, 255, mFontStyleConfig.FontColor.a ), position,
-							  position );
-			}
+		if ( mContainsColorGlyphs ) {
+			const auto quadVertex = GLi->quadVertex();
+			const Color color( 255, 255, 255, mFontStyleConfig.FontColor.a );
+			for ( size_t q = 0; q < mRenderModes.size(); ++q )
+				if ( mRenderModes[q] == GlyphRenderMode::Color )
+					std::fill_n( mColors.begin() + q * quadVertex, quadVertex, color );
 		}
 	}
 }
@@ -2784,7 +2796,7 @@ void Text::setFillColor( const std::vector<Color>& colors ) {
 			if ( vIdx + quadVertex > mColors.size() || stringIndex >= colors.size() )
 				return;
 			Color color = colors[stringIndex];
-			if ( mContainsColorEmoji && Font::isEmojiCodePoint( mString[stringIndex] ) )
+			if ( mContainsColorGlyphs && mRenderModes[vIdx / quadVertex] == GlyphRenderMode::Color )
 				color = Color( 255, 255, 255, color.a );
 			for ( size_t i = 0; i < quadVertex; ++i )
 				mColors[vIdx + i] = color;
@@ -2805,7 +2817,8 @@ void Text::setFillColor( const std::vector<Color>& colors ) {
 
 		if ( vIdx + GLi->quadVertex() <= mColors.size() && i < colors.size() ) {
 			Color color = colors[i];
-			if ( mContainsColorEmoji && Font::isEmojiCodePoint( curChar ) )
+			if ( mContainsColorGlyphs &&
+				 mRenderModes[vIdx / GLi->quadVertex()] == GlyphRenderMode::Color )
 				color = Color( 255, 255, 255, color.a );
 			for ( int v = 0; v < GLi->quadVertex(); v++ )
 				mColors[vIdx + v] = color;
@@ -2816,12 +2829,46 @@ void Text::setFillColor( const std::vector<Color>& colors ) {
 	mColorsNeedUpdate = false;
 }
 
+inline void Text::setQuadRenderMode( const std::vector<VertexCoords>& vertices,
+									 GlyphRenderMode mode, size_t* nextFillMode ) {
+	const bool fill = &vertices == &mVertices;
+	if ( !fill && mode == GlyphRenderMode::Color )
+		mode = GlyphRenderMode::Mask;
+
+	auto& renderModes = &vertices == &mOutlineVertices ? mOutlineRenderModes : mRenderModes;
+	if ( renderModes.empty() && mode == GlyphRenderMode::Mask )
+		return;
+
+	if ( fill ) {
+		if ( mode == GlyphRenderMode::Color )
+			mContainsColorGlyphs = true;
+		else if ( mode == GlyphRenderMode::Subpixel )
+			mContainsSubpixel = true;
+
+		if ( nextFillMode ) {
+			const size_t quad = ( *nextFillMode )++;
+			if ( quad < renderModes.size() ) {
+				if ( ( mode == GlyphRenderMode::Color ) !=
+					 ( renderModes[quad] == GlyphRenderMode::Color ) )
+					mColorsNeedUpdate = true;
+				renderModes[quad] = mode;
+				return;
+			}
+		}
+		if ( mode == GlyphRenderMode::Color )
+			mColorsNeedUpdate = true;
+	}
+
+	if ( renderModes.empty() )
+		renderModes.resize( vertices.size() / GLi->quadVertex(), GlyphRenderMode::Mask );
+	renderModes.push_back( mode );
+}
+
 // Add an underline or strikethrough line to the vertex array
 void Text::addLine( std::vector<VertexCoords>& vertices, Float lineLength, Float lineTop,
-					Float offset, Float thickness, Float outlineThickness, Int32 centerDiffX ) {
-	auto& renderModes = &vertices == &mOutlineVertices ? mOutlineRenderModes : mRenderModes;
-	if ( !renderModes.empty() )
-		renderModes.push_back( GlyphRenderMode::Mask );
+					Float offset, Float thickness, Float outlineThickness, Int32 centerDiffX,
+					size_t* nextFillMode ) {
+	setQuadRenderMode( vertices, GlyphRenderMode::Mask, nextFillMode );
 	Float top = std::floor( lineTop + offset - ( thickness / 2 ) + 0.5f );
 	Float bottom = top + std::floor( thickness + 0.5f );
 	Float u1 = 0;
@@ -2896,15 +2943,8 @@ void Text::addLine( std::vector<VertexCoords>& vertices, Float lineLength, Float
 // Add a glyph quad to the vertex array
 void Text::addGlyphQuad( std::vector<VertexCoords>& vertices, Vector2f position,
 						 const EE::Graphics::Glyph& glyph, Float italic, Float outlineThickness,
-						 Int32 centerDiffX ) {
-	auto& renderModes = &vertices == &mOutlineVertices ? mOutlineRenderModes : mRenderModes;
-	if ( glyph.renderMode == GlyphRenderMode::Subpixel ) {
-		if ( renderModes.empty() )
-			renderModes.resize( vertices.size() / GLi->quadVertex(), GlyphRenderMode::Mask );
-		renderModes.push_back( GlyphRenderMode::Subpixel );
-	} else if ( !renderModes.empty() ) {
-		renderModes.push_back( GlyphRenderMode::Mask );
-	}
+						 Int32 centerDiffX, size_t* nextFillMode ) {
+	setQuadRenderMode( vertices, glyph.renderMode, nextFillMode );
 	if ( glyph.renderMode == GlyphRenderMode::Subpixel )
 		position = position.trunc();
 	Float padding = 1.0;
