@@ -22,6 +22,7 @@
 #include <eepp/ui/uitextselectioncontroller.hpp>
 #include <eepp/ui/uitextspan.hpp>
 #include <eepp/ui/uithememanager.hpp>
+#include <eepp/ui/uiwebview.hpp>
 #include <eepp/ui/uiwidgetcreator.hpp>
 
 #define PUGIXML_HEADER_ONLY
@@ -143,10 +144,12 @@ bool UIRichText::getUseCodeEditorForPreCodeBlocks() {
 	return sUseCodeEditorForPreCodeBlocks;
 }
 
-static bool hasMarkdownViewAncestor( const Node* node ) {
+static bool hasCodeEditorBlockScope( const Node* node ) {
 	for ( const Node* cur = node; cur; cur = cur->getParent() ) {
 		if ( cur->isType( UI_TYPE_MARKDOWNVIEW ) )
 			return true;
+		if ( cur->isType( UI_TYPE_WEBVIEW ) )
+			return static_cast<const UIWebView*>( cur )->getUseCodeEditorForPreCodeBlocks();
 	}
 	return false;
 }
@@ -1166,7 +1169,7 @@ void UIRichText::loadFromXmlNode( const pugi::xml_node& node ) {
 	for ( pugi::xml_node child = node.first_child(); child; child = child.next_sibling() ) {
 		if ( child.type() == pugi::node_element ) {
 			if ( mTag == "pre" && String::iequals( child.name(), "code" ) &&
-				 ( sUseCodeEditorForPreCodeBlocks || hasMarkdownViewAncestor( this ) ) ) {
+				 ( sUseCodeEditorForPreCodeBlocks || hasCodeEditorBlockScope( this ) ) ) {
 				// Use a UICodeEditor for markdown <pre><code> blocks, or when explicitly enabled.
 				UICodeEditor* editor = UICodeEditor::NewWithTag( "code" );
 				if ( editor ) {

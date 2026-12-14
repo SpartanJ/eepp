@@ -287,6 +287,12 @@ for manifest in src/tools/*/assets.list; do
 done
 
 # ---------------------------------------------------------------------------
+# Fetch docs only for SDKs that contain ecode.
+if [[ -f "$STAGING/bin/ecode" || -f "$STAGING/bin/ecode.exe" ]]; then
+	bash projects/scripts/stage_ecode_manual.sh "$STAGING/bin/assets/manual"
+fi
+
+# ---------------------------------------------------------------------------
 # Libraries: shared libraries required at runtime plus the static libraries
 # useful for linking. Release configurations only ("*-debug*" is skipped).
 # ---------------------------------------------------------------------------

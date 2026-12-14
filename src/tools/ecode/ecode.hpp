@@ -347,6 +347,7 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 					  [this] { mUniversalLocator->showDocumentSymbol(); } );
 		t.setCommand( "check-for-updates", [this] { mSettingsActions->checkForUpdates(); } );
 		t.setCommand( "about-ecode", [this] { mSettingsActions->aboutEcode(); } );
+		t.setCommand( "offline-manual", [this] { openOfflineManual(); } );
 		t.setCommand( "ecode-source", [this] { mSettingsActions->ecodeSource(); } );
 		t.setCommand( "take-screenshot", [this] { takeScreenshot(); } );
 		t.setCommand( "show-side-panel", [this] { switchSidePanel(); } );
@@ -580,6 +581,10 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 								  bool focus = true );
 
 	void bindMarkdownPreviewSources();
+
+	void openOfflineManual();
+
+	void refreshOfflineManualAppearance();
 
 	void loadDiffFromPath( const std::string& path ) override;
 

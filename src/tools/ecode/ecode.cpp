@@ -1402,20 +1402,23 @@ ColorSchemeExtPreference App::getUIColorScheme() const {
 }
 
 void App::updateUIColorScheme( const std::string& theme ) {
+	auto apply = [this]( auto preference ) {
+		mUISceneNode->setColorSchemePreference( preference );
+		refreshOfflineManualAppearance();
+	};
 	// Fixed UI palettes need matching media rules, whether generated or explicitly declared.
 	// Keep the configured preference to restore it when returning to a regular UI theme.
 	if ( theme == "syntax_color_scheme" ) {
 		if ( const auto* syntaxTheme = getCurrentColorScheme() ) {
-			mUISceneNode->setColorSchemePreference(
-				ColorSchemeTranslator::getColorSchemePreference( *syntaxTheme ) );
+			apply( ColorSchemeTranslator::getColorSchemePreference( *syntaxTheme ) );
 			return;
 		}
 	}
 	if ( auto fixed = UITheme::getFixedColorScheme( mUISceneNode->getStyleSheet() ) ) {
-		mUISceneNode->setColorSchemePreference( *fixed );
+		apply( *fixed );
 		return;
 	}
-	mUISceneNode->setColorSchemePreference( mUIColorScheme );
+	apply( mUIColorScheme );
 }
 
 EE::Window::Window* App::getWindow() const {
@@ -1961,6 +1964,7 @@ void App::applyNewTabPosition( UITab* tab ) {
 }
 
 void App::onColorSchemeChanged( const std::string& ) {
+	refreshOfflineManualAppearance();
 	mSettings->updateColorSchemeMenu();
 	mGlobalSearchController->updateColorScheme( mSplitter->getCurrentColorScheme() );
 
@@ -2442,6 +2446,7 @@ std::vector<std::string> App::getUnlockedCommands() {
 		"check-for-updates",
 		"keybindings",
 		"about-ecode",
+		"offline-manual",
 		"ecode-source",
 		"show-side-panel",
 		"sans-serif-font",

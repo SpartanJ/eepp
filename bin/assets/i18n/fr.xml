@@ -1389,4 +1389,13 @@ Redémarrer ecode pour voir les changements.</string>
 	<string name="log_max_file_size_desc">Archiver le journal actif si la prochaine entrée dépasse cette taille.</string>
 	<string name="log_max_backup_files">Nombre de fichiers journaux archivés</string>
 	<string name="log_max_backup_files_desc">Réduire cette limite supprime les archives les plus anciennes lorsque la rotation est active. Zéro conserve uniquement le fichier actif.</string>
+	<string name="offline_manual">Manuel hors ligne</string>
+	<string name="manual_back">Précédent</string>
+	<string name="manual_forward">Suivant</string>
+	<string name="manual_contents">Sommaire</string>
+	<string name="manual_source">Afficher le source</string>
+	<string name="manual_rendered">Revenir à la page rendue</string>
+	<string name="manual_page_unavailable">Cette page n’est pas disponible dans le manuel hors ligne.</string>
+	<string name="manual_index">Index du manuel</string>
+	<string name="manual_source_tooltip">Lire le Markdown source de cette page</string>
 </resources>

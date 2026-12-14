@@ -41,3 +41,12 @@ function Copy-Manifest([string]$Manifest) {
 Copy-Manifest (Join-Path $AppDir 'assets.list')
 $Overlay = Join-Path $AppDir "assets.$Platform.list"
 if (Test-Path -LiteralPath $Overlay) { Copy-Manifest $Overlay }
+
+if ($App -ceq 'ecode') {
+	$Manual = Join-Path $SourceDir 'assets/manual/upstream'
+	if ((Test-Path -LiteralPath "$Manual/UPSTREAM.txt") -and (Test-Path -LiteralPath "$Manual/docs/lsp.md")) {
+		Copy-Manifest (Join-Path $AppDir 'assets.manual.list')
+	} else {
+		& "$PSScriptRoot/stage_ecode_manual.ps1" -Destination (Join-Path $DestDir 'assets/manual')
+	}
+}

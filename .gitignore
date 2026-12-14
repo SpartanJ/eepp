@@ -103,3 +103,6 @@ ecode.dmg
 /projects/*/*/eefm/
 .ci-cache/
 .ci-metrics/
+
+# Downloaded only when packaging ecode documentation.
+/bin/assets/manual/upstream/

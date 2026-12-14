@@ -1405,4 +1405,13 @@ Für sichtbare Änderung ecode neu starten.</string>
 	<string name="log_max_file_size_desc">Das aktuelle Protokoll archivieren, wenn der nächste Eintrag diese Größe überschreiten würde.</string>
 	<string name="log_max_backup_files">Anzahl archivierter Protokolldateien</string>
 	<string name="log_max_backup_files_desc">Eine niedrigere Grenze entfernt bei aktiver Rotation ältere Archive. Bei null bleibt nur die aktuelle Protokolldatei erhalten.</string>
+	<string name="offline_manual">Offline-Handbuch</string>
+	<string name="manual_back">Zurück</string>
+	<string name="manual_forward">Vorwärts</string>
+	<string name="manual_contents">Inhalt</string>
+	<string name="manual_source">Quelltext anzeigen</string>
+	<string name="manual_rendered">Zur gerenderten Seite zurückkehren</string>
+	<string name="manual_page_unavailable">Diese Seite ist im Offline-Handbuch nicht verfügbar.</string>
+	<string name="manual_index">Handbuchverzeichnis</string>
+	<string name="manual_source_tooltip">Markdown-Quelltext dieser Seite lesen</string>
 </resources>

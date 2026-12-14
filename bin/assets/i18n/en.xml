@@ -1398,4 +1398,13 @@ Restart ecode to see the changes.</string>
 	<string name="log_max_file_size_desc">Rotate the active log when the next entry would exceed this size.</string>
 	<string name="log_max_backup_files">Number of Backup Log Files</string>
 	<string name="log_max_backup_files_desc">Reducing this limit removes older archives while rotation is enabled. Zero keeps only the active file.</string>
+	<string name="offline_manual">Offline Manual</string>
+	<string name="manual_back">Back</string>
+	<string name="manual_forward">Forward</string>
+	<string name="manual_contents">Contents</string>
+	<string name="manual_source">View Source</string>
+	<string name="manual_rendered">Return to the rendered page</string>
+	<string name="manual_page_unavailable">This page is not available in the offline manual.</string>
+	<string name="manual_index">Manual Index</string>
+	<string name="manual_source_tooltip">Read this page’s Markdown source</string>
 </resources>

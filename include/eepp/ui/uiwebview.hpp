@@ -28,6 +28,10 @@ class UIHTMLBody;
 class UILayout;
 class UISceneNode;
 
+namespace CSS {
+class StyleSheet;
+}
+
 class EE_API UIWebView : public UIScrollView {
   public:
 	/** The icon is empty when the replacement document has no favicon yet. */
@@ -89,6 +93,16 @@ class EE_API UIWebView : public UIScrollView {
 	void loadURI( URI uri, const std::string& method, const std::string& body,
 				  const Http::Request::FieldTable& headers );
 
+	/** Opt in to rendering local .md/.markdown files with the Markdown renderer. */
+	void setLocalMarkdownEnabled( bool enabled ) { mLocalMarkdownEnabled = enabled; }
+
+	/** Render preformatted code blocks as read-only code editors in subsequently loaded pages. */
+	void setUseCodeEditorForPreCodeBlocks( bool enabled ) {
+		mUseCodeEditorForPreCodeBlocks = enabled;
+	}
+
+	bool getUseCodeEditorForPreCodeBlocks() const { return mUseCodeEditorForPreCodeBlocks; }
+
 	void goHistoryBack();
 
 	void goHistoryForward();
@@ -121,6 +135,9 @@ class EE_API UIWebView : public UIScrollView {
 	UIWebView* setCookieManager( std::shared_ptr<EE::Network::CookieManager> manager );
 
 	void setStyleSheetDefaultMarker( Uint32 marker );
+
+	/** Apply host-provided styles to this view's current and subsequent documents. */
+	void setDocumentStyleSheet( const CSS::StyleSheet& styles );
 
 	void setUserAgent( const std::string& userAgent );
 
@@ -170,6 +187,10 @@ class EE_API UIWebView : public UIScrollView {
 	Time mDefaultTimeout{ Seconds( 30 ) };
 	Time mWebResourceCachePruneElapsed;
 	Uint32 mStyleSheetDefaultMarker{ 0 };
+	std::unique_ptr<CSS::StyleSheet> mDocumentStyleSheet;
+
+	bool mLocalMarkdownEnabled{ false };
+	bool mUseCodeEditorForPreCodeBlocks{ false };
 
 	void loadURI( URI uri, bool isHistoryNav );
 

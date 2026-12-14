@@ -733,35 +733,40 @@ static std::string resolveFinalPath( const std::string& path ) {
 }
 #endif
 
+std::string FileSystem::getCanonicalPath( const std::string& path ) {
+	if ( path.empty() || path.find( '\0' ) != std::string::npos )
+		return {};
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	return resolveFinalPath( path );
+#elif defined( EE_PLATFORM_POSIX )
+	char dir[PATH_MAX];
+	if ( realpath( path.c_str(), dir ) )
+		return dir;
+#endif
+	return {};
+}
+
 std::string FileSystem::getRealPath( const std::string& path, bool resolveSymlinks ) {
-	std::string realPath;
 #if EE_PLATFORM == EE_PLATFORM_WIN
 	if ( resolveSymlinks ) {
-		realPath = resolveFinalPath( path );
-		if ( !realPath.empty() )
-			return realPath;
+		auto canonical = getCanonicalPath( path );
+		if ( !canonical.empty() )
+			return canonical;
 	}
-#else
-	// realpath always resolves symbolic links.
-	(void)resolveSymlinks;
-#endif
-#ifdef EE_PLATFORM_POSIX
-	char dir[PATH_MAX];
-	if ( realpath( path.c_str(), &dir[0] ) )
-		realPath = std::string( dir );
-	else
-		realPath = path;
-#elif EE_PLATFORM == EE_PLATFORM_WIN
 	wchar_t dir[_MAX_PATH + 1];
 	if ( GetFullPathNameW( String::fromUtf8( path ).toWideString().c_str(), _MAX_PATH, &dir[0],
 						   nullptr ) )
-		realPath = String( dir ).toUtf8();
-	else
-		realPath = path;
+		return String( dir ).toUtf8();
+	return path;
+#elif defined( EE_PLATFORM_POSIX )
+	// realpath always resolves symbolic links.
+	(void)resolveSymlinks;
+	auto canonical = getCanonicalPath( path );
+	return canonical.empty() ? path : std::move( canonical );
 #else
 #warning FileSystem::getRealPath() not implemented on this platform.
+	return {};
 #endif
-	return realPath;
 }
 
 std::vector<String> FileSystem::filesGetInPath( const String& path, const bool& sortByName,

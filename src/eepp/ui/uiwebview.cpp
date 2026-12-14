@@ -2,6 +2,7 @@
 #include <eepp/network/cookiemanager.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/log.hpp>
+#include <eepp/ui/doc/markdownhelper.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
 #include <eepp/ui/uihtmlwidget.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
@@ -15,7 +16,125 @@
 #define PUGIXML_HEADER_ONLY
 #include <pugixml/pugixml.hpp>
 
+#include <unordered_set>
+
 namespace EE { namespace UI {
+
+namespace {
+
+const auto documentStyleMarker = String::hash( "webview_document_styles" );
+
+class WebViewMarkdown {
+  public:
+	static bool isDocument( const URI& uri ) {
+		if ( uri.getScheme() != "file" && !uri.getScheme().empty() )
+			return false;
+		const auto ext = FileSystem::fileExtension( uri.getPath() );
+		return ext == "md" || ext == "markdown";
+	}
+
+	static std::string render( std::string_view source ) {
+		std::string document = R"html(<html><head><style>
+body { margin: 0; background-color: var(--list-back, light-dark(#fff, #20242b));
+       color: var(--font, light-dark(#242933, #e5e9ef)); }
+.markdown-content.webview-markdown-page { max-width: 880px; margin: 0 auto; padding: 20px 28px 32px; }
+</style></head><body><main class="markdown-content webview-markdown-page">)html";
+		document +=
+			Doc::Markdown::toXHTML( source, Doc::Markdown::Dialect::GitHub,
+									Doc::Markdown::NoHtmlBlocks | Doc::Markdown::NoHtmlSpans );
+		document += "</main></body></html>";
+		pugi::xml_document xml;
+		if ( !xml.load_buffer( document.data(), document.size(),
+							   pugi::parse_default | pugi::parse_ws_pcdata ) ) {
+			document = Tools::HTMLFormatter::HTMLtoXML( document );
+			if ( !xml.load_buffer( document.data(), document.size(),
+								   pugi::parse_default | pugi::parse_ws_pcdata ) )
+				return {};
+		}
+
+		auto html = xml.child( "html" );
+		auto head = html.child( "head" );
+		auto body = html.child( "body" );
+		std::unordered_set<std::string> ids;
+		std::string title;
+		prepare( body, ids, title );
+		if ( !title.empty() )
+			head.append_child( "title" ).text().set( title.c_str() );
+
+		struct Writer : pugi::xml_writer {
+			std::string text;
+			void write( const void* bytes, size_t size ) override {
+				text.append( static_cast<const char*>( bytes ), size );
+			}
+		} out;
+		html.print( out, "", pugi::format_raw );
+		return std::move( out.text );
+	}
+
+  private:
+	static void appendText( pugi::xml_node node, std::string& text ) {
+		for ( auto child : node.children() ) {
+			if ( child.type() == pugi::node_pcdata || child.type() == pugi::node_cdata )
+				text += child.value();
+			else
+				appendText( child, text );
+		}
+	}
+
+	static std::string headingId( std::string_view text ) {
+		std::string id;
+		for ( const unsigned char c : text ) {
+			if ( c >= 'A' && c <= 'Z' )
+				id += static_cast<char>( c + ( 'a' - 'A' ) );
+			else if ( c == ' ' || c == '\t' || c == '\n' )
+				id += '-';
+			else if ( ( c >= 'a' && c <= 'z' ) || ( c >= '0' && c <= '9' ) || c >= 128 ||
+					  c == '-' || c == '_' )
+				id += static_cast<char>( c );
+		}
+		return id;
+	}
+
+	static void prepare( pugi::xml_node parent, std::unordered_set<std::string>& ids,
+						 std::string& title ) {
+		for ( auto node = parent.first_child(); node; ) {
+			auto next = node.next_sibling();
+			std::string_view tag( node.name() );
+			const bool isImage = tag == "img";
+			if ( tag.size() == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6' ) {
+				std::string text;
+				appendText( node, text );
+				if ( title.empty() && !text.empty() )
+					title = text;
+				const auto base = headingId( String::trim( std::string_view( text ) ) );
+				if ( !base.empty() ) {
+					auto id = base;
+					for ( size_t n = 1; !ids.insert( id ).second; ++n )
+						id = base + "-" + std::to_string( n );
+					node.append_attribute( "id" ) = id.c_str();
+				}
+			} else if ( isImage ) {
+				// Keep local images. External images are links so local Markdown never fetches
+				// them in the background when opened as an offline document.
+				const char* src = node.attribute( "src" ).value();
+				URI uri( src );
+				if ( !uri.getScheme().empty() || !uri.getAuthority().empty() ) {
+					if ( uri.getScheme() == "http" || uri.getScheme() == "https" ) {
+						auto link = parent.insert_child_before( "a", node );
+						link.append_attribute( "href" ) = src;
+						link.text().set( node.attribute( "alt" ).as_string( src ) );
+					}
+					parent.remove_child( node );
+				}
+			}
+			if ( !isImage )
+				prepare( node, ids, title );
+			node = next;
+		}
+	}
+};
+
+} // namespace
 
 class UIWebViewDocumentContainer : public UILinearLayout {
   public:
@@ -183,6 +302,11 @@ UIWebView::UIWebView() : UIScrollView( "webview" ) {
 		if ( !docScene )
 			return true;
 		URI uri = docScene->solveRelativePath( request.uri );
+		if ( self->mLocalMarkdownEnabled && request.uri.getPath().empty() &&
+			 request.uri.getScheme().empty() && !request.uri.getFragment().empty() ) {
+			uri = self->getCurrentURI();
+			uri.setFragment( request.uri.getFragment() );
+		}
 		const bool requestNewTab = request.target == NavigationRequest::Target::NewTab ||
 								   ( request.mouseButtons & EE_BUTTON_MMASK ) ||
 								   ( ( request.mouseButtons & EE_BUTTON_LMASK ) &&
@@ -371,7 +495,11 @@ void UIWebView::loadURI( URI uri, bool isHistoryNav, const std::string& method,
 				path = uri.toString();
 			FileSystem::fileGet( path, data );
 		}
-		loadDocumentData( uri, std::move( data ), generation );
+		if ( mLocalMarkdownEnabled && WebViewMarkdown::isDocument( uri ) && !data.empty() ) {
+			loadDocumentData( uri, WebViewMarkdown::render( data ), generation, true );
+		} else {
+			loadDocumentData( uri, std::move( data ), generation );
+		}
 	}
 }
 
@@ -480,6 +608,8 @@ void UIWebView::loadDocumentData( URI url, std::string data, Uint64 generation,
 		ui->beginDocumentNavigation( url );
 		ui->clearFontFaces();
 		ui->getStyleSheet().removeAllWithoutMarker( self->mStyleSheetDefaultMarker );
+		if ( self->mDocumentStyleSheet )
+			ui->combineStyleSheet( *self->mDocumentStyleSheet, false );
 		ui->setURIFromURL( url );
 
 		std::string documentXML =
@@ -498,6 +628,20 @@ void UIWebView::loadDocumentData( URI url, std::string data, Uint64 generation,
 		if ( !self->isNavigationLoadCurrent( generation ) )
 			return;
 		self->mIsLoading = false;
+		if ( self->mLocalMarkdownEnabled && WebViewMarkdown::isDocument( url ) &&
+			 !url.getFragment().empty() ) {
+			self->markDocumentExtentDirty( LayoutInvalidation::Document );
+			self->updateDocumentMetricsIfNeeded();
+			if ( auto* anchor = ui->find( url.getFragment() );
+				 anchor && self->mScrollView && self->mScrollView->isParentOf( anchor ) ) {
+				// A fragment should put the heading at the top, not just reveal it at the bottom.
+				const auto start = self->mScrollView->convertToNodeSpace(
+					anchor->convertToWorldSpace( Vector2f::Zero ) );
+				auto position = self->getScrollControllerPosition();
+				position.y = eeclamp( start.y, 0.f, self->getScrollControllerMaxPosition().y );
+				self->setScrollControllerPosition( position );
+			}
+		}
 		NavigationEvent ev( self, (Uint32)Event::OnNavigationCompleted, url, true );
 		self->sendEvent( &ev );
 		TitleEvent titleEvent( self, self->mTitle );
@@ -725,6 +869,32 @@ void UIWebView::updateDocumentMetricsIfNeeded() {
 
 void UIWebView::setStyleSheetDefaultMarker( Uint32 marker ) {
 	mStyleSheetDefaultMarker = marker;
+}
+
+void UIWebView::setDocumentStyleSheet( const CSS::StyleSheet& styles ) {
+	auto sheet = std::make_unique<CSS::StyleSheet>();
+	UnorderedMap<const CSS::MediaQueryList*, CSS::MediaQueryList::ptr> mediaQueries;
+	for ( const auto& style : styles.getStyles() ) {
+		CSS::MediaQueryList::ptr media;
+		if ( const auto& query = style->getMediaQueryList() ) {
+			auto& copy = mediaQueries[query.get()];
+			if ( !copy ) {
+				copy = std::make_shared<CSS::MediaQueryList>( *query );
+				copy->setMarker( documentStyleMarker );
+			}
+			media = copy;
+		}
+		sheet->addStyle( std::make_shared<CSS::StyleSheetStyle>( style->getSelector().getName(),
+																 style->getProperties(),
+																 style->getVariables(), media ) );
+	}
+	for ( const auto& [name, keyframes] : styles.getKeyframes() )
+		sheet->addKeyframes( keyframes );
+	sheet->setMarker( documentStyleMarker );
+	mDocumentScene->getStyleSheet().removeAllWithMarker( documentStyleMarker );
+	mDocumentStyleSheet = std::move( sheet );
+	mDocumentScene->combineStyleSheet( *mDocumentStyleSheet, true );
+	refreshDocumentLayout();
 }
 
 void UIWebView::setUserAgent( const std::string& userAgent ) {

@@ -136,6 +136,15 @@ package_copy_assets() {
 	if [ -f "$APP_DIR/assets.$asset_platform.list" ]; then
 		package_copy_manifest "$APP_DIR/assets.$asset_platform.list" "$1"
 	fi
+	if [ "$APP" = ecode ]; then
+		local manual="$SOURCE_DIR/assets/manual/upstream"
+		if [ -f "$manual/UPSTREAM.txt" ] && [ -f "$manual/docs/lsp.md" ]; then
+			# SDK-to-app repackaging keeps the docs already staged for that SDK.
+			package_copy_manifest "$APP_DIR/assets.manual.list" "$1"
+		else
+			bash "$PACKAGE_ROOT/projects/scripts/stage_ecode_manual.sh" "$1/assets/manual"
+		fi
+	fi
 }
 
 package_premake() {

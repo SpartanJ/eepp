@@ -23,9 +23,11 @@
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/system/threadpool.hpp>
+#include <eepp/ui/css/stylesheetparser.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
 #include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uicodeeditor.hpp>
 #include <eepp/ui/uihtmlimage.hpp>
 #include <eepp/ui/uiimage.hpp>
 #include <eepp/ui/uilayout.hpp>
@@ -4050,4 +4052,185 @@ UTEST( UIWebView, PersistentTransportReusesDocumentCssFontAndImageAcrossNavigati
 	Engine::destroySingleton();
 	EXPECT_TRUE( server.waitForClosed( 1 ) );
 	executor.reset();
+}
+
+UTEST( UIWebView, OptInMarkdownRendersLocalLinksAndHistory ) {
+	UIApplication app(
+		WindowSettings( 640, 480, "Markdown navigation", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+
+	const auto first = Sys::getTempPath() + "eepp_webview_markdown_first.md";
+	const auto second = Sys::getTempPath() + "eepp_webview_markdown_second.md";
+	ASSERT_TRUE( FileSystem::fileWrite(
+		first, "# First page\n\n[Next](eepp_webview_markdown_second.md#target)\n" ) );
+	ASSERT_TRUE( FileSystem::fileWrite(
+		second, "# Second page\n\n## Target\n\n## Target\n\n![Remote "
+				"image](https://example.org/image.png)\n\n[First target](#target)\n" ) );
+	auto* view = UIWebView::New();
+	view->setSize( 500, 320 );
+	view->setParent( scene->getRoot() );
+	view->setLocalMarkdownEnabled( true );
+	view->loadURI( URI::fromFSPath( first ) );
+	EXPECT_STDSTREQ( "First page", view->getTitle() );
+	auto* document = view->getDocumentSceneNode();
+	ASSERT_TRUE( document->find( "first-page" ) != nullptr );
+
+	document->navigate( NavigationRequest{ URI( "eepp_webview_markdown_second.md#target" ) } );
+	EXPECT_STDSTREQ( "Second page", view->getTitle() );
+	EXPECT_STDSTREQ( "target", view->getCurrentURI().getFragment() );
+	EXPECT_TRUE( document->find( "target-1" ) != nullptr );
+	EXPECT_TRUE( document->findByType( UI_TYPE_HTML_IMAGE ) == nullptr );
+	view->goHistoryBack();
+	EXPECT_STDSTREQ( "First page", view->getTitle() );
+	EXPECT_TRUE( view->canGoForward() );
+	view->goHistoryForward();
+	EXPECT_STDSTREQ( "Second page", view->getTitle() );
+	document->navigate( NavigationRequest{ URI( "#target-1" ) } );
+	EXPECT_STDSTREQ( "target-1", view->getCurrentURI().getFragment() );
+	EXPECT_STDSTREQ( second, view->getCurrentURI().getFSPath() );
+
+	FileSystem::fileRemove( first );
+	FileSystem::fileRemove( second );
+}
+
+UTEST( UIWebView, MarkdownFragmentAlignsHeadingAtFractionalDensity ) {
+	UIApplication app(
+		WindowSettings( 640, 480, "Markdown anchor alignment", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1.5f, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.5f ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+	scene->setPixelDensity( 1.5f );
+
+	const auto path = Sys::getTempPath() + "eepp_webview_markdown_fractional_anchor.md";
+	std::string markdown = "# Page start\n\n[Jump](#target-section)\n\n";
+	for ( int i = 0; i < 40; ++i )
+		markdown += "Paragraph above the anchor.\n\n";
+	markdown += "## Target section\n\n";
+	for ( int i = 0; i < 40; ++i )
+		markdown += "Paragraph below the anchor.\n\n";
+	ASSERT_TRUE( FileSystem::fileWrite( path, markdown ) );
+
+	auto* view = UIWebView::New();
+	view->setPixelsSize( Sizef( 420, 240 ) );
+	view->setParent( scene->getRoot() );
+	view->setLocalMarkdownEnabled( true );
+	const auto settle = [&] {
+		for ( int i = 0; i < 4; ++i ) {
+			app.getWindow()->getInput()->update();
+			SceneManager::instance()->update( Seconds( 1.f / 60.f ) );
+		}
+	};
+	settle();
+	view->loadURI( URI::fromFSPath( path ) );
+	settle();
+	auto* document = view->getDocumentSceneNode();
+	EXPECT_NEAR( 1.5f, document->getPixelDensity(), 0.001f );
+	ASSERT_TRUE( document->find( "target-section" ) != nullptr );
+	EXPECT_GT( document->find( "target-section" )->getWorldBounds().Top,
+			   view->getWorldBounds().Bottom );
+	document->navigate( NavigationRequest{ URI( "#target-section" ) } );
+	settle();
+	auto* anchor = document->find( "target-section" );
+	ASSERT_TRUE( anchor != nullptr );
+	EXPECT_NEAR( view->getWorldBounds().Top, anchor->getWorldBounds().Top, 1.f );
+	view->goHistoryBack();
+	EXPECT_TRUE( view->getCurrentURI().getFragment().empty() );
+	view->goHistoryForward();
+	settle();
+	anchor = document->find( "target-section" );
+	ASSERT_TRUE( anchor != nullptr );
+	EXPECT_NEAR( view->getWorldBounds().Top, anchor->getWorldBounds().Top, 1.f );
+
+	FileSystem::fileRemove( path );
+}
+
+UTEST( UIWebView, DocumentStylesFollowNavigationAndColorScheme ) {
+	UIApplication app(
+		WindowSettings( 640, 480, "Markdown theme", WindowStyle::Default, WindowBackend::Default,
+						32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+
+	const auto path = Sys::getTempPath() + "eepp_webview_markdown_theme.md";
+	ASSERT_TRUE( FileSystem::fileWrite( path, "# Test heading\n" ) );
+	auto* view = UIWebView::New();
+	view->setParent( scene->getRoot() );
+	view->setSize( 500, 320 );
+	view->setLocalMarkdownEnabled( true );
+	auto* document = view->getDocumentSceneNode();
+	document->setColorSchemePreference( ColorSchemePreference::Dark );
+
+	CSS::StyleSheetParser styles;
+	ASSERT_TRUE( styles.loadFromString( std::string_view{ R"css(
+		:root { --heading: #316090; }
+		.markdown-content h1 { color: var(--heading); }
+		@media (prefers-color-scheme: light) {
+			:root { --heading: #843730; }
+		}
+	)css" } ) );
+	view->setDocumentStyleSheet( styles.getStyleSheet() );
+	auto uri = URI::fromFSPath( path );
+	view->loadURI( uri );
+	auto* heading = document->find<UIRichText>( "test-heading" );
+	ASSERT_TRUE( heading != nullptr );
+	EXPECT_TRUE( Color( 0x316090FF ) == heading->getFontColor() );
+
+	document->setColorSchemePreference( ColorSchemePreference::Light );
+	document->flushDirtyStyleAndLayout();
+	EXPECT_TRUE( Color( 0x843730FF ) == heading->getFontColor() );
+
+	uri.setFragment( "test-heading" );
+	view->loadURI( uri );
+	heading = document->find<UIRichText>( "test-heading" );
+	ASSERT_TRUE( heading != nullptr );
+	EXPECT_TRUE( Color( 0x843730FF ) == heading->getFontColor() );
+
+	CSS::StyleSheetParser replacement;
+	ASSERT_TRUE( replacement.loadFromString(
+		std::string_view{ ".markdown-content h1 { color: #26734D; }" } ) );
+	view->setDocumentStyleSheet( replacement.getStyleSheet() );
+	document->flushDirtyStyleAndLayout();
+	EXPECT_TRUE( Color( 0x26734DFF ) == heading->getFontColor() );
+	FileSystem::fileRemove( path );
+}
+
+UTEST( UIWebView, CodeEditorBlocksAreOptInPerView ) {
+	UIApplication app(
+		WindowSettings( 640, 480, "Markdown code blocks", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	auto* scene = app.getUI();
+	ASSERT_TRUE( scene != nullptr );
+
+	const auto path = Sys::getTempPath() + "eepp_webview_fenced_code.md";
+	ASSERT_TRUE( FileSystem::fileWrite( path, "# Example\n\n```cpp\nint x = 42;\n```\n" ) );
+	auto* highlighted = UIWebView::New();
+	highlighted->setParent( scene->getRoot() );
+	highlighted->setLocalMarkdownEnabled( true );
+	highlighted->setUseCodeEditorForPreCodeBlocks( true );
+	highlighted->loadURI( URI::fromFSPath( path ) );
+
+	auto* plain = UIWebView::New();
+	plain->setParent( scene->getRoot() );
+	plain->setLocalMarkdownEnabled( true );
+	plain->loadURI( URI::fromFSPath( path ) );
+
+	auto* block = highlighted->getDocumentSceneNode()->findByType( UI_TYPE_CODEEDITOR );
+	ASSERT_TRUE( block != nullptr );
+	auto* editor = block->asType<UICodeEditor>();
+	EXPECT_TRUE( editor->isLocked() );
+	EXPECT_STDSTREQ( "C++", editor->getDocument().getSyntaxDefinition().getLanguageName() );
+	EXPECT_TRUE( editor->getDocument().getText().find( "int x = 42;" ) != String::InvalidPos );
+	EXPECT_TRUE( plain->getDocumentSceneNode()->findByType( UI_TYPE_CODEEDITOR ) == nullptr );
+
+	FileSystem::fileRemove( path );
 }

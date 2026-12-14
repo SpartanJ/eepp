@@ -1195,4 +1195,13 @@ file in the directory tree.</string>
 	<string name="log_max_file_size_desc">当下一条记录会使当前日志超过此大小时进行轮转。</string>
 	<string name="log_max_backup_files">日志备份文件数</string>
 	<string name="log_max_backup_files_desc">启用轮转时，降低此上限会删除较旧的归档。设为 0 时仅保留当前日志文件。</string>
+	<string name="offline_manual">离线手册</string>
+	<string name="manual_back">后退</string>
+	<string name="manual_forward">前进</string>
+	<string name="manual_contents">目录</string>
+	<string name="manual_source">查看源码</string>
+	<string name="manual_rendered">返回渲染页面</string>
+	<string name="manual_page_unavailable">此页面在离线手册中不可用。</string>
+	<string name="manual_index">手册索引</string>
+	<string name="manual_source_tooltip">查看本页的 Markdown 源码</string>
 </resources>

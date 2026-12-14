@@ -189,6 +189,10 @@ class EE_API FileSystem {
 	 * always resolves them. */
 	static std::string getRealPath( const std::string& path, bool resolveSymlinks = false );
 
+	/** Returns the absolute path with symbolic links and junctions resolved, or empty on failure.
+	 */
+	static std::string getCanonicalPath( const std::string& path );
+
 	/** Convert a size represented in bytes, to a string converted in byes/kb/mb/tb.
 	 * For example 10485760 -> "10.0 MB"
 	 */

@@ -1074,6 +1074,8 @@ UIPopUpMenu* SettingsMenu::createToolsMenu() {
 }
 
 UIMenu* SettingsMenu::createHelpMenu() {
+	mHelpMenu->add( i18n( "offline_manual", "Offline Manual" ), findIcon( "help" ) )
+		->setId( "offline-manual" );
 	mHelpMenu->add( i18n( "ecode_source", "ecode Source Code" ), findIcon( "github" ) )
 		->setId( "ecode-source" );
 	mHelpMenu->add( i18n( "check_for_updates", "Check for Updates" ), findIcon( "refresh" ) )

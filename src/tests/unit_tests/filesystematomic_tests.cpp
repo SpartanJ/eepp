@@ -96,3 +96,32 @@ UTEST( FileSystem, absolutePathsAndDriveRelativePaths ) {
 	EXPECT_TRUE( FileSystem::isAbsoluteLocalPath( "/absolute" ) );
 #endif
 }
+
+#if EE_PLATFORM == EE_PLATFORM_WIN || \
+	( defined( EE_PLATFORM_POSIX ) && EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN )
+UTEST( FileSystem, canonicalPathRequiresExistingTarget ) {
+	struct Directory {
+		std::string path{ FileSystem::createTempDirectory( "eepp-canonical-" ) };
+		~Directory() {
+			if ( !path.empty() )
+				FileSystem::dirRemoveAll( path );
+		}
+	} directory;
+	ASSERT_FALSE( directory.path.empty() );
+	const auto file = directory.path + "/manual.md";
+	ASSERT_TRUE( FileSystem::fileWrite( file, "# Manual" ) );
+	const auto canonical = FileSystem::getCanonicalPath( file );
+	ASSERT_FALSE( canonical.empty() );
+	EXPECT_STDSTREQ( canonical, FileSystem::getCanonicalPath( directory.path + "/./manual.md" ) );
+	const auto missing = directory.path + "/missing.md";
+	EXPECT_TRUE( FileSystem::getCanonicalPath( missing ).empty() );
+	EXPECT_FALSE( FileSystem::getRealPath( missing ).empty() );
+#if defined( EE_PLATFORM_POSIX )
+	const auto alias = directory.path + "/alias.md";
+	ASSERT_EQ( symlink( "manual.md", alias.c_str() ), 0 );
+	EXPECT_STDSTREQ( canonical, FileSystem::getCanonicalPath( alias ) );
+	ASSERT_TRUE( FileSystem::fileRemove( file ) );
+	EXPECT_TRUE( FileSystem::getCanonicalPath( alias ).empty() );
+#endif
+}
+#endif

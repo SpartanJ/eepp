@@ -116,68 +116,92 @@ TabWidget {
 
 /* Markdown */
 
-MarkdownView {
+MarkdownView,
+.markdown-content {
 	color: var(--font);
 	background-color: var(--list-back);
 	padding: 4dp;
 }
 
 MarkdownView p,
+.markdown-content p,
 MarkdownView ol,
+.markdown-content ol,
 MarkdownView ul,
+.markdown-content ul,
 MarkdownView pre,
-MarkdownView blockquote {
+.markdown-content pre,
+MarkdownView blockquote,
+.markdown-content blockquote {
 	margin-top: 0;
 }
 
 MarkdownView ul,
-MarkdownView ol {
+.markdown-content ul,
+MarkdownView ol,
+.markdown-content ol {
 	padding-inline-start: 21dp;
 }
 
 MarkdownView ul ul,
+.markdown-content ul ul,
 MarkdownView ul ol,
+.markdown-content ul ol,
 MarkdownView ol ul,
-MarkdownView ol ol {
+.markdown-content ol ul,
+MarkdownView ol ol,
+.markdown-content ol ol {
 	margin-top: 0;
 	margin-bottom: 0;
 }
 
-MarkdownView a {
+MarkdownView a,
+.markdown-content a {
 	color: var(--primary);
 	selection-color: var(--font);
 	selection-back-color: var(--text-selection-back);
 	gravity: bottom;
 }
 
-MarkdownView a:hover {
+MarkdownView a:hover,
+.markdown-content a:hover {
 	color: var(--font-highlight);
 }
 
-MarkdownView li > p { margin: 0; }
-MarkdownView blockquote > *:first-child { margin-top: 0dp; }
-MarkdownView blockquote > *:last-child { margin-bottom: 0dp; }
+MarkdownView li > p,
+.markdown-content li > p { margin: 0; }
+MarkdownView blockquote > *:first-child,
+.markdown-content blockquote > *:first-child { margin-top: 0dp; }
+MarkdownView blockquote > *:last-child,
+.markdown-content blockquote > *:last-child { margin-bottom: 0dp; }
 
 MarkdownView h1,
-MarkdownView h2 {
+.markdown-content h1,
+MarkdownView h2,
+.markdown-content h2 {
 	border-bottom: 1dp solid var(--separator);
 }
 
-MarkdownView hr {
+MarkdownView hr,
+.markdown-content hr {
 	border-color: var(--separator);
 }
 
-MarkdownView img {
+MarkdownView img,
+.markdown-content img {
 	max-width: 100%;
 	max-height: 100vh;
 }
 
-MarkdownView table > thead > tr > th {
+MarkdownView table > thead > tr > th,
+.markdown-content table > thead > tr > th {
 	font-style: bold;
 }
 
 MarkdownView CodeEditor,
-MarkdownView code {
+.markdown-content CodeEditor,
+MarkdownView code,
+.markdown-content code {
 	font-family: monospace;
 	background-color: var(--button-back);
 	border-radius: 4dp;
@@ -185,7 +209,8 @@ MarkdownView code {
 	padding-right: 3dp;
 }
 
-MarkdownView mark { background-color: var(--theme-warning); }
+MarkdownView mark,
+.markdown-content mark { background-color: var(--theme-warning); }
 
 /* Text colors */
 
@@ -587,6 +612,7 @@ ListBox,
 DropDownList::ListBox,
 ComboBox::DropDownList::ListBox,
 MarkdownView Table,
+.markdown-content Table,
 ListView {
 	background-color: var(--list-back);
 	border-color: var(--button-border);

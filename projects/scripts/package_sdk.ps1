@@ -82,6 +82,10 @@ try {
 		Add-Binary -Name "$($_.Directory.Name).exe"
 	}
 
+	if (Test-Path -LiteralPath "$Staging/bin/ecode.exe") {
+		& "$PSScriptRoot/stage_ecode_manual.ps1" -Destination "$Staging/bin/assets/manual"
+	}
+
 	# -----------------------------------------------------------------------
 	# Libraries: shared libraries required at runtime plus the import/static
 	# libraries useful for linking. Release configurations only; optional
