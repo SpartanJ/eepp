@@ -370,7 +370,7 @@ void DebuggerPlugin::load( PluginManager* pluginManager ) {
 	if ( FileSystem::fileExists( path ) )
 		paths.emplace_back( path );
 	path = pluginManager->getPluginsPath() + "debugger.json";
-	if ( FileSystem::fileExists( path ) ||
+	if ( configFileExists( path ) ||
 		 FileSystem::fileWrite(
 			 path, "{\n  \"config\":{},\n  \"keybindings\":{},\n  \"dap\":[]\n}\n" ) ) {
 		mConfigPath = path;
@@ -421,9 +421,43 @@ void DebuggerPlugin::displayBrokenUserConfigFileWarning() {
 		Seconds( 5 ) );
 }
 
+void DebuggerPlugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	validateConfigFields( configSection( config, "config" ),
+						  { { "fetch_registers", Type::boolean },
+							{ "fetch_globals", Type::boolean },
+							{ "silent", Type::boolean },
+							{ "load_vscode_launch_config", Type::boolean } } );
+
+	const auto adapters = config.find( "dap" );
+	if ( adapters == config.end() || adapters->empty() )
+		return;
+	requireConfigType( *adapters, Type::array, "dap" );
+	for ( const auto& adapter : *adapters ) {
+		requireConfigType( adapter, Type::object, "dap entry" );
+		validateConfigFields( adapter, { { "name", Type::string },
+										 { "url", Type::string },
+										 { "unstable_frame_id", Type::boolean },
+										 { "run", Type::object },
+										 { "configurations", Type::array } } );
+		validateConfigFields( configSection( adapter, "run" ),
+							  { { "command", Type::string },
+								{ "command_fallback", Type::string },
+								{ "redirectStdout", Type::boolean },
+								{ "redirectStderr", Type::boolean },
+								{ "supportsSourceRequest", Type::boolean } } );
+		for ( const auto& configuration : configSection( adapter, "configurations" ) ) {
+			requireConfigType( configuration, Type::object, "configurations entry" );
+			validateConfigFields( configuration, { { "name", Type::string },
+												   { "request", Type::string },
+												   { "runTarget", Type::boolean } } );
+		}
+	}
+}
+
 void DebuggerPlugin::loadDAPConfig( const std::string& path, bool updateConfigFile ) {
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 
 	if ( updateConfigFile ) {
@@ -594,8 +628,7 @@ void DebuggerPlugin::loadDAPConfig( const std::string& path, bool updateConfigFi
 
 	if ( updateConfigFile ) {
 		std::string newData = j.dump( 2 );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
 	}

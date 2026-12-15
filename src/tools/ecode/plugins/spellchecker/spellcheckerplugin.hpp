@@ -76,6 +76,8 @@ class SpellCheckerPlugin : public PluginBase {
 
 	SpellCheckerPlugin( PluginManager* pluginManager, bool sync );
 
+	void validateConfigValues( const nlohmann::json& config ) const override;
+
 	void load( PluginManager* pluginManager );
 
 	void onDocumentLoaded( TextDocument* ) override;

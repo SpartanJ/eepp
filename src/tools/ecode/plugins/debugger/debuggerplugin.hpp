@@ -213,6 +213,8 @@ class DebuggerPlugin : public PluginBase {
 
 	void hideStatusBarElement();
 
+	void validateConfigValues( const nlohmann::json& config ) const override;
+
 	void loadDAPConfig( const std::string& path, bool updateConfigFile );
 
 	void runConfig( const std::string& debugger, const std::string& configuration );

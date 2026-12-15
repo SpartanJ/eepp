@@ -280,6 +280,8 @@ class AutoCompletePlugin : public Plugin {
 
 	explicit AutoCompletePlugin( PluginManager* pluginManager, bool sync );
 
+	void validateConfigValues( const nlohmann::json& config ) const override;
+
 	void load( PluginManager* pluginManager );
 
 	void unregisterEditors() override;

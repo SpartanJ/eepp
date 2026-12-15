@@ -5,6 +5,7 @@
 #include "lsp/lspprotocol.hpp"
 #include <eepp/ui/models/filesystemmodel.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
+#include <nlohmann/json.hpp>
 
 using namespace EE;
 using namespace EE::UI;
@@ -55,6 +56,8 @@ class SettingsPage;
  * and cleanup hooks described below.
  */
 class Plugin : public UICodeEditorPlugin {
+	friend class PluginManager;
+
   public:
 	explicit Plugin( PluginManager* manager );
 
@@ -127,7 +130,6 @@ class Plugin : public UICodeEditorPlugin {
 	PluginManager* mManager{ nullptr };
 	std::shared_ptr<ThreadPool> mThreadPool;
 	std::string mConfigPath;
-	FileInfo mConfigFileInfo;
 
 	std::atomic<bool> mReady{ false };
 	std::atomic<bool> mLoading{ false };
@@ -137,6 +139,26 @@ class Plugin : public UICodeEditorPlugin {
 	void setReady( Time loadTime = Seconds( 0 ) );
 
 	void waitUntilLoaded();
+
+	bool configFileExists( const std::string& path ) const;
+
+	bool readConfigFile( const std::string& path, std::string& contents ) const;
+
+	bool writeConfigFile( const std::string& path, const std::string& contents ) const;
+
+	// Validate the candidate without changing settings on the live plugin.
+	virtual void validateConfigValues( const nlohmann::json& ) const {}
+
+	static const nlohmann::json& configSection( const nlohmann::json& config, const char* key );
+
+	static void requireConfigType( const nlohmann::json& value, nlohmann::json::value_t type,
+								   const char* key );
+
+	static void validateConfigFields(
+		const nlohmann::json& fields,
+		std::initializer_list<std::pair<const char*, nlohmann::json::value_t>> types );
+
+	static void validateStringList( const nlohmann::json& value, const char* key );
 
 	bool editorExists( UICodeEditor* editor );
 
@@ -155,6 +177,19 @@ class Plugin : public UICodeEditorPlugin {
 
 	static UIListView* createListViewHelper( UICodeEditor* editor, std::shared_ptr<Model> model,
 											 const ModelEventCallback& onModelEventCb );
+
+  private:
+	struct ConfigSnapshot {
+		std::string path;
+		std::string contents;
+	};
+	std::unique_ptr<ConfigSnapshot> mConfigSnapshot;
+
+	bool hasConfigSnapshot( const std::string& path ) const;
+
+	Action::UniqueID configReloadTag() const;
+
+	void reloadConfig();
 };
 
 /**

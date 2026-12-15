@@ -58,16 +58,21 @@ SpellCheckerPlugin::~SpellCheckerPlugin() {
 	}
 }
 
+void SpellCheckerPlugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	validateConfigFields( configSection( config, "config" ), { { "delay_time", Type::string } } );
+}
+
 void SpellCheckerPlugin::load( PluginManager* pluginManager ) {
 	Clock clock;
 	AtomicBoolScopedOp loading( mLoading, true );
 	std::string path = pluginManager->getPluginsPath() + "spellchecker.json";
-	if ( FileSystem::fileExists( path ) ||
+	if ( configFileExists( path ) ||
 		 FileSystem::fileWrite( path, "{\n  \"config\":{},\n  \"keybindings\":{}\n}\n" ) ) {
 		mConfigPath = path;
 	}
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 	mConfigHash = String::hash( data );
 
@@ -80,7 +85,7 @@ void SpellCheckerPlugin::load( PluginManager* pluginManager ) {
 			"file content:\n%s",
 			path.c_str(), e.what(), data.c_str() );
 		// Recreate it
-		j = json::parse( "{\n  \"config\":{},\n  \"keybindings\":{},\n}\n", nullptr, true, true );
+		j = json::parse( "{\n  \"config\":{},\n  \"keybindings\":{}\n}\n", nullptr, true, true );
 	}
 
 	bool updateConfigFile = false;
@@ -116,8 +121,7 @@ void SpellCheckerPlugin::load( PluginManager* pluginManager ) {
 
 	if ( updateConfigFile ) {
 		std::string newData = j.dump( 2 );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
 	}

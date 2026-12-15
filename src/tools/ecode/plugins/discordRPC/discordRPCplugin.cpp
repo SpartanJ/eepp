@@ -78,7 +78,7 @@ void DiscordRPCplugin::load( PluginManager* pluginManager ) {
 	if ( FileSystem::fileExists( path ) )
 		paths.emplace_back( path );
 	path = pluginManager->getPluginsPath() + "discordRPC.json";
-	if ( FileSystem::fileExists( path ) ||
+	if ( configFileExists( path ) ||
 		 FileSystem::fileWrite( path, "{\n  \"config\":{},\n  \"keybindings\":{}\n}\n" ) ) {
 		mConfigPath = path;
 		paths.emplace_back( path );
@@ -108,9 +108,24 @@ void DiscordRPCplugin::load( PluginManager* pluginManager ) {
 	setReady( clock.getElapsedTime() );
 }
 
+void DiscordRPCplugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	const auto& settings = configSection( config, "config" );
+	validateConfigFields( settings, { { "appID", Type::string },
+									  { "doLanguageIcons", Type::boolean },
+									  { "doGitIntegration", Type::boolean } } );
+
+	const auto& icons = configSection( settings, "iconBindings" );
+	if ( !icons.is_null() ) {
+		requireConfigType( icons, Type::object, "iconBindings" );
+		for ( const auto& [language, icon] : icons.items() )
+			requireConfigType( icon, Type::string, language.c_str() );
+	}
+}
+
 void DiscordRPCplugin::loadDiscordRPCConfig( const std::string& path, bool updateConfigFile ) {
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 
 	if ( updateConfigFile )
@@ -163,8 +178,7 @@ void DiscordRPCplugin::loadDiscordRPCConfig( const std::string& path, bool updat
 
 	if ( updateConfigFile ) {
 		std::string newData = j.dump( 2 );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
 	}

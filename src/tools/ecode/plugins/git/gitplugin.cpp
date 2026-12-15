@@ -338,6 +338,20 @@ void GitPlugin::runAsyncTask( std::function<void()> task ) {
 					  [runningTasks = std::move( runningTasks )]( auto ) { --*runningTasks; } );
 }
 
+void GitPlugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	validateConfigFields( configSection( config, "config" ),
+						  { { "ui_refresh_frequency", Type::string },
+							{ "statusbar_display_branch", Type::boolean },
+							{ "filetree_highlight_changes", Type::boolean },
+							{ "diff_gutter", Type::boolean },
+							{ "diff_gutter_debounce_delay", Type::string },
+							{ "filetree_highlight_style_color", Type::string },
+							{ "statusbar_display_modifications", Type::boolean },
+							{ "status_recurse_submodules", Type::boolean },
+							{ "silent", Type::boolean } } );
+}
+
 void GitPlugin::load( PluginManager* pluginManager ) {
 	Clock clock;
 	AtomicBoolScopedOp loading( mLoading, true );
@@ -347,12 +361,12 @@ void GitPlugin::load( PluginManager* pluginManager ) {
 									  } );
 
 	std::string path = pluginManager->getPluginsPath() + "git.json";
-	if ( FileSystem::fileExists( path ) ||
+	if ( configFileExists( path ) ||
 		 FileSystem::fileWrite( path, "{\n  \"config\":{},\n  \"keybindings\":{}\n}\n" ) ) {
 		mConfigPath = path;
 	}
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 	mConfigHash = String::hash( data );
 
@@ -364,7 +378,7 @@ void GitPlugin::load( PluginManager* pluginManager ) {
 					"file content:\n%s",
 					path.c_str(), e.what(), data.c_str() );
 		// Recreate it
-		j = json::parse( "{\n  \"config\":{},\n  \"keybindings\":{},\n}\n", nullptr, true, true );
+		j = json::parse( "{\n  \"config\":{},\n  \"keybindings\":{}\n}\n", nullptr, true, true );
 	}
 
 	bool updateConfigFile = false;
@@ -471,8 +485,7 @@ void GitPlugin::load( PluginManager* pluginManager ) {
 
 	if ( updateConfigFile ) {
 		std::string newData = j.dump( 2 );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
 	}

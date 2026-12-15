@@ -125,6 +125,8 @@ class XMLToolsPlugin : public PluginBase {
 
 	XMLToolsPlugin( PluginManager* pluginManager, bool sync );
 
+	void validateConfigValues( const nlohmann::json& config ) const override;
+
 	void load( PluginManager* pluginManager );
 
 	virtual void onRegisterDocument( TextDocument* doc ) override;

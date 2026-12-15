@@ -341,16 +341,29 @@ void AutoCompletePlugin::unregisterEditors() {
 	mSnippetClients.clear();
 }
 
+void AutoCompletePlugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	validateConfigFields( configSection( config, "config" ),
+						  { { "suggestions_syntax_highlight", Type::boolean },
+							{ "max_label_characters", Type::number_integer },
+							{ "max_suggestion_documentation_width", Type::string },
+							{ "max_signature_helper_width", Type::string },
+							{ "signature_help_multi_line", Type::boolean },
+							{ "suggestion_documentation", Type::boolean },
+							{ "signature_help_documentation", Type::boolean },
+							{ "load_vscode_snippets", Type::boolean } } );
+}
+
 void AutoCompletePlugin::load( PluginManager* pluginManager ) {
 	Clock clock;
 	AtomicBoolScopedOp loading( mLoading, true );
 	std::string path = pluginManager->getPluginsPath() + "autocomplete.json";
-	if ( FileSystem::fileExists( path ) ||
+	if ( configFileExists( path ) ||
 		 FileSystem::fileWrite( path, "{\n  \"config\":{},\n  \"keybindings\":{}\n}\n" ) ) {
 		mConfigPath = path;
 	}
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 	mConfigHash = String::hash( data );
 
@@ -485,8 +498,7 @@ void AutoCompletePlugin::load( PluginManager* pluginManager ) {
 
 	if ( updateConfigFile ) {
 		std::string newData = j.dump( 2 );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
 	}

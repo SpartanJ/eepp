@@ -91,6 +91,11 @@ bool PluginManager::isEnabled( const std::string& id ) const {
 }
 
 bool PluginManager::reload( const std::string& id ) {
+	return reload( id, nullptr );
+}
+
+bool PluginManager::reload( const std::string& id,
+							std::unique_ptr<Plugin::ConfigSnapshot> config ) {
 	if ( mClosing )
 		return false;
 	if ( !isPluginReloadEnabled() ) {
@@ -101,7 +106,9 @@ bool PluginManager::reload( const std::string& id ) {
 		Log::warning( "PluginManager: reloading plugin %s from process %u", id.c_str(),
 					  Sys::getProcessID() );
 		setEnabled( id, false );
+		mReloadConfig = std::move( config );
 		setEnabled( id, true );
+		mReloadConfig.reset();
 		return true;
 	}
 	Log::warning( "PluginManager: tried to reload a plugin but plugin is not enabled." );

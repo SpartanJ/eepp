@@ -164,6 +164,8 @@ class LSPClientPlugin : public Plugin {
 
 	virtual void unregisterEditors();
 
+	void validateConfigValues( const nlohmann::json& config ) const override;
+
 	void loadLSPConfig( std::vector<LSPDefinition>& lsps, const std::string& path,
 						bool updateConfigFile );
 

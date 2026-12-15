@@ -949,7 +949,7 @@ void LSPClientPlugin::load( PluginManager* pluginManager ) {
 	if ( FileSystem::fileExists( path ) )
 		paths.emplace_back( path );
 	path = pluginManager->getPluginsPath() + "lspclient.json";
-	if ( FileSystem::fileExists( path ) ||
+	if ( configFileExists( path ) ||
 		 FileSystem::fileWrite(
 			 path, "{\n  \"config\":{},\n  \"keybindings\":{},\n  \"servers\":[]\n}\n" ) ) {
 		mConfigPath = path;
@@ -1048,12 +1048,48 @@ void LSPClientPlugin::displayBrokenUserConfigFileWarning() {
 		Seconds( 5 ) );
 }
 
+void LSPClientPlugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	validateConfigFields( configSection( config, "config" ),
+						  { { "silent", Type::boolean },
+							{ "trim_logs", Type::boolean },
+							{ "hover_delay", Type::string },
+							{ "server_close_after_idle_time", Type::string },
+							{ "semantic_highlighting", Type::boolean },
+							{ "disable_semantic_highlighting_lang", Type::array },
+							{ "breadcrumb_navigation", Type::boolean },
+							{ "breadcrumb_height", Type::string } } );
+
+	const auto servers = config.find( "servers" );
+	if ( servers == config.end() )
+		return;
+	requireConfigType( *servers, Type::array, "servers" );
+	for ( const auto& server : *servers ) {
+		requireConfigType( server, Type::object, "servers entry" );
+		validateConfigFields( server, { { "name", Type::string },
+										{ "use", Type::string },
+										{ "language", Type::string },
+										{ "command_parameters", Type::string },
+										{ "url", Type::string },
+										{ "host", Type::string },
+										{ "port", Type::number_integer },
+										{ "share_process", Type::boolean },
+										{ "disabled", Type::boolean } } );
+		if ( const auto command = server.find( "command" );
+			 command != server.end() && !command->is_string() ) {
+			requireConfigType( *command, Type::object, "command" );
+			for ( const auto& [platform, value] : command->items() )
+				requireConfigType( value, Type::string, platform.c_str() );
+		}
+	}
+}
+
 void LSPClientPlugin::loadLSPConfig( std::vector<LSPDefinition>& lsps, const std::string& path,
 									 bool updateConfigFile ) {
 	if ( updateConfigFile )
 		mBrokenUserConfigFile = false;
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 	json j;
 	try {
@@ -1169,8 +1205,7 @@ void LSPClientPlugin::loadLSPConfig( std::vector<LSPDefinition>& lsps, const std
 
 	if ( updateConfigFile ) {
 		std::string newData( j.dump( 2 ) );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
 	}

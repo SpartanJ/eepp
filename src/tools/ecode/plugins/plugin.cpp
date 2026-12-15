@@ -4,16 +4,19 @@
 #include <eepp/ui/uieventdispatcher.hpp>
 #include <eepp/ui/uilistview.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
+#include <stdexcept>
 
 namespace ecode {
+
+static constexpr auto CONFIG_RELOAD_DELAY = Milliseconds( 100 );
 
 Plugin::Plugin( PluginManager* manager ) :
 	mManager( manager ),
 	mThreadPool( manager->getThreadPool() ),
-	mReady( false ), // All plugins will start as "not ready" until proven the contrary
-	mLoading( true ) // All plugins will start as "loading" until the load is complete, this is to
-					 // avoid concurrency issues
-{}
+	mReady( false ),  // All plugins will start as "not ready" until proven the contrary
+	mLoading( true ), // All plugins will start as "loading" until the load is complete, this is to
+					  // avoid concurrency issues
+	mConfigSnapshot( std::move( manager->mReloadConfig ) ) {}
 
 bool Plugin::isReady() const {
 	return mReady;
@@ -31,6 +34,8 @@ void Plugin::shutdown() {
 	if ( mShuttingDown.exchange( true ) )
 		return;
 	waitUntilLoaded();
+	if ( auto* scene = getUISceneNode() )
+		scene->removeActionsByTag( configReloadTag() );
 	unsubscribeFileSystemListener();
 	mManager->unsubscribeMessages( this );
 	mUnregistering = true;
@@ -43,8 +48,14 @@ bool Plugin::hasFileConfig() {
 }
 
 void Plugin::subscribeFileSystemListener() {
-	mConfigFileInfo = FileInfo( mConfigPath );
 	mManager->subscribeFileSystemListener( this );
+	if ( mConfigSnapshot ) {
+		mConfigSnapshot.reset();
+		// A write after the snapshot was read may have happened between subscriptions.
+		if ( auto* scene = getUISceneNode() )
+			scene->runOnMainThread( [this] { reloadConfig(); }, CONFIG_RELOAD_DELAY,
+									configReloadTag() );
+	}
 }
 
 void Plugin::unsubscribeFileSystemListener() {
@@ -96,36 +107,117 @@ void Plugin::waitUntilLoaded() {
 }
 
 void Plugin::onFileSystemEvent( const FileEvent& ev, const FileInfo& file ) {
-	if ( ev.type != FileSystemEventType::Modified || mShuttingDown || isLoading() )
+	if ( mShuttingDown || !mManager->isPluginReloadEnabled() || mConfigPath.empty() ||
+		 file.getFilepath() != mConfigPath )
 		return;
 
-	if ( file.getFilepath() != mConfigPath ||
-		 file.getModificationTime() == mConfigFileInfo.getModificationTime() )
+	if ( ev.type != FileSystemEventType::Modified && ev.type != FileSystemEventType::Add &&
+		 ev.type != FileSystemEventType::Moved )
 		return;
 
-	std::string fileContents;
-	FileSystem::fileGet( file.getFilepath(), fileContents );
-	if ( getConfigFileHash() != String::hash( fileContents ) ) {
-		if ( mManager->isPluginReloadEnabled() && !isLoading() && isReady() ) {
-			mConfigFileInfo = file;
-			unsubscribeFileSystemListener();
-			mManager->reload( getId() );
-		} else {
-			Log::debug( "Plugin %s: Configuration file has been modified: %s. But "
-						"plugin reload is not enabled.",
-						getTitle().c_str(), mConfigPath.c_str() );
-		}
-	} else {
-		Log::debug( "Plugin %s: Configuration file has been modified: %s. But contents "
-					"are the same.",
-					getTitle().c_str(), mConfigPath.c_str() );
+	if ( auto* scene = getUISceneNode() )
+		scene->debounce( [this] { reloadConfig(); }, CONFIG_RELOAD_DELAY, configReloadTag() );
+}
+
+Action::UniqueID Plugin::configReloadTag() const {
+	return String::hash( "Plugin::reloadConfig" ) ^ reinterpret_cast<std::uintptr_t>( this );
+}
+
+void Plugin::reloadConfig() {
+	if ( mShuttingDown || !mManager->isPluginReloadEnabled() )
+		return;
+	if ( isLoading() ) {
+		getUISceneNode()->runOnMainThread( [this] { reloadConfig(); }, CONFIG_RELOAD_DELAY,
+										   configReloadTag() );
+		return;
 	}
+	if ( !isReady() )
+		return;
+
+	std::string contents;
+	if ( !FileSystem::fileGet( mConfigPath, contents ) ||
+		 getConfigFileHash() == String::hash( contents ) )
+		return;
+
+	using Type = nlohmann::json::value_t;
+	const auto config = nlohmann::json::parse( contents, nullptr, false, true );
+	if ( !config.is_object() )
+		return;
+	try {
+		validateConfigFields( config,
+							  { { "config", Type::object }, { "keybindings", Type::object } } );
+		for ( const auto& [key, binding] : configSection( config, "keybindings" ).items() ) {
+			if ( !binding.empty() )
+				requireConfigType( binding, Type::string, key.c_str() );
+		}
+		validateConfigValues( config );
+	} catch ( const std::exception& error ) {
+		Log::warning( "Keeping current plugin settings for %s: %s", mConfigPath.c_str(),
+					  error.what() );
+		return;
+	}
+
+	// Load the bytes we validated even if the editor starts another write during plugin startup.
+	mManager->reload( getId(), std::make_unique<ConfigSnapshot>(
+								   ConfigSnapshot{ mConfigPath, std::move( contents ) } ) );
+}
+
+bool Plugin::hasConfigSnapshot( const std::string& path ) const {
+	return mConfigSnapshot && mConfigSnapshot->path == path;
+}
+
+bool Plugin::configFileExists( const std::string& path ) const {
+	return hasConfigSnapshot( path ) || FileSystem::fileExists( path );
+}
+
+bool Plugin::readConfigFile( const std::string& path, std::string& contents ) const {
+	if ( !hasConfigSnapshot( path ) )
+		return FileSystem::fileGet( path, contents );
+	contents = mConfigSnapshot->contents;
+	return true;
+}
+
+bool Plugin::writeConfigFile( const std::string& path, const std::string& contents ) const {
+	// Hot reload applies defaults in memory. The disk may already contain a newer edit.
+	return !hasConfigSnapshot( path ) && FileSystem::fileWrite( path, contents );
+}
+
+const nlohmann::json& Plugin::configSection( const nlohmann::json& config, const char* key ) {
+	static const auto empty = nlohmann::json::object();
+	const auto section = config.find( key );
+	return section == config.end() ? empty : *section;
+}
+
+void Plugin::requireConfigType( const nlohmann::json& value, nlohmann::json::value_t type,
+								const char* key ) {
+	if ( value.type() != type &&
+		 !( type == nlohmann::json::value_t::number_integer && value.is_number_integer() ) )
+		throw std::runtime_error( std::string( "Invalid type for " ) + key );
+}
+
+void Plugin::validateConfigFields(
+	const nlohmann::json& fields,
+	std::initializer_list<std::pair<const char*, nlohmann::json::value_t>> types ) {
+	for ( const auto& [key, type] : types ) {
+		if ( auto field = fields.find( key ); field != fields.end() )
+			requireConfigType( *field, type, key );
+	}
+}
+
+void Plugin::validateStringList( const nlohmann::json& value, const char* key ) {
+	if ( value.is_string() )
+		return;
+	requireConfigType( value, nlohmann::json::value_t::array, key );
+	for ( const auto& entry : value )
+		requireConfigType( entry, nlohmann::json::value_t::string, key );
 }
 
 FileSystemListenerOptions Plugin::getFileSystemListenerOptions() const {
 	FileSystemListenerOptions options;
 	FileSystemListenerFilter filter;
-	filter.eventTypes = fileEventTypeMask( FileSystemEventType::Modified );
+	filter.eventTypes = fileEventTypeMask( FileSystemEventType::Modified ) |
+						fileEventTypeMask( FileSystemEventType::Add ) |
+						fileEventTypeMask( FileSystemEventType::Moved );
 	filter.path = mConfigPath;
 	filter.pathMatch = FileEventPathMatch::Exact;
 	options.filters.emplace_back( std::move( filter ) );

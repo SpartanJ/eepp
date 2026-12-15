@@ -104,7 +104,7 @@ static std::map<std::string, LLMProvider> parseLLMProviders( const nlohmann::jso
 		if ( providerJson.contains( "display_name" ) )
 			provider.displayName = providerJson["display_name"].get<std::string>();
 
-		provider.apiUrl = providerJson["api_url"].get<std::string>();
+		provider.apiUrl = providerJson.at( "api_url" ).get<std::string>();
 
 		if ( providerJson.contains( "fetch_models_url" ) ) {
 			provider.fetchModelsUrl = providerJson["fetch_models_url"].get<std::string>();
@@ -124,7 +124,7 @@ static std::map<std::string, LLMProvider> parseLLMProviders( const nlohmann::jso
 			const auto& modelsJson = providerJson["models"];
 			for ( const auto& modelJson : modelsJson ) {
 				LLMModel model;
-				model.name = modelJson["name"].get<std::string>();
+				model.name = modelJson.at( "name" ).get<std::string>();
 				model.provider = providerName;
 
 				// Optional fields for the model
@@ -163,9 +163,9 @@ static std::map<std::string, LLMProvider> parseLLMProviders( const nlohmann::jso
 					 !modelJson["cache_configuration"].is_null() ) {
 					const auto& cacheJson = modelJson["cache_configuration"];
 					LLMCacheConfiguration cache;
-					cache.maxCacheAnchors = cacheJson["max_cache_anchors"].get<int>();
-					cache.minTotalToken = cacheJson["min_total_token"].get<int>();
-					cache.shouldSpeculate = cacheJson["should_speculate"].get<bool>();
+					cache.maxCacheAnchors = cacheJson.at( "max_cache_anchors" ).get<int>();
+					cache.minTotalToken = cacheJson.at( "min_total_token" ).get<int>();
+					cache.shouldSpeculate = cacheJson.at( "should_speculate" ).get<bool>();
 					model.cacheConfiguration = cache;
 				}
 
@@ -327,7 +327,7 @@ void AIAssistantPlugin::load( PluginManager* pluginManager ) {
 
 	const std::string bundledPath( pluginManager->getResourcesPath() + "plugins/aiassistant.json" );
 	const std::string userPath( pluginManager->getPluginsPath() + "aiassistant.json" );
-	if ( FileSystem::fileExists( userPath ) ||
+	if ( configFileExists( userPath ) ||
 		 FileSystem::fileWrite(
 			 userPath, "{\n\"config\":{},\n  \"keybindings\":{},\n\"providers\":{}\n}\n" ) )
 		mConfigPath = userPath;
@@ -346,7 +346,7 @@ void AIAssistantPlugin::load( PluginManager* pluginManager ) {
 	LLMModelCatalog::Settings catalogSettings;
 	catalogSettings.cachePath = getPluginStatePath() + "models.json";
 	std::string userData;
-	if ( !mConfigPath.empty() && FileSystem::fileGet( mConfigPath, userData ) ) {
+	if ( !mConfigPath.empty() && readConfigFile( mConfigPath, userData ) ) {
 		const auto userJson = json::parse( userData, nullptr, false, true );
 		if ( userJson.is_object() && userJson.contains( "config" ) &&
 			 userJson["config"].is_object() ) {
@@ -528,9 +528,37 @@ void AIAssistantPlugin::displayBrokenUserConfigFileWarning() {
 		Seconds( 5 ) );
 }
 
+void AIAssistantPlugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	validateConfigFields( configSection( config, "config" ),
+						  { { "display_reasoning", Type::boolean },
+							{ "model_catalog_enabled", Type::boolean },
+							{ "model_catalog_url", Type::string },
+							{ "model_catalog_refresh_hours", Type::number_integer },
+							{ "api_keys", Type::object },
+							{ "openai_api_key", Type::string },
+							{ "anthropic_api_key", Type::string },
+							{ "google_ai_api_key", Type::string },
+							{ "deepseek_api_key", Type::string },
+							{ "mistral_api_key", Type::string },
+							{ "xai_api_key", Type::string },
+							{ "github_api_key", Type::string },
+							{ "perplexity_api_key", Type::string },
+							{ "openrouter_api_key", Type::string },
+							{ "moonshot_api_key", Type::string },
+							{ "nvidia_api_key", Type::string },
+							{ "together_api_key", Type::string },
+							{ "mimo_api_key", Type::string } } );
+
+	if ( auto providers = config.find( "providers" ); providers != config.end() )
+		parseLLMProviders( *providers );
+	if ( auto agents = config.find( "agents" ); agents != config.end() )
+		parseACPAgents( *agents );
+}
+
 void AIAssistantPlugin::loadAIAssistantConfig( const std::string& path, bool updateConfigFile ) {
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 	if ( updateConfigFile )
 		mBrokenUserConfigFile = false;
@@ -682,8 +710,7 @@ void AIAssistantPlugin::loadAIAssistantConfig( const std::string& path, bool upd
 
 	if ( updateConfigFile ) {
 		std::string newData( j.dump( 2 ) );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
 	}

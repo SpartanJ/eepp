@@ -168,9 +168,33 @@ void FormatterPlugin::displayBrokenUserConfigFileWarning() {
 		Seconds( 5 ) );
 }
 
+void FormatterPlugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	validateConfigFields( configSection( config, "config" ),
+						  { { "auto_format_on_save", Type::boolean } } );
+
+	validateConfigFields( configSection( config, "keybindings" ),
+						  { { "format-doc", Type::string } } );
+	const auto formatters = config.find( "formatters" );
+	if ( formatters == config.end() )
+		return;
+	requireConfigType( *formatters, Type::array, "formatters" );
+	for ( const auto& formatter : *formatters ) {
+		requireConfigType( formatter, Type::object, "formatters entry" );
+		requireConfigType( formatter.at( "command" ), Type::string, "command" );
+		validateConfigFields( formatter, { { "url", Type::string },
+										   { "type", Type::string },
+										   { "prefer_lsp_formatter", Type::boolean } } );
+		for ( const auto* key : { "file_patterns", "language" } ) {
+			if ( auto field = formatter.find( key ); field != formatter.end() )
+				validateStringList( *field, key );
+		}
+	}
+}
+
 void FormatterPlugin::loadFormatterConfig( const std::string& path, bool updateConfigFile ) {
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 	json j;
 
@@ -223,9 +247,8 @@ void FormatterPlugin::loadFormatterConfig( const std::string& path, bool updateC
 
 	if ( updateConfigFile ) {
 		std::string newData = j.dump( 2 );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
-			mConfigHash = String::hash( data );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
+			mConfigHash = String::hash( newData );
 		}
 	}
 
@@ -299,7 +322,7 @@ void FormatterPlugin::load( PluginManager* pluginManager ) {
 	if ( FileSystem::fileExists( path ) )
 		paths.emplace_back( path );
 	path = pluginManager->getPluginsPath() + "formatters.json";
-	if ( FileSystem::fileExists( path ) ||
+	if ( configFileExists( path ) ||
 		 FileSystem::fileWrite(
 			 path, "{\n  \"config\":{},\n  \"keybindings\":{},\n  \"formatters\":[]\n}\n" ) ) {
 		mConfigPath = path;

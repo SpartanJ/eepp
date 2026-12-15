@@ -3,6 +3,7 @@
 
 #include "../projectsearch.hpp"
 #include "lsp/lspprotocol.hpp"
+#include "plugin.hpp"
 #include "plugincontextprovider.hpp"
 #include <eepp/ui/models/filesystemmodel.hpp>
 #include <eepp/ui/models/model.hpp>
@@ -381,6 +382,7 @@ class PluginManager {
 	using SubscribedPlugins =
 		std::map<std::string, std::function<PluginRequestHandle( const PluginMessage& )>>;
 	friend class App;
+	friend class Plugin;
 	std::string mResourcesPath;
 	std::string mPluginsPath;
 	std::string mConfigPath;
@@ -405,6 +407,9 @@ class PluginManager {
 	bool mClosing{ false };
 	bool mPluginReloadEnabled{ false };
 	bool mPluginsDisabled{ false };
+	std::unique_ptr<Plugin::ConfigSnapshot> mReloadConfig;
+
+	bool reload( const std::string& id, std::unique_ptr<Plugin::ConfigSnapshot> config );
 
 	bool hasDefinition( const std::string& id );
 

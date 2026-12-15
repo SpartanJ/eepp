@@ -85,6 +85,8 @@ class AIAssistantPlugin : public PluginBase {
 
 	PluginRequestHandle processMessage( const PluginMessage& msg );
 
+	void validateConfigValues( const nlohmann::json& config ) const override;
+
 	void loadAIAssistantConfig( const std::string& path, bool updateConfigFile );
 
 	void onRegisterEditor( UICodeEditor* editor ) override;

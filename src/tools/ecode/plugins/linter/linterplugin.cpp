@@ -129,9 +129,41 @@ void LinterPlugin::displayBrokenUserConfigFileWarning() {
 		Seconds( 5 ) );
 }
 
+void LinterPlugin::validateConfigValues( const nlohmann::json& config ) const {
+	using Type = nlohmann::json::value_t;
+	validateConfigFields( configSection( config, "config" ),
+						  { { "delay_time", Type::string },
+							{ "enable_lsp_diagnostics", Type::boolean },
+							{ "enable_error_lens", Type::boolean },
+							{ "goto_ignore_warnings", Type::boolean },
+							{ "go-to-ignore-warnings", Type::boolean },
+							{ "disable_lsp_languages", Type::array },
+							{ "disable_languages", Type::array } } );
+
+	const auto linters = config.find( "linters" );
+	if ( linters == config.end() )
+		return;
+	requireConfigType( *linters, Type::array, "linters" );
+	for ( const auto& linter : *linters ) {
+		requireConfigType( linter, Type::object, "linters entry" );
+		validateConfigFields( linter, { { "command", Type::string },
+										{ "url", Type::string },
+										{ "type", Type::string },
+										{ "warning_pattern_order", Type::object },
+										{ "column_starts_at_zero", Type::boolean },
+										{ "deduplicate", Type::boolean },
+										{ "use_tmp_folder", Type::boolean },
+										{ "no_errors_exit_code", Type::number_integer } } );
+		for ( const auto* key : { "file_patterns", "warning_pattern", "language" } ) {
+			if ( auto field = linter.find( key ); field != linter.end() )
+				validateStringList( *field, key );
+		}
+	}
+}
+
 void LinterPlugin::loadLinterConfig( const std::string& path, bool updateConfigFile ) {
 	std::string data;
-	if ( !FileSystem::fileGet( path, data ) )
+	if ( !readConfigFile( path, data ) )
 		return;
 
 	if ( updateConfigFile )
@@ -251,8 +283,7 @@ void LinterPlugin::loadLinterConfig( const std::string& path, bool updateConfigF
 
 	if ( updateConfigFile ) {
 		std::string newData( j.dump( 2 ) );
-		if ( newData != data ) {
-			FileSystem::fileWrite( path, newData );
+		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
 	}
@@ -654,7 +685,7 @@ void LinterPlugin::load( PluginManager* pluginManager ) {
 	if ( FileSystem::fileExists( path ) )
 		paths.emplace_back( path );
 	path = pluginManager->getPluginsPath() + "linters.json";
-	if ( FileSystem::fileExists( path ) ||
+	if ( configFileExists( path ) ||
 		 FileSystem::fileWrite( path, "{\n\"config\":{},\n\"linters\":[]\n}\n" ) ) {
 		mConfigPath = path;
 		paths.emplace_back( path );

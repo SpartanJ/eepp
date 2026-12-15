@@ -313,6 +313,8 @@ class GitPlugin : public PluginBase {
 
 	GitPlugin( PluginManager* pluginManager, bool sync );
 
+	void validateConfigValues( const nlohmann::json& config ) const override;
+
 	void load( PluginManager* pluginManager );
 
 	PluginRequestHandle processMessage( const PluginMessage& msg );

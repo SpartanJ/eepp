@@ -187,6 +187,8 @@ class LinterPlugin : public Plugin {
 
 	SyntaxStyleType getMatchString( const LinterType& type );
 
+	void validateConfigValues( const nlohmann::json& config ) const override;
+
 	void loadLinterConfig( const std::string& path, bool updateConfigFile );
 
 	size_t linterFilePatternPosition( const std::vector<std::string>& patterns );
