@@ -695,8 +695,6 @@ json AppConfig::saveNode( Node* node, json* programRecords ) {
 				continue;
 			if ( ownedWidget->isType( UI_TYPE_CODEEDITOR ) ) {
 				UICodeEditor* editor = ownedWidget->asType<UICodeEditor>();
-				if ( !editor->getDocument().isLoading() && editor->getDocument().isEmpty() )
-					continue;
 				if ( !editor->getDocument().getFilePath().empty() ||
 					 !editor->getDocument().getLoadingFilePath().empty() ) {
 					json f;
