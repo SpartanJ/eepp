@@ -96,6 +96,8 @@ class SpellCheckerPlugin : public PluginBase {
 
 	void setDocDirty( UICodeEditor* editor );
 
+	void queueSpellCheck( std::shared_ptr<TextDocument> doc );
+
 	void spellCheckDoc( std::shared_ptr<TextDocument> doc );
 
 	void runSpellChecker( std::shared_ptr<TextDocument> doc, const std::string& path );

@@ -14,22 +14,18 @@ using namespace EE::System;
 namespace ecode {
 
 LSPDocumentClient::LSPDocumentClient( LSPClientServer* server, TextDocument* doc ) :
-	mServer( server ), mServerManager( server->getManager() ), mDoc( doc ) {
+	mServer( server ), mDoc( doc ) {
 	refreshTag();
-	notifyOpen();
-	requestSymbolsDelayed();
-	requestSemanticHighlightingDelayed();
-	if ( mServer->isReady() ) {
-		mAlreadyRequestedFoldingRanges = true;
-		setupFoldRangeService();
-	}
+	queueOpen( false );
 }
 
 void LSPDocumentClient::onServerInitialized() {
+	if ( mDetached || mServerInitialized )
+		return;
+	mServerInitialized = true;
 	requestSymbols();
 	requestSemanticHighlighting();
-	if ( !mAlreadyRequestedFoldingRanges )
-		setupFoldRangeService();
+	setupFoldRangeService();
 	// requestCodeLens();
 }
 
@@ -51,6 +47,7 @@ void LSPDocumentClient::detach() {
 		return;
 	mDetached = true;
 	mShutdown = true;
+	mRevision->current = -1;
 	if ( mDoc ) {
 		if ( mDoc->getFoldRangeService().getProvider() == this )
 			mDoc->getFoldRangeService().setProvider( nullptr );
@@ -74,19 +71,22 @@ bool LSPDocumentClient::foldingRangeProvider() const {
 	return mServer->getCapabilities().foldingRangeProvider;
 }
 
-void LSPDocumentClient::onDocumentLoaded( TextDocument* ) {
-	refreshTag();
-	requestSemanticHighlightingDelayed();
+void LSPDocumentClient::onDocumentLoaded( TextDocument* doc ) {
+	onDocumentReloaded( doc );
 	// requestCodeLens();
 }
 
 void LSPDocumentClient::onDocumentTextChanged( const DocumentContentChange& change ) {
-	++mVersion;
-	// If several change event are being fired, the thread pool can't guaranteed that it will be
-	// executed in FIFO. Se we accumulate the events in a queue and fire them in correct order.
-	DocumentContentChanges changes;
-	changes.push_back( change );
-	mServer->queueAndProcess( mDoc->getURI(), mVersion, std::move( changes ) );
+	const int version = ++mRevision->current;
+	mServer->queueDocumentMessage( [server = mServer, uri = mDoc->getURI(), revision = mRevision,
+									version, change = DocumentContentChange( change )]() mutable {
+		if ( revision->sent <= 0 )
+			return;
+		DocumentContentChanges changes;
+		changes.push_back( std::move( change ) );
+		server->didChange( uri, version, "", changes );
+		revision->sent = version;
+	} );
 	requestSymbolsDelayed();
 	requestSemanticHighlightingDelayed();
 }
@@ -102,17 +102,23 @@ void LSPDocumentClient::onDocumentLineCountChange( const size_t& /*lastCount*/,
 
 void LSPDocumentClient::onDocumentLineChanged( const Int64& /*lineIndex*/ ) {}
 
-void LSPDocumentClient::onDocumentSaved( TextDocument* ) {
-	mServer->getThreadPool()->run( [this]() { mServer->didSave( mDoc ); } );
+void LSPDocumentClient::onDocumentSaved( TextDocument* doc ) {
+	// Before initialization completes, the server's includeText preference is not known.
+	const bool snapshotText =
+		!mServer->isReady() || mServer->getCapabilities().textDocumentSync.save.includeText;
+	mServer->queueDocumentMessage( [server = mServer, uri = doc->getURI(), revision = mRevision,
+									text = snapshotText ? doc->getText() : String{}] {
+		if ( revision->sent > 0 )
+			server->didSave( uri, text );
+	} );
 }
 
 void LSPDocumentClient::onDocumentClosed( TextDocument* ) {
-	URI uri = mDoc->getURI();
-	LSPClientServer* server = mServer;
-	LSPClientServerManager* manager = mServerManager;
-	mServer->getThreadPool()->run( [server, manager, uri]() {
-		if ( manager->isServerRunning( server ) )
+	mServer->queueDocumentMessage( [server = mServer, uri = mDoc->getURI(), revision = mRevision] {
+		if ( revision->sent > 0 ) {
 			server->didClose( uri );
+			revision->sent = 0;
+		}
 	} );
 	mServer->removeDoc( mDoc );
 }
@@ -128,19 +134,18 @@ void LSPDocumentClient::onDocumentMoved( TextDocument* ) {
 }
 
 void LSPDocumentClient::onDocumentReloaded( TextDocument* ) {
-	URI uri = mDoc->getURI();
-	TextDocument* doc = mDoc;
-	LSPClientServer* server = mServer;
-	auto version = ++mVersion;
-	mServer->getThreadPool()->run( [this, server, doc, uri, version]() {
-		server->didClose( uri );
-		server->didOpen( doc, version );
-		requestSemanticHighlighting( true );
-	} );
 	refreshTag();
+	queueOpen( true );
+	requestSymbols();
+	requestSemanticHighlightingDelayed( true );
 }
 
 void LSPDocumentClient::onDocumentReset( TextDocument* doc ) {
+	if ( doc->isLoading() ) {
+		// Loading clears the document before the replacement text is available.
+		++mRevision->current;
+		return;
+	}
 	onDocumentReloaded( doc );
 }
 
@@ -150,10 +155,6 @@ TextDocument* LSPDocumentClient::getDoc() const {
 
 LSPClientServer* LSPDocumentClient::getServer() const {
 	return mServer;
-}
-
-int LSPDocumentClient::getVersion() const {
-	return mVersion;
 }
 
 void LSPDocumentClient::refreshTag() {
@@ -412,22 +413,29 @@ void LSPDocumentClient::highlight() {
 	}
 }
 
-void LSPDocumentClient::notifyOpen() {
-	eeASSERT( mDoc );
-	if ( Engine::instance()->isMainThread() ) {
-		mServer->getThreadPool()->run( [this]() { mServer->didOpen( mDoc, ++mVersion ); } );
-	} else {
-		mServer->didOpen( mDoc, ++mVersion );
-	}
+void LSPDocumentClient::queueOpen( bool reopen ) {
+	const int version = ++mRevision->current;
+	// Capture this revision before returning to the editor, where the next edit may happen.
+	mServer->queueDocumentMessage( [server = mServer, uri = mDoc->getURI(), revision = mRevision,
+									version, reopen, text = mDoc->getText()] {
+		if ( reopen && revision->sent > 0 )
+			server->didClose( uri );
+		server->didOpen( uri, text.toUtf8(), version );
+		revision->sent = version;
+	} );
 }
 
 void LSPDocumentClient::requestSymbols() {
-	eeASSERT( mDoc );
-	LSPClientServer* server = mServer;
-	if ( !server->getCapabilities().documentSymbolProvider )
+	if ( !mServer->isReady() || !mServer->getCapabilities().documentSymbolProvider )
 		return;
-	URI uri = mDoc->getURI();
-	server->documentSymbolsBroadcast( uri );
+	mServer->queueDocumentMessage(
+		[server = mServer, uri = mDoc->getURI(), document = mDoc, revision = mRevision] {
+			const int sent = revision->sent;
+			if ( sent <= 0 || revision->current != sent )
+				return;
+			server->getManager()->getPlugin()->requestDocumentSymbols(
+				*server, uri, document, { revision, &revision->current }, sent );
+		} );
 }
 
 void LSPDocumentClient::requestFoldRange() {

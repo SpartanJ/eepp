@@ -18,7 +18,6 @@ class UISceneNode;
 namespace ecode {
 
 class LSPClientServer;
-class LSPClientServerManager;
 
 class LSPDocumentClient : public TextDocument::Client, public FoldRangeProvider {
   public:
@@ -44,13 +43,9 @@ class LSPDocumentClient : public TextDocument::Client, public FoldRangeProvider 
 	virtual void onDocumentSyntaxDefinitionChange( const SyntaxDefinition& );
 	Client::Type getTextDocumentClientType() { return TextDocument::Client::Auxiliary; }
 
-	void notifyOpen();
-
 	TextDocument* getDoc() const;
 
 	LSPClientServer* getServer() const;
-
-	int getVersion() const;
 
 	void onServerInitialized();
 
@@ -76,11 +71,15 @@ class LSPDocumentClient : public TextDocument::Client, public FoldRangeProvider 
 
   protected:
 	LSPClientServer* mServer{ nullptr };
-	LSPClientServerManager* mServerManager{ nullptr };
 	TextDocument* mDoc{ nullptr };
 	String::HashType mTag{ 0 };
 	String::HashType mTagSemanticTokens{ 0 };
-	int mVersion{ 0 };
+	struct DocumentRevision {
+		std::atomic<int> current{ 0 };
+		// Only the ordered document queue accesses this. Zero means closed on the server.
+		int sent{ 0 };
+	};
+	std::shared_ptr<DocumentRevision> mRevision{ std::make_shared<DocumentRevision>() };
 	std::string mSemanticeResultId;
 	LSPSemanticTokensDelta mSemanticTokens;
 	std::vector<LSPCodeLens> mCodeLens;
@@ -90,9 +89,11 @@ class LSPDocumentClient : public TextDocument::Client, public FoldRangeProvider 
 	bool mShutdown{ false };
 	bool mDetached{ false };
 	bool mFirstHighlight{ true };
-	bool mAlreadyRequestedFoldingRanges{ false };
+	bool mServerInitialized{ false };
 
 	void refreshTag();
+
+	void queueOpen( bool reopen );
 
 	void setupFoldRangeService();
 

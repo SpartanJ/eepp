@@ -120,6 +120,8 @@ class LSPClientPlugin : public Plugin {
 	UnorderedSet<TextDocument*> mDocs;
 	UnorderedMap<URI, LSPSymbolInformationList> mDocSymbols;
 	UnorderedMap<URI, LSPSymbolInformationList> mDocFlatSymbols;
+	UnorderedMap<URI, Uint64> mDocSymbolRequests;
+	Uint64 mNextDocSymbolRequest{ 0 };
 	UnorderedMap<UICodeEditor*, TextDocument*> mEditorDocs;
 	LSPClientServerManager mClientManager;
 	bool mOldDontAutoHideOnMouseMove{ false };
@@ -164,7 +166,7 @@ class LSPClientPlugin : public Plugin {
 
 	virtual void unregisterEditors();
 
-	void validateConfigValues( const nlohmann::json& config ) const override;
+	void validateConfigValues( const nlohmann::json& config ) const;
 
 	void loadLSPConfig( std::vector<LSPDefinition>& lsps, const std::string& path,
 						bool updateConfigFile );
@@ -210,9 +212,17 @@ class LSPClientPlugin : public Plugin {
 
 	PluginRequestHandle processFoldingRanges( const PluginMessage& msg );
 
-	void setDocumentSymbols( const URI& docURI, LSPSymbolInformationList&& res );
+	struct DocumentSymbolRequest {
+		std::weak_ptr<const std::atomic<int>> revision;
+		TextDocument* document;
+		Uint64 sequence;
+		int version;
+	};
 
-	void setDocumentSymbolsFromResponse( const PluginIDType& id, const URI& docURI,
+	void requestDocumentSymbols( LSPClientServer& server, const URI& uri, TextDocument* doc,
+								 const std::shared_ptr<std::atomic<int>>& revision, int version );
+
+	void setDocumentSymbolsFromResponse( const URI& docURI, const DocumentSymbolRequest& request,
 										 LSPSymbolInformationList&& res );
 
 	void processDiagnosticsCodeAction( const PluginMessage& msg );

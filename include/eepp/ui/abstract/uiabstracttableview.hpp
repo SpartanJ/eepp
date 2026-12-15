@@ -189,7 +189,7 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 
 	/** Measures the automatic column widths again under the new theme, as they only grow with
 	 *  their content otherwise. */
-	void setTheme( UITheme* theme ) override;
+	void setTheme( UITheme* theme );
 
 	/** Sorts @p colIndex through the model and reflects it in the header indicator, as if the user
 	 *  had clicked that column header. */
@@ -253,7 +253,7 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 	/** Measures the columns again from their headers, as after their theme changes. */
 	void remeasureColumns();
 
-	void onSceneChange() override;
+	void onSceneChange();
 
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 

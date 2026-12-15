@@ -17,10 +17,10 @@ class EE_API UIHTMLImage : public UIHTMLWidget {
 
 	/** A size given in code, outside a layout pass, is the image's own, even one equal to what
 	 * max-width limited it to. */
-	UINode* setPixelsSize( const Sizef& size ) override;
+	UINode* setPixelsSize( const Sizef& size );
 
 	/** As setPixelsSize, for a size in dp. */
-	Node* setSize( const Sizef& size ) override;
+	Node* setSize( const Sizef& size );
 
 	static UIHTMLImage* New();
 

@@ -745,6 +745,15 @@ void LinterPlugin::onRegister( UICodeEditor* editor ) {
 
 	listeners.push_back( editor->on( Event::OnTextChanged,
 									 [this, editor]( const Event* ) { setDocDirty( editor ); } ) );
+	listeners.push_back( editor->on( Event::OnDocumentReloaded, [this, editor]( const Event* ) {
+		auto doc = editor->getDocumentRef();
+		// Every view of a split document receives the reload event. Check the document once.
+		const auto view =
+			std::find_if( mEditorDocs.begin(), mEditorDocs.end(),
+						  [&doc]( const auto& entry ) { return entry.second == doc.get(); } );
+		if ( view != mEditorDocs.end() && view->first == editor )
+			queueLint( std::move( doc ) );
+	} ) );
 
 	for ( auto& kb : mKeyBindings ) {
 		if ( !kb.second.empty() )
@@ -806,10 +815,26 @@ void LinterPlugin::onUnregister( UICodeEditor* editor ) {
 void LinterPlugin::update( UICodeEditor* editor ) {
 	std::shared_ptr<TextDocument> doc = editor->getDocumentRef();
 	auto it = mDirtyDoc.find( doc.get() );
-	if ( it != mDirtyDoc.end() && it->second.getElapsedTime() >= mDelayTime ) {
-		mDirtyDoc.erase( doc.get() );
-		mThreadPool->run( [this, doc = std::move( doc )] { lintDoc( doc ); } );
+	if ( it != mDirtyDoc.end() && it->second.getElapsedTime() >= mDelayTime )
+		queueLint( std::move( doc ) );
+}
+
+void LinterPlugin::queueLint( std::shared_ptr<TextDocument> doc ) {
+	mDirtyDoc.erase( doc.get() );
+	{
+		std::lock_guard lock( mWorkMutex );
+		if ( mShuttingDown )
+			return;
+		++mWorkersCount;
 	}
+	mThreadPool->run( [this, doc = std::move( doc )]() mutable {
+		ScopedOp done( nullptr, [this] {
+			std::lock_guard lock( mWorkMutex );
+			--mWorkersCount;
+			mWorkerCondition.notify_all();
+		} );
+		lintDoc( std::move( doc ) );
+	} );
 }
 
 const Time& LinterPlugin::getDelayTime() const {
@@ -852,7 +877,7 @@ Linter LinterPlugin::getLinterForLang( const std::string& lang ) {
 }
 
 void LinterPlugin::lintDoc( std::shared_ptr<TextDocument> doc ) {
-	if ( mShuttingDown )
+	if ( !mReady || mShuttingDown )
 		return;
 
 	if ( !mLanguagesDisabled.empty() &&
@@ -860,21 +885,6 @@ void LinterPlugin::lintDoc( std::shared_ptr<TextDocument> doc ) {
 			 mLanguagesDisabled.end() )
 		return;
 
-	ScopedOp op(
-		[this, doc]() {
-			std::lock_guard l( mWorkMutex );
-			mWorkersCount++;
-		},
-		[this]() {
-			{
-				std::lock_guard l( mWorkMutex );
-				mWorkersCount--;
-			}
-			mWorkerCondition.notify_all();
-		} );
-
-	if ( !mReady || mShuttingDown )
-		return;
 	auto linter = supportsLinter( doc );
 	if ( linter.command.empty() )
 		return;
@@ -947,9 +957,11 @@ void LinterPlugin::runLinter( std::shared_ptr<TextDocument> doc, const Linter& l
 			}
 			mRunningProcesses[docPtr] = process.get();
 		},
-		[this, &docPtr] {
+		[this, &process, &docPtr] {
 			std::lock_guard l( mRunningProcessesMutex );
-			mRunningProcesses.erase( docPtr );
+			auto found = mRunningProcesses.find( docPtr );
+			if ( found != mRunningProcesses.end() && found->second == process.get() )
+				mRunningProcesses.erase( found );
 		} );
 
 	if ( process->create( cmd, Process::getDefaultOptions() | Process::CombinedStdoutStderr, {},

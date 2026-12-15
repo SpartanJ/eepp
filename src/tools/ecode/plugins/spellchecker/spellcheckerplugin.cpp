@@ -52,10 +52,8 @@ SpellCheckerPlugin::~SpellCheckerPlugin() {
 	waitUntilLoaded();
 	mShuttingDown = true;
 
-	if ( mWorkersCount != 0 ) {
-		std::unique_lock<std::mutex> lock( mWorkMutex );
-		mWorkerCondition.wait( lock, [this]() { return mWorkersCount <= 0; } );
-	}
+	std::unique_lock<std::mutex> lock( mWorkMutex );
+	mWorkerCondition.wait( lock, [this]() { return mWorkersCount <= 0; } );
 }
 
 void SpellCheckerPlugin::validateConfigValues( const nlohmann::json& config ) const {
@@ -245,6 +243,15 @@ void SpellCheckerPlugin::onRegisterListeners( UICodeEditor* editor,
 											  std::vector<Uint32>& listeners ) {
 	listeners.push_back( editor->on( Event::OnTextChanged,
 									 [this, editor]( const Event* ) { setDocDirty( editor ); } ) );
+	listeners.push_back( editor->on( Event::OnDocumentReloaded, [this, editor]( const Event* ) {
+		auto doc = editor->getDocumentRef();
+		// Every view of a split document receives the reload event. Check the document once.
+		const auto view =
+			std::find_if( mEditorDocs.begin(), mEditorDocs.end(),
+						  [&doc]( const auto& entry ) { return entry.second == doc.get(); } );
+		if ( view != mEditorDocs.end() && view->first == editor )
+			queueSpellCheck( std::move( doc ) );
+	} ) );
 }
 
 void SpellCheckerPlugin::setDocDirty( TextDocument* doc ) {
@@ -260,32 +267,36 @@ void SpellCheckerPlugin::setDocDirty( UICodeEditor* editor ) {
 void SpellCheckerPlugin::update( UICodeEditor* editor ) {
 	std::shared_ptr<TextDocument> doc = editor->getDocumentRef();
 	auto it = mDirtyDoc.find( doc.get() );
-	if ( it != mDirtyDoc.end() && it->second.getElapsedTime() >= mDelayTime ) {
-		mDirtyDoc.erase( doc.get() );
-		mThreadPool->run( [this, doc = std::move( doc )] { spellCheckDoc( doc ); } );
+	if ( it != mDirtyDoc.end() && it->second.getElapsedTime() >= mDelayTime )
+		queueSpellCheck( std::move( doc ) );
+}
+
+void SpellCheckerPlugin::queueSpellCheck( std::shared_ptr<TextDocument> doc ) {
+	mDirtyDoc.erase( doc.get() );
+	{
+		std::lock_guard lock( mWorkMutex );
+		if ( mShuttingDown )
+			return;
+		++mWorkersCount;
 	}
+	mThreadPool->run( [this, doc = std::move( doc )]() mutable {
+		ScopedOp done( nullptr, [this] {
+			std::lock_guard lock( mWorkMutex );
+			--mWorkersCount;
+			mWorkerCondition.notify_all();
+		} );
+		spellCheckDoc( std::move( doc ) );
+	} );
 }
 
 void SpellCheckerPlugin::spellCheckDoc( std::shared_ptr<TextDocument> doc ) {
+	if ( !mReady || mShuttingDown )
+		return;
+
 	if ( ( !mLanguagesDisabled.empty() &&
 		   mLanguagesDisabled.find( doc->getSyntaxDefinition().getLSPName() ) !=
 			   mLanguagesDisabled.end() ) ||
 		 doc->isHuge() )
-		return;
-
-	ScopedOp op(
-		[this] {
-			std::lock_guard l( mWorkMutex );
-			mWorkersCount++;
-		},
-		[this] {
-			{
-				std::lock_guard l( mWorkMutex );
-				mWorkersCount--;
-			}
-			mWorkerCondition.notify_all();
-		} );
-	if ( !mReady )
 		return;
 
 	mTyposFound = !Sys::which( SPELL_CHECKER_CMD ).empty();
@@ -325,9 +336,11 @@ void SpellCheckerPlugin::runSpellChecker( std::shared_ptr<TextDocument> doc,
 			}
 			mRunningProcesses[docPtr] = process.get();
 		},
-		[this, &docPtr] {
+		[this, &process, &docPtr] {
 			std::lock_guard l( mRunningProcessesMutex );
-			mRunningProcesses.erase( docPtr );
+			auto found = mRunningProcesses.find( docPtr );
+			if ( found != mRunningProcesses.end() && found->second == process.get() )
+				mRunningProcesses.erase( found );
 		} );
 
 	if ( process->create( SPELL_CHECKER_CMD, args,

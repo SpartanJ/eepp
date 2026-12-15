@@ -14,6 +14,7 @@
 #include <eepp/ui/uipopupmenu.hpp>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <queue>
 
 using json = nlohmann::json;
@@ -117,26 +118,18 @@ class LSPClientServer {
 							   const ReplyHandler<std::vector<LSPFoldingRange>>& h,
 							   const ReplyHandler<LSPResponseError>& eh = {} );
 
-	void documentSymbolsBroadcast( const URI& document );
+	void requestDocumentSymbols( const URI& document );
 
 	LSPRequestHandle didOpen( const URI& document, const std::string& text, int version );
 
-	LSPRequestHandle didOpen( TextDocument* doc, int version );
-
-	LSPRequestHandle didSave( const URI& document, const std::string& text );
-
-	LSPRequestHandle didSave( TextDocument* doc );
+	LSPRequestHandle didSave( const URI& document, const String& text );
 
 	LSPRequestHandle didClose( const URI& document );
 
 	LSPRequestHandle didChange( const URI& document, int version, const std::string& text,
 								const DocumentContentChanges& change = {} );
 
-	LSPRequestHandle didChange( TextDocument* doc, const DocumentContentChanges& change = {} );
-
-	void queueAndProcess( const URI& document, int version, DocumentContentChanges&& change );
-
-	void processDidChangeQueue();
+	void queueDocumentMessage( Executor::Function message );
 
 	void documentDefinition( const URI& document, const TextPosition& pos );
 
@@ -286,13 +279,12 @@ class LSPClientServer {
 	HandlersMap mHandlers;
 	mutable Mutex mClientsMutex;
 	Mutex mHandlersMutex;
-	bool mReady{ false };
+	std::atomic<bool> mReady{ false };
 	bool mEnded{ false };
 	bool mUsingProcess{ false };
 	bool mUsingSocket{ false };
 	bool mNotifiedServerError{ false };
 	bool mShuttingDown{ false };
-	bool mIsProcessingQueue{ false };
 	std::atomic<int> mWritingStdIn{ 0 };
 	struct QueueMessage {
 		json msg;
@@ -306,13 +298,17 @@ class LSPClientServer {
 	URI mWorkspaceFolder;
 	std::vector<std::string> mLanguagesSupported;
 
-	struct DidChangeQueue {
-		URI uri;
-		IdType version;
-		DocumentContentChanges change;
+	struct DocumentMessageQueue {
+		std::mutex mutex;
+		std::condition_variable idle;
+		std::queue<Executor::Function> messages;
+		bool ready{ false };
+		bool scheduled{ false };
+		bool running{ false };
+		bool stopped{ false };
 	};
-	std::queue<DidChangeQueue> mDidChangeQueue;
-	Mutex mDidChangeMutex;
+	std::shared_ptr<DocumentMessageQueue> mDocumentQueue{
+		std::make_shared<DocumentMessageQueue>() };
 	Mutex mQueuedMessagesMutex;
 	std::mutex mShutdownMutex;
 	std::condition_variable mShutdownCond;
@@ -333,13 +329,15 @@ class LSPClientServer {
 
 	void sendQueuedMessagesAsync();
 
+	static void processDocumentMessages( DocumentMessageQueue& queue );
+
 	void processNotification( const json& msg );
 
 	void processRequest( const json& msg );
 
 	void goToLocation( const json& res );
 
-	void notifyServerInitialized();
+	void notifyServerInitialized( std::optional<std::weak_ptr<TextDocument>> target = {} );
 
 	bool needsAsync();
 

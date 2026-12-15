@@ -172,6 +172,8 @@ class LinterPlugin : public Plugin {
 
 	virtual void unregisterEditors();
 
+	void queueLint( std::shared_ptr<TextDocument> doc );
+
 	void lintDoc( std::shared_ptr<TextDocument> doc );
 
 	void runLinter( std::shared_ptr<TextDocument> doc, const Linter& linter,
@@ -187,7 +189,7 @@ class LinterPlugin : public Plugin {
 
 	SyntaxStyleType getMatchString( const LinterType& type );
 
-	void validateConfigValues( const nlohmann::json& config ) const override;
+	void validateConfigValues( const nlohmann::json& config ) const;
 
 	void loadLinterConfig( const std::string& path, bool updateConfigFile );
 

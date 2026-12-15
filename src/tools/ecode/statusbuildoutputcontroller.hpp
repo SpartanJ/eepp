@@ -46,7 +46,7 @@ class StatusBuildOutputController : public StatusBarElement {
 	StatusBuildOutputController( UISplitter* mainSplitter, UISceneNode* uiSceneNode,
 								 PluginContextProvider* pluginContext );
 
-	~StatusBuildOutputController();
+	virtual ~StatusBuildOutputController();
 
 	void registerEditor( UICodeEditor* editor );
 

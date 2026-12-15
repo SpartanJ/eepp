@@ -164,10 +164,6 @@ class UniversalLocator {
 	std::shared_ptr<LSPSymbolInfoModel> emptyModel( const String& defTxt,
 													const std::string& query = "" );
 
-	void asyncFuzzyMatchTextDocumentSymbol(
-		const LSPSymbolInformationList& list, const std::string& query, const size_t& limit,
-		std::function<void( std::shared_ptr<LSPSymbolInfoModel> )> cb );
-
 	std::shared_ptr<FileListModel> openDocumentsModel( const std::string& pattern );
 
 	std::shared_ptr<ItemListOwnerModel<std::string>> openBuildModel( const std::string& pattern );

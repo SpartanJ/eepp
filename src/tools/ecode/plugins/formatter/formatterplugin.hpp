@@ -103,7 +103,7 @@ class FormatterPlugin : public Plugin {
 
 	virtual void unregisterEditors();
 
-	void validateConfigValues( const nlohmann::json& config ) const override;
+	void validateConfigValues( const nlohmann::json& config ) const;
 
 	void loadFormatterConfig( const std::string& path, bool updateConfigFile );
 

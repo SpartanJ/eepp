@@ -356,8 +356,9 @@ class EE_API UIWindow : public UIWidget {
 
 	void drawHighlightInvalidation();
 
-	void drawBackground() override;
-	Node* overFind( const Vector2f& point ) override;
+	void drawBackground();
+
+	Node* overFind( const Vector2f& point );
 
 	virtual void drawShadow();
 

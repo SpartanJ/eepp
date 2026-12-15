@@ -84,14 +84,18 @@ class LSPSymbolInfoModel : public Model {
   public:
 	static std::shared_ptr<LSPSymbolInfoModel> create( UISceneNode* uiSceneNode,
 													   const std::string& query,
-													   const LSPSymbolInformationList& data,
+													   LSPSymbolInformationList data,
 													   bool displayLine = false ) {
-		return std::make_shared<LSPSymbolInfoModel>( uiSceneNode, query, data, displayLine );
+		return std::make_shared<LSPSymbolInfoModel>( uiSceneNode, query, std::move( data ),
+													 displayLine );
 	}
 
 	explicit LSPSymbolInfoModel( UISceneNode* uiSceneNode, const std::string& query,
-								 const LSPSymbolInformationList& info, bool displayLine ) :
-		mUISceneNode( uiSceneNode ), mQuery( query ), mInfo( info ), mDisplayLine( displayLine ) {}
+								 LSPSymbolInformationList info, bool displayLine ) :
+		mUISceneNode( uiSceneNode ),
+		mQuery( query ),
+		mInfo( std::move( info ) ),
+		mDisplayLine( displayLine ) {}
 
 	size_t rowCount( const ModelIndex& ) const override { return mInfo.size(); };
 
@@ -434,6 +438,7 @@ UniversalLocator::UniversalLocator( UICodeEditorSplitter* editorSplitter, UIScen
 
 void UniversalLocator::hideLocateBar() {
 	++mLocatorModelGeneration;
+	mCurDocURI.clear();
 	mLocateBarLayout->setVisible( false );
 	mLocateTable->setVisible( false );
 	mApp->getStatusBar()->updateState();
@@ -1271,6 +1276,7 @@ void UniversalLocator::requestDocumentSymbol() {
 		mCurDocQuery = txt;
 		mCurDocURI = getCurDocURI();
 		needsUpdate = true;
+		++mLocatorModelGeneration;
 	}
 
 	mLocateTable->setModel( mTextDocumentSymbolModel );
@@ -1300,6 +1306,7 @@ void UniversalLocator::requestDocumentSymbol() {
 }
 
 void UniversalLocator::updateDocumentSymbol( const LSPSymbolInformationList& res ) {
+	const Uint64 generation = ++mLocatorModelGeneration;
 	if ( mCurDocQuery.empty() ) {
 		mTextDocumentSymbolModel =
 			LSPSymbolInfoModel::create( mApp->getUISceneNode(), mCurDocQuery, res, true );
@@ -1307,14 +1314,22 @@ void UniversalLocator::updateDocumentSymbol( const LSPSymbolInformationList& res
 		mLocateTable->getSelection().set( mLocateTable->getModel()->index( 0 ) );
 		mLocateTable->scrollToTop();
 	} else {
-		asyncFuzzyMatchTextDocumentSymbol( res, mCurDocQuery, 100, [this]( const auto model ) {
-			mTextDocumentSymbolModel = model;
-			mLifetime.weakHandle().run( []( UniversalLocator* locator ) {
-				locator->mLocateTable->setModel( locator->mTextDocumentSymbolModel );
-				locator->mLocateTable->getSelection().set(
-					locator->mLocateTable->getModel()->index( 0 ) );
-				locator->mLocateTable->scrollToTop();
-			} );
+		mApp->getThreadPool()->run( [lifetime = mLifetime.weakHandle(), generation, res,
+									 query = mCurDocQuery] {
+			auto matches = fuzzyMatchTextDocumentSymbol( res, query, 100 );
+			lifetime.run(
+				[generation, matches = std::move( matches )]( UniversalLocator* locator ) mutable {
+					if ( generation != locator->mLocatorModelGeneration )
+						return;
+					locator->mTextDocumentSymbolModel = LSPSymbolInfoModel::create(
+						locator->mUISceneNode, locator->mCurDocQuery, std::move( matches ), true );
+					if ( !String::startsWith( locator->mLocateInput->getText(), ". " ) )
+						return;
+					locator->mLocateTable->setModel( locator->mTextDocumentSymbolModel );
+					locator->mLocateTable->getSelection().set(
+						locator->mTextDocumentSymbolModel->index( 0 ) );
+					locator->mLocateTable->scrollToTop();
+				} );
 		} );
 	}
 }
@@ -1331,21 +1346,13 @@ PluginRequestHandle UniversalLocator::processResponse( const PluginMessage& msg 
 		mQueryWorkspaceLastId = PluginIDType();
 		updateWorkspaceSymbol( msg.asSymbolInformation() );
 	} else if ( msg.isResponse() && msg.type == PluginMessageType::TextDocumentFlattenSymbol &&
-				msg.format == PluginMessageFormat::SymbolInformation ) {
-		if ( String::startsWith( mLocateInput->getText(), ". " ) && msg.responseID.isString() &&
-			 mCurDocURI == msg.responseID.asString() )
+				msg.format == PluginMessageFormat::SymbolInformation &&
+				msg.responseID.isString() ) {
+		if ( mLocateBarLayout->isVisible() && mCurDocURI == msg.responseID.asString() &&
+			 String::startsWith( mLocateInput->getText(), ". " ) )
 			updateDocumentSymbol( msg.asSymbolInformation() );
 	}
 	return {};
-}
-
-void UniversalLocator::asyncFuzzyMatchTextDocumentSymbol(
-	const LSPSymbolInformationList& list, const std::string& query, const size_t& limit,
-	std::function<void( std::shared_ptr<LSPSymbolInfoModel> )> cb ) {
-	mApp->getThreadPool()->run( [this, list, query, limit, cb] {
-		cb( LSPSymbolInfoModel::create(
-			mUISceneNode, query, fuzzyMatchTextDocumentSymbol( list, query, limit ), true ) );
-	} );
 }
 
 std::vector<ProjectDirectoryTree::CommandInfo> UniversalLocator::getLocatorCommands() const {

@@ -516,11 +516,7 @@ PluginRequestHandle LSPClientPlugin::processTextDocumentSymbol( const PluginMess
 	LSPClientServer* server = mClientManager.getOneLSPClientServer( uri );
 	if ( !server || !server->getCapabilities().documentSymbolProvider )
 		return {};
-	auto handler = [uri, this]( const PluginIDType& id, LSPSymbolInformationList&& res ) {
-		setDocumentSymbolsFromResponse( id, uri, std::move( res ) );
-	};
-
-	server->documentSymbols( uri, handler );
+	server->requestDocumentSymbols( uri );
 
 	return { uri.toString() };
 }
@@ -603,26 +599,58 @@ bool LSPClientPlugin::processDocumentFormattingResponse( const URI& uri,
 	return true;
 }
 
-void LSPClientPlugin::setDocumentSymbols( const URI& docURI, LSPSymbolInformationList&& res ) {
-	Lock l( mDocSymbolsMutex );
-	mDocFlatSymbols[docURI] = !LSPSymbolInformationListHelper::isFlat( res )
-								  ? LSPSymbolInformationListHelper::flatten( res )
-								  : res;
-
-	for ( auto& r : res )
-		r.updateParentsRefs();
-
-	mDocSymbols[docURI] = std::move( res );
-
-	getManager()->getSplitter()->forEachDoc( [docURI, this]( TextDocument& doc ) {
-		if ( doc.getURI() == docURI )
-			updateCurrentSymbol( doc );
+void LSPClientPlugin::requestDocumentSymbols( LSPClientServer& server, const URI& uri,
+											  TextDocument* doc,
+											  const std::shared_ptr<std::atomic<int>>& revision,
+											  int version ) {
+	DocumentSymbolRequest request{ revision, doc, 0, version };
+	{
+		Lock lock( mDocSymbolsMutex );
+		if ( *revision != version )
+			return;
+		request.sequence = ++mNextDocSymbolRequest;
+		mDocSymbolRequests[uri] = request.sequence;
+	}
+	server.documentSymbols( uri, [lifetime = mLifetime.weakHandle(), uri = URI( uri ), request](
+									 const PluginIDType&, LSPSymbolInformationList&& res ) mutable {
+		lifetime.run( [uri = std::move( uri ), request = std::move( request ),
+					   res = std::move( res )]( LSPClientPlugin* plugin ) mutable {
+			plugin->setDocumentSymbolsFromResponse( uri, request, std::move( res ) );
+		} );
 	} );
 }
 
-void LSPClientPlugin::setDocumentSymbolsFromResponse( const PluginIDType& id, const URI& docURI,
+void LSPClientPlugin::setDocumentSymbolsFromResponse( const URI& docURI,
+													  const DocumentSymbolRequest& request,
 													  LSPSymbolInformationList&& res ) {
-	setDocumentSymbols( docURI, std::move( res ) );
+	{
+		Lock docsLock( mDocMutex );
+		const auto view =
+			std::find_if( mEditorDocs.begin(), mEditorDocs.end(), [&request]( const auto& entry ) {
+				return entry.second == request.document;
+			} );
+		if ( view == mEditorDocs.end() || view->second->getURI() != docURI )
+			return;
+
+		Lock symbolsLock( mDocSymbolsMutex );
+		const auto latest = mDocSymbolRequests.find( docURI );
+		if ( latest == mDocSymbolRequests.end() || latest->second != request.sequence )
+			return;
+		mDocSymbolRequests.erase( latest );
+		const auto revision = request.revision.lock();
+		if ( !revision || *revision != request.version )
+			return;
+
+		mDocFlatSymbols[docURI] = !LSPSymbolInformationListHelper::isFlat( res )
+									  ? LSPSymbolInformationListHelper::flatten( res )
+									  : res;
+		for ( auto& symbol : res )
+			symbol.updateParentsRefs();
+		mDocSymbols[docURI] = std::move( res );
+	}
+	updateCurrentSymbol( *request.document );
+
+	const PluginIDType id( docURI.toString() );
 
 	{
 		const auto& docSymbols = getDocumentSymbols( docURI );
@@ -1660,6 +1688,7 @@ void LSPClientPlugin::onUnregister( UICodeEditor* editor ) {
 			Lock lds( mDocSymbolsMutex );
 			mDocSymbols.erase( doc->getURI() );
 			mDocFlatSymbols.erase( doc->getURI() );
+			mDocSymbolRequests.erase( doc->getURI() );
 		}
 
 		mDocs.erase( doc );

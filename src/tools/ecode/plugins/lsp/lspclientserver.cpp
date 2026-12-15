@@ -3,7 +3,6 @@
 #include "lspclientservermanager.hpp"
 #include <algorithm>
 #include <eepp/system/filesystem.hpp>
-#include <eepp/system/iostreamstring.hpp>
 #include <eepp/system/lock.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/system/luapattern.hpp>
@@ -1270,6 +1269,7 @@ void LSPClientServer::initialize() {
 			didChangeConfiguration( mLSP.settings, mWorkspaceFolder.getFSPath(), true );
 
 			sendQueuedMessagesAsync();
+			notifyServerInitialized();
 		},
 		[]( const IdType&, const json& ) {} );
 }
@@ -1284,13 +1284,24 @@ LSPClientServer::LSPClientServer( LSPClientServerManager* manager, const String:
 	mLanguagesSupported( languagesSupported ) {}
 
 LSPClientServer::~LSPClientServer() {
+	{
+		std::lock_guard lock( mDocumentQueue->mutex );
+		mDocumentQueue->stopped = true;
+		mDocumentQueue->messages = {};
+	}
 	shutdown();
-	std::unique_lock<std::mutex> lock( mShutdownMutex );
-	mShutdownCond.wait_for( lock, Milliseconds( 275 ).toChrono(), [this]() { return !mReady; } );
+	{
+		std::unique_lock lock( mShutdownMutex );
+		mShutdownCond.wait_for( lock, Milliseconds( 275 ).toChrono(), [this] { return !mReady; } );
+	}
 
 	if ( mUsingProcess )
 		mProcess.kill();
 
+	{
+		std::unique_lock lock( mDocumentQueue->mutex );
+		mDocumentQueue->idle.wait( lock, [this] { return !mDocumentQueue->running; } );
+	}
 	eeSAFE_DELETE( mSocket );
 }
 
@@ -1387,28 +1398,21 @@ bool LSPClientServer::start() {
 }
 
 bool LSPClientServer::registerDoc( const std::shared_ptr<TextDocument>& doc ) {
+	LSPDocumentClient* client;
 	{
 		Lock l( mClientsMutex );
-		for ( TextDocument* cdoc : mDocs ) {
-			if ( cdoc == doc.get() ) {
-				if ( mClients.find( doc.get() ) == mClients.end() ) {
-					mClients[doc.get()] = std::make_unique<LSPDocumentClient>( this, doc.get() );
-					return true;
-				}
-				return false;
-			}
-		}
-	}
-
-	auto client = std::make_unique<LSPDocumentClient>( this, doc.get() );
-
-	{
-		Lock l( mClientsMutex );
-		mClients[doc.get()] = std::move( client );
+		if ( mClients.find( doc.get() ) != mClients.end() )
+			return false;
+		auto ownedClient = std::make_unique<LSPDocumentClient>( this, doc.get() );
+		client = ownedClient.get();
+		mClients.emplace( doc.get(), std::move( ownedClient ) );
 		mDocs.emplace_back( doc.get() );
 	}
 
-	doc->registerClient( mClients[doc.get()].get() );
+	doc->registerClient( client );
+	// A ready notification may have run before this client was published.
+	if ( isReady() )
+		notifyServerInitialized( std::weak_ptr<TextDocument>( doc ) );
 	return true;
 }
 
@@ -1418,9 +1422,41 @@ void LSPClientServer::detachDocuments() {
 		client.second->detach();
 }
 
-void LSPClientServer::notifyServerInitialized() {
-	for ( const auto& client : mClients )
-		client.second->onServerInitialized();
+void LSPClientServer::notifyServerInitialized( std::optional<std::weak_ptr<TextDocument>> target ) {
+	mManager->getPlugin()->mLifetime.weakHandle().run(
+		[id = mId, queue = std::weak_ptr<DocumentMessageQueue>( mDocumentQueue ),
+		 target = std::move( target )]( LSPClientPlugin* plugin ) {
+			auto& manager = plugin->mClientManager;
+			Lock serversLock( manager.mClientsMutex );
+			const auto entry = manager.mClients.find( id );
+			if ( entry == manager.mClients.end() || entry->second->mDocumentQueue != queue.lock() )
+				return;
+
+			auto& server = *entry->second;
+			Lock clientsLock( server.mClientsMutex );
+			// Resolve open documents on the UI thread, where tab close can no longer race
+			// with the callbacks. Keep their clients pinned against background removal too.
+			auto* splitter = plugin->getManager()->getSplitter();
+			auto initializeDoc = [&server]( TextDocument* doc ) {
+				const auto client = server.mClients.find( doc );
+				if ( client != server.mClients.end() )
+					client->second->onServerInitialized();
+			};
+			if ( target ) {
+				const auto doc = target->lock();
+				if ( doc ) {
+					splitter->forEachEditorStoppable( [&]( UICodeEditor* editor ) {
+						if ( &editor->getDocument() != doc.get() )
+							return false;
+						initializeDoc( doc.get() );
+						return true;
+					} );
+				}
+				return;
+			}
+			splitter->forEachDocSharedPtr(
+				[&]( const std::shared_ptr<TextDocument>& doc ) { initializeDoc( doc.get() ); } );
+		} );
 }
 
 bool LSPClientServer::needsAsync() {
@@ -1664,30 +1700,12 @@ LSPClientServer::LSPRequestHandle LSPClientServer::didOpen( const URI& document,
 	return send( newRequest( "textDocument/didOpen", params ) );
 }
 
-LSPClientServer::LSPRequestHandle LSPClientServer::didOpen( TextDocument* doc, int version ) {
-	if ( doc->isDirty() ) {
-		IOStreamString text;
-		doc->save( text, true );
-		return didOpen( doc->getURI(), text.getStream(), version );
-	} else {
-		std::string text;
-		FileSystem::fileGet( doc->getFilePath(), text );
-		return didOpen( doc->getURI(), text, version );
-	}
-}
-
 LSPClientServer::LSPRequestHandle LSPClientServer::didSave( const URI& document,
-															const std::string& text ) {
+															const String& text ) {
 	auto params = textDocumentParams( document );
-	if ( !text.empty() )
-		params["text"] = text;
+	if ( mCapabilities.textDocumentSync.save.includeText )
+		params["text"] = text.toUtf8();
 	return send( newRequest( "textDocument/didSave", params ) );
-}
-
-LSPClientServer::LSPRequestHandle LSPClientServer::didSave( TextDocument* doc ) {
-	return didSave( doc->getURI(), mCapabilities.textDocumentSync.save.includeText
-									   ? doc->getText().toUtf8()
-									   : "" );
 }
 
 LSPClientServer::LSPRequestHandle
@@ -1698,48 +1716,35 @@ LSPClientServer::didChange( const URI& document, int version, const std::string&
 	return send( newRequest( "textDocument/didChange", params ) );
 }
 
-LSPClientServer::LSPRequestHandle
-LSPClientServer::didChange( TextDocument* doc, const DocumentContentChanges& change ) {
-	Lock l( mClientsMutex );
-	auto it = mClients.find( doc );
-	if ( it != mClients.end() )
-		return didChange( doc->getURI(), it->second->getVersion(),
-						  change.empty() ? doc->getText().toUtf8() : "", change );
-	return LSPRequestHandle();
-}
-
-void LSPClientServer::queueAndProcess( const URI& document, int version,
-									   DocumentContentChanges&& change ) {
-	bool shouldStartWorker = false;
+void LSPClientServer::queueDocumentMessage( Executor::Function message ) {
+	auto queue = mDocumentQueue;
 	{
-		Lock l( mDidChangeMutex );
-		mDidChangeQueue.push( { document, version, std::move( change ) } );
-		if ( !mIsProcessingQueue ) {
-			mIsProcessingQueue = true;
-			shouldStartWorker = true;
-		}
+		std::lock_guard lock( queue->mutex );
+		if ( queue->stopped )
+			return;
+		queue->messages.push( std::move( message ) );
+		if ( !queue->ready || queue->scheduled )
+			return;
+		queue->scheduled = true;
 	}
-
-	if ( shouldStartWorker ) {
-		getThreadPool()->run( [this]() { this->processDidChangeQueue(); } );
-	}
+	getThreadPool()->run( [queue = std::move( queue )] { processDocumentMessages( *queue ); } );
 }
 
-void LSPClientServer::processDidChangeQueue() {
-	while ( true ) {
-		DidChangeQueue change;
-		{
-			Lock l( mDidChangeMutex );
-			if ( mDidChangeQueue.empty() ) {
-				mIsProcessingQueue = false;
-				break;
-			}
-			change = std::move( mDidChangeQueue.front() );
-			mDidChangeQueue.pop();
-		}
-		// Process outside the lock to avoid blocking
-		didChange( change.uri, change.version, "", change.change );
+void LSPClientServer::processDocumentMessages( DocumentMessageQueue& queue ) {
+	std::unique_lock lock( queue.mutex );
+	if ( queue.stopped )
+		return;
+	queue.running = true;
+	while ( !queue.messages.empty() ) {
+		auto message = std::move( queue.messages.front() );
+		queue.messages.pop();
+		lock.unlock();
+		message();
+		lock.lock();
 	}
+	queue.scheduled = false;
+	queue.running = false;
+	queue.idle.notify_all();
 }
 
 bool LSPClientServer::hasDocument( TextDocument* doc ) const {
@@ -1786,13 +1791,14 @@ const std::shared_ptr<ThreadPool>& LSPClientServer::getThreadPool() const {
 void LSPClientServer::documentSymbols( const URI& document, const JsonReplyHandler& h,
 									   const JsonReplyHandler& eh ) {
 	auto params = textDocumentParams( document );
-	sendAsync( newRequest( "textDocument/documentSymbol", params ), h, eh );
+	send( newRequest( "textDocument/documentSymbol", params ), h, eh );
 }
 
 void LSPClientServer::documentFoldingRange( const URI& document, const JsonReplyHandler& h,
 											const JsonReplyHandler& eh ) {
 	auto params = textDocumentParams( document );
-	sendAsync( newRequest( "textDocument/foldingRange", params ), h, eh );
+	queueDocumentMessage( [this, request = newRequest( "textDocument/foldingRange", params ), h,
+						   eh]() mutable { send( std::move( request ), h, eh ); } );
 }
 
 void LSPClientServer::documentFoldingRange( const URI& document,
@@ -1825,11 +1831,14 @@ void LSPClientServer::documentSymbols( const URI& document,
 		} );
 }
 
-void LSPClientServer::documentSymbolsBroadcast( const URI& document ) {
-	documentSymbols( document, [this, document]( const PluginIDType& id,
-												 LSPSymbolInformationList&& res ) {
-		getManager()->getPlugin()->setDocumentSymbolsFromResponse( id, document, std::move( res ) );
-	} );
+void LSPClientServer::requestDocumentSymbols( const URI& document ) {
+	Lock l( mClientsMutex );
+	for ( const auto& [doc, client] : mClients ) {
+		if ( doc->getURI() == document ) {
+			client->requestSymbols();
+			return;
+		}
+	}
 }
 
 void LSPClientServer::workspaceSymbolAsync( const std::string& querySymbol,
@@ -2285,7 +2294,7 @@ void LSPClientServer::readStdErr( const char* bytes, size_t n ) {
 void LSPClientServer::sendQueuedMessagesAsync() {
 	if ( mShuttingDown )
 		return;
-	getThreadPool()->run( [this]() mutable {
+	getThreadPool()->run( [this, queue = mDocumentQueue]() mutable {
 		if ( mShuttingDown )
 			return;
 		for ( auto& msg : mQueuedMessages ) {
@@ -2297,7 +2306,14 @@ void LSPClientServer::sendQueuedMessagesAsync() {
 		}
 		mQueuedMessages.clear();
 
-		notifyServerInitialized();
+		{
+			std::lock_guard lock( queue->mutex );
+			if ( queue->stopped )
+				return;
+			queue->ready = true;
+			queue->scheduled = true;
+		}
+		processDocumentMessages( *queue );
 
 		// Broadcast the language capabilities to all the interested plugins
 		mManager->getPluginManager()->sendBroadcast(
@@ -2612,20 +2628,19 @@ void LSPClientServer::documentSemanticTokensFull( const URI& document, bool delt
 												  const TextRange& range,
 												  const JsonReplyHandler& h ) {
 	auto params = textDocumentParams( document );
-	// Delta
+	const char* method = "textDocument/semanticTokens/full";
 	if ( delta && !requestId.empty() ) {
 		params[MEMBER_PREVIOUS_RESULT_ID] = requestId;
-		sendAsync( newRequest( "textDocument/semanticTokens/full/delta", params ), h );
-		return;
-	}
-	// Range
-	if ( range.isValid() ) {
+		method = "textDocument/semanticTokens/full/delta";
+	} else if ( range.isValid() ) {
 		params[MEMBER_RANGE] = toJson( range );
-		sendAsync( newRequest( "textDocument/semanticTokens/range", params ), h );
-		return;
+		method = "textDocument/semanticTokens/range";
 	}
 
-	sendAsync( newRequest( "textDocument/semanticTokens/full", params ), h );
+	// Initial tokens can be requested while the document's didOpen is still queued.
+	queueDocumentMessage( [this, request = newRequest( method, params ), h]() mutable {
+		send( std::move( request ), h );
+	} );
 }
 
 void LSPClientServer::documentSemanticTokensFull( const URI& document, bool delta,
