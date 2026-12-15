@@ -177,7 +177,7 @@ void GitPlugin::registerSettings( SettingsPage& page ) {
 
 static constexpr auto DEFAULT_HIGHLIGHT_COLOR = "var(--font-highlight)"sv;
 static constexpr auto GIT_STATUS_UPDATE_TAG = String::hash( "git::status-update" );
-static constexpr auto GIT_DIFF_BASELINE_DEBOUNCE_DELAY = Milliseconds( 100 );
+static constexpr auto GIT_DIFF_BASELINE_REFRESH_DELAY = Milliseconds( 100 );
 static constexpr auto GIT_DIFF_BASELINE_UPDATE_TAG =
 	String::hash( "GitPlugin::diff-baseline-update" );
 static constexpr Float GIT_DIFF_GUTTER_WIDTH_DP = 3;
@@ -558,13 +558,20 @@ void GitPlugin::updateUINow( bool force ) {
 	updateBranches();
 }
 
-void GitPlugin::updateUI() {
-	if ( !mGit || !getUISceneNode() )
+void GitPlugin::scheduleUIRefresh() {
+	if ( mUIRefreshScheduled || !mGit || !getUISceneNode() )
 		return;
 
-	const auto lifetime = mLifetime.weakHandle();
-	getUISceneNode()->debounce(
-		[lifetime] { lifetime.run( []( GitPlugin* plugin ) { plugin->updateUINow(); } ); },
+	// Continuous filesystem activity must not delay an already scheduled refresh.
+	mUIRefreshScheduled = true;
+	mLifetime.weakHandle().run(
+		[]( GitPlugin* plugin ) {
+			plugin->mUIRefreshScheduled = false;
+			if ( plugin->mRunningUpdateStatus )
+				plugin->scheduleUIRefresh();
+			else
+				plugin->updateUINow();
+		},
 		mRefreshFreq, GIT_STATUS_UPDATE_TAG );
 }
 
@@ -945,17 +952,18 @@ void GitPlugin::onFileSystemEvent( const FileEvent& ev, const FileInfo& file ) {
 		return;
 
 	// Ignore index, object and log churn: only reference metadata can change the HEAD baseline.
-	if ( mDiffGutterEnabled && inGitFolder && gitHeadMetadataChanged( file ) && getUISceneNode() ) {
-		const auto lifetime = mLifetime.weakHandle();
-		getUISceneNode()->debounce(
-			[lifetime] {
-				lifetime.run(
-					[]( GitPlugin* plugin ) { plugin->invalidateAllDocumentDiffBaselines(); } );
+	if ( mDiffGutterEnabled && !mDiffBaselineRefreshScheduled && inGitFolder &&
+		 gitHeadMetadataChanged( file ) && getUISceneNode() ) {
+		mDiffBaselineRefreshScheduled = true;
+		mLifetime.weakHandle().run(
+			[]( GitPlugin* plugin ) {
+				plugin->mDiffBaselineRefreshScheduled = false;
+				plugin->invalidateAllDocumentDiffBaselines();
 			},
-			GIT_DIFF_BASELINE_DEBOUNCE_DELAY, GIT_DIFF_BASELINE_UPDATE_TAG );
+			GIT_DIFF_BASELINE_REFRESH_DELAY, GIT_DIFF_BASELINE_UPDATE_TAG );
 	}
 
-	updateUI();
+	scheduleUIRefresh();
 }
 
 FileSystemListenerOptions GitPlugin::getFileSystemListenerOptions() const {

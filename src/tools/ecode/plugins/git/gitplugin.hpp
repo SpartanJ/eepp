@@ -256,6 +256,8 @@ class GitPlugin : public PluginBase {
 	DetachedHistoryState mDetachedHistory;
 	std::atomic<int> mRunningUpdateStatus{ 0 };
 	std::atomic<bool> mPendingForcedStatusUpdate{ false };
+	bool mUIRefreshScheduled{ false };
+	bool mDiffBaselineRefreshScheduled{ false };
 	std::shared_ptr<std::atomic<int>> mRunningAsyncTasks{ std::make_shared<std::atomic<int>>( 0 ) };
 	Clock mLastBranchesUpdate;
 	Mutex mGitBranchMutex;
@@ -438,7 +440,7 @@ class GitPlugin : public PluginBase {
 
 	void updateStatusBarSync();
 
-	void updateUI();
+	void scheduleUIRefresh();
 
 	void updateUINow( bool force = false );
 
