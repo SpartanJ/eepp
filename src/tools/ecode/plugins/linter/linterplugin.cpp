@@ -1,6 +1,7 @@
 ﻿#include "linterplugin.hpp"
 #include "../../notificationcenter.hpp"
 #include "../../settingspage.hpp"
+#include "../../statusbuildoutputcontroller.hpp"
 #include <algorithm>
 #include <eepp/graphics/primitives.hpp>
 #include <eepp/graphics/text.hpp>
@@ -1153,7 +1154,12 @@ void LinterPlugin::drawAfterLineText( UICodeEditor* editor, const Int64& index, 
 
 		Float rLineWidth = 0;
 		bool willRenderQuickFix = !quickFixRendered && doc->getSelection().start().line() == index;
-		bool willRenderErrorLens = mErrorLens && i == 0;
+		auto* buildOutput = getPluginContext()->getStatusBuildOutputController();
+		bool willRenderErrorLens =
+			mErrorLens && i == 0 &&
+			( !buildOutput || !buildOutput->hasInlineDiagnostic( editor, index ) );
+		if ( !willRenderErrorLens )
+			match.lensBox.erase( editor );
 
 		if ( willRenderQuickFix || willRenderErrorLens ) {
 			Float lw =
@@ -1199,36 +1205,19 @@ void LinterPlugin::drawAfterLineText( UICodeEditor* editor, const Int64& index, 
 
 		Float vpPadding = wrapped ? editor->getDocumentView().getLinePadding( index ) : 0;
 		Float lineWidth = rLineWidth + vpPadding + sepSpace;
-		Float realSpace = editor->getViewportWidth();
-		Float spaceWidth = realSpace - lineWidth;
-		if ( spaceWidth < sepSpace )
-			continue;
-
-		Primitives p;
-		auto nlPos = match.text.find_first_of( '\n' );
-		line.setString( nlPos != std::string::npos ? match.text.substr( 0, nlPos ) : match.text );
-		Float txtWidth = line.getTextWidth();
-		Float distWidth = realSpace - txtWidth;
-		if ( txtWidth > spaceWidth ) {
-			distWidth = lineWidth;
-			std::size_t ch = Text::findLastCharPosWithinLength( line.getString(), spaceWidth,
-																line.getFontStyleConfig() );
-			if ( ch > 0 && ch < line.getString().size() ) {
-				auto cutString( line.getString().substr( 0, ch ) );
-				cutString[cutString.size() - 1] = 0x2026 /*'…'*/;
-				line.setString( cutString );
-				txtWidth = spaceWidth;
-			}
+		const Float left = position.x + editor->getScroll().x;
+		const Float right = left + editor->getViewportWidth();
+		const Float start = std::max( left, position.x + lineWidth );
+		const auto box = editor->drawInlineAnnotation(
+			line, String::fromUtf8( match.text ).view(),
+			{ { start, rects[0].getPosition().y }, { std::max( 0.f, right - start ), lineHeight } },
+			color );
+		if ( box.getWidth() > 0.f ) {
+			match.lensBox[editor] =
+				Rectf( box.getPosition() - editor->getScreenPos(), box.getSize() );
+		} else {
+			match.lensBox.erase( editor );
 		}
-
-		Color blendedColor( Color( color, 50 ) );
-		Vector2f pos{ position.x + distWidth, rects[0].getPosition().y };
-		p.drawRectangle( Rectf( pos, { txtWidth, lineHeight } ), Color::Transparent,
-						 Color::Transparent, blendedColor, blendedColor );
-		line.setColor( Color( color, 180 ) );
-		line.draw( pos.x, pos.y );
-		Rectf box( pos - editor->getScreenPos(), { txtWidth, lineHeight } );
-		match.lensBox[editor] = box;
 	}
 }
 

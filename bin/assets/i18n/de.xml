@@ -58,6 +58,14 @@ Diese Operation kann nicht rückgängig gemacht werden!</string>
 	<string name="branches">Zweige</string>
 	<string name="breakpoints">Haltemarken</string>
 	<string name="build">Build</string>
+	<string name="open_issues_on_build_failure">Probleme bei Build-Fehlern öffnen</string>
+	<string name="open_issues_on_build_failure_desc">Bei einem fehlgeschlagenen Build mit erkannten Fehlern zu „Probleme“ wechseln.</string>
+	<string name="build_error_display">Anzeige von Build-Fehlern</string>
+	<string name="build_error_display_desc">Auswählen, wie Compilerfehler des letzten Builds im Editor angezeigt werden.</string>
+	<string name="build_error_display_off">Aus</string>
+	<string name="build_error_display_marker">Zeilenmarkierung</string>
+	<string name="build_error_display_inline">Inline-Meldung</string>
+	<string name="build_issue_file_suggestion">Der Compiler meldete %s. Diese möglicherweise passende Datei öffnen?</string>
 	<string name="build_cloned_name">Neuer Name für Build-Klon:</string>
 	<string name="build_configuration">Build-Konfiguration</string>
 	<string name="build_elapsed_time">Verstrichene Zeit: %s.

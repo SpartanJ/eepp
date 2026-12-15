@@ -724,6 +724,8 @@ bool ProjectBuildManager::hasCleanCommands( const std::string& name ) {
 }
 
 void ProjectBuildManager::cancelBuild() {
+	if ( mApp && mApp->getStatusBuildOutputController() )
+		mApp->getStatusBuildOutputController()->cancelBuildDiagnostics();
 	mCancelBuild = true;
 	if ( mProcess )
 		mProcess->kill();

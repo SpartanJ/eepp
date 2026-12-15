@@ -241,6 +241,11 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 
 	virtual void draw();
 
+	/** Draw a single-line annotation in the free space after code, without affecting layout.
+	 * The bounds are in screen pixels. Returns its screen rectangle, or empty if it did not fit. */
+	Rectf drawInlineAnnotation( Text& text, const String::View& message, const Rectf& bounds,
+								const Color& color );
+
 	virtual void scheduledUpdate( const Time& time );
 
 	void reset();

@@ -322,6 +322,43 @@ std::vector<std::string> ProjectDirectoryTree::getDirectories() const {
 	return mDirectories;
 }
 
+std::string ProjectDirectoryTree::findUniqueFileBySuffix( std::string_view suffix ) const {
+	if ( suffix.empty() )
+		return {};
+
+	const auto isSeparator = []( char ch ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+		return ch == '/' || ch == '\\';
+#else
+		return ch == '/';
+#endif
+	};
+	Lock l( mFilesMutex );
+	const std::string* found = nullptr;
+	for ( const auto& file : mFiles ) {
+		if ( file.size() <= suffix.size() )
+			continue;
+		const auto start = file.size() - suffix.size();
+		if ( !isSeparator( file[start - 1] ) )
+			continue;
+		const auto candidate = std::string_view( file ).substr( start );
+#if EE_PLATFORM == EE_PLATFORM_WIN
+		const bool matches =
+			std::equal( suffix.begin(), suffix.end(), candidate.begin(), [&]( char a, char b ) {
+				return a == b || ( isSeparator( a ) && isSeparator( b ) );
+			} );
+#else
+		const bool matches = candidate == suffix;
+#endif
+		if ( matches ) {
+			if ( found )
+				return {};
+			found = &file;
+		}
+	}
+	return found ? *found : std::string{};
+}
+
 bool ProjectDirectoryTree::isFileInTree( const std::string& filePath ) const {
 	Lock l( mFilesMutex );
 	return std::find( mFiles.begin(), mFiles.end(), filePath ) != mFiles.end();

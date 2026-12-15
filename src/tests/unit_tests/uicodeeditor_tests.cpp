@@ -17,6 +17,7 @@
 #include <eepp/window/clipboard.hpp>
 #include <eepp/window/engine.hpp>
 
+#include "../../tools/ecode/builddiagnosticlines.hpp"
 #include "../../tools/ecode/keybindingshelper.cpp"
 
 using namespace EE;
@@ -1328,4 +1329,47 @@ UTEST( KeybindingsHelper, TerminalMigrationPreservesAliasesUnbindingsAndExisting
 	ASSERT_TRUE( KeybindingsConfig::readSection( ini, "terminal", terminal ) );
 	EXPECT_EQ( 1u, terminal.bindings.size() );
 	EXPECT_TRUE( terminal.bindings.at( "f12" ).command == "terminal-find" );
+}
+
+UTEST( BuildDiagnostics, RetainsErrorsOnlyOnUnchangedLines ) {
+	ecode::BuildDiagnosticLines diagnostics;
+	diagnostics.add( 2, "first" );
+	diagnostics.add( 5, "second" );
+	diagnostics.apply( { 2, 2, 0, false }, false );
+	ASSERT_EQ( 1u, diagnostics.lines().size() );
+	diagnostics.apply( { 3, 3, 2, true }, false );
+	EXPECT_EQ( 7, diagnostics.lines().begin()->first );
+	diagnostics.apply( { 4, 6, 0, true }, false );
+	EXPECT_EQ( 5, diagnostics.lines().begin()->first );
+}
+
+UTEST( BuildDiagnostics, DoesNotRestoreErrorsForLinesEditedDuringBuild ) {
+	ecode::BuildDiagnosticLines diagnostics;
+	diagnostics.apply( { 1, 1, 2, true }, true );
+	diagnostics.apply( { 4, 4, 0, false }, true );
+	diagnostics.add( 2, "line edited after moving" );
+	diagnostics.add( 4, "line still valid" );
+	diagnostics.add( 4, "duplicate" );
+	diagnostics.finish();
+	ASSERT_EQ( 1u, diagnostics.lines().size() );
+	EXPECT_EQ( 6, diagnostics.lines().begin()->first );
+	EXPECT_TRUE( diagnostics.lines().begin()->second == "line still valid" );
+}
+
+UTEST( BuildDiagnostics, WholeLineDeletionPreservesFollowingError ) {
+	ecode::BuildDiagnosticLines diagnostics;
+	diagnostics.add( 3, "removed" );
+	diagnostics.add( 4, "following" );
+	diagnostics.apply( { 2, 4, 0, true }, false );
+	ASSERT_EQ( 1u, diagnostics.lines().size() );
+	EXPECT_EQ( 2, diagnostics.lines().begin()->first );
+	EXPECT_TRUE( diagnostics.lines().begin()->second == "following" );
+}
+
+UTEST( BuildDiagnostics, InvalidatedFileRejectsLateResults ) {
+	ecode::BuildDiagnosticLines diagnostics;
+	diagnostics.add( 0, "previous" );
+	diagnostics.invalidate();
+	diagnostics.add( 0, "late" );
+	EXPECT_TRUE( diagnostics.lines().empty() );
 }

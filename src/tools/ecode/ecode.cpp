@@ -2518,6 +2518,8 @@ void App::closeEditors() {
 
 	mSplitter->forEachTab( []( UITab* tab ) { tab->removeTab( true, true ); } );
 
+	if ( mStatusBuildOutputController )
+		mStatusBuildOutputController->clearBuildDiagnostics();
 	mCurrentProject = "";
 	mCurrentProjectName = "";
 	mDirTree = nullptr;
@@ -3201,6 +3203,8 @@ void App::bindMarkdownPreviewSources() {
 }
 
 void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
+	if ( mStatusBuildOutputController )
+		mStatusBuildOutputController->registerEditor( editor );
 	const CodeEditorConfig& config = mConfig.editor;
 	const DocumentConfig& docc = !mCurrentProject.empty() && !mProjectDocConfig.useGlobalSettings
 									 ? mProjectDocConfig.doc
@@ -4517,6 +4521,8 @@ void App::loadFolder( std::string path, bool forceNewWindow ) {
 	std::string rpath( FileSystem::getRealPath( path ) );
 	FileSystem::dirAddSlashAtEnd( rpath );
 
+	if ( mStatusBuildOutputController )
+		mStatusBuildOutputController->clearBuildDiagnostics();
 	mCurrentProject = rpath;
 	mCurrentProjectName = FileSystem::fileNameFromPath( mCurrentProject );
 

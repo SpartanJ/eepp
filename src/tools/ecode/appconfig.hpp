@@ -308,6 +308,13 @@ struct WorkspaceConfig {
 	bool sessionSnapshot{ true };
 };
 
+enum class BuildErrorDisplay : Uint8 { Off, LineMarker, InlineMessage };
+
+struct BuildConfig {
+	BuildErrorDisplay errorDisplay{ BuildErrorDisplay::Off };
+	bool openIssuesOnFailure{ false };
+};
+
 struct SessionSnapshotFile {
 	std::string cachePath;
 	std::string fspath;
@@ -343,6 +350,7 @@ class AppConfig {
 	SearchBarConfig searchBarConfig;
 	GlobalSearchBarConfig globalSearchBarConfig;
 	WorkspaceConfig workspace;
+	BuildConfig build;
 	LoggingConfig logging;
 	LanguagesExtensions languagesExtensions;
 

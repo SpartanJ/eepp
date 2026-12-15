@@ -958,6 +958,37 @@ Float UICodeEditor::getViewportWidth( bool forceVScroll, bool includeMinimap ) c
 	return eemax( 0.f, viewWidth );
 }
 
+Rectf UICodeEditor::drawInlineAnnotation( Text& text, const String::View& message,
+										  const Rectf& bounds, const Color& color ) {
+	const Float available = bounds.getWidth();
+	if ( available < PixelDensity::dpToPx( 24.f ) || message.empty() )
+		return {};
+	text.setString( message.substr( 0, message.find( '\n' ) ) );
+	Float width = text.getTextWidth();
+	if ( width > available ) {
+		const String ellipsis( U"…" );
+		const Float ellipsisWidth = Text::getTextWidth( ellipsis, text.getFontStyleConfig() );
+		if ( ellipsisWidth > available )
+			return {};
+		const auto prefix = Text::findLastCharPosWithinLength(
+			text.getString(), available - ellipsisWidth, text.getFontStyleConfig() );
+		String shortened( text.getString().view().substr( 0, prefix ) );
+		shortened += ellipsis;
+		text.setString( shortened );
+		width = text.getTextWidth();
+		if ( width > available )
+			return {};
+	}
+	const Vector2f pos{ bounds.Right - width, bounds.Top };
+	const Rectf box( pos, { width, bounds.getHeight() } );
+	const Color background = Color( color, 50 ).blendAlpha( getAlpha() );
+	Primitives p;
+	p.drawRectangle( box, Color::Transparent, Color::Transparent, background, background );
+	text.setColor( Color( color, 180 ).blendAlpha( getAlpha() ) );
+	text.draw( pos.x, pos.y );
+	return box;
+}
+
 Float UICodeEditor::getTopAreaWidth() const {
 	Float vScrollWidth = mVScrollBar->isVisible() ? mVScrollBar->getPixelsSize().getWidth() : 0.f;
 	if ( mMinimapEnabled )

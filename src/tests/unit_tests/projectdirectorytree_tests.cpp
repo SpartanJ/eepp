@@ -85,6 +85,23 @@ bool hasDirectory( const ProjectDirectoryTree& tree, std::string directory ) {
 
 } // namespace
 
+UTEST( ProjectDirectoryTree, ResolvesOnlyUniquePathComponentSuffixes ) {
+	ProjectDirectoryTreeTestDirectory project;
+	ASSERT_TRUE( project.writeFile( "module/src/main.cpp" ) );
+	ASSERT_TRUE( project.writeFile( "other/presrc/main.cpp" ) );
+	ASSERT_TRUE( project.writeFile( "other/refresh.cpp" ) );
+	auto pool = ThreadPool::createShared( 1 );
+	ProjectDirectoryTree tree( project.path(), pool );
+	scanAndWait( tree, pool );
+
+	EXPECT_TRUE( tree.findUniqueFileBySuffix( "src/main.cpp" ) ==
+				 project.path( "module/src/main.cpp" ) );
+	EXPECT_TRUE( tree.findUniqueFileBySuffix( "refresh.cpp" ) ==
+				 project.path( "other/refresh.cpp" ) );
+	EXPECT_TRUE( tree.findUniqueFileBySuffix( "main.cpp" ).empty() );
+	EXPECT_TRUE( tree.findUniqueFileBySuffix( "fresh.cpp" ).empty() );
+}
+
 UTEST( ProjectDirectoryTree, RejectsIgnoredDirectoryCreatedAfterScan ) {
 	ProjectDirectoryTreeTestDirectory project;
 	ASSERT_TRUE( project.writeFile( ".gitignore", "obj/\n" ) );

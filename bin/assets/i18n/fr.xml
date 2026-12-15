@@ -43,6 +43,14 @@ Cette opération est irréversible !</string>
 	<string name="branches">Branches</string>
 	<string name="breakpoints">Points d'arrêt</string>
 	<string name="build">Construction</string>
+	<string name="open_issues_on_build_failure">Ouvrir les problèmes en cas d’échec de la compilation</string>
+	<string name="open_issues_on_build_failure_desc">Afficher les problèmes lorsqu’une compilation échoue et que des erreurs sont détectées.</string>
+	<string name="build_error_display">Affichage des erreurs de compilation</string>
+	<string name="build_error_display_desc">Choisir comment afficher dans l’éditeur les erreurs de la dernière compilation.</string>
+	<string name="build_error_display_off">Désactivé</string>
+	<string name="build_error_display_marker">Marqueur de ligne</string>
+	<string name="build_error_display_inline">Message en ligne</string>
+	<string name="build_issue_file_suggestion">Le compilateur a indiqué %s. Ouvrir ce fichier qui pourrait correspondre ?</string>
 	<string name="build_cloned_name">Nouveau nom de construction clonée :</string>
 	<string name="build_configuration">Configuration de la construction</string>
 	<string name="build_elapsed_time">Temps écoulé : %s.

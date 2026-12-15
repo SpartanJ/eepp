@@ -120,6 +120,22 @@ static std::string panelPositionToString( const PanelPosition& pos ) {
 	return "left";
 }
 
+static BuildErrorDisplay buildErrorDisplayFromString( std::string_view mode ) {
+	if ( mode == "line_marker" )
+		return BuildErrorDisplay::LineMarker;
+	if ( mode == "inline_message" )
+		return BuildErrorDisplay::InlineMessage;
+	return BuildErrorDisplay::Off;
+}
+
+static std::string_view buildErrorDisplayToString( BuildErrorDisplay mode ) {
+	if ( mode == BuildErrorDisplay::LineMarker )
+		return "line_marker";
+	if ( mode == BuildErrorDisplay::InlineMessage )
+		return "inline_message";
+	return "off";
+}
+
 static std::vector<std::string> urlEncode( const std::vector<std::string>& vec ) {
 	std::vector<std::string> encoded;
 	for ( const auto& item : vec )
@@ -389,6 +405,9 @@ void AppConfig::load( const std::string& confPath, std::string& keybindingsPath,
 		ini.getValueB( "workspace", "check_for_updates_at_startup", true );
 	workspace.sessionSnapshot = ini.getValueB( "workspace", "session_snapshot", true );
 
+	build.openIssuesOnFailure = ini.getValueB( "build", "open_issues_on_failure", false );
+	build.errorDisplay = buildErrorDisplayFromString( ini.getValue( "build", "error_display" ) );
+
 	std::map<std::string, bool> pluginsEnabled;
 	const auto& creators = pluginManager->getDefinitions();
 	for ( const auto& creator : creators ) {
@@ -613,6 +632,9 @@ void AppConfig::save( const std::vector<std::string>& recentFiles,
 	ini.setValueB( "workspace", "check_for_updates_at_startup",
 				   workspace.checkForUpdatesAtStartup );
 	ini.setValueB( "workspace", "session_snapshot", workspace.sessionSnapshot );
+
+	ini.setValueB( "build", "open_issues_on_failure", build.openIssuesOnFailure );
+	ini.setValue( "build", "error_display", buildErrorDisplayToString( build.errorDisplay ) );
 
 	if ( !pluginManager->pluginsDisabled() ) {
 		const auto& pluginsEnabled = pluginManager->getPluginsEnabled();

@@ -42,6 +42,14 @@ This operation cannot be reverted!</string>
 	<string name="branches">Branches</string>
 	<string name="breakpoints">Breakpoints</string>
 	<string name="build">Build</string>
+	<string name="open_issues_on_build_failure">Open Issues on Build Failure</string>
+	<string name="open_issues_on_build_failure_desc">Switch to Issues when a build fails with parsed errors.</string>
+	<string name="build_error_display">Build Error Display</string>
+	<string name="build_error_display_desc">Choose how compiler errors from the latest build appear in the editor.</string>
+	<string name="build_error_display_off">Off</string>
+	<string name="build_error_display_marker">Line Marker</string>
+	<string name="build_error_display_inline">Inline Message</string>
+	<string name="build_issue_file_suggestion">The compiler reported %s. Open this possible match?</string>
 	<string name="build_cloned_name">New Cloned Build Name:</string>
 	<string name="build_configuration">Build Configuration</string>
 	<string name="build_elapsed_time">Elapsed Time: %s.

@@ -38,6 +38,14 @@
 	<string name="brackets">括号()</string>
 	<string name="branches">分支</string>
 	<string name="build">构建</string>
+	<string name="open_issues_on_build_failure">构建失败时打开问题列表</string>
+	<string name="open_issues_on_build_failure_desc">构建失败且解析到错误时，切换到问题列表。</string>
+	<string name="build_error_display">构建错误显示</string>
+	<string name="build_error_display_desc">选择如何在编辑器中显示最近一次构建的编译错误。</string>
+	<string name="build_error_display_off">关闭</string>
+	<string name="build_error_display_marker">行标记</string>
+	<string name="build_error_display_inline">行内消息</string>
+	<string name="build_issue_file_suggestion">编译器报告的路径为 %s。要打开这个可能匹配的文件吗？</string>
 	<string name="build_cloned_name">新克隆的构建名：</string>
 	<string name="build_configuration">构建的配置</string>
 	<string name="build_elapsed_time">Elapsed Time: %s.

@@ -8,6 +8,7 @@
 #include "plugins/pluginmanager.hpp"
 #include "settingsdocument.hpp"
 #include "settingspage.hpp"
+#include "statusbuildoutputcontroller.hpp"
 #include "uitreeviewfs.hpp"
 #include <eepp/system/filesystem.hpp>
 #include <eepp/ui/tools/fileassociationssettings.hpp>
@@ -178,6 +179,30 @@ void SettingsPanel::setCategoryEnabled( PanelState& state, const std::string& ca
 }
 
 void SettingsPanel::addUserSettings( PanelState& panel ) {
+	addCategory( panel, "general.build", mApp->i18n( "general", "General" ),
+				 mApp->i18n( "build", "Build" ) );
+	addBool(
+		panel,
+		{ "openIssuesOnBuildFailure", "general.build",
+		  mApp->i18n( "open_issues_on_build_failure", "Open Issues on Build Failure" ),
+		  mApp->i18n( "open_issues_on_build_failure_desc",
+					  "Switch to Issues when a build fails with parsed errors." ) },
+		&mApp->getConfig().build.openIssuesOnFailure );
+	addChoice(
+		panel,
+		{ "buildErrorDisplay", "general.build",
+		  mApp->i18n( "build_error_display", "Build Error Display" ),
+		  mApp->i18n( "build_error_display_desc",
+					  "Choose how compiler errors from the latest build appear in the editor." ) },
+		{ mApp->i18n( "build_error_display_off", "Off" ),
+		  mApp->i18n( "build_error_display_marker", "Line Marker" ),
+		  mApp->i18n( "build_error_display_inline", "Inline Message" ) },
+		[this] { return static_cast<size_t>( mApp->getConfig().build.errorDisplay ); },
+		[this]( size_t index ) {
+			mApp->getConfig().build.errorDisplay = static_cast<BuildErrorDisplay>( index );
+			if ( auto* controller = mApp->getStatusBuildOutputController() )
+				controller->updateErrorDisplay();
+		} );
 	addCategory( panel, "general.keybindings", mApp->i18n( "general", "General" ),
 				 mApp->i18n( "kb_title", "Keyboard Shortcuts" ) );
 	panel.panel->addCustomWidget(

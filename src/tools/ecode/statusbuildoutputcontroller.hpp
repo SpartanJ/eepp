@@ -11,6 +11,7 @@
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uisplitter.hpp>
 #include <eepp/ui/uitableview.hpp>
+#include <optional>
 
 using namespace EE;
 using namespace EE::UI;
@@ -45,7 +46,17 @@ class StatusBuildOutputController : public StatusBarElement {
 	StatusBuildOutputController( UISplitter* mainSplitter, UISceneNode* uiSceneNode,
 								 PluginContextProvider* pluginContext );
 
-	virtual ~StatusBuildOutputController() { mLifetime.invalidate(); };
+	~StatusBuildOutputController();
+
+	void registerEditor( UICodeEditor* editor );
+
+	void updateErrorDisplay();
+
+	void clearBuildDiagnostics();
+
+	void cancelBuildDiagnostics();
+
+	bool hasInlineDiagnostic( UICodeEditor* editor, Int64 line ) const;
 
 	void runBuild( const std::string& buildName, const std::string& buildType,
 				   const ProjectBuildOutputParser& outputParser = {}, bool isClean = false,
@@ -57,7 +68,7 @@ class StatusBuildOutputController : public StatusBarElement {
 
 	UICodeEditor* getContainer();
 
-	void showIssues();
+	void showIssues( bool focus = true );
 
 	void showBuildOutput();
 
@@ -75,8 +86,10 @@ class StatusBuildOutputController : public StatusBarElement {
 	UIPushButton* mConfigureButton{ nullptr };
 
 	std::vector<StatusMessage> mStatusResults;
-	std::vector<PatternHolder> mPatternHolder;
-	std::string mCurLineBuffer;
+	class BuildDiagnostics;
+	std::unique_ptr<BuildDiagnostics> mDiagnostics;
+	Uint64 mBuildGeneration{ 0 };
+	bool mBuildCancelled{ false };
 	bool mScrollLocked{ true };
 	MainThreadLifetime<StatusBuildOutputController> mLifetime;
 
@@ -88,8 +101,13 @@ class StatusBuildOutputController : public StatusBarElement {
 
 	UIPushButton* getCleanButton();
 
-	bool searchFindAndAddStatusResult( const std::vector<PatternHolder>& patterns,
-									   const std::string& text, const ProjectBuildCommand* cmd );
+	static std::optional<StatusMessage>
+	parseStatusResult( const std::vector<PatternHolder>& patterns, const std::string& text,
+					   const std::string& workingDir );
+
+	void appendStatusResults( std::vector<StatusMessage> messages );
+
+	void suggestIssueFile( std::string reportedPath );
 
 	void onLoadDone( const Variant& lineNum, const Variant& colNum );
 

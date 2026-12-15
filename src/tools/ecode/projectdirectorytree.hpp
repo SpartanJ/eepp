@@ -15,6 +15,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 
 using namespace EE;
 using namespace EE::System;
@@ -90,7 +91,7 @@ class FileListModel : public Model {
 	}
 };
 
-class ProjectDirectoryTree {
+class ProjectDirectoryTree : public std::enable_shared_from_this<ProjectDirectoryTree> {
   public:
 	enum Action {
 		/// Sent when a file is created or renamed
@@ -155,6 +156,8 @@ class ProjectDirectoryTree {
 	std::vector<std::string> getFiles() const;
 
 	std::vector<std::string> getDirectories() const;
+
+	std::string findUniqueFileBySuffix( std::string_view suffix ) const;
 
 	bool isFileInTree( const std::string& filePath ) const;
 

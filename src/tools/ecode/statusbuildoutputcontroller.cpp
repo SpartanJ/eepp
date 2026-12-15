@@ -1,22 +1,434 @@
 #include "statusbuildoutputcontroller.hpp"
+#include "appconfig.hpp"
+#include "builddiagnosticlines.hpp"
 #include "notificationcenter.hpp"
 #include "plugins/plugincontextprovider.hpp"
 #include "projectdirectorytree.hpp"
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/tools/uidocfindreplace.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
 #include <eepp/ui/uilayoutcommandexecuter.hpp>
+#include <eepp/ui/uimessagebox.hpp>
 #include <eepp/window/clipboard.hpp>
+#include <eepp/window/engine.hpp>
 #include <eepp/window/input.hpp>
 
 namespace ecode {
 
 using namespace EE::System;
 
+class StatusBuildOutputController::BuildDiagnostics : public UICodeEditorPlugin {
+  public:
+	BuildDiagnostics( BuildErrorDisplay mode, UISceneNode* scene ) :
+		mMode( mode ), mLifetime( this, scene ) {}
+
+	~BuildDiagnostics() override {
+		mLifetime.invalidate();
+		mBuilding = false;
+		mFiles.clear();
+		while ( !mEditors.empty() )
+			mEditors.begin()->first->unregisterPlugin( this );
+	}
+
+	std::string getId() override { return "build-diagnostics"; }
+
+	std::string getTitle() override { return "Build Diagnostics"; }
+
+	std::string getDescription() override { return "Display compiler errors"; }
+
+	bool isReady() const override { return true; }
+
+	void onRegister( UICodeEditor* editor ) override {
+		auto& entry = mEditors[editor];
+		entry.changed = editor->on( Event::OnDocumentChanged,
+									[this, editor]( const Event* ) { bind( editor ); } );
+		entry.loaded = editor->on( Event::OnDocumentLoaded, [this, editor]( const Event* ) {
+			if ( mBuilding || !mFiles.empty() ) {
+				// Loading can notify the editor while the document is iterating its clients.
+				mLifetime.weakHandle().run( [editor]( BuildDiagnostics* self ) {
+					if ( self->mEditors.find( editor ) != self->mEditors.end() )
+						self->bind( editor );
+				} );
+			}
+		} );
+		bind( editor );
+	}
+
+	void onUnregister( UICodeEditor* editor ) override {
+		auto it = mEditors.find( editor );
+		if ( it == mEditors.end() )
+			return;
+		editor->removeEventListener( it->second.changed );
+		editor->removeEventListener( it->second.loaded );
+		unbind( it->second );
+		mEditors.erase( it );
+		editor->invalidateDraw();
+	}
+
+	void setMode( BuildErrorDisplay mode ) {
+		mMode = mode;
+		invalidateEditors();
+	}
+
+	void invalidateEditors() const {
+		for ( const auto& [editor, binding] : mEditors )
+			editor->invalidateDraw();
+	}
+
+	void clear() {
+		mFiles.clear();
+		mBuilding = false;
+		pruneUnusedClients();
+		invalidateEditors();
+	}
+
+	void start() {
+		mFiles.clear();
+		mBuilding = true;
+		for ( const auto& [editor, binding] : mEditors )
+			bind( editor );
+	}
+
+	void finish( const std::vector<StatusMessage>& messages ) {
+		if ( !mBuilding )
+			return;
+		mBuilding = false;
+		for ( const auto& message : messages ) {
+			if ( message.type == ProjectOutputParserTypes::Error && message.line > 0 &&
+				 !message.file.empty() && !FileSystem::isRelativePath( message.file ) ) {
+				auto& file = mFiles[normalize( message.file )];
+				file.add( message.line - 1,
+						  message.message.empty() ? message.output : message.message );
+			}
+		}
+		for ( auto& [path, file] : mFiles )
+			file.finish();
+		std::erase_if( mFiles, []( const auto& file ) { return file.second.lines().empty(); } );
+		pruneUnusedClients();
+		invalidateEditors();
+	}
+
+	const String* inlineMessage( UICodeEditor* editor, Int64 line ) const {
+		if ( mMode != BuildErrorDisplay::InlineMessage )
+			return nullptr;
+		const auto* lines = findLines( editor );
+		if ( !lines )
+			return nullptr;
+		auto match = lines->find( line );
+		if ( match == lines->end() || match->second.empty() )
+			return nullptr;
+		return inlineBounds( editor, line ).getWidth() >= PixelDensity::dpToPx( 24.f )
+				   ? &match->second
+				   : nullptr;
+	}
+
+	void drawLineNumbersAfter( UICodeEditor* editor, const DocumentLineRange& lines,
+							   const Vector2f& scroll, const Vector2f& screenStart,
+							   const Float& height, const Float& numberWidth, const int&,
+							   const Float& ) override {
+		if ( mMode != BuildErrorDisplay::LineMarker || !editor->getShowLineNumber() )
+			return;
+		const auto* diagnostics = findLines( editor );
+		if ( !diagnostics )
+			return;
+		auto& view = editor->getDocumentView();
+		Primitives p;
+		p.setColor( errorColor( editor ).blendAlpha( editor->getAlpha() ) );
+		const Float padding = editor->getLineNumberPaddingRight();
+		const Float width = std::min( PixelDensity::dpToPx( 2.f ), padding );
+		if ( width < 1.f )
+			return;
+		const Float x = eefloor( screenStart.x + numberWidth - width );
+		const Float markHeight = std::max( 1.f, eefloor( height * 0.55f ) );
+		for ( auto it = diagnostics->lower_bound( lines.first );
+			  it != diagnostics->end() && it->first <= lines.second; ++it ) {
+			if ( !view.isLineVisible( it->first ) )
+				continue;
+			const Float y = scroll.y + view.getLineYOffset( it->first, height );
+			p.drawRectangle( Rectf( { x, std::round( y + ( height - markHeight ) * 0.5f ) },
+									{ eefloor( width ), markHeight } ) );
+		}
+	}
+
+	void drawAfterLineText( UICodeEditor* editor, const Int64& line, Vector2f, const Float&,
+							const Float& ) override {
+		const auto* message = inlineMessage( editor, line );
+		if ( !message || message->empty() )
+			return;
+
+		Text text( "", editor->getFont(), editor->getFontSize() );
+		text.setStyleConfig( editor->getFontStyleConfig() );
+		text.setTabWidth( editor->getTabWidth() );
+		editor->drawInlineAnnotation( text, message->view(), inlineBounds( editor, line ),
+									  errorColor( editor ) );
+	}
+
+  private:
+	struct Binding {
+		TextDocument* doc{ nullptr };
+		Uint32 changed{ 0 };
+		Uint32 loaded{ 0 };
+	};
+
+	class Client : public TextDocument::Client {
+	  public:
+		Client( BuildDiagnostics& owner, const std::shared_ptr<TextDocument>& doc ) :
+			doc( doc ), owner( owner ) {
+			doc->registerClient( this );
+		}
+
+		~Client() override {
+			if ( auto document = doc.lock() )
+				document->unregisterClient( this );
+		}
+
+		void onDocumentTextChanged( const DocumentContentChange& change ) override {
+			const auto& first = change.range.start();
+			const auto& last = change.range.end();
+			const Int64 added = std::count( change.text.begin(), change.text.end(), '\n' );
+			const bool preservesLast =
+				change.text.empty()
+					? first.line() < last.line() && first.column() == 0 && last.column() == 0
+					: first.column() == 0 && change.text.back() == '\n';
+			owner.documentChanged( doc, BuildDiagnosticLines::Edit{ first.line(), last.line(),
+																	added, preservesLast } );
+		}
+		void onDocumentReset( TextDocument* document ) override {
+			if ( !document->isLoading() )
+				owner.documentChanged( doc, std::nullopt );
+		}
+		void onDocumentReloaded( TextDocument* ) override {
+			owner.documentChanged( doc, std::nullopt );
+		}
+		void onDocumentDirtyOnFileSystem( TextDocument* ) override {
+			owner.documentChanged( doc, std::nullopt );
+		}
+		void onDocumentMoved( TextDocument* ) override {
+			owner.documentChanged( doc, std::nullopt );
+		}
+
+		void onDocumentUndoRedo( const TextDocument::UndoRedo& ) override {}
+
+		void onDocumentCursorChange( const TextPosition& ) override {}
+
+		void onDocumentSelectionChange( const TextRange& ) override {}
+
+		void onDocumentLineCountChange( const size_t&, const size_t& ) override {}
+
+		void onDocumentLineChanged( const Int64& ) override {}
+
+		void onDocumentSaved( TextDocument* ) override { owner.documentSaved( doc ); }
+
+		void onDocumentClosed( TextDocument* ) override {}
+
+		Type getTextDocumentClientType() override { return Auxiliary; }
+
+		std::weak_ptr<TextDocument> doc;
+		std::string path;
+		size_t views{ 0 };
+
+	  private:
+		BuildDiagnostics& owner;
+	};
+
+	BuildErrorDisplay mMode;
+	MainThreadLifetime<BuildDiagnostics> mLifetime;
+	UnorderedMap<UICodeEditor*, Binding> mEditors;
+	UnorderedMap<TextDocument*, std::unique_ptr<Client>> mDocuments;
+	UnorderedMap<std::string, BuildDiagnosticLines> mFiles;
+	bool mBuilding{ false };
+
+	static std::string normalize( const std::string& path ) {
+		auto canonical = FileSystem::getRealPath( path, true );
+		return canonical.empty() ? path : canonical;
+	}
+
+	static Rectf inlineBounds( UICodeEditor* editor, Int64 line ) {
+		const auto end =
+			editor->getScreenPosition( editor->getDocument().endOfLine( { line, 0 } ) );
+		const Float left = editor->getScreenScroll().x + editor->getScroll().x;
+		const Float start = std::max( left, end.Left + PixelDensity::dpToPx( 24.f ) );
+		return { { start, end.Top },
+				 { std::max( 0.f, left + editor->getViewportWidth() - start ), end.getHeight() } };
+	}
+
+	static Color errorColor( UICodeEditor* editor ) {
+		return editor->getColorScheme().getEditorSyntaxStyle( String::hash( "error" ) ).color;
+	}
+
+	const BuildDiagnosticLines::Lines* findLines( UICodeEditor* editor ) const {
+		if ( mFiles.empty() )
+			return nullptr;
+		auto binding = mEditors.find( editor );
+		if ( binding == mEditors.end() || !binding->second.doc )
+			return nullptr;
+		auto client = mDocuments.find( binding->second.doc );
+		if ( client == mDocuments.end() )
+			return nullptr;
+		auto file = mFiles.find( client->second->path );
+		return file == mFiles.end() ? nullptr : &file->second.lines();
+	}
+
+	void unbind( Binding& binding ) {
+		if ( binding.doc ) {
+			auto it = mDocuments.find( binding.doc );
+			if ( --it->second->views == 0 ) {
+				if ( auto doc = it->second->doc.lock(); doc && doc->isDirty() ) {
+					const auto& path = it->second->path;
+					if ( !path.empty() && ( mBuilding || mFiles.find( path ) != mFiles.end() ) )
+						mFiles[path].invalidate();
+				}
+				mDocuments.erase( it );
+			}
+		}
+		binding.doc = nullptr;
+	}
+
+	void pruneUnusedClients() {
+		if ( mBuilding )
+			return;
+		for ( auto& [editor, binding] : mEditors ) {
+			if ( binding.doc && !hasDiagnostics( mDocuments.at( binding.doc )->path ) )
+				unbind( binding );
+		}
+	}
+
+	bool hasDiagnostics( const std::string& path ) const {
+		auto file = mFiles.find( path );
+		return file != mFiles.end() && !file->second.lines().empty();
+	}
+
+	void bind( UICodeEditor* editor ) {
+		auto document = editor->getDocumentRef();
+		auto& binding = mEditors.at( editor );
+		if ( binding.doc != document.get() )
+			unbind( binding );
+		if ( !document || ( !mBuilding && mFiles.empty() && !binding.doc ) )
+			return;
+		auto path = document->hasFilepath() ? normalize( document->getFilePath() ) : "";
+		if ( !mBuilding && !hasDiagnostics( path ) ) {
+			unbind( binding );
+			return;
+		}
+		if ( !binding.doc ) {
+			auto& client = mDocuments[document.get()];
+			if ( !client )
+				client = std::make_unique<Client>( *this, document );
+			++client->views;
+			binding.doc = document.get();
+		}
+		// Compiler positions refer to the file on disk.
+		if ( mBuilding && !path.empty() && document->isDirty() &&
+			 mFiles.find( path ) == mFiles.end() )
+			mFiles[path].invalidate();
+		mDocuments.at( document.get() )->path = std::move( path );
+		editor->invalidateDraw();
+	}
+
+	void documentSaved( const std::weak_ptr<TextDocument>& weakDoc ) {
+		if ( !Engine::isMainThread() ) {
+			mLifetime.weakHandle().run(
+				[weakDoc]( BuildDiagnostics* self ) { self->documentSaved( weakDoc ); } );
+			return;
+		}
+		auto doc = weakDoc.lock();
+		if ( !doc )
+			return;
+		auto it = mDocuments.find( doc.get() );
+		if ( it != mDocuments.end() && it->second->path != normalize( doc->getFilePath() ) )
+			documentChanged( weakDoc, std::nullopt );
+	}
+
+	void documentChanged( const std::weak_ptr<TextDocument>& weakDoc,
+						  std::optional<BuildDiagnosticLines::Edit> edit ) {
+		if ( !Engine::isMainThread() ) {
+			mLifetime.weakHandle().run( [weakDoc, edit]( BuildDiagnostics* self ) {
+				self->documentChanged( weakDoc, edit );
+			} );
+			return;
+		}
+		auto doc = weakDoc.lock();
+		if ( !doc )
+			return;
+		auto it = mDocuments.find( doc.get() );
+		if ( it == mDocuments.end() )
+			return;
+		const auto& path = it->second->path;
+		auto file = mFiles.find( path );
+		if ( !path.empty() && ( file != mFiles.end() || mBuilding ) ) {
+			auto& state = file != mFiles.end() ? file->second : mFiles[path];
+			if ( edit )
+				state.apply( *edit, mBuilding );
+			else
+				state.invalidate();
+			if ( !mBuilding ) {
+				if ( state.lines().empty() ) {
+					mFiles.erase( file );
+					// Defer unregistration until the document finishes dispatching this event.
+					mLifetime.weakHandle().run(
+						[]( BuildDiagnostics* self ) { self->pruneUnusedClients(); } );
+				}
+				invalidateEditors();
+			}
+		}
+		if ( !edit ) {
+			const auto newPath = doc->hasFilepath() ? normalize( doc->getFilePath() ) : "";
+			if ( mBuilding && !newPath.empty() && newPath != path )
+				mFiles[newPath].invalidate();
+			it->second->path = newPath;
+		}
+	}
+};
+
 StatusBuildOutputController::StatusBuildOutputController( UISplitter* mainSplitter,
 														  UISceneNode* uiSceneNode,
 														  PluginContextProvider* pluginContext ) :
-	StatusBarElement( mainSplitter, uiSceneNode, pluginContext ), mLifetime( this, uiSceneNode ) {}
+	StatusBarElement( mainSplitter, uiSceneNode, pluginContext ), mLifetime( this, uiSceneNode ) {
+	updateErrorDisplay();
+}
+
+StatusBuildOutputController::~StatusBuildOutputController() {
+	mLifetime.invalidate();
+}
+
+void StatusBuildOutputController::registerEditor( UICodeEditor* editor ) {
+	if ( mDiagnostics )
+		editor->registerPlugin( mDiagnostics.get() );
+}
+
+void StatusBuildOutputController::updateErrorDisplay() {
+	const auto mode = mContext->getConfig().build.errorDisplay;
+	if ( mode == BuildErrorDisplay::Off ) {
+		mDiagnostics.reset();
+	} else if ( mDiagnostics ) {
+		mDiagnostics->setMode( mode );
+	} else {
+		mDiagnostics = std::make_unique<BuildDiagnostics>( mode, mContext->getUISceneNode() );
+		mContext->getSplitter()->forEachEditor(
+			[this]( UICodeEditor* editor ) { registerEditor( editor ); } );
+	}
+}
+
+void StatusBuildOutputController::cancelBuildDiagnostics() {
+	mBuildCancelled = true;
+	if ( mDiagnostics )
+		mDiagnostics->clear();
+}
+
+void StatusBuildOutputController::clearBuildDiagnostics() {
+	++mBuildGeneration;
+	if ( mDiagnostics )
+		mDiagnostics->clear();
+	if ( mBuildButton && mStopButton ) {
+		mBuildButton->setEnabled( true );
+		mStopButton->setEnabled( false );
+	}
+}
+
+bool StatusBuildOutputController::hasInlineDiagnostic( UICodeEditor* editor, Int64 line ) const {
+	return mDiagnostics && mDiagnostics->inlineMessage( editor, line ) != nullptr;
+}
 
 static std::string getProjectOutputParserTypeToString( const ProjectOutputParserTypes& type ) {
 	switch ( type ) {
@@ -57,9 +469,10 @@ UIPushButton* StatusBuildOutputController::getCleanButton() {
 	return nullptr;
 }
 
-bool StatusBuildOutputController::searchFindAndAddStatusResult(
-	const std::vector<PatternHolder>& patterns, const std::string& text,
-	const ProjectBuildCommand* cmd ) {
+std::optional<StatusMessage>
+StatusBuildOutputController::parseStatusResult( const std::vector<PatternHolder>& patterns,
+												const std::string& text,
+												const std::string& workingDir ) {
 	PatternMatcher::Range matches[12];
 	for ( const auto& pattern : patterns ) {
 		if ( pattern.pattern.matches( text, matches ) ) {
@@ -87,7 +500,7 @@ bool StatusBuildOutputController::searchFindAndAddStatusResult(
 				} else if ( pattern.config.patternOrder.file == i ) {
 					bool isRelativePath = FileSystem::isRelativePath( subtxt );
 					status.file = !subtxt.empty() && isRelativePath
-									  ? FileSystem::getRealPath( cmd->workingDir + subtxt )
+									  ? FileSystem::getRealPath( workingDir + subtxt )
 									  : FileSystem::getRealPath( subtxt );
 					if ( isRelativePath ) {
 						FileInfo file( status.file );
@@ -106,17 +519,34 @@ bool StatusBuildOutputController::searchFindAndAddStatusResult(
 				}
 			}
 
-			mStatusResults.emplace_back( status );
-			if ( mTableIssues->getModel() )
-				mTableIssues->getModel()->invalidate();
-			return true;
+			return status;
 		}
 	}
-	return false;
+	return std::nullopt;
+}
+
+void StatusBuildOutputController::appendStatusResults( std::vector<StatusMessage> messages ) {
+	if ( messages.empty() )
+		return;
+	mStatusResults.insert( mStatusResults.end(), std::make_move_iterator( messages.begin() ),
+						   std::make_move_iterator( messages.end() ) );
+	if ( mTableIssues->getModel() )
+		mTableIssues->getModel()->invalidate();
 }
 
 static void safeInsertBuffer( TextDocument& doc, const std::string& buffer ) {
 	doc.insert( 0, doc.endOfDoc(), buffer );
+}
+
+static std::string_view removeRelativeSubPaths( std::string_view path ) {
+	for ( auto pos = path.find_first_of( "/\\" ); pos != std::string_view::npos;
+		  pos = path.find_first_of( "/\\" ) ) {
+		const auto component = path.substr( 0, pos );
+		if ( component != "." && component != ".." )
+			break;
+		path.remove_prefix( pos + 1 );
+	}
+	return path;
 }
 
 void StatusBuildOutputController::runBuild( const std::string& buildName,
@@ -133,6 +563,8 @@ void StatusBuildOutputController::runBuild( const std::string& buildName,
 	showBuildOutput();
 
 	mStatusResults.clear();
+	if ( mTableIssues && mTableIssues->getModel() )
+		mTableIssues->getModel()->invalidate();
 	if ( !isClean && mTableIssues )
 		mTableIssues->getSelection().clear();
 	mBuildOutput->getDocument().reset();
@@ -141,19 +573,36 @@ void StatusBuildOutputController::runBuild( const std::string& buildName,
 
 	std::vector<SyntaxPattern> patterns;
 
-	mPatternHolder.clear();
-	mCurLineBuffer.clear();
+	struct ParseState {
+		std::vector<PatternHolder> patterns;
+		std::string line;
+		std::string workingDir;
+		const ProjectBuildCommand* command{ nullptr };
+
+		std::optional<StatusMessage> parseLine() const {
+			return parseStatusResult( patterns, line, workingDir );
+		}
+	};
+	auto parserState = std::make_shared<ParseState>();
+	const auto generation = ++mBuildGeneration;
+	mBuildCancelled = false;
 
 	auto configs = { outputParser.getPresetConfig(), outputParser.getConfig() };
 	for ( const auto& config : configs ) {
 		for ( const auto& parser : config ) {
-			mPatternHolder.push_back( { LuaPatternStorage( parser.pattern ), parser } );
+			parserState->patterns.push_back( { LuaPatternStorage( parser.pattern ), parser } );
 
 			SyntaxPattern ptn( { parser.pattern },
 							   getProjectOutputParserTypeToString( parser.type ) );
 
 			patterns.emplace_back( std::move( ptn ) );
 		}
+	}
+	if ( !isClean && mDiagnostics ) {
+		if ( parserState->patterns.empty() )
+			mDiagnostics->clear();
+		else
+			mDiagnostics->start();
 	}
 
 	patterns.emplace_back( SyntaxPattern(
@@ -243,66 +692,92 @@ void StatusBuildOutputController::runBuild( const std::string& buildName,
 		buildName,
 		[this]( const auto& key, const auto& def ) { return mContext->i18n( key, def ); },
 		buildType,
-		[this]( auto, std::string buffer, const ProjectBuildCommand* cmd ) {
-			mBuildOutput->runOnMainThread( [this, buffer]() {
-				safeInsertBuffer( mBuildOutput->getDocument(), buffer );
-				if ( mScrollLocked )
-					mBuildOutput->setScrollY( mBuildOutput->getMaxScroll().y );
-			} );
-
-			if ( nullptr == cmd )
-				return;
-
-			do {
-				auto nl = buffer.find_first_of( '\n' );
-				if ( nl != std::string::npos ) {
-					mCurLineBuffer += buffer.substr( 0, nl );
-					searchFindAndAddStatusResult( mPatternHolder, mCurLineBuffer, cmd );
-					buffer = buffer.substr( nl + 1 );
-					mCurLineBuffer.clear();
-				} else {
-					mCurLineBuffer += buffer;
-					buffer.clear();
+		[weak = mLifetime.weakHandle(), parserState, generation]( auto, std::string buffer,
+																  const ProjectBuildCommand* cmd ) {
+			std::vector<StatusMessage> messages;
+			if ( cmd ) {
+				if ( parserState->command != cmd ) {
+					if ( !parserState->line.empty() ) {
+						if ( auto status = parserState->parseLine() )
+							messages.emplace_back( std::move( *status ) );
+						parserState->line.clear();
+					}
+					parserState->command = cmd;
+					parserState->workingDir = cmd->workingDir;
 				}
-			} while ( !buffer.empty() );
-		},
-		[this, updateBuildButton, isClean, doneFn]( auto exitCode,
-													const ProjectBuildCommand* cmd ) {
-			if ( !mCurLineBuffer.empty() && nullptr != cmd )
-				searchFindAndAddStatusResult( mPatternHolder, mCurLineBuffer, cmd );
-			String buffer;
-
-			if ( EXIT_SUCCESS == exitCode ) {
-				buffer =
-					Sys::getDateTimeStr() + ": " +
-					( isClean ? mContext->i18n( "clean_successful", "Clean run successfully\n" )
-							  : mContext->i18n( "build_successful", "Build run successfully\n" ) );
-			} else {
-				buffer = Sys::getDateTimeStr() + ": " +
-						 ( isClean ? mContext->i18n( "clean_failed", "Clean run with errors\n" )
-								   : mContext->i18n( "build_failed", "Build run with errors\n" ) );
+				size_t start = 0;
+				for ( size_t nl = buffer.find( '\n' ); nl != std::string::npos;
+					  nl = buffer.find( '\n', start ) ) {
+					parserState->line.append( buffer, start, nl - start );
+					if ( auto status = parserState->parseLine() )
+						messages.emplace_back( std::move( *status ) );
+					parserState->line.clear();
+					start = nl + 1;
+				}
+				parserState->line.append( buffer, start, std::string::npos );
 			}
-
-			mBuildOutput->runOnMainThread( [this, buffer]() {
-				safeInsertBuffer( mBuildOutput->getDocument(), buffer );
-				if ( mScrollLocked )
-					mBuildOutput->setScrollY( mBuildOutput->getMaxScroll().y );
+			weak.run( [generation, buffer = std::move( buffer ), messages = std::move( messages )](
+						  StatusBuildOutputController* self ) mutable {
+				if ( self->mBuildGeneration != generation )
+					return;
+				safeInsertBuffer( self->mBuildOutput->getDocument(), buffer );
+				if ( self->mScrollLocked )
+					self->mBuildOutput->setScrollY( self->mBuildOutput->getMaxScroll().y );
+				self->appendStatusResults( std::move( messages ) );
 			} );
-
-			updateBuildButton();
-
-			if ( !mContext->getWindow()->hasFocus() ) {
-				mLifetime.weakHandle().run( []( StatusBuildOutputController* controller ) {
-					controller->mContext->getWindow()->flash( WindowFlashOperation::UntilFocused );
-				} );
+		},
+		[weak = mLifetime.weakHandle(), parserState, generation, updateBuildButton, isClean,
+		 doneFn]( auto exitCode, const ProjectBuildCommand* ) {
+			std::vector<StatusMessage> tail;
+			if ( !parserState->line.empty() ) {
+				if ( auto status = parserState->parseLine() )
+					tail.emplace_back( std::move( *status ) );
 			}
-
+			weak.run( [generation, updateBuildButton, isClean, doneFn, exitCode,
+					   tail = std::move( tail )]( StatusBuildOutputController* self ) mutable {
+				if ( self->mBuildGeneration != generation )
+					return;
+				self->appendStatusResults( std::move( tail ) );
+				const bool failed = exitCode != EXIT_SUCCESS;
+				const String result =
+					isClean
+						? ( failed
+								? self->mContext->i18n( "clean_failed", "Clean run with errors\n" )
+								: self->mContext->i18n( "clean_successful",
+														"Clean run successfully\n" ) )
+						: ( failed
+								? self->mContext->i18n( "build_failed", "Build run with errors\n" )
+								: self->mContext->i18n( "build_successful",
+														"Build run successfully\n" ) );
+				safeInsertBuffer( self->mBuildOutput->getDocument(),
+								  Sys::getDateTimeStr() + ": " + result );
+				if ( self->mScrollLocked )
+					self->mBuildOutput->setScrollY( self->mBuildOutput->getMaxScroll().y );
+				if ( !isClean && !self->mBuildCancelled ) {
+					if ( self->mDiagnostics )
+						self->mDiagnostics->finish( self->mStatusResults );
+					if ( failed && self->mContext->getConfig().build.openIssuesOnFailure &&
+						 self->mContainer->isVisible() && self->mBuildOutput->isVisible() &&
+						 std::any_of( self->mStatusResults.begin(), self->mStatusResults.end(),
+									  []( const StatusMessage& message ) {
+										  return message.type == ProjectOutputParserTypes::Error;
+									  } ) ) {
+						// Switch tabs without stealing focus from the editor.
+						self->showIssues( self->mContainer->hasFocusWithin() );
+					}
+				}
+				updateBuildButton();
+				if ( !self->mContext->getWindow()->hasFocus() )
+					self->mContext->getWindow()->flash( WindowFlashOperation::UntilFocused );
+			} );
 			if ( doneFn )
 				doneFn( exitCode );
 		},
 		isClean );
 
 	if ( !res.isValid() ) {
+		if ( !isClean && mDiagnostics )
+			mDiagnostics->finish( {} );
 		mContext->getNotificationCenter()->addNotification( res.errorMsg );
 		updateBuildButton();
 		if ( doneFn )
@@ -324,12 +799,13 @@ UICodeEditor* StatusBuildOutputController::getContainer() {
 	return mBuildOutput;
 }
 
-void StatusBuildOutputController::showIssues() {
+void StatusBuildOutputController::showIssues( bool focus ) {
 	mBuildOutput->setVisible( false );
 	mTableIssues->setVisible( true );
 	mButOutput->setSelected( false );
 	mButIssues->setSelected( true );
-	mTableIssues->setFocus();
+	if ( focus )
+		mTableIssues->setFocus();
 }
 
 void StatusBuildOutputController::showBuildOutput() {
@@ -417,6 +893,51 @@ void StatusBuildOutputController::onLoadDone( const Variant& lineNum, const Vari
 	}
 }
 
+void StatusBuildOutputController::suggestIssueFile( std::string reportedPath ) {
+	auto* tree = mContext->getDirTree();
+	auto pool = mContext->getUISceneNode()->getThreadPool();
+	if ( !tree || !pool )
+		return;
+
+	pool->run( [tree = tree->weak_from_this(), weak = mLifetime.weakHandle(),
+				generation = mBuildGeneration, reportedPath = std::move( reportedPath )]() mutable {
+		std::string suggestion;
+		if ( auto project = tree.lock() ) {
+			suggestion = FileSystem::getCanonicalPath(
+				project->findUniqueFileBySuffix( removeRelativeSubPaths( reportedPath ) ) );
+		}
+		if ( suggestion.empty() )
+			return;
+		weak.run(
+			[generation, reportedPath = std::move( reportedPath ),
+			 suggestion = std::move( suggestion )]( StatusBuildOutputController* self ) mutable {
+				if ( self->mBuildGeneration != generation )
+					return;
+				const auto message =
+					self->mContext->i18n( "build_issue_file_suggestion",
+										  "The compiler reported %s. Open this possible match?" );
+				auto* dialog = UIMessageBox::New(
+					UIMessageBox::OK_CANCEL,
+					String::format( message.toUtf8().c_str(), reportedPath ) + "\n" + suggestion );
+				dialog->setId( "build_issue_file_suggestion" );
+				dialog->getButtonOK()->setText( self->mContext->i18n( "open", "Open" ) );
+				dialog->setCloseShortcut( { KEY_ESCAPE } );
+				dialog->on( Event::OnWindowReady,
+							[dialog]( const Event* ) { dialog->getButtonCancel()->setFocus(); } );
+				dialog->on( Event::OnConfirm,
+							[weak = self->mLifetime.weakHandle(), generation,
+							 suggestion = std::move( suggestion )]( const Event* ) mutable {
+								weak.run( [generation, suggestion = std::move( suggestion )](
+											  StatusBuildOutputController* controller ) {
+									if ( controller->mBuildGeneration == generation )
+										controller->mContext->focusOrLoadFile( suggestion );
+								} );
+							} );
+				dialog->showWhenReady();
+			} );
+	} );
+}
+
 void StatusBuildOutputController::setHeaderWidth() {
 	auto totWidth =
 		eefloor( mTableIssues->getPixelsSize().getWidth() -
@@ -429,13 +950,6 @@ void StatusBuildOutputController::setHeaderWidth() {
 	mTableIssues->setColumnWidth( 0, col1 );
 	mTableIssues->setColumnWidth( 1, col2 );
 	mTableIssues->setColumnWidth( 2, col3 );
-}
-
-static void removeRelativeSubPaths( std::string& path ) {
-	while ( String::startsWith( path, "../" ) || String::startsWith( path, "..\\" ) )
-		path = path.substr( 3 );
-	while ( String::startsWith( path, "./" ) || String::startsWith( path, ".\\" ) )
-		path = path.substr( 2 );
 }
 
 void StatusBuildOutputController::createContainer() {
@@ -506,60 +1020,28 @@ void StatusBuildOutputController::createContainer() {
 		auto model = modelEvent->getModel();
 		auto idx = modelEvent->getModelIndex();
 		if ( modelEvent->getModelEventType() == ModelEventType::Open ) {
-			Variant vPath( model->data( idx, ModelRole::Custom ) );
-			if ( vPath.isValid() && vPath.isString() ) {
-				std::string path( vPath.toString() );
-				UITab* tab = mSplitter->isDocumentOpen( path );
-				Variant lineNum( model->data( model->index( modelEvent->getModelIndex().row(), 1 ),
-											  ModelRole::Custom ) );
-				Variant colNum( model->data( model->index( modelEvent->getModelIndex().row(), 2 ),
-											 ModelRole::Custom ) );
-				if ( !tab ) {
-					FileInfo fileInfo( path );
-					if ( fileInfo.exists() && fileInfo.isRegularFile() ) {
-						mContext->loadFileFromPath(
-							path, true, nullptr,
-							[this, lineNum, colNum]( UICodeEditor*, const std::string& ) {
-								onLoadDone( lineNum, colNum );
-							},
-							FileOpenMode::SvgAsText );
-					} else {
-						removeRelativeSubPaths( path );
-						mContext->getDirTree()->asyncMatchTree(
-							ProjectDirectoryTree::MatchType::Fuzzy, path, 1,
-							[this, colNum, lineNum]( std::shared_ptr<FileListModel> res ) {
-								if ( res->rowCount( {} ) == 0 )
-									return;
-								auto data = res->data( res->index( 0, 1 ) );
-								if ( !data.isValid() )
-									return;
-								std::string path = data.toString();
-								mLifetime.weakHandle().run(
-									[path, lineNum,
-									 colNum]( StatusBuildOutputController* controller ) {
-										UITab* tab = controller->mSplitter->isDocumentOpen( path );
-										if ( !tab ) {
-											controller->mContext->loadFileFromPath(
-												path, true, nullptr,
-												[lifetime = controller->mLifetime.weakHandle(),
-												 lineNum, colNum]( auto, auto ) {
-													lifetime.run(
-														[lineNum, colNum]( auto* loaded ) {
-															loaded->onLoadDone( lineNum, colNum );
-														} );
-												},
-												FileOpenMode::SvgAsText );
-										} else {
-											tab->getTabWidget()->setTabSelected( tab );
-											controller->onLoadDone( lineNum, colNum );
-										}
-									} );
-							} );
-					}
-				} else {
-					tab->getTabWidget()->setTabSelected( tab );
-					onLoadDone( lineNum, colNum );
-				}
+			Variant vPath( model->data( model->index( idx.row(), 0 ), ModelRole::Custom ) );
+			if ( !vPath.isValid() || !vPath.isString() )
+				return;
+			std::string path( vPath.toString() );
+			if ( path.empty() )
+				return;
+			if ( FileSystem::isRelativePath( path ) ) {
+				suggestIssueFile( std::move( path ) );
+				return;
+			}
+			Variant lineNum( model->data( model->index( idx.row(), 1 ), ModelRole::Custom ) );
+			Variant colNum( model->data( model->index( idx.row(), 2 ), ModelRole::Custom ) );
+			if ( auto* tab = mSplitter->isDocumentOpen( path ) ) {
+				tab->getTabWidget()->setTabSelected( tab );
+				onLoadDone( lineNum, colNum );
+			} else if ( FileInfo file( path ); file.exists() && file.isRegularFile() ) {
+				mContext->loadFileFromPath(
+					std::move( path ), true, nullptr,
+					[this, lineNum, colNum]( UICodeEditor*, const std::string& ) {
+						onLoadDone( lineNum, colNum );
+					},
+					FileOpenMode::SvgAsText );
 			}
 		} else if ( modelEvent->getModelEventType() == ModelEventType::OpenMenu ) {
 			UIPopUpMenu* menu = UIPopUpMenu::New();
@@ -576,7 +1058,7 @@ void StatusBuildOutputController::createContainer() {
 					Variant msg( model->data( model->index( idx.row(), 0 ), ModelRole::Display ) );
 					mContext->getWindow()->getClipboard()->setText( msg.toString() );
 				} else if ( id == "copy-file-path" ) {
-					Variant msg( model->data( idx, ModelRole::Custom ) );
+					Variant msg( model->data( model->index( idx.row(), 0 ), ModelRole::Custom ) );
 					mContext->getWindow()->getClipboard()->setText( msg.toString() );
 				}
 			} );
