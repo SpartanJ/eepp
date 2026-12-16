@@ -696,6 +696,8 @@ void UIStyle::onStateChange() {
 
 		mForceReapplyProperties = false;
 
+		addNewLayerProperties( changedProperties );
+
 		mWidget->beginAttributesTransaction();
 
 		for ( PropertyId prop : changedProperties ) {
@@ -993,9 +995,7 @@ void UIStyle::capturePropertyFallback( const StyleSheetProperty& property ) {
 	}
 }
 
-// Layers exist per image. A declaration with fewer images than the widget holds, such as a
-// stylesheet replaced at runtime, must drop the layers it no longer declares.
-void UIStyle::removeUndeclaredLayers( PropertyId propertyId, int count ) {
+std::span<const PropertyId> UIStyle::getLayerProperties( bool background ) {
 	static const PropertyId backgroundLayer[] = {
 		PropertyId::BackgroundImage,	 PropertyId::BackgroundTint,
 		PropertyId::BackgroundPositionX, PropertyId::BackgroundPositionY,
@@ -1006,6 +1006,37 @@ void UIStyle::removeUndeclaredLayers( PropertyId propertyId, int count ) {
 		PropertyId::ForegroundImage,	 PropertyId::ForegroundTint,
 		PropertyId::ForegroundPositionX, PropertyId::ForegroundPositionY,
 		PropertyId::ForegroundRepeat,	 PropertyId::ForegroundSize };
+	if ( background )
+		return backgroundLayer;
+	return foregroundLayer;
+}
+
+void UIStyle::addNewLayerProperties( PropertyIdSet& changedProperties ) {
+	for ( const bool background : { true, false } ) {
+		const PropertyId imageId =
+			background ? PropertyId::BackgroundImage : PropertyId::ForegroundImage;
+		if ( !changedProperties.contains( imageId ) )
+			continue;
+		auto resolved = getResolvedLocalProperty( imageId );
+		const StyleSheetProperty* image = resolved.get();
+		if ( nullptr == image || 0 == image->getPropertyIndexCount() )
+			continue;
+		const bool hasLayers = background ? mWidget->hasBackground() : mWidget->hasForeground();
+		UINodeDrawable* layers =
+			!hasLayers ? nullptr
+					   : ( background ? mWidget->getBackground() : mWidget->getForeground() );
+		if ( layers && layers->layerExists( image->getPropertyIndexCount() - 1 ) )
+			continue;
+		for ( PropertyId id : getLayerProperties( background ) ) {
+			if ( getLocalProperty( id ) )
+				changedProperties.insert( id );
+		}
+	}
+}
+
+// Layers exist per image. A declaration with fewer images than the widget holds, such as a
+// stylesheet replaced at runtime, must drop the layers it no longer declares.
+void UIStyle::removeUndeclaredLayers( PropertyId propertyId, int count ) {
 	bool removed = false;
 	const bool background = propertyId == PropertyId::BackgroundImage;
 	if ( background ) {
@@ -1016,17 +1047,11 @@ void UIStyle::removeUndeclaredLayers( PropertyId propertyId, int count ) {
 	if ( !removed || !mRunningTransitions || 0 == *mRunningTransitions )
 		return;
 	// A transition still running on a removed layer would create it again on its next step.
-	const auto stopFrom = [&]( const auto& ids ) {
-		for ( PropertyId id : ids ) {
-			const auto* definition = StyleSheetSpecification::instance()->getProperty( id );
-			if ( definition && definition->isIndexed() )
-				stopTransition( definition, count, true );
-		}
-	};
-	if ( background )
-		stopFrom( backgroundLayer );
-	else
-		stopFrom( foregroundLayer );
+	for ( PropertyId id : getLayerProperties( background ) ) {
+		const auto* definition = StyleSheetSpecification::instance()->getProperty( id );
+		if ( definition && definition->isIndexed() )
+			stopTransition( definition, count, true );
+	}
 }
 
 // A layer property no rule declares any longer, such as a size, goes back to its initial value on

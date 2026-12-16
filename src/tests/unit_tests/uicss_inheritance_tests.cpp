@@ -4033,3 +4033,56 @@ UTEST( CSSVariables, WholeQuotedStringEndsAtAnUnescapedQuote ) {
 	EXPECT_STDSTREQ( R"q(a"b)q", StyleSheetProperty( "text", R"q("a\"b")q" ).getValue() );
 	EXPECT_STDSTREQ( R"q("abc\")q", StyleSheetProperty( "text", R"q("abc\")q" ).getValue() );
 }
+
+// A state with fewer images than the widget's base style drops the layers past them. Back in the
+// base style, whose size and position never changed, the layers come back with them.
+UTEST( UIStyle, LayersAStateRemovedComeBackWithTheirSizeAndPosition ) {
+	UIApplication app(
+		WindowSettings{ 320, 240, "Returning background layers" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* scene = app.getUI();
+	auto* widget = scene
+					   ->loadLayoutFromString( R"xml(
+		<widget layout_width="40dp" layout_height="40dp">
+			<style>
+				.layers {
+					background-image: rectangle(solid, #ff0000), rectangle(solid, #00ff00);
+					background-size: 6dp 6dp, 8dp 8dp;
+					background-position: 1dp 1dp, 4dp 3dp;
+					foreground-image: rectangle(solid, #ff0000), rectangle(solid, #00ff00);
+					foreground-size: 6dp 6dp, 8dp 8dp;
+				}
+				.layers.single {
+					background-image: rectangle(solid, #0000ff);
+					foreground-image: rectangle(solid, #0000ff);
+				}
+			</style>
+		</widget>
+	)xml" )
+					   ->asType<UIWidget>();
+	widget->addClass( "layers" );
+	scene->update( Milliseconds( 16 ) );
+	const auto value = [widget]( PropertyId id, Uint32 index ) {
+		return widget->getPropertyString( StyleSheetSpecification::instance()->getProperty( id ),
+										  index );
+	};
+	const PropertyId ids[] = { PropertyId::BackgroundSize, PropertyId::BackgroundPositionX,
+							   PropertyId::BackgroundPositionY, PropertyId::ForegroundSize };
+	std::vector<std::string> before;
+	for ( auto id : ids )
+		before.push_back( value( id, 1 ) );
+	EXPECT_STDSTREQ( std::string( "8dp 8dp" ), before[0] );
+
+	widget->addClass( "single" );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( widget->getBackground()->layerExists( 0 ) );
+	EXPECT_FALSE( widget->getBackground()->layerExists( 1 ) );
+	EXPECT_FALSE( widget->getForeground()->layerExists( 1 ) );
+
+	widget->removeClass( "single" );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( widget->getBackground()->layerExists( 1 ) );
+	ASSERT_TRUE( widget->getForeground()->layerExists( 1 ) );
+	for ( size_t i = 0; i < before.size(); ++i )
+		EXPECT_STDSTREQ( before[i], value( ids[i], 1 ) );
+}

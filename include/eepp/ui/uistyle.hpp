@@ -11,6 +11,7 @@
 #include <eepp/ui/css/transitiondefinition.hpp>
 #include <eepp/ui/uistate.hpp>
 #include <memory>
+#include <span>
 
 namespace EE { namespace Graphics {
 class Font;
@@ -253,7 +254,15 @@ class EE_API UIStyle : public UIState {
 
 	bool isTransientProperty( PropertyId propertyId ) const;
 
+	/** The properties of an image layer: the image and those that place and color it. */
+	static std::span<const PropertyId> getLayerProperties( bool background );
+
 	void removeUndeclaredLayers( PropertyId propertyId, int count );
+
+	/** Adds the layer properties to apply again when a changed image list declares layers the
+	 * widget does not have: a new layer starts from the initial values, also where the
+	 * declaration of its size or position did not change. */
+	void addNewLayerProperties( PropertyIdSet& changedProperties );
 
 	void resetUndeclaredLayerProperty( const PropertyDefinition* definition,
 									   std::shared_ptr<ElementDefinition> prevDefinition,

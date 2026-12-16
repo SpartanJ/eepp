@@ -2058,6 +2058,74 @@ UTEST( UIWindow, CompactTitlebarFitsAndRestoresFullWidth ) {
 	EXPECT_EQ( 48.f, window->getContainer()->getPixelsPosition().y );
 }
 
+// Haiku's window buttons show that they are pressed, also under the pointer, where they are hovered
+// too.
+UTEST( UIWindow, HaikuTitleButtonsShowTheirPressedState ) {
+	UIApplication app(
+		WindowSettings{ 320, 200, "Haiku title buttons" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* scene = app.getUI();
+	scene->getUIThemeManager()->setDefaultEffectsEnabled( false );
+	auto* input = app.getWindow()->getInput();
+	const auto moveMouse = [&]( const Vector2i& position ) {
+		input->setMousePos( position );
+		scene->update( Milliseconds( 16 ) );
+	};
+	const auto mouseButton = [&]( bool down ) {
+		input->cleanStates();
+		InputEvent event{};
+		event.WinID = app.getWindow()->getWindowID();
+		event.Type = down ? InputEvent::MouseButtonDown : InputEvent::MouseButtonUp;
+		const Vector2i pos( input->getMousePos() );
+		event.button = { 0, EE_BUTTON_LEFT, static_cast<Uint8>( down ? 1 : 0 ),
+						 static_cast<Int16>( pos.x ), static_cast<Int16>( pos.y ) };
+		input->processEventForWindow( &event );
+		scene->update( Milliseconds( 16 ) );
+	};
+	for ( auto scheme : { ColorSchemeExtPreference::Dark, ColorSchemeExtPreference::Light } ) {
+		app.setColorSchemePreference( scheme );
+		ASSERT_TRUE( app.setUITheme( "Haiku" ) );
+		auto* window = scene
+						   ->loadLayoutFromString( R"xml(
+			<window width="240dp" height="100dp" window-flags="default|maximize|minimize" />
+		)xml" )
+						   ->asType<UIWindow>();
+		window->setTitle( "Appearance" );
+		window->setPosition( 10, 10 );
+		window->show();
+		const auto colors = [&]( UINode* button ) {
+			scene->update( Milliseconds( 16 ) );
+			app.getWindow()->clear();
+			scene->draw();
+			Image frame = app.getWindow()->getFrontBufferImage();
+			const auto area = button->getWorldBounds().asInt();
+			std::vector<Uint32> pixels;
+			for ( int y = area.Top; y < area.Bottom; ++y )
+				for ( int x = area.Left; x < area.Right; ++x )
+					pixels.push_back( frame.getPixel( x, y ).getValue() );
+			return pixels;
+		};
+		for ( UINode* button : { window->getButtonClose(), window->getButtonMaximize(),
+								 window->getButtonMinimize() } ) {
+			ASSERT_TRUE( button != nullptr );
+			moveMouse( { 300, 180 } );
+			const auto normal = colors( button );
+			moveMouse( button->getWorldBounds().getCenter().asInt() );
+			const auto hover = colors( button );
+			mouseButton( true );
+			const auto pressed = colors( button );
+			EXPECT_TRUE( normal != hover );
+			EXPECT_TRUE( normal != pressed );
+			EXPECT_TRUE( hover != pressed );
+			// Released outside the button, so it does not act.
+			moveMouse( { 300, 180 } );
+			mouseButton( false );
+		}
+		window->closeWindow();
+		scene->update( Milliseconds( 16 ) );
+	}
+}
+
 UTEST( UIWindow, ShadowSurvivesRepeatedTranslucentDraws ) {
 	for ( Float density : { 1.f, 1.5f } ) {
 		UIApplication app( WindowSettings( 320, 240, "Window shadow opacity", WindowStyle::Default,

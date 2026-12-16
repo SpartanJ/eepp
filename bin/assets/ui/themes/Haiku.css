@@ -1772,7 +1772,6 @@ Window::minimize:hover {
 }
 
 Window::close:pressed,
-Window::maximize:pressed,
 Window::minimize:pressed {
 	background-image: linear-gradient(to bottom right, var(--window-tab-shadow), var(--window-tab-light));
 }
@@ -1791,6 +1790,12 @@ Window::maximize:hover {
 	background-image:
 		linear-gradient(to bottom right, var(--window-button-hover), var(--window-tab-light)), rectangle(solid, var(--window-button-outline)),
 		linear-gradient(to bottom right, var(--window-button-hover), var(--window-tab-light)), rectangle(solid, var(--window-button-outline));
+}
+
+Window::maximize:pressed {
+	background-image:
+		linear-gradient(to bottom right, var(--window-tab-shadow), var(--window-tab-light)), rectangle(solid, var(--window-button-outline)),
+		linear-gradient(to bottom right, var(--window-tab-shadow), var(--window-tab-light)), rectangle(solid, var(--window-button-outline));
 }
 
 Window::minimize {
