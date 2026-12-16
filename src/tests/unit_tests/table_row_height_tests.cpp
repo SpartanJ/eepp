@@ -919,3 +919,55 @@ UTEST( ModelSelection, AddAppendsAnIndexOnce ) {
 	EXPECT_EQ( 2u, (size_t)selection.size() );
 	EXPECT_TRUE( selection.contains( model->index( 2, 0 ) ) );
 }
+
+// A rule for a class the model gives a cell later follows the state of the cell's row.
+UTEST( UITableView, CellClassRulesFollowTheRowSelection ) {
+	class ClassModel : public RowHeightModel {
+	  public:
+		bool classModelRoleEnabled() override { return true; }
+
+		Variant data( const ModelIndex&, ModelRole role = ModelRole::Display ) const override {
+			if ( role == ModelRole::Class )
+				return Variant( marked ? "marked" : "plain" );
+			return Variant( "Sample text" );
+		}
+
+		bool marked{ false };
+	};
+	UIApplication app(
+		WindowSettings{ 480, 320, "Cell class rules" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* scene = app.getUI();
+	scene->setStyleSheet( R"css(
+		tableview::cell.marked { color: #00ff00; }
+		tableview::row:selected tableview::cell.marked { color: #ff0000; }
+	)css" );
+	auto model = std::make_shared<ClassModel>();
+	auto* table = UITableView::New();
+	table->setParent( scene->getRoot() );
+	table->setSize( 400, 200 );
+	table->setModel( model );
+	const auto draw = [&] {
+		scene->update( Milliseconds( 16 ) );
+		app.getWindow()->clear();
+		scene->draw();
+	};
+	const auto color = [&]( int row ) {
+		for ( auto* cell : scene->getRoot()->querySelectorAll( "tableview::cell" ) ) {
+			if ( cell->asType<UITableCell>()->getCurIndex() == model->index( row, 0 ) )
+				return Color::fromString( cell->getPropertyString( "color" ) ).toHexString( false );
+		}
+		return std::string{ "none" };
+	};
+	table->setSelection( model->index( 1, 0 ) );
+	draw();
+	// The cells exist when their class changes, as when a version control status arrives.
+	model->marked = true;
+	draw();
+	EXPECT_STDSTREQ( "ff0000", color( 1 ) );
+	EXPECT_STDSTREQ( "00ff00", color( 2 ) );
+	table->setSelection( model->index( 2, 0 ) );
+	draw();
+	EXPECT_STDSTREQ( "00ff00", color( 1 ) );
+	EXPECT_STDSTREQ( "ff0000", color( 2 ) );
+}

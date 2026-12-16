@@ -1660,8 +1660,10 @@ void UIAbstractTableView::updateTableCellData( UITableCell* cell, const ModelInd
 			cell->resetClass();
 		}
 		cell->setLoadingState( false );
+		// Other rules match the cell now, which can depend on the state of its row: the style has
+		// to be loaded again to follow it, not only applied.
 		if ( needsReloadStyle )
-			cell->reportStyleStateChangeRecursive();
+			cell->reloadStyle();
 	}
 
 	if ( getModel()->tooltipModelRoleEnabled() ) {
