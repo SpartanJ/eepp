@@ -73,6 +73,25 @@ std::vector<GalleryPage> buttonPages() {
 				  } );
 			  }
 		  } },
+		{ "ToggleSwitch", "A check box drawn as a switch, for settings that apply at once.",
+		  R"xml(
+			<vbox layout_width="match_parent">
+				<ToggleSwitch class="demo-row" text="Wi-Fi" checked="true" />
+				<ToggleSwitch class="demo-row" text="Bluetooth" />
+				<ToggleSwitch class="demo-row" text="Disabled and on" checked="true" enabled="false" />
+				<ToggleSwitch class="demo-row" text="Disabled and off" enabled="false" />
+			</vbox>
+		  )xml",
+		  []( UIWidget* preview, Gallery& gallery ) {
+			  for ( auto* widget : preview->querySelectorAll( "ToggleSwitch" ) ) {
+				  widget->on( Event::OnValueChange, [&gallery]( const Event* event ) {
+					  auto* toggle = event->getNode()->asType<UIToggleSwitch>();
+					  gallery.log( String::format( "ToggleSwitch \"%s\": %s",
+												   toggle->getText().toUtf8().c_str(),
+												   toggle->isChecked() ? "on" : "off" ) );
+				  } );
+			  }
+		  } },
 		{ "RadioButton",
 		  "Mutually exclusive options. Radio buttons that share a parent form one group.",
 		  R"xml(

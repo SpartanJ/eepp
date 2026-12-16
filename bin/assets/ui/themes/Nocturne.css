@@ -249,6 +249,7 @@ DateTimePicker,
 TextArea,
 textarea,
 TextView,
+ToggleSwitch,
 Anchor,
 MenuBar::button,
 Window::title,
@@ -480,6 +481,7 @@ SpinBox::btnup:hover {
 
 checkbox:disabled,
 RadioButton:disabled,
+ToggleSwitch:disabled,
 SpinBox:disabled > SpinBox::input,
 ComboBox:disabled > ComboBox::DropDownList,
 ListBox:disabled ListBox::item {
@@ -521,12 +523,14 @@ ComboBox::Button {
 /* Check boxes and radio buttons */
 
 CheckBox,
-RadioButton {
+RadioButton,
+ToggleSwitch {
 	text-decoration: none;
 }
 
 CheckBox:focus,
-RadioButton:focus {
+RadioButton:focus,
+ToggleSwitch:focus {
 	text-decoration: underline;
 }
 
@@ -604,6 +608,42 @@ CheckBox:disabled CheckBox::active {
 
 RadioButton:disabled RadioButton::active {
 	background-image: circle(solid, var(--disabled-color));
+}
+
+ToggleSwitch::active,
+ToggleSwitch::inactive {
+	width: 28dp;
+	height: 16dp;
+	border-width: 1dp;
+	border-radius: 8dp;
+	foreground-image: url("data:image/svg,<svg viewBox='0 0 12 12'><circle cx='6' cy='6' r='6' fill='white'/></svg>");
+	foreground-size: 10dp 10dp;
+	foreground-position-y: center;
+	transition: all 0.15s;
+}
+
+ToggleSwitch::inactive {
+	border-color: var(--check-border);
+	foreground-position-x: start 3dp;
+	foreground-tint: var(--check-border);
+}
+
+ToggleSwitch:hover ToggleSwitch::inactive {
+	border-color: var(--primary);
+}
+
+ToggleSwitch::active {
+	border-color: var(--primary);
+	background-color: var(--primary);
+	foreground-position-x: end 3dp;
+	foreground-tint: var(--font-selected-pressed);
+}
+
+ToggleSwitch:disabled ToggleSwitch::active,
+ToggleSwitch:disabled ToggleSwitch::inactive {
+	border-color: var(--check-disabled-border);
+	background-color: transparent;
+	foreground-tint: var(--disabled-color);
 }
 
 /* Lists: rows are tinted when selected and marked by a gradient bar at their start. */

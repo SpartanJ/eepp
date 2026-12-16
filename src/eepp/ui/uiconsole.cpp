@@ -1127,6 +1127,10 @@ void UIConsole::resetCursor() {
 	mCursorActivity.restart();
 }
 
+bool UIConsole::isFocusAlwaysVisible() const {
+	return true;
+}
+
 Uint32 UIConsole::onFocus( NodeFocusReason reason ) {
 	UIWidget::onFocus( reason );
 

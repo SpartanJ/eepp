@@ -63,9 +63,9 @@ UIScrollBar::UIScrollBar( const std::string& tag, const UIOrientation& orientati
 	mBtnUp->on( Event::OnSizeChange, [this]( const Event* ) { adjustChildren(); } );
 	mBtnDown->on( Event::OnSizeChange, [this]( const Event* ) { adjustChildren(); } );
 
-	mSlider = UISlider::NewWithTag( orientation == UIOrientation::Vertical ? mTag + "::vslider"
-																		   : mTag + "::hslider",
-									orientation );
+	mSlider = eeNew(
+		UISlider, ( mTag + ( orientation == UIOrientation::Vertical ? "::vslider" : "::hslider" ),
+					orientation, false ) );
 	mSlider->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 	mSlider->setOrientation( orientation );
 	mSlider->setParent( this );

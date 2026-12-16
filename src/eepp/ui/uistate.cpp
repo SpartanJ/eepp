@@ -3,9 +3,10 @@
 
 namespace EE { namespace UI {
 
+// In the order of UIStateFlags.
 static const char* UIStatesNames[] = {
-	"normal",		   "focus",	   "selected", "hover",		   "pressed", "selectedhover",
-	"selectedpressed", "disabled", "checked",  "focus-within", "link",	  "visited" };
+	"normal",		"focus",		   "selected", "hover",	  "pressed", "selectedhover",
+	"focus-within", "selectedpressed", "disabled", "checked", "link",	 "visited" };
 
 static const Uint32 UIStateFlags[] = {
 	UIState::StateFlagNormal,	   UIState::StateFlagFocus,

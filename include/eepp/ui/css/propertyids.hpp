@@ -183,6 +183,7 @@ enum class PropertyId : Uint16 {
 	WindowButtonsSeparation,
 	WindowCornerDistance,
 	WindowTitlebarAutoSize,
+	// The shadow of any widget, windows included.
 	WindowShadowColor,
 	WindowShadowOffset,
 	WindowShadowSize,

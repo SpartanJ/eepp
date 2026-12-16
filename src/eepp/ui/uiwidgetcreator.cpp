@@ -57,6 +57,7 @@
 #include <eepp/ui/uitextureregion.hpp>
 #include <eepp/ui/uitextview.hpp>
 #include <eepp/ui/uitimepicker.hpp>
+#include <eepp/ui/uitoggleswitch.hpp>
 #include <eepp/ui/uitooltip.hpp>
 #include <eepp/ui/uitouchdraggablewidget.hpp>
 #include <eepp/ui/uitreeview.hpp>
@@ -337,6 +338,7 @@ void UIWidgetCreator::createBaseWidgetList() {
 		registeredWidget["textview"] = UITextView::New;
 		registeredWidget["pushbutton"] = UIPushButton::New;
 		registeredWidget["checkbox"] = UICheckBox::New;
+		registeredWidget["toggleswitch"] = UIToggleSwitch::New;
 		registeredWidget["radiobutton"] = UIRadioButton::New;
 		registeredWidget["combobox"] = UIComboBox::New;
 		registeredWidget["dropdownlist"] = UIDropDownList::New;

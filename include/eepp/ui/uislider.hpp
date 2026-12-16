@@ -81,12 +81,16 @@ class EE_API UISlider : public UIWidget {
 	bool isDragging() const;
 
   protected:
+	friend class UIScrollBar;
+
 	UIOrientation mOrientation;
 	bool mAllowHalfSliderOut;
 	bool mExpandBackground;
 	bool mUpdating;
 	UIWidget* mBackSlider;
 	UIWidget* mSlider;
+	// The part of the track from its start to the thumb, over the track. Scroll bars have none.
+	UIWidget* mFill{ nullptr };
 	Float mMinValue;
 	Float mMaxValue;
 	Float mValue;
@@ -97,8 +101,8 @@ class EE_API UISlider : public UIWidget {
 
 	Uint32 mLastTickMove;
 
-	UISlider( const std::string& tag,
-			  const UIOrientation& orientation = UIOrientation::Horizontal );
+	UISlider( const std::string& tag, const UIOrientation& orientation = UIOrientation::Horizontal,
+			  bool hasFill = true );
 
 	virtual void onAutoSize();
 
@@ -120,6 +124,8 @@ class EE_API UISlider : public UIWidget {
 	void fixSliderPos();
 
 	void adjustSliderPos();
+
+	void adjustFill();
 
 	virtual Uint32 onKeyDown( const KeyEvent& Event );
 

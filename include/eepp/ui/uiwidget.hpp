@@ -1681,6 +1681,7 @@ class EE_API UIWidget : public UINode {
 	LayoutInvalidationFlags mPendingLayoutReasons{ 0 };
 	LayoutInvalidationFlags mPendingParentLayoutReasons{ 0 };
 	Uint32 mPseudoClasses{ 0 };
+	bool mFocusVisible{ false };
 	std::string mSkinName;
 	SmallVector<std::string, 1> mClasses;
 	SmallVector<String::HashType, 1> mClassHashes;
@@ -1691,6 +1692,13 @@ class EE_API UIWidget : public UINode {
 	// Flow-relative box declarations, allocated only by widgets that use them.
 	struct LogicalBoxEdges;
 	std::unique_ptr<LogicalBoxEdges> mLogicalBox;
+	// Allocated only by widgets that have a shadow.
+	struct Shadow;
+	std::unique_ptr<Shadow> mShadow;
+
+	Shadow& getShadow();
+
+	virtual void drawShadow();
 
 	virtual void updateLogicalDirectionState();
 
@@ -1969,6 +1977,12 @@ class EE_API UIWidget : public UINode {
 	 * @return The event handling result.
 	 */
 	virtual Uint32 onFocus( NodeFocusReason reason );
+
+	/**
+	 * @return True if the widget matches :focus-visible however it gets the focus, as the ones that
+	 * take text do: what is typed next goes there, so the focus has to show.
+	 */
+	virtual bool isFocusAlwaysVisible() const;
 
 	/**
 	 * @brief Handles focus loss events.

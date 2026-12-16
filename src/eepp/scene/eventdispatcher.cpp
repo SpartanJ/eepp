@@ -145,6 +145,9 @@ void EventDispatcher::update( const Time& time ) {
 
 	const Uint32 wheelButtons = EE_BUTTONS_WUWD | EE_BUTTONS_WLWR;
 
+	if ( mInput->getPressTrigger() || mInput->getReleaseTrigger() )
+		mKeyboardUsedLast = false;
+
 	if ( mInput->getPressTrigger() ) {
 		if ( !mFirstPress ) {
 			mDownNode = mOverNode;
@@ -302,6 +305,7 @@ void EventDispatcher::sendKeyUp( const Keycode& keyCode, const Scancode& scancod
 
 void EventDispatcher::sendKeyDown( const Keycode& keyCode, const Scancode& scancode,
 								   const Uint32& chr, const Uint32& mod, bool repeat ) {
+	mKeyboardUsedLast = true;
 	KeyEvent keyEvent = KeyEvent( mFocusNode, Event::KeyDown, keyCode, scancode, chr, mod, repeat );
 	Node* node = mFocusNode;
 	while ( NULL != node ) {

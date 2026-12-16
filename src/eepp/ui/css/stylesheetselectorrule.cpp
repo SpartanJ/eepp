@@ -15,9 +15,12 @@ static int numberOfSetBits( Uint32 i ) {
 					// than uint32_t)
 }
 
+// In the order of the PseudoClasses bits.
 static const char* StatePseudoClasses[] = { "focus",   "selected", "hover",
 											"pressed", "disabled", "focus-within",
-											"active",  "link",	   "visited" };
+											"link",	   "visited",  "focus-visible" };
+
+static_assert( eeARRAY_SIZE( StatePseudoClasses ) == StyleSheetSelectorRule::PseudoClassesTotal );
 
 static const char* StructuralPseudoClasses[] = {
 	"checked",	   "disabled",		"empty",		  "enabled",
@@ -76,6 +79,8 @@ StyleSheetSelectorRule::toPseudoClass( std::string_view cls ) {
 		return StyleSheetSelectorRule::PseudoClasses::Disabled;
 	if ( "focus-within" == cls )
 		return StyleSheetSelectorRule::PseudoClasses::FocusWithin;
+	if ( "focus-visible" == cls )
+		return StyleSheetSelectorRule::PseudoClasses::FocusVisible;
 	if ( "link" == cls )
 		return StyleSheetSelectorRule::PseudoClasses::Link;
 	if ( "visited" == cls )

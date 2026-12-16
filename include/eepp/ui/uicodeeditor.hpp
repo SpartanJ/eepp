@@ -1101,6 +1101,8 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 
 	std::pair<size_t, Float> findLongestLineInRange( const TextRange& range );
 
+	virtual bool isFocusAlwaysVisible() const;
+
 	virtual Uint32 onFocus( NodeFocusReason reason );
 
 	virtual Uint32 onFocusLoss();

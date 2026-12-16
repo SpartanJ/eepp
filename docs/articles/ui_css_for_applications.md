@@ -545,6 +545,7 @@ Common native state pseudo-classes include:
 ```text
 :hover
 :focus
+:focus-visible
 :focus-within
 :selected
 :pressed

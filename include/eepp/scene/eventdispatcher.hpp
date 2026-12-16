@@ -121,6 +121,9 @@ class EE_API EventDispatcher {
 
 	bool isFirstPress() const;
 
+	/** @return True if the last key or mouse button pressed was a key. */
+	bool wasKeyboardUsedLast() const { return mKeyboardUsedLast; }
+
 	bool justFinishDragging() const { return mJustFinishDragging; }
 
   protected:
@@ -146,6 +149,7 @@ class EE_API EventDispatcher {
 	bool mDisableMousePress{ false };
 	bool mJustDisabledMousePress{ false };
 	bool mJustFinishDragging{ false };
+	bool mKeyboardUsedLast{ false };
 	Node* mNodeWasDragging;
 	Node* mNodeDragging;
 	Time mElapsed;

@@ -203,6 +203,8 @@ class EE_API UITextInput : public UITextView, public TextDocument::Client {
 
 	virtual Uint32 onMouseLeave( const Vector2i& position, const Uint32& flags );
 
+	virtual bool isFocusAlwaysVisible() const;
+
 	virtual Uint32 onFocus( NodeFocusReason reason );
 
 	virtual Uint32 onFocusLoss();

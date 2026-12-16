@@ -509,11 +509,14 @@ void StyleSheetSpecification::registerDefaultProperties() {
 		.setType( PropertyType::Bool );
 	registerProperty( PropertyId::WindowBorderAutoSize, "window-border-auto-size", "" )
 		.setType( PropertyType::Bool );
-	registerProperty( PropertyId::WindowShadowColor, "window-shadow-color", "" )
+	registerProperty( PropertyId::WindowShadowColor, "shadow-color", "" )
+		.addAlias( "window-shadow-color" )
 		.setType( PropertyType::Color );
-	registerProperty( PropertyId::WindowShadowOffset, "window-shadow-offset", "" )
+	registerProperty( PropertyId::WindowShadowOffset, "shadow-offset", "" )
+		.addAlias( "window-shadow-offset" )
 		.setType( PropertyType::Vector2 );
-	registerProperty( PropertyId::WindowShadowSize, "window-shadow-size", "" )
+	registerProperty( PropertyId::WindowShadowSize, "shadow-size", "" )
+		.addAlias( "window-shadow-size" )
 		.setType( PropertyType::NumberLength );
 
 	registerProperty( PropertyId::Wordwrap, "word-wrap", "" ).setType( PropertyType::Bool );

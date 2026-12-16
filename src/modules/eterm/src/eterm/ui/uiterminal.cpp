@@ -801,6 +801,10 @@ void UITerminal::updateTerminalLayout() {
 		mFindBar->updatePosition();
 }
 
+bool UITerminal::isFocusAlwaysVisible() const {
+	return true;
+}
+
 Uint32 UITerminal::onFocus( NodeFocusReason reason ) {
 	getUISceneNode()->getWindow()->startTextInput();
 	updateScreenPos();

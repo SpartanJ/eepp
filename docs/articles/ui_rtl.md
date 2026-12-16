@@ -144,7 +144,7 @@ always follow document order.
 
 | Control | RTL behavior |
 | --- | --- |
-| CheckBox, RadioButton | Indicator at the right, text before it |
+| CheckBox, RadioButton, ToggleSwitch | Indicator at the right, text before it |
 | PushButton | `InnerWidgetOrientation` is a logical sequence: the icon is at the right of the text |
 | Menu items | Shortcut at the inline-end (left); icon gutter at the right |
 | Submenus | Arrow at the left, mirrored; the submenu prefers opening to the left and still flips when it does not fit |

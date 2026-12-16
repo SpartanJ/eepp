@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <eepp/graphics/primitives.hpp>
 #include <eepp/graphics/text.hpp>
 #include <eepp/scene/actions/actions.hpp>
 #include <eepp/scene/scenemanager.hpp>
@@ -832,6 +833,38 @@ struct UIWidget::LogicalBoxEdges {
 	}
 };
 
+struct UIWidget::Shadow {
+	Color color{ Color::Transparent };
+	Vector2f offset;
+	StyleSheetLength size{ "16dp" };
+};
+
+UIWidget::Shadow& UIWidget::getShadow() {
+	if ( !mShadow )
+		mShadow = std::make_unique<Shadow>();
+	return *mShadow;
+}
+
+void UIWidget::drawShadow() {
+	if ( !mShadow || mShadow->color.a == 0 )
+		return;
+	Color color( mShadow->color );
+	color.blendAlpha( getAlpha() );
+	Float size = convertLength( mShadow->size, mSize.getWidth() );
+	Rectf box( mScreenPos, mSize );
+	// The solid part of the shadow has square corners: it starts inside the rounded ones of the
+	// widget, not to show through them, and fades over that much more.
+	const Float radius =
+		eemin( (Float)getBorderRadius(), eemin( mSize.getWidth(), mSize.getHeight() ) * 0.5f );
+	if ( radius > 0.f ) {
+		box = Rectf( box.Left + radius, box.Top + radius, box.Right - radius, box.Bottom - radius );
+		size += radius;
+	}
+	Primitives p;
+	p.setColor( color );
+	p.drawSoftShadow( box, mShadow->offset, size, size / 2 );
+}
+
 void UIWidget::applyLogicalBoxProperty( const StyleSheetProperty& property ) {
 	const int slot = logicalBoxSlot( property.getPropertyId() );
 	if ( slot < 0 )
@@ -1555,6 +1588,8 @@ void UIWidget::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 				physical.*edges[i] = eeceil( PixelDensity::dpToPx( logical.*edges[i] ) );
 		}
 	};
+	if ( mShadow )
+		mShadow->offset *= newDensity / oldDensity;
 	repairEdges( mPadding, mPaddingPx, mPhysicalEdges & 0x0f );
 	repairEdges( mLayoutMargin, mLayoutMarginPx, mPhysicalEdges >> 4 );
 	// Anchors retain logical edge distances, including across a root viewport whose physical
@@ -1996,8 +2031,11 @@ void UIWidget::updatePseudoClasses() {
 	if ( mState & UIState::StateFlagHover )
 		mPseudoClasses |= StyleSheetSelectorRule::PseudoClasses::Hover;
 
-	if ( mState & UIState::StateFlagFocus )
+	if ( mState & UIState::StateFlagFocus ) {
 		mPseudoClasses |= StyleSheetSelectorRule::PseudoClasses::Focus;
+		if ( mFocusVisible )
+			mPseudoClasses |= StyleSheetSelectorRule::PseudoClasses::FocusVisible;
+	}
 
 	if ( mState & UIState::StateFlagFocusWithin )
 		mPseudoClasses |= StyleSheetSelectorRule::PseudoClasses::FocusWithin;
@@ -2290,7 +2328,17 @@ void UIWidget::popState( const Uint32& State, bool emitEvent ) {
 	}
 }
 
+bool UIWidget::isFocusAlwaysVisible() const {
+	return false;
+}
+
 Uint32 UIWidget::onFocus( NodeFocusReason reason ) {
+	// Focus given from code shows when it answers the keyboard, such as a shortcut or a menu opened
+	// with a key.
+	mFocusVisible = reason == NodeFocusReason::Tab || isFocusAlwaysVisible() ||
+					( reason == NodeFocusReason::Unknown && NULL != getEventDispatcher() &&
+					  getEventDispatcher()->wasKeyboardUsedLast() );
+
 	pushState( UIState::StateFocusWithin );
 	sendCommonEvent( Event::OnFocusWithin );
 
@@ -2424,7 +2472,21 @@ void UIWidget::shrinkToMinSize( Float previous, Float minimum, bool horizontal, 
 		return;
 	const SizePolicy policy = horizontal ? mWidthPolicy : mHeightPolicy;
 	const Float size = horizontal ? getSize().getWidth() : getSize().getHeight();
-	if ( policy != SizePolicy::WrapContent || std::abs( size - previous ) > 0.01f )
+	if ( std::abs( size - previous ) > 0.01f )
+		return;
+	if ( policy == SizePolicy::Fixed && mStyle ) {
+		// A size its style declares, which the old minimum was covering, shows again.
+		const StyleSheetProperty* cascaded = mStyle->getCascadedProperty(
+			horizontal ? PropertyId::LayoutWidth : PropertyId::LayoutHeight );
+		if ( cascaded ) {
+			StyleSheetProperty declared( *cascaded );
+			mStyle->applyVarValues( &declared );
+			if ( sizeLengthAsDp( this, declared ) < previous )
+				applyProperty( declared );
+		}
+		return;
+	}
+	if ( policy != SizePolicy::WrapContent )
 		return;
 	if ( resize ) {
 		if ( horizontal )
@@ -2722,7 +2784,10 @@ std::vector<PropertyId> UIWidget::getPropertiesImplemented() const {
 			 PropertyId::BorderSmooth,
 			 PropertyId::BackgroundSmooth,
 			 PropertyId::Focusable,
-			 PropertyId::ForegroundSmooth };
+			 PropertyId::ForegroundSmooth,
+			 PropertyId::WindowShadowColor,
+			 PropertyId::WindowShadowOffset,
+			 PropertyId::WindowShadowSize };
 }
 
 std::string UIWidget::getPropertyString( const std::string& property ) const {
@@ -2889,6 +2954,16 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return getLayoutWidthPolicyString();
 		case PropertyId::LayoutHeight:
 			return getLayoutHeightPolicyString();
+		case PropertyId::WindowShadowColor:
+			return ( mShadow ? mShadow->color : Color::Transparent ).toHexString();
+		case PropertyId::WindowShadowOffset:
+			return mShadow
+					   ? String::fromFloat( PixelDensity::pxToDp( mShadow->offset.x ), "dp" ) +
+							 " " +
+							 String::fromFloat( PixelDensity::pxToDp( mShadow->offset.y ), "dp" )
+					   : "0dp 0dp";
+		case PropertyId::WindowShadowSize:
+			return ( mShadow ? mShadow->size : Shadow().size ).toString();
 		case PropertyId::Clip:
 			return UIClip::toString( mClip.getClipType() );
 		// Reading must not create the drawable or its layer: a widget without them has no image.
@@ -3627,6 +3702,20 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 			}
 			break;
 		}
+		case PropertyId::WindowShadowColor:
+			getShadow().color = attribute.asColor();
+			invalidateDraw();
+			break;
+		case PropertyId::WindowShadowOffset: {
+			Shadow& shadow = getShadow();
+			shadow.offset = attribute.asVector2f( this, shadow.offset );
+			invalidateDraw();
+			break;
+		}
+		case PropertyId::WindowShadowSize:
+			getShadow().size = attribute.asStyleSheetLength();
+			invalidateDraw();
+			break;
 		case PropertyId::Clip:
 			setClipType( UIClip::fromString( attribute.asString() ) );
 			break;

@@ -1321,6 +1321,10 @@ void UICodeEditor::setLineWrapKeepIndentation( bool keep ) {
 	mDocView.setConfig( config );
 }
 
+bool UICodeEditor::isFocusAlwaysVisible() const {
+	return true;
+}
+
 Uint32 UICodeEditor::onFocus( NodeFocusReason reason ) {
 	if ( !mLocked ) {
 		mLastExecuteEventId = getInput()->getEventsSentId();

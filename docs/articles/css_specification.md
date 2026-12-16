@@ -550,7 +550,7 @@ Sets the percentage of scroll of a page that triggers a page change in a ViewPag
 
 Sets as checkbox as checked
 
-* Applicable to: EE::UI::UICheckBox (CheckBox).
+* Applicable to: EE::UI::UICheckBox (CheckBox), EE::UI::UIToggleSwitch (ToggleSwitch).
 * Data Type: [boolean](#boolean-data-type)
 * Default value: `false`
 
@@ -1077,6 +1077,10 @@ that flag. This flag will let the layout manage his gravity against its parent i
 
 Defines how the slider widget should set its movement limits against the slider.
 With `half-slider` enabled the button will start and end from its center (and not its border).
+
+The parts of a slider are its track (`Slider::hback`, `Slider::vback`), the part of the track from its
+start to the button (`Slider::hfill`, `Slider::vfill`), which shows nothing unless it is styled, and
+the button (`Slider::hbutton`, `Slider::vbutton`).
 
 * Applicable to: EE::UI::UISlider (Slider)
 * Data Type: [boolean](#boolean-data-type)
@@ -2380,6 +2384,38 @@ or an explicit [time-format](#time-format).
 
 ---
 
+### shadow-color
+
+Sets the color of the shadow the widget casts around it. The shadow is drawn outside of the widget,
+so a parent that clips its children clips it too, and it follows the border radius of the widget.
+`window-shadow-color` is the same property.
+
+* Applicable to: EE::UI::UIWidget (any element)
+* Data Type: [color](#color-data-type)
+* Default value: `transparent` (no shadow), except in a window, which has one
+
+---
+
+### shadow-offset
+
+Sets how far the shadow is moved from the widget. `window-shadow-offset` is the same property.
+
+* Applicable to: EE::UI::UIWidget (any element)
+* Data Type: [vector2-length](#vector2-length-data-type)
+* Default value: `0dp 0dp`
+
+---
+
+### shadow-size
+
+Sets the distance over which the shadow fades out. `window-shadow-size` is the same property.
+
+* Applicable to: EE::UI::UIWidget (any element)
+* Data Type: [length](#length-data-type)
+* Default value: `16dp`
+
+---
+
 ### show-milliseconds
 
 Includes milliseconds and seconds in locale-derived time patterns. Enabling this also
@@ -3215,33 +3251,10 @@ And the opacity property applied to the window will be multiplied by this value.
 
 ---
 
-### window-shadow-color
+### window-shadow-color, window-shadow-offset, window-shadow-size
 
-Sets the window shadow color.
-
-* Applicable to: EE::UI::UIWindow (window)
-* Data Type: [color](#color-data-type)
-* Default value: `rgba(0,0,0,0.1)`
-
----
-
-### window-shadow-offset
-
-Sets the window shadow offset.
-
-* Applicable to: EE::UI::UIWindow (window)
-* Data Type: [vector2-length](#vector2-length-data-type)
-* Default value: `16dp 16dp`
-
----
-
-### window-shadow-size
-
-Sets the window shadow size.
-
-* Applicable to: EE::UI::UIWindow (window)
-* Data Type: [length](#length-data-type)
-* Default value: `16dp`
+The same properties as [shadow-color](#shadow-color), [shadow-offset](#shadow-offset) and
+[shadow-size](#shadow-size).
 
 ---
 
@@ -3558,6 +3571,10 @@ Most common pseudo-class selectors are supported. The list is:
 * [:hover](https://developer.mozilla.org/en-US/docs/Web/CSS/:hover)
 
 * [:focus](https://developer.mozilla.org/en-US/docs/Web/CSS/:focus)
+
+* [:focus-visible](https://developer.mozilla.org/en-US/docs/Web/CSS/:focus-visible) matches a focused
+  widget that got the focus with the keyboard, or from code after a key was the last thing pressed.
+  Widgets that take text match it however they are focused.
 
 * [:focus-within](https://developer.mozilla.org/en-US/docs/Web/CSS/:focus-within)
 

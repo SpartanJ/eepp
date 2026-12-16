@@ -33,7 +33,7 @@ UISlider* UISlider::NewHorizontalWithTag( const std::string& tag ) {
 	return eeNew( UISlider, ( tag, UIOrientation::Horizontal ) );
 }
 
-UISlider::UISlider( const std::string& tag, const UIOrientation& orientation ) :
+UISlider::UISlider( const std::string& tag, const UIOrientation& orientation, bool hasFill ) :
 	UIWidget( tag ),
 	mOrientation( orientation ),
 	mAllowHalfSliderOut( false ),
@@ -72,6 +72,14 @@ UISlider::UISlider( const std::string& tag, const UIOrientation& orientation ) :
 	mBackSlider->setVisible( true );
 	mBackSlider->setEnabled( true );
 	mBackSlider->center();
+
+	if ( hasFill ) {
+		mFill = UIWidget::NewWithTag( mTag + ( isVertical() ? "::vfill" : "::hfill" ) );
+		mFill->setParent( mBackSlider );
+		mFill->unsetTabFocusable();
+		// The mouse acts on the track under it.
+		mFill->setEnabled( false );
+	}
 
 	mSlider->setParent( this );
 	mSlider->setEnabled( true );
@@ -335,6 +343,8 @@ void UISlider::fixSliderPos() {
 											mSlider->getSize().getHeight() ) );
 		}
 
+		adjustFill();
+
 		mOnPosChange = false;
 	}
 }
@@ -367,7 +377,24 @@ void UISlider::adjustSliderPos() {
 										Percent ) );
 	}
 
+	adjustFill();
+
 	mOnPosChange = false;
+}
+
+void UISlider::adjustFill() {
+	if ( !mFill )
+		return;
+	const Sizef track( mBackSlider->getSize() );
+	if ( UIOrientation::Horizontal == mOrientation ) {
+		const Float center = mSlider->getPosition().x + mSlider->getSize().getWidth() * 0.5f;
+		mFill->setSize( eeclamp( center - mBackSlider->getPosition().x, 0.f, track.getWidth() ),
+						track.getHeight() );
+	} else {
+		const Float center = mSlider->getPosition().y + mSlider->getSize().getHeight() * 0.5f;
+		mFill->setSize( track.getWidth(),
+						eeclamp( center - mBackSlider->getPosition().y, 0.f, track.getHeight() ) );
+	}
 }
 
 void UISlider::setValue( Float val, bool emitEvent ) {
@@ -517,9 +544,13 @@ UISlider* UISlider::setOrientation( const UIOrientation& orientation,
 		if ( UIOrientation::Horizontal == mOrientation ) {
 			mBackSlider->setElementTag( childrenBaseTag + "::hback" );
 			mSlider->setElementTag( childrenBaseTag + "::hbutton" );
+			if ( mFill )
+				mFill->setElementTag( childrenBaseTag + "::hfill" );
 		} else {
 			mBackSlider->setElementTag( childrenBaseTag + "::vback" );
-			mSlider->setElementTag( childrenBaseTag + "::hbutton" );
+			mSlider->setElementTag( childrenBaseTag + "::vbutton" );
+			if ( mFill )
+				mFill->setElementTag( childrenBaseTag + "::vfill" );
 		}
 
 		adjustChildren();
@@ -583,6 +614,8 @@ void UISlider::onAlphaChange() {
 
 	mBackSlider->setAlpha( mAlpha );
 	mSlider->setAlpha( mAlpha );
+	if ( mFill )
+		mFill->setAlpha( mAlpha );
 }
 
 Uint32 UISlider::onMessage( const NodeMessage* Msg ) {

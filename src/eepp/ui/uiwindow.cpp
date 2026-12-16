@@ -1979,10 +1979,7 @@ std::vector<PropertyId> UIWindow::getPropertiesImplemented() const {
 				   PropertyId::WindowButtonsSeparation,
 				   PropertyId::WindowCornerDistance,
 				   PropertyId::WindowTitlebarAutoSize,
-				   PropertyId::WindowBorderAutoSize,
-				   PropertyId::WindowShadowSize,
-				   PropertyId::WindowShadowColor,
-				   PropertyId::WindowShadowOffset };
+				   PropertyId::WindowBorderAutoSize };
 	props.insert( props.end(), local.begin(), local.end() );
 	return props;
 }

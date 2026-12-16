@@ -575,6 +575,7 @@ DateTimePicker,
 TextArea,
 textarea,
 TextView,
+ToggleSwitch,
 Anchor,
 MenuBar::button,
 ListView::cell,
@@ -858,6 +859,7 @@ SpinBox::btndown:pressed {
 
 checkbox:disabled,
 RadioButton:disabled,
+ToggleSwitch:disabled,
 SpinBox:disabled > SpinBox::input,
 ComboBox:disabled > ComboBox::DropDownList,
 ListBox:disabled ListBox::item {
@@ -899,14 +901,16 @@ ComboBox::Button:pressed {
 /* Check boxes and radio buttons */
 
 CheckBox,
-RadioButton {
+RadioButton,
+ToggleSwitch {
 	text-decoration: none;
 }
 
 /* Haiku marks a focused check box or radio button by framing its box with the keyboard
    navigation color; the label is underlined too, which also shows on the other boxes. */
 CheckBox:focus,
-RadioButton:focus {
+RadioButton:focus,
+ToggleSwitch:focus {
 	text-decoration: underline;
 }
 
@@ -995,6 +999,44 @@ RadioButton:disabled RadioButton::inactive {
 
 RadioButton:disabled RadioButton::active {
 	background-image: circle(solid, var(--check-mark-disabled));
+}
+
+/* Haiku has no switches: a square knob in the well of the radio buttons, with the color of the
+   check marks while on. */
+ToggleSwitch::active,
+ToggleSwitch::inactive {
+	width: 26dp;
+	height: 14dp;
+	border-width: 1dp;
+	border-radius: 0dp;
+	border-color: var(--field-frame);
+	background-color: var(--field-back);
+	foreground-image: rectangle(solid, var(--field-frame));
+	foreground-size: 8dp 8dp;
+	foreground-position-x: start 3dp;
+	foreground-position-y: center;
+}
+
+ToggleSwitch::active {
+	foreground-image: rectangle(solid, var(--check-mark));
+	foreground-position-x: end 3dp;
+}
+
+ToggleSwitch:hover ToggleSwitch::active,
+ToggleSwitch:hover ToggleSwitch::inactive {
+	border-color: var(--check-hover-border);
+}
+
+ToggleSwitch:focus ToggleSwitch::active,
+ToggleSwitch:focus ToggleSwitch::inactive {
+	border-color: var(--focus);
+}
+
+ToggleSwitch:disabled ToggleSwitch::active,
+ToggleSwitch:disabled ToggleSwitch::inactive {
+	border-color: var(--field-disabled-frame);
+	background-color: var(--field-disabled-back);
+	foreground-image: rectangle(solid, var(--check-mark-disabled));
 }
 
 /* Lists: a document-colored well in the frame Haiku draws around scroll views. Selected items take
@@ -2443,7 +2485,15 @@ StatusBar#status_bar > PushButton.status_but {
 	background-position-y: 0, 0, 0, bottom, 0, 1dprd, 0, bottom 1dprd, 0;
 }
 
-/* ecode's Locate results use the list selection surface, not an accent-filled button. */
+/* ecode's lists use the list selection surface, not an accent-filled button. */
+.appbackground TreeView TreeView::row:selected TreeView::cell.git_history_secondary,
+.appbackground TreeView TreeView::row:selected TreeView::cell.git_history_hash,
+.appbackground TreeView TreeView::row:selected TreeView::cell.git_history_action,
+.appbackground TreeView TreeView::row:selected TreeView::cell.git_highlight_style {
+	color: var(--font-strong);
+	tint: var(--font-strong);
+}
+
 .appbackground > TableView#locate_bar_table > TableView::row:selected > TableView::cell:nth-child(2),
 .appbackground > TableView#locate_bar_table > TableView::row:selected > TableView::cell:nth-child(3) {
 	color: var(--font-strong);

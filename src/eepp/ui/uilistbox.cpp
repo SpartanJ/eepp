@@ -796,7 +796,7 @@ Uint32 UIListBox::getItemIndex( const String& Text ) {
 }
 
 Rectf UIListBox::getContainerPadding() const {
-	return PixelDensity::pxToDp( mContainerPadding + mPadding );
+	return PixelDensity::pxToDp( mContainerPadding + mPaddingPx );
 }
 
 void UIListBox::setSmoothScroll( const bool& soft ) {

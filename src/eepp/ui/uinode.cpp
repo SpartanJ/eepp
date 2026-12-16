@@ -1306,9 +1306,12 @@ void UINode::nodeDraw() {
 		bool needsClipPlanes =
 			mClip.getClipType() != ClipType::None && isMeOrParentTreeScaledOrRotatedOrFrameBuffer();
 
-		smartClipStart( ClipType::BorderBox, needsClipPlanes );
-
 		bool intersected = mWorldBounds.intersect( mUISceneNode->getVisibleWorldBounds() );
+
+		if ( intersected && 0.f != mAlpha )
+			drawShadow();
+
+		smartClipStart( ClipType::BorderBox, needsClipPlanes );
 
 		if ( intersected ) {
 			smartClipStart( ClipType::ContentBox, needsClipPlanes );
@@ -1356,6 +1359,8 @@ void UINode::nodeDraw() {
 		matrixUnset();
 	}
 }
+
+void UINode::drawShadow() {}
 
 void UINode::clearForeground() {
 	eeSAFE_DELETE( mForeground );

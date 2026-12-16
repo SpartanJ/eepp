@@ -1900,6 +1900,14 @@ class EE_API UINode : public Node {
 	virtual void drawBackground();
 
 	/**
+	 * @brief Draws the shadow the node casts around it.
+	 *
+	 * Called during the render cycle before the node clips its own drawing, as the shadow extends
+	 * outside of it. Default implementation draws nothing.
+	 */
+	virtual void drawShadow();
+
+	/**
 	 * @brief Draws the foreground.
 	 *
 	 * Called during the render cycle to draw the foreground. Default implementation

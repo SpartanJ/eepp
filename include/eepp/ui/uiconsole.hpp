@@ -249,6 +249,8 @@ class EE_API UIConsole : public UIWidget,
 
 	virtual Uint32 onMouseWheel( const Vector2f& offset, bool flipped );
 
+	virtual bool isFocusAlwaysVisible() const;
+
 	virtual Uint32 onFocus( NodeFocusReason reason );
 
 	virtual Uint32 onFocusLoss();

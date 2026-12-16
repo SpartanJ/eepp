@@ -193,6 +193,8 @@ class EE_ETERM_API UITerminal : public UITouchDraggableWidget {
 
 	void updateTerminalLayout();
 
+	virtual bool isFocusAlwaysVisible() const;
+
 	virtual Uint32 onFocus( NodeFocusReason reason );
 
 	virtual Uint32 onFocusLoss();

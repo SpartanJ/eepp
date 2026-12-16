@@ -23,9 +23,10 @@ class EE_API StyleSheetSelectorRule {
 		FocusWithin = ( 1 << 5 ),
 		Link = ( 1 << 6 ),
 		Visited = ( 1 << 7 ),
+		FocusVisible = ( 1 << 8 ),
 	};
 
-	static constexpr auto PseudoClassesTotal = 8;
+	static constexpr auto PseudoClassesTotal = 9;
 
 	enum TypeIdentifier {
 		TAG = 0,

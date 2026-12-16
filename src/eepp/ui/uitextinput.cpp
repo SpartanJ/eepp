@@ -205,6 +205,10 @@ void UITextInput::draw() {
 	}
 }
 
+bool UITextInput::isFocusAlwaysVisible() const {
+	return mAllowEditing;
+}
+
 Uint32 UITextInput::onFocus( NodeFocusReason reason ) {
 	UIWidget::onFocus( reason );
 
@@ -218,7 +222,7 @@ Uint32 UITextInput::onFocus( NodeFocusReason reason ) {
 		updateIMELocation();
 	}
 
-	if ( mSelectAllDocOnTabNavigate && reason == NodeFocusReason::Tab )
+	if ( mSelectAllDocOnTabNavigate && reason == NodeFocusReason::Tab && isTextSelectionEnabled() )
 		mDoc.selectAll();
 	else if ( reason == NodeFocusReason::Click && mMouseDown )
 		updateDocumentPrimarySelection();
