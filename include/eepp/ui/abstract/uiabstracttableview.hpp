@@ -387,6 +387,10 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 	virtual UITableRow* updateRow( const int& rowIndex, const ModelIndex& index,
 								   const Float& yOffset );
 
+	/** @return The row a new cell goes in. A row already there is returned as it is: updating it
+	 * with the index of a cell would take its selected state and its index from that column. */
+	UITableRow* getCellRow( const int& rowIndex, const ModelIndex& index, const Float& yOffset );
+
 	virtual UIWidget* updateCell( const Vector2<Int64>& posIndex, const ModelIndex& index,
 								  const size_t& indentLevel, const Float& yOffset );
 

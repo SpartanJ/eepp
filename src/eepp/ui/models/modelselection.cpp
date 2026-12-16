@@ -43,7 +43,7 @@ void ModelSelection::add( const ModelIndex& index ) {
 	eeASSERT( index.isValid() );
 	Lock l( mMutex );
 	auto contains = std::find( mIndexes.begin(), mIndexes.end(), index );
-	if ( contains == mIndexes.end() )
+	if ( contains != mIndexes.end() )
 		return;
 	mIndexes.push_back( index );
 	mView->notifySelectionChange();

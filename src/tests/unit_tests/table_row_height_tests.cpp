@@ -4,6 +4,7 @@
 #include <eepp/graphics/textureregion.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/ui/models/itemlistmodel.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
@@ -875,4 +876,46 @@ UTEST( TableColumns, RepeatedWidthGrowsPastARaisedCap ) {
 	table->setColumnWidth( 0, 300 );
 	renderRows( app );
 	EXPECT_NEAR( 300.f, table->getColumnWidth( 0 ), 0.5f );
+}
+
+// Creating the cells of a row, which happens while it is first drawn, leaves the row as it is.
+UTEST( UITableView, SelectedRowIsMarkedOnItsFirstDraw ) {
+	UIApplication app(
+		WindowSettings{ 480, 320, "Table first draw" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* scene = app.getUI();
+	auto model = ItemVectorListOwnerModel<std::string>::create(
+		3, { { "a", "b", "c" }, { "d", "e", "f" }, { "g", "h", "i" } } );
+	auto* table = UITableView::New();
+	table->setParent( scene->getRoot() );
+	table->setSize( 400, 200 );
+	table->setModel( model );
+	table->setSelection( model->index( 1, 0 ) );
+	scene->update( Milliseconds( 16 ) );
+	app.getWindow()->clear();
+	scene->draw();
+
+	const auto rows = scene->getRoot()->querySelectorAll( "tableview::row" );
+	ASSERT_EQ( 3u, rows.size() );
+	const auto selected = scene->getRoot()->querySelectorAll( "tableview::row:selected" );
+	ASSERT_EQ( 1u, selected.size() );
+	const auto index = selected[0]->asType<UITableRow>()->getCurIndex();
+	EXPECT_EQ( 1, index.row() );
+	EXPECT_EQ( 0, index.column() );
+}
+
+UTEST( ModelSelection, AddAppendsAnIndexOnce ) {
+	UIApplication app(
+		WindowSettings{ 480, 320, "Model selection" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto model = ItemVectorListOwnerModel<std::string>::create( 1, { { "a" }, { "b" }, { "c" } } );
+	auto* table = UITableView::New();
+	table->setParent( app.getUI()->getRoot() );
+	table->setModel( model );
+	auto& selection = table->getSelection();
+	selection.set( model->index( 0, 0 ) );
+	selection.add( model->index( 2, 0 ) );
+	selection.add( model->index( 2, 0 ) );
+	EXPECT_EQ( 2u, (size_t)selection.size() );
+	EXPECT_TRUE( selection.contains( model->index( 2, 0 ) ) );
 }

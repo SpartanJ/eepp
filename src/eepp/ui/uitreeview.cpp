@@ -289,7 +289,7 @@ UIWidget* UITreeView::updateCell( const Vector2<Int64>& posIndex, const ModelInd
 		mWidgets.resize( posIndex.y + 1 );
 	auto* widget = mWidgets[posIndex.y][index.column()];
 	if ( !widget ) {
-		UIWidget* rowWidget = updateRow( posIndex.y, index, yOffset );
+		UIWidget* rowWidget = getCellRow( posIndex.y, index, yOffset );
 		widget = createCell( rowWidget, index );
 		mWidgets[posIndex.y][index.column()] = widget;
 		widget->reloadStyle( true, true, true );

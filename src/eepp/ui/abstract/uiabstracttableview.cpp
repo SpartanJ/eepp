@@ -1454,6 +1454,13 @@ UITableRow* UIAbstractTableView::updateRow( const int& rowIndex, const ModelInde
 	return rowWidget;
 }
 
+UITableRow* UIAbstractTableView::getCellRow( const int& rowIndex, const ModelIndex& index,
+											 const Float& yOffset ) {
+	if ( rowIndex < (int)mRows.size() && mRows[rowIndex] != nullptr )
+		return mRows[rowIndex];
+	return updateRow( rowIndex, index, yOffset );
+}
+
 void UIAbstractTableView::onScrollChange() {
 	mHeader->setPixelsPosition( mRowHeaderWidth + -mScrollOffset.x, 0 );
 }
@@ -1554,7 +1561,7 @@ UIWidget* UIAbstractTableView::updateCell( const Vector2<Int64>& posIndex, const
 		mWidgets.resize( posIndex.y + 1 );
 	auto* widget = mWidgets[posIndex.y][posIndex.x];
 	if ( !widget ) {
-		UIWidget* rowWidget = updateRow( posIndex.y, index, yOffset );
+		UIWidget* rowWidget = getCellRow( posIndex.y, index, yOffset );
 		widget = createCell( rowWidget, index );
 		mWidgets[posIndex.y][posIndex.x] = widget;
 		widget->reloadStyle( true, true, true );
