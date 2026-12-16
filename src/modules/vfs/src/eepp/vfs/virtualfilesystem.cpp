@@ -668,25 +668,39 @@ Transfer VirtualFileSystem::decompress( URI source, URI destination, Compression
 
 Transfer VirtualFileSystem::copy( const URI& source, const URI& destination,
 								  const CopyOptions& options ) {
-	return TransferEngine::start( *this, mTransferPool, source, destination, options, false );
+	return TransferEngine::start( *this, mTransferPool, { { source, destination } }, options,
+								  false );
 }
 
 Transfer VirtualFileSystem::copy( const URI& source, const URI& destination,
 								  const CopyOptions& options,
 								  TransferConflictResolver onConflict ) {
-	return TransferEngine::start( *this, mTransferPool, source, destination, options, false,
+	return TransferEngine::start( *this, mTransferPool, { { source, destination } }, options, false,
 								  std::move( onConflict ) );
 }
 
 Transfer VirtualFileSystem::move( const URI& source, const URI& destination,
 								  const CopyOptions& options ) {
-	return TransferEngine::start( *this, mTransferPool, source, destination, options, true );
+	return TransferEngine::start( *this, mTransferPool, { { source, destination } }, options,
+								  true );
 }
 
 Transfer VirtualFileSystem::move( const URI& source, const URI& destination,
 								  const CopyOptions& options,
 								  TransferConflictResolver onConflict ) {
-	return TransferEngine::start( *this, mTransferPool, source, destination, options, true,
+	return TransferEngine::start( *this, mTransferPool, { { source, destination } }, options, true,
+								  std::move( onConflict ) );
+}
+
+Transfer VirtualFileSystem::copy( std::vector<TransferEntry> entries, const CopyOptions& options,
+								  TransferConflictResolver onConflict ) {
+	return TransferEngine::start( *this, mTransferPool, std::move( entries ), options, false,
+								  std::move( onConflict ) );
+}
+
+Transfer VirtualFileSystem::move( std::vector<TransferEntry> entries, const CopyOptions& options,
+								  TransferConflictResolver onConflict ) {
+	return TransferEngine::start( *this, mTransferPool, std::move( entries ), options, true,
 								  std::move( onConflict ) );
 }
 

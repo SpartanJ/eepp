@@ -883,6 +883,153 @@ UTEST( VFSTransfer, crossProviderCopyAndProgress ) {
 	EXPECT_STDSTREQ( "new", readString( vfs, destination.withAppendedSegment( "a.txt" ) ) );
 }
 
+UTEST( VFSTransfer, batchCopyReportsOneProgressForEveryEntry ) {
+	VirtualFileSystem vfs;
+	auto mem = std::make_shared<MemoryProvider>();
+	vfs.registerProvider( mem );
+	mem->putFile( URI( "mem://s/a" ), std::string( 100, 'a' ) );
+	mem->putFile( URI( "mem://s/tree/b" ), std::string( 200, 'b' ) );
+	mem->putFile( URI( "mem://s/tree/c" ), std::string( 300, 'c' ) );
+	mem->putFile( URI( "mem://s/d" ), std::string( 400, 'd' ) );
+	mem->putDirectory( URI( "mem://t/out" ) );
+	TestLoop loop;
+	// Holds the first copy on its conflict, so that the subscription sees the batch from there.
+	mem->putFile( URI( "mem://t/out/a" ), "old" );
+	TaskResolver<VFSResult<ConflictResolution>> resolve;
+	std::atomic<bool> asked{ false };
+	std::vector<TransferEntry> entries;
+	for ( const auto* name : { "a", "tree", "d" } )
+		entries.push_back( { URI( std::string( "mem://s/" ) + name ),
+							 URI( std::string( "mem://t/out/" ) + name ) } );
+	auto transfer = vfs.copy( std::move( entries ), {}, [&]( TransferConflict, CancellationToken ) {
+		auto task = VFSTask<ConflictResolution>::create( resolve );
+		asked = true;
+		return task;
+	} );
+	ASSERT_TRUE( loop.runUntil( [&] { return asked.load(); } ) );
+	bool wholeTotals = true, ordered = true;
+	TransferProgress last;
+	auto subscription = transfer.onProgress( [&]( const TransferProgress& progress ) {
+		wholeTotals = wholeTotals && progress.filesTotal == Uint64( 4 ) &&
+					  progress.bytesTotal == Uint64( 1000 );
+		ordered =
+			ordered && progress.filesDone >= last.filesDone && progress.bytesDone >= last.bytesDone;
+		last = progress;
+	} );
+	resolve( Ok( ConflictResolution{ {}, ConflictAction::Overwrite } ) );
+	auto result = waitFor( transfer.completion() );
+	subscription.reset();
+	ASSERT_TRUE( result );
+	EXPECT_EQ( 4u, result.value().filesTransferred );
+	EXPECT_EQ( 1000u, result.value().bytesTransferred );
+	EXPECT_FALSE( result.value().renamed );
+	EXPECT_TRUE( wholeTotals );
+	EXPECT_TRUE( ordered );
+	EXPECT_EQ( 4u, last.filesDone );
+	EXPECT_EQ( 1000u, last.bytesDone );
+	EXPECT_EQ( 100u, readString( vfs, URI( "mem://t/out/a" ) ).size() );
+	EXPECT_EQ( 300u, readString( vfs, URI( "mem://t/out/tree/c" ) ).size() );
+
+	auto empty = waitFor( vfs.copy( std::vector<TransferEntry>{} ).completion() );
+	ASSERT_TRUE( empty );
+	EXPECT_EQ( 0u, empty.value().filesTransferred );
+}
+
+UTEST( VFSTransfer, batchMoveRenamesAndCopiesEntries ) {
+	TempDir tmp;
+	VirtualFileSystem vfs;
+	auto mem = std::make_shared<MemoryProvider>();
+	vfs.registerProvider( mem );
+	mem->putFile( URI( "mem://s/a" ), "aa" );
+	mem->putFile( URI( "mem://s/tree/b" ), "bbb" );
+	mem->putFile( URI( "mem://s/c" ), "c" );
+	mem->putDirectory( URI( "mem://s/out" ) );
+	auto renamed = waitFor( vfs.move( { { URI( "mem://s/a" ), URI( "mem://s/out/a" ) },
+										{ URI( "mem://s/tree" ), URI( "mem://s/out/tree" ) } } )
+								.completion() );
+	ASSERT_TRUE( renamed );
+	EXPECT_TRUE( renamed.value().renamed );
+	EXPECT_EQ( 0u, renamed.value().bytesTransferred );
+
+	// Only the entry that leaves the provider needs its content copied.
+	const URI local = tmp.uri().withAppendedSegment( "tree" );
+	auto transfer = vfs.move(
+		{ { URI( "mem://s/out/tree" ), local }, { URI( "mem://s/c" ), URI( "mem://s/out/c" ) } } );
+	TransferProgress last;
+	TestLoop loop;
+	auto subscription =
+		transfer.onProgress( [&]( const TransferProgress& progress ) { last = progress; }, &loop );
+	auto mixed = waitFor( transfer.completion() );
+	loop.drain();
+	ASSERT_TRUE( mixed );
+	EXPECT_FALSE( mixed.value().renamed );
+	EXPECT_EQ( 3u, mixed.value().bytesTransferred );
+	EXPECT_EQ( 2u, last.filesDone );
+	EXPECT_TRUE( last.filesTotal == Uint64( 2 ) );
+	EXPECT_TRUE( last.bytesTotal == Uint64( 3 ) );
+	EXPECT_STDSTREQ( "bbb", readString( vfs, local.withAppendedSegment( "b" ) ) );
+	EXPECT_STDSTREQ( "c", readString( vfs, URI( "mem://s/out/c" ) ) );
+	for ( const auto* gone : { "mem://s/out/tree", "mem://s/c" } )
+		EXPECT_EQ( VFSErrorCode::NotFound, codeOf( waitFor( vfs.stat( URI( gone ) ) ) ) );
+}
+
+UTEST( VFSTransfer, overlappingBatchEntriesRunInOrder ) {
+	TempDir tmp;
+	VirtualFileSystem vfs;
+	auto mem = std::make_shared<MemoryProvider>();
+	vfs.registerProvider( mem );
+	mem->putFile( URI( "mem://s/tree/sub/a" ), "a" );
+	mem->putFile( URI( "mem://s/tree/b" ), "b" );
+	// The folder is scanned once its child is gone, not before.
+	auto nested =
+		waitFor( vfs.move( { { URI( "mem://s/tree/sub" ), tmp.uri().withAppendedSegment( "sub" ) },
+							 { URI( "mem://s/tree/" ), tmp.uri().withAppendedSegment( "tree" ) } } )
+					 .completion() );
+	ASSERT_TRUE( nested );
+	EXPECT_EQ( 2u, nested.value().filesTransferred );
+	EXPECT_STDSTREQ( "a", readString( vfs, tmp.uri().withAppendedSegment( "sub/a" ) ) );
+	EXPECT_STDSTREQ( "b", readString( vfs, tmp.uri().withAppendedSegment( "tree/b" ) ) );
+
+	// Two entries for one destination: the second one finds the first.
+	mem->putFile( URI( "mem://x/f" ), "first" );
+	mem->putFile( URI( "mem://y/f" ), "second" );
+	const URI shared = tmp.uri().withAppendedSegment( "f" );
+	EXPECT_EQ( VFSErrorCode::AlreadyExists,
+			   codeOf( waitFor(
+				   vfs.copy( { { URI( "mem://x/f" ), shared }, { URI( "mem://y/f" ), shared } } )
+					   .completion() ) ) );
+	EXPECT_STDSTREQ( "first", readString( vfs, shared ) );
+}
+
+UTEST( VFSTransfer, skippedDirectoriesStillCompleteTheProgress ) {
+	VirtualFileSystem vfs;
+	auto mem = std::make_shared<MemoryProvider>();
+	vfs.registerProvider( mem );
+	mem->putFile( URI( "mem://s/skip/a" ), "aaaa" );
+	mem->putFile( URI( "mem://s/skip/sub/b" ), "bbbb" );
+	mem->putFile( URI( "mem://s/c" ), "cc" );
+	mem->putDirectory( URI( "mem://t/skip" ) );
+	auto transfer = vfs.copy( { { URI( "mem://s/skip" ), URI( "mem://t/skip" ) },
+								{ URI( "mem://s/c" ), URI( "mem://t/c" ) } },
+							  {}, []( TransferConflict, CancellationToken ) {
+								  return readyValue<ConflictResolution>(
+									  ConflictResolution{ {}, ConflictAction::Skip } );
+							  } );
+	TransferProgress last;
+	TestLoop loop;
+	auto subscription =
+		transfer.onProgress( [&]( const TransferProgress& progress ) { last = progress; }, &loop );
+	auto result = waitFor( transfer.completion() );
+	loop.drain();
+	ASSERT_TRUE( result );
+	EXPECT_EQ( 1u, result.value().filesSkipped );
+	EXPECT_EQ( 1u, result.value().filesTransferred );
+	EXPECT_EQ( 3u, last.filesDone );
+	EXPECT_TRUE( last.filesTotal == Uint64( 3 ) );
+	EXPECT_EQ( 10u, last.bytesDone );
+	EXPECT_TRUE( last.bytesTotal == Uint64( 10 ) );
+}
+
 UTEST( VFSTransfer, directoryMergeRequiresExplicitFileOverwrite ) {
 	TempDir tmp;
 	VirtualFileSystem vfs;
@@ -1529,7 +1676,7 @@ class FailingReadHandle : public FileHandleImpl {
 	VFSTask<void> flush() override { return readyValue<void>(); }
 
 	VFSTask<VFSFileInfo> stat() override {
-		return readyError<VFSFileInfo>( VFSErrorCode::IO, URI() );
+		return readyError<VFSFileInfo>( VFSErrorCode::Unsupported, URI() );
 	}
 
 	VFSTask<void> close() override { return readyValue<void>(); }
@@ -2295,6 +2442,121 @@ UTEST( VFSWatch, pollingCallbackCanReleaseTheLastBackendOwner ) {
 }
 
 #if EE_PLATFORM != EE_PLATFORM_WIN
+UTEST( VFSTransfer, batchEntriesOverlappingThroughASymlinkRunInOrder ) {
+	TempDir tmp;
+	const URI base = tmp.uri();
+	ASSERT_TRUE( FileSystem::makeDir( tmp.path + "real/sub", true ) );
+	ASSERT_TRUE( FileSystem::fileWrite( tmp.path + "new.txt", std::string_view( "new" ) ) );
+	ASSERT_EQ( 0, ::symlink( "real", ( tmp.path + "alias" ).c_str() ) );
+	VirtualFileSystem vfs;
+	// The later source is a link to the folder that receives the first entry.
+	ASSERT_TRUE( waitFor(
+		vfs.copy( { { base.withAppendedSegment( "new.txt" ),
+					  base.withAppendedSegment( "real/new.txt" ) },
+					{ base.withAppendedSegment( "alias" ), base.withAppendedSegment( "out" ) } } )
+			.completion() ) );
+	EXPECT_STDSTREQ( "new", readString( vfs, base.withAppendedSegment( "out/new.txt" ) ) );
+	// The first destination goes through the link, and the later source does not.
+	ASSERT_TRUE( waitFor( vfs.copy( { { base.withAppendedSegment( "new.txt" ),
+										base.withAppendedSegment( "alias/sub/other.txt" ) },
+									  { base.withAppendedSegment( "real/sub" ),
+										base.withAppendedSegment( "out2" ) } } )
+							  .completion() ) );
+	EXPECT_STDSTREQ( "new", readString( vfs, base.withAppendedSegment( "out2/other.txt" ) ) );
+	// A moved child is gone from its folder, also when they are spelled differently.
+	auto mem = std::make_shared<MemoryProvider>();
+	vfs.registerProvider( mem );
+	ASSERT_TRUE(
+		waitFor( vfs.move( { { base.withAppendedSegment( "alias/sub" ), URI( "mem://t/sub" ) },
+							 { base.withAppendedSegment( "real" ), URI( "mem://t/real" ) } } )
+					 .completion() ) );
+	EXPECT_STDSTREQ( "new", readString( vfs, URI( "mem://t/sub/other.txt" ) ) );
+	EXPECT_STDSTREQ( "new", readString( vfs, URI( "mem://t/real/new.txt" ) ) );
+}
+
+UTEST( VFSTransfer, batchOverlapKeepsLiteralEscapesInNames ) {
+	TempDir tmp;
+	ASSERT_TRUE( FileSystem::makeDir( tmp.path + "real" ) );
+	ASSERT_TRUE( FileSystem::fileWrite( tmp.path + "new.txt", std::string_view( "new" ) ) );
+	ASSERT_EQ( 0, ::symlink( "real", ( tmp.path + "alias%20name" ).c_str() ) );
+	VirtualFileSystem vfs;
+	URI alias = tmp.uri().withAppendedSegment( "alias%20name" );
+	alias.setRawPath( alias.getPath() + "/" );
+	ASSERT_TRUE( waitFor( vfs.copy( { { tmp.uri().withAppendedSegment( "new.txt" ),
+										tmp.uri().withAppendedSegment( "real/new.txt" ) },
+									  { alias, tmp.uri().withAppendedSegment( "out" ) } } )
+							  .completion() ) );
+	EXPECT_STDSTREQ( "new", readString( vfs, tmp.uri().withAppendedSegment( "out/new.txt" ) ) );
+}
+
+UTEST( VFSTransfer, copiedPermissionsBelongToTheCopiedContent ) {
+	TempDir tmp;
+	const URI base = tmp.uri();
+	ASSERT_TRUE( FileSystem::makeDir( tmp.path + "tree" ) );
+	ASSERT_TRUE( FileSystem::fileWrite( tmp.path + "shared", std::string_view( "public" ) ) );
+	ASSERT_TRUE( FileSystem::fileWrite( tmp.path + "private", std::string_view( "secret" ) ) );
+	ASSERT_EQ( 0, ::chmod( ( tmp.path + "shared" ).c_str(), 0644 ) );
+	ASSERT_EQ( 0, ::chmod( ( tmp.path + "private" ).c_str(), 0600 ) );
+	ASSERT_EQ( 0, ::symlink( "../shared", ( tmp.path + "tree/link" ).c_str() ) );
+	VirtualFileSystem vfs;
+	CopyOptions options;
+	options.overwrite = OverwritePolicy::Overwrite;
+	// The first entry replaces what the link names after the tree was scanned.
+	ASSERT_TRUE( waitFor(
+		vfs.copy( { { base.withAppendedSegment( "private" ), base.withAppendedSegment( "shared" ) },
+					{ base.withAppendedSegment( "tree" ), base.withAppendedSegment( "copy" ) } },
+				  options )
+			.completion() ) );
+	const URI copied = base.withAppendedSegment( "copy/link" );
+	EXPECT_STDSTREQ( "secret", readString( vfs, copied ) );
+	auto info = waitFor( vfs.stat( copied ) );
+	ASSERT_TRUE( info );
+	EXPECT_EQ( 0600u, info.value().permissions().value_or( 0 ) );
+}
+
+UTEST( VFSTransfer, linkedFilesUseTheirTargetMetadata ) {
+	TempDir tmp;
+	const std::string target = tmp.path + "target";
+	ASSERT_TRUE( FileSystem::makeDir( tmp.path + "tree" ) );
+	ASSERT_TRUE( FileSystem::fileWrite( target, std::string( 1024 * 1024, 'x' ) ) );
+	ASSERT_EQ( 0, ::chmod( target.c_str(), 0600 ) );
+	ASSERT_EQ( 0, ::symlink( "../target", ( tmp.path + "tree/link" ).c_str() ) );
+	ASSERT_TRUE( FileSystem::fileWrite( tmp.path + "first", std::string_view( "1234" ) ) );
+	ASSERT_TRUE( FileSystem::fileWrite( tmp.path + "gate", std::string_view( "old" ) ) );
+	VirtualFileSystem vfs;
+	// The conflict of the first entry holds the batch until the progress is observed.
+	TaskResolver<VFSResult<ConflictResolution>> resolve;
+	std::atomic<bool> asked{ false };
+	CopyOptions options;
+	options.chunkSize = 64 * 1024;
+	auto transfer = vfs.copy(
+		{ { tmp.uri().withAppendedSegment( "first" ), tmp.uri().withAppendedSegment( "gate" ) },
+		  { tmp.uri().withAppendedSegment( "tree" ), tmp.uri().withAppendedSegment( "copy" ) } },
+		options, [&]( TransferConflict, CancellationToken ) {
+			auto task = VFSTask<ConflictResolution>::create( resolve );
+			asked = true;
+			return task;
+		} );
+	TestLoop loop;
+	ASSERT_TRUE( loop.runUntil( [&] { return asked.load(); } ) );
+	bool exact = true;
+	TransferProgress last;
+	auto subscription = transfer.onProgress( [&]( const TransferProgress& progress ) {
+		exact = exact && progress.bytesTotal == Uint64( 4 + 1024 * 1024 );
+		last = progress;
+	} );
+	resolve( Ok( ConflictResolution{ {}, ConflictAction::Overwrite } ) );
+	auto result = waitFor( transfer.completion() );
+	subscription.reset();
+	ASSERT_TRUE( result );
+	EXPECT_TRUE( exact );
+	EXPECT_EQ( 4u + 1024 * 1024, last.bytesDone );
+	// The copy is as private as the file it came from, not as open as the link.
+	auto copied = waitFor( vfs.stat( tmp.uri().withAppendedSegment( "copy/link" ) ) );
+	ASSERT_TRUE( copied );
+	EXPECT_EQ( 0600u, copied.value().permissions().value_or( 0 ) );
+}
+
 UTEST( VFSTransfer, specialEntriesProducePartialResultsAndMovesKeepOriginals ) {
 	TempDir tmp;
 	std::string tree = tmp.path + "tree";
@@ -2311,8 +2573,16 @@ UTEST( VFSTransfer, specialEntriesProducePartialResultsAndMovesKeepOriginals ) {
 		URI target( move ? "mem://partial/moved" : "mem://partial/copied" );
 		auto transfer = move ? vfs.move( URI::fromFSPath( tree ), target )
 							 : vfs.copy( URI::fromFSPath( tree ), target );
+		TransferProgress last;
+		TestLoop loop;
+		auto subscription = transfer.onProgress(
+			[&]( const TransferProgress& progress ) { last = progress; }, &loop );
 		auto result = waitFor( transfer.completion() );
+		loop.drain();
 		ASSERT_TRUE( result );
+		// A copied link transfers its target's content, not the size of the link.
+		EXPECT_TRUE( last.filesTotal == last.filesDone );
+		EXPECT_TRUE( last.bytesTotal == last.bytesDone );
 		EXPECT_TRUE( result.value().partial() );
 		EXPECT_EQ( move ? 4u : 3u, result.value().filesSkipped );
 		// A link to a regular file is copied as its content; directory links are not followed.

@@ -232,6 +232,40 @@ transfer.completion().then( uiExecutor, []( VFSResult<TransferResult>&& r ) { ..
 transfer.cancel();
 ```
 
+To copy or move several entries, pass them together instead of starting one transfer for each:
+
+```cpp
+std::vector<TransferEntry> entries;
+for ( const auto& source : selection )
+    entries.push_back( { source, folder.withAppendedSegment( source.getLastPathSegment() ) } );
+Transfer transfer = vfs.copy( std::move( entries ) );
+```
+
+`TransferProgress` always describes the whole operation: `filesDone` / `filesTotal` and `bytesDone` /
+`bytesTotal` cover every entry, including everything inside folders. Totals are unset until all the
+entries were scanned, which happens before the first one is copied. A link to a regular file counts
+with the size of its target, which is what a copy transfers.
+
+A batch copy processes its entries in order. A batch move first renames, in order, every entry that
+supports a native rename, and then copies and removes the others, so a rename can complete before an
+earlier entry that has to be copied. Each renamed entry counts as one file without bytes.
+
+The first error, or a cancellation (including one answered to a conflict), stops the batch. There is
+no rollback: completed renames and copies stay in place. The scan reports metadata and directory
+listing failures before anything is copied, although a move may have renamed entries by then. It does
+not open files: one whose metadata is readable can still fail when the copy reaches it, after earlier
+files were copied.
+
+When an entry can change what another one reads, such as a move of a folder and its child, or a copy
+into a folder that is also a source, each entry is scanned and transferred before the next one, in
+order. The totals then appear at the last entry. Paths are compared in canonical form, so an overlap
+through a symbolic link or an SSH host alias is detected; links nested inside the copied folders are
+not considered. Entries also run one by one when they use servers that cannot be told apart.
+
+With `CopyOptions::preservePermissions`, a copied file takes the permissions reported by the open
+source handle, so they belong to the content that was read even if the path was replaced after the
+scan. Scanned permissions are only used when the handle cannot report them.
+
 Moves use a native rename when both sides share a provider filesystem namespace and fall back to copy
 plus removal of the entries that were completely copied; a source is never removed after a partial
 transfer. The copy-and-remove fallback requires the source provider's `Remove` capability. Without
@@ -283,8 +317,7 @@ when a destination appears while the copy is running. The `Overwrite` policy req
 Creating a file with `Fail` or `Skip` requires `Rename`. Moving a symlink through the copy fallback
 is unsupported; native same-filesystem renames still move the link itself.
 
-The four-argument `copy(source, destination, options, onConflict)` and `move()` overloads
-optionally resolve each collision during the transfer, including files inside merged directories.
+The `copy()` and `move()` overloads that take an `onConflict` callback optionally resolve each collision during the transfer, including files inside merged directories.
 The callback receives an owned `TransferConflict` with source/destination URIs and metadata and
 returns `VFSTask<ConflictResolution>`. It runs on the transfer worker: dispatch
 dialogs to the UI executor and resolve the task when the user answers. Cancellation stops waiting
@@ -336,8 +369,11 @@ Use a directory whose writers are trusted (or an application-private directory) 
 ### Operation feedback in eefm
 
 Each pane's status bar summarizes its running copy, move, extraction, compression, deletion
-and trash jobs. Click the operation name/count or progress indicator to open a popup for that
-pane. Jobs with an unknown total show a spinner. A permanent delete updates its item count as
+and trash jobs. Pasting or dropping several items is one job. While it copies, the status bar shows
+the files and bytes done out of their totals, and the progress bar covers the whole job; a job with
+a single file shows only its bytes. With several jobs running, the status bar shows their number and
+the sum of their files and bytes. Click the operation name/count or progress indicator to open a popup for that
+pane, with the total progress of each job and the file it is processing. Jobs with an unknown total show a spinner. A permanent delete updates its item count as
 entries are removed and shows the current selected file or directory in the popup. Each cancellable
 job has a **Cancel** button. Cancellation stops remaining work, and entries already deleted
 stay deleted. Jobs waiting to start or scan show **Preparing...**, and cancellation stays visible

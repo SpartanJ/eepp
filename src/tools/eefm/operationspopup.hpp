@@ -39,7 +39,12 @@ class OperationsPopup : public std::enable_shared_from_this<OperationsPopup> {
 
 	void close();
 
-	static String byteProgressText( UISceneNode& scene, Uint64 done, Uint64 total );
+	/** The files (when there are several) and bytes done out of their totals; empty when no total
+	 * is known. */
+	static String progressText( UISceneNode& scene, const TransferProgress& progress );
+
+	/** Percentage of the bytes done, or of the files when there are no bytes to count. */
+	static Float percentDone( const TransferProgress& progress );
 
 	/** Creates widgets only for new jobs; existing rows receive coalesced progress updates. */
 	void update( Uint64 id, const String& label, const TransferProgress& progress, bool transfer,
@@ -58,9 +63,11 @@ class OperationsPopup : public std::enable_shared_from_this<OperationsPopup> {
 		UIProgressBar* bar;
 		UIWidget* loader;
 		UIPushButton* cancel;
-		std::string path;
+		/** What the detail line describes. */
+		URI uri;
 		std::optional<Uint64> total;
 		Uint64 done{ ~Uint64( 0 ) };
+		Uint64 filesDone{ 0 };
 		int percentage{ -1 };
 		bool showingSource{ false };
 		bool cancelling{ false };

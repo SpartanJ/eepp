@@ -15,6 +15,12 @@ namespace EE { namespace VFS {
 
 enum class ConflictAction : Uint8 { Cancel, Skip, Overwrite, OverwriteOlder, Rename };
 
+/** One source of a batch copy or move, and the complete URI where it goes. */
+struct EE_VFS_API TransferEntry {
+	URI source;
+	URI destination;
+};
+
 struct EE_VFS_API TransferConflict {
 	URI source;
 	URI destination;
@@ -35,6 +41,9 @@ struct EE_VFS_API ConflictResolution {
 using TransferConflictResolver =
 	std::function<VFSTask<ConflictResolution>( TransferConflict, CancellationToken )>;
 
+/** Progress of the whole operation: a folder or a batch reports one set of counters and totals.
+ * Totals are unset until everything was scanned. An entry moved by a native rename counts as one
+ * file without bytes, whatever it contains. */
 struct EE_VFS_API TransferProgress {
 	URI currentSource;
 	URI currentDestination;
@@ -60,7 +69,7 @@ struct EE_VFS_API TransferResult {
 	Uint64 directoriesCreated{ 0 };
 	/** Move only: entries removed from the source after being copied. */
 	Uint64 sourcesRemoved{ 0 };
-	/** True when a move completed through a native rename instead of copy + remove. */
+	/** True when a move completed through native renames alone, instead of copy + remove. */
 	bool renamed{ false };
 
 	/** A successful task can still describe a partial transfer; surface this to the user. */

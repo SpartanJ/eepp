@@ -240,6 +240,21 @@ class EE_VFS_API VirtualFileSystem {
 	Transfer move( const URI& source, const URI& destination, const CopyOptions& options,
 				   TransferConflictResolver onConflict );
 
+	/** Copies several files or directory trees as one transfer, in order, with a single progress.
+	 * Every entry is scanned before the first is copied, so the totals cover the whole batch.
+	 * Entries that read what others write are scanned as they are reached instead: the totals are
+	 * then only known at the last one. The first error or cancellation stops the batch; what was
+	 * already copied remains. */
+	Transfer copy( std::vector<TransferEntry> entries, const CopyOptions& options = {},
+				   TransferConflictResolver onConflict = {} );
+
+	/** Moves several files or directories as one transfer. Entries that can be renamed natively
+	 * are renamed first, in order; the others are then copied and removed, in order. A failure or
+	 * cancellation at any point keeps the renames already done. Related entries, such as a folder
+	 * and its child, are processed strictly in order. */
+	Transfer move( std::vector<TransferEntry> entries, const CopyOptions& options = {},
+				   TransferConflictResolver onConflict = {} );
+
 	/** Creates a new ZIP at a local destination from VFS files/folders. Streams at DEFLATE level 9,
 	 * preserves empty folders, timestamps, permissions and symbolic links (without following them).
 	 * Existing destinations are never replaced. Cancellation/failure removes only the temporary

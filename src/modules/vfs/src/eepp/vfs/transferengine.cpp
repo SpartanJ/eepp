@@ -13,6 +13,7 @@
 #include <eepp/vfs/providers/mtpprovider.hpp>
 #include <eepp/vfs/providers/zipprovider.hpp>
 #include <eepp/vfs/virtualfilesystem.hpp>
+#include <type_traits>
 
 using namespace EE::System;
 
@@ -33,33 +34,37 @@ reportIndexing( const std::shared_ptr<detail::TransferState>& state ) {
 	};
 }
 
+/** Directory links inside a tree are skipped, and are not part of the totals. */
+bool isDirectoryLink( const VFSFileInfo& info ) {
+	return info.isSymlink() && info.targetType == FileType::Directory;
+}
+
 } // namespace
 
 Transfer TransferEngine::start( VirtualFileSystem& vfs, std::shared_ptr<ThreadPool> pool,
-								URI source, URI destination, const CopyOptions& options, bool move,
-								TransferConflictResolver onConflict ) {
+								std::vector<TransferEntry> entries, const CopyOptions& options,
+								bool move, TransferConflictResolver onConflict ) {
 	auto state = std::make_shared<detail::TransferState>();
 	Transfer transfer( state );
 	if ( !pool ) {
-		state->complete(
-			Err( VFSError( VFSErrorCode::InvalidOperation, source, "VFS is shutting down" ) ) );
+		state->complete( Err( VFSError( VFSErrorCode::InvalidOperation,
+										entries.empty() ? URI() : std::move( entries[0].source ),
+										"VFS is shutting down" ) ) );
 		return transfer;
 	}
-	auto engine =
-		std::make_shared<TransferEngine>( vfs, state, std::move( source ), std::move( destination ),
-										  options, move, std::move( onConflict ) );
+	auto engine = std::make_shared<TransferEngine>( vfs, state, std::move( entries ), options, move,
+													std::move( onConflict ) );
 	pool->run( [engine = std::move( engine ), state]() { state->complete( engine->run() ); } );
 	return transfer;
 }
 
 TransferEngine::TransferEngine( VirtualFileSystem& vfs,
-								std::shared_ptr<detail::TransferState> state, URI source,
-								URI destination, CopyOptions options, bool move,
+								std::shared_ptr<detail::TransferState> state,
+								std::vector<TransferEntry> entries, CopyOptions options, bool move,
 								TransferConflictResolver onConflict ) :
 	mVfs( vfs ),
 	mState( std::move( state ) ),
-	mSource( std::move( source ) ),
-	mDestination( std::move( destination ) ),
+	mEntries( std::move( entries ) ),
 	mOptions( options ),
 	mOnConflict( std::move( onConflict ) ),
 	mToken( mState->token() ),
@@ -69,33 +74,192 @@ TransferEngine::TransferEngine( VirtualFileSystem& vfs,
 }
 
 VFSResult<TransferResult> TransferEngine::run() {
-	auto srcProvider = mVfs.providerFor( mSource );
-	auto dstProvider = mVfs.providerFor( mDestination );
+	const bool scanAhead = !entriesOverlap();
+	static_assert( std::is_nothrow_move_constructible_v<Root>,
+				   "Growing pending must move the scanned listings, not copy them" );
+	std::vector<Root> pending;
+	for ( size_t i = 0; i < mEntries.size(); ++i ) {
+		mRoot = {};
+		mRoot.source = std::move( mEntries[i].source );
+		mRoot.destination = std::move( mEntries[i].destination );
+		auto prepared = prepareRoot();
+		if ( !prepared )
+			return Err( std::move( prepared ).error() );
+		if ( i + 1 == mEntries.size() )
+			publishTotals();
+		if ( !prepared.value() )
+			continue;
+		if ( scanAhead ) {
+			pending.push_back( std::move( mRoot ) );
+		} else if ( auto copied = copyRoot(); !copied ) {
+			return Err( std::move( copied ).error() );
+		}
+	}
+	for ( auto& root : pending ) {
+		// Moving the root out also releases each listing as soon as it was copied.
+		mRoot = std::move( root );
+		if ( auto copied = copyRoot(); !copied )
+			return Err( std::move( copied ).error() );
+	}
+	mResult.renamed = !mEntries.empty() && mRootsRenamed == mEntries.size();
+	return Ok( mResult );
+}
+
+bool TransferEngine::entriesOverlap() {
+	if ( mEntries.size() < 2 )
+		return false;
+	// Between different providers a copy cannot change what a later entry reads, so the paths only
+	// need resolving, which is a round trip each on remote providers, when one is on both sides.
+	UnorderedSet<std::string> sourceSchemes;
+	for ( const auto& entry : mEntries )
+		sourceSchemes.insert( entry.source.getScheme() );
+	const bool sharedProvider =
+		std::any_of( mEntries.begin(), mEntries.end(), [&]( const TransferEntry& entry ) {
+			return sourceSchemes.contains( entry.destination.getScheme() );
+		} );
+
+	UnorderedMap<URI, URI> parents;
+	// A path that cannot be resolved is compared as it is spelled: preparing it reports why.
+	auto resolve = [&]( URI uri, bool followLink ) {
+		// A folder can be spelled with or without its trailing separator.
+		const std::string path = uri.getPath();
+		const size_t last = path.find_last_not_of( '/' );
+		if ( last != std::string::npos && last + 1 != path.size() )
+			uri.setRawPath( path.substr( 0, last + 1 ) );
+		auto provider = mVfs.providerFor( uri );
+		URI parent = uri.getParent();
+		if ( !provider || parent == uri )
+			return uri;
+		if ( followLink ) {
+			if ( auto resolved = await( provider->canonicalize( uri, mToken ) ) )
+				return std::move( resolved ).value();
+		}
+		auto found = parents.find( parent );
+		if ( found == parents.end() ) {
+			auto resolved = canonicalPath( *provider, parent );
+			found =
+				parents.emplace( parent, resolved ? std::move( resolved ).value() : parent ).first;
+		}
+		return found->second.withAppendedSegment( uri.getLastPathSegment() );
+	};
+
+	// Several authorities can name one server, such as SSH aliases: spell all of them as the first
+	// one found, so that their paths compare.
+	std::vector<std::pair<URI, URI>> authorities;
+	bool unknownIdentity = false;
+	auto unifyAuthority = [&]( URI uri ) {
+		auto found =
+			std::find_if( authorities.begin(), authorities.end(), [&]( const auto& known ) {
+				return uri.hasSameAuthority( known.first );
+			} );
+		if ( found == authorities.end() ) {
+			URI representative( uri );
+			for ( const auto& [known, knownRepresentative] : authorities ) {
+				auto provider = mVfs.providerFor( uri );
+				if ( !provider || known.getScheme() != uri.getScheme() )
+					continue;
+				auto same = await( provider->sameFileSystem( known, uri, mToken ) );
+				if ( !same ) {
+					unknownIdentity = true;
+				} else if ( same.value() ) {
+					representative = knownRepresentative;
+					break;
+				}
+			}
+			authorities.emplace_back( uri, std::move( representative ) );
+			found = authorities.end() - 1;
+		}
+		URI unified( found->second );
+		unified.setRawPath( uri.getPath() );
+		return unified;
+	};
+
+	// A move changes both of its sides, and renames ahead of the pending copies: none of its
+	// paths may be related. A copy only reads its sources and writes its destinations.
+	std::vector<TransferEntry> entries;
+	entries.reserve( mEntries.size() );
+	UnorderedSet<URI> sources, destinations;
+	for ( const auto& entry : mEntries ) {
+		if ( mToken.isCancellationRequested() )
+			return false;
+		TransferEntry resolved( entry );
+		// A copy reads through a link given as its source; a move takes the link itself.
+		if ( mMove || sharedProvider )
+			resolved.source = unifyAuthority( resolve( std::move( resolved.source ), !mMove ) );
+		if ( sharedProvider ) {
+			resolved.destination =
+				unifyAuthority( resolve( std::move( resolved.destination ), true ) );
+		}
+		// Servers that cannot be told apart may be the same one.
+		if ( unknownIdentity )
+			return true;
+		const bool newSource = sources.insert( resolved.source ).second;
+		const bool newDestination =
+			( mMove ? sources : destinations ).insert( resolved.destination ).second;
+		if ( mMove && ( !newSource || !newDestination ) )
+			return true;
+		entries.push_back( std::move( resolved ) );
+	}
+	const auto& written = mMove ? sources : destinations;
+
+	// Entries usually share their parent folders: check each ancestor once.
+	auto isBelow = []( const URI& uri, const UnorderedSet<URI>& roots,
+					   UnorderedSet<URI>& checked ) {
+		URI ancestor = uri.getParent();
+		while ( checked.insert( ancestor ).second ) {
+			if ( roots.contains( ancestor ) )
+				return true;
+			ancestor = ancestor.getParent();
+		}
+		return false;
+	};
+	UnorderedSet<URI> aboveSources, aboveDestinations;
+	return std::any_of( entries.begin(), entries.end(), [&]( const TransferEntry& entry ) {
+		return ( !mMove && destinations.contains( entry.source ) ) ||
+			   isBelow( entry.source, written, aboveSources ) ||
+			   isBelow( entry.destination, sources, aboveDestinations );
+	} );
+}
+
+void TransferEngine::publishTotals() {
+	mState->updateProgress(
+		[this]( TransferProgress& p ) {
+			p.filesTotal = mFilesTotal;
+			p.bytesTotal = mBytesTotal;
+		},
+		true );
+}
+
+VFSResult<bool> TransferEngine::prepareRoot() {
+	if ( auto c = checkCancelled( mRoot.source ); !c )
+		return Err( std::move( c ).error() );
+	auto& srcProvider = mRoot.srcProvider;
+	auto& dstProvider = mRoot.dstProvider;
+	srcProvider = mVfs.providerFor( mRoot.source );
+	dstProvider = mVfs.providerFor( mRoot.destination );
 	if ( !srcProvider )
-		return Err( VFSError( VFSErrorCode::Unsupported, mSource, "Unknown scheme" ) );
+		return Err( VFSError( VFSErrorCode::Unsupported, mRoot.source, "Unknown scheme" ) );
 	if ( !dstProvider )
-		return Err( VFSError( VFSErrorCode::Unsupported, mDestination, "Unknown scheme" ) );
-	if ( mSource == mDestination )
-		return Err( VFSError( VFSErrorCode::InvalidOperation, mSource,
+		return Err( VFSError( VFSErrorCode::Unsupported, mRoot.destination, "Unknown scheme" ) );
+	if ( mRoot.source == mRoot.destination )
+		return Err( VFSError( VFSErrorCode::InvalidOperation, mRoot.source,
 							  "Source and destination are the same" ) );
 	if ( !mMove ) {
 		if ( auto* zip = dynamic_cast<ZipProvider*>( srcProvider.get() ) ) {
 			if ( auto archive = mVfs.provider( "archive" );
 				 archive && detail::isExactProvider<ArchiveProvider>( *archive ) ) {
-				auto split = await( zip->splitArchiveURI( mSource, mToken ) );
+				auto split = await( zip->splitArchiveURI( mRoot.source, mToken ) );
 				if ( !split )
 					return Err( std::move( split ).error() );
 				if ( !split.value().empty() ) {
-					mSource = std::move( split ).value();
+					mRoot.source = std::move( split ).value();
 					srcProvider = std::move( archive );
 				}
 			}
 		}
 	}
-	mSrcProvider = srcProvider.get();
-	mDstProvider = dstProvider.get();
-	if ( detail::isExactProvider<ArchiveProvider>( *mSrcProvider ) )
-		mArchiveSource = static_cast<ArchiveProvider*>( mSrcProvider );
+	if ( detail::isExactProvider<ArchiveProvider>( *mRoot.srcProvider ) )
+		mRoot.archive = static_cast<ArchiveProvider*>( mRoot.srcProvider.get() );
 
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	// Keep both attachments alive across USB requests, including time spent
@@ -107,30 +271,33 @@ VFSResult<TransferResult> TransferEngine::run() {
 			return await( mtp->holdDevice( uri, mToken ) );
 		return Ok( std::shared_ptr<MTPProvider::AttachedDevice>{} );
 	};
-	auto sourceDevice = holdMTP( *mSrcProvider, mSource );
+	auto sourceDevice = holdMTP( *mRoot.srcProvider, mRoot.source );
 	if ( !sourceDevice )
 		return Err( std::move( sourceDevice ).error() );
-	auto destinationDevice = holdMTP( *mDstProvider, mDestination );
+	mRoot.sourceDevice = std::move( sourceDevice ).value();
+	auto destinationDevice = holdMTP( *mRoot.dstProvider, mRoot.destination );
 	if ( !destinationDevice )
 		return Err( std::move( destinationDevice ).error() );
+	mRoot.destinationDevice = std::move( destinationDevice ).value();
 #endif
 
-	if ( mSrcProvider == mDstProvider ) {
-		auto same = await( mSrcProvider->sameFileSystem( mSource, mDestination, mToken ) );
+	if ( mRoot.srcProvider == mRoot.dstProvider ) {
+		auto same =
+			await( mRoot.srcProvider->sameFileSystem( mRoot.source, mRoot.destination, mToken ) );
 		if ( !same )
 			return Err( std::move( same ).error() );
-		mSameFileSystem = same.value();
+		mRoot.sameFileSystem = same.value();
 	}
 	// Equivalent authorities can name the very same file. Check before even attempting a
 	// native move; copy/delete must never publish onto, or remove, its own source.
-	if ( mSameFileSystem && !mSource.hasSameAuthority( mDestination ) ) {
-		auto destination = await( mDstProvider->stat( mDestination, {}, mToken ) );
+	if ( mRoot.sameFileSystem && !mRoot.source.hasSameAuthority( mRoot.destination ) ) {
+		auto destination = await( mRoot.dstProvider->stat( mRoot.destination, {}, mToken ) );
 		if ( destination ) {
-			auto same = isSameFile( mSource, mDestination );
+			auto same = isSameFile( mRoot.source, mRoot.destination );
 			if ( !same )
 				return Err( std::move( same ).error() );
 			if ( same.value() ) {
-				return Err( VFSError( VFSErrorCode::InvalidOperation, mDestination,
+				return Err( VFSError( VFSErrorCode::InvalidOperation, mRoot.destination,
 									  "Source and destination are the same file" ) );
 			}
 		} else if ( !destination.error().is( VFSErrorCode::NotFound ) ) {
@@ -138,65 +305,67 @@ VFSResult<TransferResult> TransferEngine::run() {
 		}
 	}
 
-	if ( mMove && mSameFileSystem && mOnConflict ) {
+	if ( mMove && mRoot.sameFileSystem && mOnConflict ) {
 		for ( ;; ) {
 			auto existing =
-				await( mDstProvider->stat( mDestination, StatOptions{ false }, mToken ) );
+				await( mRoot.dstProvider->stat( mRoot.destination, StatOptions{ false }, mToken ) );
 			if ( !existing ) {
 				if ( !existing.error().is( VFSErrorCode::NotFound ) )
 					return Err( std::move( existing ).error() );
 				break;
 			}
-			auto info = await( mSrcProvider->stat( mSource, StatOptions{ false }, mToken ) );
+			auto info =
+				await( mRoot.srcProvider->stat( mRoot.source, StatOptions{ false }, mToken ) );
 			if ( !info )
 				return Err( std::move( info ).error() );
 			if ( mOptions.overwrite == OverwritePolicy::MergeDirectories &&
 				 info.value().isDirectory() && existing.value().isDirectory() ) {
-				mRootConflictResolved = true;
+				mRoot.conflictResolved = true;
 				break;
 			}
 			auto resolved =
-				resolveConflict( info.value(), existing.value(), mSource, mDestination );
+				resolveConflict( info.value(), existing.value(), mRoot.source, mRoot.destination );
 			if ( !resolved )
 				return Err( std::move( resolved ).error() );
 			const auto& decision = resolved.value();
 			if ( decision.action == ConflictAction::Skip ) {
 				++mResult.filesSkipped;
-				return Ok( mResult );
+				return Ok( false );
 			}
 			if ( decision.action == ConflictAction::Rename ) {
-				auto renamed =
-					renamedDestination( mDestination, decision.name, info.value().isDirectory() );
+				auto renamed = renamedDestination( mRoot.destination, decision.name,
+												   info.value().isDirectory() );
 				if ( !renamed )
 					return Err( std::move( renamed ).error() );
-				mDestination = std::move( renamed ).value();
+				mRoot.destination = std::move( renamed ).value();
 				continue;
 			}
 			if ( info.value().isDirectory() != existing.value().isDirectory() )
 				return Err( VFSError( existing.value().isDirectory() ? VFSErrorCode::IsDirectory
 																	 : VFSErrorCode::NotDirectory,
-									  mDestination ) );
-			mRootConflictResolved = true;
+									  mRoot.destination ) );
+			mRoot.conflictResolved = true;
 			break;
 		}
 	}
-	if ( mMove && mSameFileSystem ) {
-		auto renamed = await( mSrcProvider->rename(
-			mSource, mDestination,
-			RenameOptions{ mRootConflictResolved ||
+	if ( mMove && mRoot.sameFileSystem ) {
+		auto renamed = await( mRoot.srcProvider->rename(
+			mRoot.source, mRoot.destination,
+			RenameOptions{ mRoot.conflictResolved ||
 						   ( !mOnConflict && mOptions.overwrite == OverwritePolicy::Overwrite ) },
 			mToken ) );
 		if ( renamed ) {
-			mResult.renamed = true;
+			// What a renamed folder contains is unknown: it counts as one file without bytes.
+			++mRootsRenamed;
+			++mFilesTotal;
 			mState->updateProgress(
 				[&]( TransferProgress& p ) {
-					p.currentSource = mSource;
-					p.currentDestination = mDestination;
-					p.filesDone = 1;
-					p.filesTotal = 1;
+					p.currentSource = mRoot.source;
+					p.currentDestination = mRoot.destination;
+					++p.filesDone;
 				},
 				true );
-			return Ok( mResult );
+			return Ok( false );
 		}
 		const auto code = renamed.error().code;
 		bool fallback = code == VFSErrorCode::Unsupported || code == VFSErrorCode::NotEmpty ||
@@ -210,68 +379,67 @@ VFSResult<TransferResult> TransferEngine::run() {
 
 	// A copy-and-remove move cannot succeed without removal support. Reject it before
 	// creating or replacing destination entries, but still allow native renames above.
-	if ( mMove && !mSrcProvider->capabilities( mSource ).has( VFSCapability::Remove ) ) {
-		return Err( VFSError( VFSErrorCode::Unsupported, mSource,
+	if ( mMove && !mRoot.srcProvider->capabilities( mRoot.source ).has( VFSCapability::Remove ) ) {
+		return Err( VFSError( VFSErrorCode::Unsupported, mRoot.source,
 							  "Moving requires source removal support" ) );
 	}
 
-	auto rootInfo =
-		await( mArchiveSource ? mArchiveSource->stat( mSource, StatOptions{ false }, mToken,
-													  reportIndexing( mState ) )
-							  : mSrcProvider->stat( mSource, StatOptions{ false }, mToken ) );
-	if ( mArchiveSource )
+	auto rootInfo = await(
+		mRoot.archive ? mRoot.archive->stat( mRoot.source, StatOptions{ false }, mToken,
+											 reportIndexing( mState ) )
+					  : mRoot.srcProvider->stat( mRoot.source, StatOptions{ false }, mToken ) );
+	if ( mRoot.archive )
 		mState->updateActivity( {} );
 	if ( !rootInfo )
 		return Err( std::move( rootInfo ).error() );
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	// An MTP folder can only be deleted recursively. A copy-and-delete move must
 	// preserve any children added on the device after the host scanned it.
-	if ( mMove && rootInfo.value().isDirectory() && dynamic_cast<MTPProvider*>( mSrcProvider ) )
-		return Err( VFSError( VFSErrorCode::Unsupported, mSource,
+	if ( mMove && rootInfo.value().isDirectory() &&
+		 dynamic_cast<MTPProvider*>( mRoot.srcProvider.get() ) )
+		return Err( VFSError( VFSErrorCode::Unsupported, mRoot.source,
 							  "Copy the MTP folder, then delete it explicitly" ) );
 #endif
 	if ( rootInfo.value().isSymlink() ) {
 		// Providers cannot create links, so a copy takes the link's content. A move cannot:
 		// removing what was copied would empty the link's target, not move the link.
 		if ( mMove ) {
-			return Err( VFSError( VFSErrorCode::Unsupported, mSource,
+			return Err( VFSError( VFSErrorCode::Unsupported, mRoot.source,
 								  "Symbolic links can only be moved within their file system" ) );
 		}
-		rootInfo = await( mSrcProvider->stat( mSource, StatOptions{ true }, mToken ) );
+		rootInfo = await( mRoot.srcProvider->stat( mRoot.source, StatOptions{ true }, mToken ) );
 		if ( !rootInfo )
 			return Err( std::move( rootInfo ).error() );
 	}
 
-	if ( rootInfo.value().isDirectory() && mSameFileSystem ) {
-		if ( auto checked = checkDirectoryDestination( mSource, mDestination ); !checked )
+	if ( rootInfo.value().isDirectory() && mRoot.sameFileSystem ) {
+		if ( auto checked = checkDirectoryDestination( mRoot.source, mRoot.destination ); !checked )
 			return Err( std::move( checked ).error() );
 	}
 
+	mRoot.node.info = std::move( rootInfo ).value();
 	// Archive directories are extracted in archive order: walking the tree would decode the
 	// archive again for most members of a compressed or solid archive.
-	if ( mArchiveSource && !mMove && mOptions.recursive && rootInfo.value().isDirectory() ) {
-		if ( auto extracted = extractArchive( rootInfo.value() ); !extracted )
-			return Err( std::move( extracted ).error() );
-		return Ok( mResult );
+	if ( mRoot.archive && !mMove && mOptions.recursive && mRoot.node.info.isDirectory() ) {
+		if ( auto planned = planExtraction(); !planned )
+			return Err( std::move( planned ).error() );
+		return Ok( true );
 	}
 
 	// Scan first: totals for progress, and the copy phase reuses the listing instead of
 	// enumerating (possibly remote) directories twice.
-	Node root{ std::move( rootInfo ).value(), {} };
-	Uint64 files = 0, bytes = 0;
-	if ( auto scanned = scan( root, mSource, mDestination, 0, files, bytes ); !scanned )
+	if ( auto scanned = scan( mRoot.node, mRoot.source, mRoot.destination, 0 ); !scanned )
 		return Err( std::move( scanned ).error() );
-	mState->updateProgress(
-		[&]( TransferProgress& p ) {
-			p.filesTotal = files;
-			p.bytesTotal = bytes;
-		},
-		true );
+	return Ok( true );
+}
 
-	auto copied = copyNode( root, mSource, mDestination, 0 );
+VFSResult<void> TransferEngine::copyRoot() {
+	if ( mRoot.extraction )
+		return extractArchive();
+	auto copied = copyNode( mRoot.node, mRoot.source, mRoot.destination, 0 );
 	if ( !copied )
 		return Err( std::move( copied ).error() );
-	return Ok( mResult );
+	return Ok();
 }
 
 VFSResult<void> TransferEngine::checkCancelled( const URI& uri ) const {
@@ -284,7 +452,7 @@ VFSResult<void> TransferEngine::checkSource( const VFSFileInfo& info, const URI&
 	if ( info.revision.empty() )
 		return Err(
 			VFSError( VFSErrorCode::Unsupported, uri, "Moving requires a source revision" ) );
-	auto current = await( mSrcProvider->stat( uri, StatOptions{ false }, mToken ) );
+	auto current = await( mRoot.srcProvider->stat( uri, StatOptions{ false }, mToken ) );
 	if ( !current && !current.error().is( VFSErrorCode::NotFound ) )
 		return Err( std::move( current ).error() );
 	if ( !current || current.value().type != info.type ||
@@ -296,6 +464,28 @@ VFSResult<void> TransferEngine::checkSource( const VFSFileInfo& info, const URI&
 	return Ok();
 }
 
+VFSResult<URI> TransferEngine::canonicalPath( VFSProvider& provider, URI uri ) {
+	std::vector<std::string> missing;
+	while ( true ) {
+		auto resolved = await( provider.canonicalize( uri, mToken ) );
+		if ( resolved ) {
+			uri = std::move( resolved ).value();
+			break;
+		}
+		if ( !resolved.error().is( VFSErrorCode::NotFound ) )
+			return resolved;
+		URI parent = uri.getParent();
+		if ( parent == uri || missing.size() >= MaxDepth )
+			return resolved;
+		missing.push_back( uri.getLastPathSegment() );
+		uri = std::move( parent );
+	}
+	for ( auto it = missing.rbegin(); it != missing.rend(); ++it )
+		uri = uri.withAppendedSegment( *it );
+	uri.normalize();
+	return Ok( std::move( uri ) );
+}
+
 VFSResult<void> TransferEngine::checkDirectoryDestination( const URI& sourceURI,
 														   const URI& destinationURI ) {
 	auto invalid = [&] {
@@ -304,43 +494,45 @@ VFSResult<void> TransferEngine::checkDirectoryDestination( const URI& sourceURI,
 	};
 	if ( destinationURI.isSameOrChildOf( sourceURI ) )
 		return invalid();
-	auto source = await( mSrcProvider->canonicalize( sourceURI, mToken ) );
+	auto source = await( mRoot.srcProvider->canonicalize( sourceURI, mToken ) );
 	if ( !source ) {
 		if ( source.error().is( VFSErrorCode::Unsupported ) )
 			return Ok();
 		return Err( std::move( source ).error() );
 	}
-	URI ancestor = destinationURI;
-	std::vector<std::string> missing;
-	while ( true ) {
-		auto resolved = await( mDstProvider->canonicalize( ancestor, mToken ) );
-		if ( resolved ) {
-			ancestor = std::move( resolved ).value();
-			break;
-		}
-		if ( resolved.error().is( VFSErrorCode::Unsupported ) )
+	auto destination = canonicalPath( *mRoot.dstProvider, destinationURI );
+	if ( !destination ) {
+		if ( destination.error().is( VFSErrorCode::Unsupported ) )
 			return Ok();
-		if ( !resolved.error().is( VFSErrorCode::NotFound ) )
-			return Err( std::move( resolved ).error() );
-		URI parent = ancestor.getParent();
-		if ( parent == ancestor || missing.size() >= MaxDepth )
-			return Err( std::move( resolved ).error() );
-		missing.push_back( ancestor.getLastPathSegment() );
-		ancestor = std::move( parent );
+		return Err( std::move( destination ).error() );
 	}
-	for ( auto it = missing.rbegin(); it != missing.rend(); ++it )
-		ancestor = ancestor.withAppendedSegment( *it );
-	ancestor.normalize();
+	URI resolved = std::move( destination ).value();
 	// Both paths have already been resolved in the same provider namespace. Use one authority
 	// for the containment comparison so spelling an SSH alias cannot bypass it.
-	ancestor.setAuthority( source.value().getAuthority() );
-	if ( ancestor.isSameOrChildOf( source.value() ) )
+	resolved.setAuthority( source.value().getAuthority() );
+	if ( resolved.isSameOrChildOf( source.value() ) )
 		return invalid();
 	return Ok();
 }
 
-VFSResult<void> TransferEngine::scan( Node& node, const URI& uri, const URI& destination, int depth,
-									  Uint64& files, Uint64& bytes ) {
+VFSResult<void> TransferEngine::followFileLink( VFSFileInfo& info, const URI& uri ) {
+	if ( mMove || !info.isSymlink() || info.targetType != FileType::Regular )
+		return Ok();
+	auto target = await( mRoot.srcProvider->stat( uri, StatOptions{ true }, mToken ) );
+	if ( !target ) {
+		if ( target.error().is( VFSErrorCode::Cancelled ) )
+			return Err( std::move( target ).error() );
+		// Copying it will report why it cannot be read.
+		return Ok();
+	}
+	std::string name = std::move( info.name );
+	info = std::move( target ).value();
+	info.name = std::move( name );
+	return Ok();
+}
+
+VFSResult<void> TransferEngine::scan( Node& node, const URI& uri, const URI& destination,
+									  int depth ) {
 	if ( auto c = checkCancelled( uri ); !c )
 		return c;
 	if ( depth > MaxDepth )
@@ -351,8 +543,7 @@ VFSResult<void> TransferEngine::scan( Node& node, const URI& uri, const URI& des
 		return Err(
 			VFSError( VFSErrorCode::Unsupported, uri, "Moving requires a source revision" ) );
 	if ( !node.info.isDirectory() ) {
-		++files;
-		bytes += node.info.size().value_or( 0 );
+		countFile( node.info );
 		return Ok();
 	}
 	if ( !mOptions.recursive )
@@ -366,15 +557,17 @@ VFSResult<void> TransferEngine::scan( Node& node, const URI& uri, const URI& des
 			return Err( VFSError( VFSErrorCode::InvalidURI, destination,
 								  "Directory entry is not a valid destination basename" ) );
 		Node child{ std::move( entry ), {} };
-		if ( child.info.isSymlink() && child.info.targetType == FileType::Directory ) {
+		if ( isDirectoryLink( child.info ) ) {
 			// Providers cannot create symlinks, and following directory links risks cycles:
 			// symlinked directories inside the tree are skipped.
 			node.children.push_back( std::move( child ) );
 			continue;
 		}
-		if ( auto scanned = scan( child, uri.withAppendedSegment( child.info.name ),
-								  destination.withAppendedSegment( child.info.name ), depth + 1,
-								  files, bytes );
+		const URI childURI = uri.withAppendedSegment( child.info.name );
+		if ( auto followed = followFileLink( child.info, childURI ); !followed )
+			return followed;
+		if ( auto scanned = scan( child, childURI,
+								  destination.withAppendedSegment( child.info.name ), depth + 1 );
 			 !scanned ) {
 			return scanned;
 		}
@@ -383,7 +576,7 @@ VFSResult<void> TransferEngine::scan( Node& node, const URI& uri, const URI& des
 	}
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	if ( !mMove && !node.mtpNameConflict && node.children.size() > 1 &&
-		 mDstProvider->scheme() == "mtp" ) {
+		 mRoot.dstProvider->scheme() == "mtp" ) {
 		// Direct uploads inside a new staged tree assume that sibling names are distinct.
 		// Keep per-entry conflict decisions when the device may alias two source names.
 		std::vector<std::string_view> names;
@@ -440,9 +633,9 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 	}
 
 	bool overwrite = ( !mOnConflict && mOptions.overwrite == OverwritePolicy::Overwrite ) ||
-					 ( depth == 0 && mRootConflictResolved );
+					 ( depth == 0 && mRoot.conflictResolved );
 #if EE_PLATFORM == EE_PLATFORM_LINUX
-	auto* mtpDestination = dynamic_cast<MTPProvider*>( mDstProvider );
+	auto* mtpDestination = dynamic_cast<MTPProvider*>( mRoot.dstProvider.get() );
 #endif
 	for ( ;; ) {
 		detail::MTPUploadTarget* uploadTarget = nullptr;
@@ -455,7 +648,7 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 		if ( !inspected )
 			return Err( std::move( inspected ).error() );
 		if ( const auto& existing = inspected.value() ) {
-			if ( mOnConflict && !( depth == 0 && mRootConflictResolved ) ) {
+			if ( mOnConflict && !( depth == 0 && mRoot.conflictResolved ) ) {
 				auto resolved = resolveConflict( info, existing.value(), source, destination );
 				if ( !resolved )
 					return Err( std::move( resolved ).error() );
@@ -486,7 +679,7 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 					return Ok( false );
 				}
 			}
-			if ( mSameFileSystem ) {
+			if ( mRoot.sameFileSystem ) {
 				const auto actual =
 					uploadTarget && existing->name != destination.getLastPathSegment()
 						? destination.getParent().withAppendedSegment( existing->name )
@@ -506,11 +699,11 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 			if ( auto checked = checkSource( info, source ); !checked )
 				return Err( std::move( checked ).error() );
 			// A conflict decision can still use a native move, including an auto-renamed target.
-			if ( mSameFileSystem && mOnConflict ) {
-				auto renamed = await( mSrcProvider->rename( source, destination,
-															RenameOptions{ overwrite }, mToken ) );
+			if ( mRoot.sameFileSystem && mOnConflict ) {
+				auto renamed = await( mRoot.srcProvider->rename(
+					source, destination, RenameOptions{ overwrite }, mToken ) );
 				if ( renamed ) {
-					mResult.renamed = depth == 0;
+					mRootsRenamed += depth == 0;
 					++mResult.filesTransferred;
 					++mResult.sourcesRemoved;
 					advanceFiles( info );
@@ -548,7 +741,7 @@ VFSResult<bool> TransferEngine::copyEntry( const VFSFileInfo& info, const URI& s
 		// A path re-stat cannot make the final unlink atomic; never delete a known newer source.
 		if ( auto checked = checkSource( info, source ); !checked )
 			return Err( std::move( checked ).error() );
-		auto removed = await( mSrcProvider->remove( source, {}, mToken ) );
+		auto removed = await( mRoot.srcProvider->remove( source, {}, mToken ) );
 		if ( !removed )
 			return Err( std::move( removed ).error() );
 		++mResult.sourcesRemoved;
@@ -560,7 +753,7 @@ VFSResult<bool> TransferEngine::copyDirectory( const Node& node, const URI& sour
 											   int depth ) {
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	if ( !mMove && !node.mtpNameConflict ) {
-		if ( auto* mtp = dynamic_cast<MTPProvider*>( mDstProvider ) ) {
+		if ( auto* mtp = dynamic_cast<MTPProvider*>( mRoot.dstProvider.get() ) ) {
 			auto result = await( mtp->stageDirectory( destination, mToken ) );
 			if ( !result )
 				return Err( std::move( result ).error() );
@@ -587,8 +780,10 @@ VFSResult<bool> TransferEngine::copyDirectory( const Node& node, const URI& sour
 	auto prepared = prepareDirectory( node.info, source, std::move( destination ), depth );
 	if ( !prepared )
 		return Err( std::move( prepared ).error() );
-	if ( !prepared.value() )
+	if ( !prepared.value() ) {
+		advanceSkippedDirectory( node );
 		return Ok( false );
+	}
 	destination = std::move( *prepared.value() );
 
 	bool complete = true;
@@ -609,7 +804,7 @@ VFSResult<bool> TransferEngine::copyDirectory( const Node& node, const URI& sour
 			if ( auto checked = checkSource( node.info, source ); !checked )
 				return Err( std::move( checked ).error() );
 		}
-		auto removed = await( mSrcProvider->remove( source, {}, mToken ) );
+		auto removed = await( mRoot.srcProvider->remove( source, {}, mToken ) );
 		if ( !removed )
 			return Err( std::move( removed ).error() );
 		++mResult.sourcesRemoved;
@@ -670,7 +865,7 @@ VFSResult<std::optional<URI>> TransferEngine::prepareDirectory( const VFSFileInf
 		if ( !inspected )
 			return Err( std::move( inspected ).error() );
 		if ( const auto& existing = inspected.value() ) {
-			if ( mOnConflict && !( depth == 0 && mRootConflictResolved ) &&
+			if ( mOnConflict && !( depth == 0 && mRoot.conflictResolved ) &&
 				 ( mOptions.overwrite != OverwritePolicy::MergeDirectories ||
 				   !existing.value().isDirectory() ) ) {
 				auto resolved = resolveConflict( info, existing.value(), source, destination );
@@ -696,16 +891,16 @@ VFSResult<std::optional<URI>> TransferEngine::prepareDirectory( const VFSFileInf
 			}
 			if ( !existing.value().isDirectory() )
 				return Err( VFSError( VFSErrorCode::NotDirectory, destination ) );
-			if ( mDstProvider->scheme() == "mtp" &&
+			if ( mRoot.dstProvider->scheme() == "mtp" &&
 				 existing->name != destination.getLastPathSegment() )
 				destination = destination.getParent().withAppendedSegment( existing->name );
 		} else {
 			MkDirOptions mkdir;
-			if ( mOptions.preservePermissions &&
-				 mDstProvider->capabilities( destination ).has( VFSCapability::Permissions ) ) {
+			if ( mOptions.preservePermissions && mRoot.dstProvider->capabilities( destination )
+													 .has( VFSCapability::Permissions ) ) {
 				mkdir.permissions = info.permissions();
 			}
-			auto made = await( mDstProvider->mkdir( destination, mkdir, mToken ) );
+			auto made = await( mRoot.dstProvider->mkdir( destination, mkdir, mToken ) );
 			if ( !made ) {
 				if ( mOnConflict && made.error().is( VFSErrorCode::AlreadyExists ) )
 					continue;
@@ -718,38 +913,60 @@ VFSResult<std::optional<URI>> TransferEngine::prepareDirectory( const VFSFileInf
 	return Ok( std::move( destination ) );
 }
 
-VFSResult<void> TransferEngine::extractArchive( const VFSFileInfo& rootInfo ) {
+VFSResult<void> TransferEngine::planExtraction() {
 	auto planned =
-		await( mArchiveSource->planExtraction( mSource, mToken, reportIndexing( mState ) ) );
+		await( mRoot.archive->planExtraction( mRoot.source, mToken, reportIndexing( mState ) ) );
 	mState->updateActivity( {} );
 	if ( !planned )
 		return Err( std::move( planned ).error() );
-	const ArchiveExtraction& plan = planned.value();
-	auto base = ArchiveProvider::memberPath( mSource );
-	auto archive = ArchiveProvider::archiveURI( mSource );
+	mRoot.extraction = std::move( planned ).value();
+
+	// Like scan(): every name must be valid at the destination, and the tree is bounded, before
+	// anything is written.
+	auto validate = [this]( const ArchiveExtraction::Member& entry ) -> VFSResult<void> {
+		const size_t slash = entry.path.rfind( '/' );
+		const auto name = std::string_view( entry.path ).substr( slash + 1 );
+		if ( !VFSPath::validName( name, mRoot.destination ) )
+			return Err( VFSError( VFSErrorCode::InvalidURI, mRoot.destination,
+								  "Directory entry is not a valid destination basename" ) );
+		if ( std::count( entry.path.begin(), entry.path.end(), '/' ) >= MaxDepth )
+			return Err( VFSError( VFSErrorCode::TooManySymlinks, mRoot.source,
+								  "Directory tree too deep" ) );
+		return Ok();
+	};
+	for ( const auto& entry : mRoot.extraction->directories ) {
+		if ( auto valid = validate( entry ); !valid )
+			return valid;
+	}
+	for ( auto& entry : mRoot.extraction->files ) {
+		if ( auto valid = validate( entry ); !valid )
+			return valid;
+		if ( entry.info.isSymlink() ) {
+			URI uri = mRoot.source;
+			for ( const auto& segment : String::split( entry.path, '/' ) )
+				uri = uri.withAppendedSegment( segment );
+			if ( auto followed = followFileLink( entry.info, uri ); !followed )
+				return followed;
+		}
+		// As scan(): links to directories are skipped without being counted.
+		if ( !isDirectoryLink( entry.info ) )
+			countFile( entry.info );
+	}
+	return Ok();
+}
+
+VFSResult<void> TransferEngine::extractArchive() {
+	const ArchiveExtraction& plan = *mRoot.extraction;
+	auto base = ArchiveProvider::memberPath( mRoot.source );
+	auto archive = ArchiveProvider::archiveURI( mRoot.source );
 	if ( !base || !archive )
-		return Err( VFSError( VFSErrorCode::InvalidURI, mSource ) );
+		return Err( VFSError( VFSErrorCode::InvalidURI, mRoot.source ) );
 	std::string& member = base.value();
 	while ( !member.empty() && member.back() == '/' )
 		member.pop_back();
 	member.push_back( '/' );
 	auto sourceOf = [&]( std::string_view path ) {
 		return ArchiveProvider::makeURI( archive.value(), member + std::string( path ) );
-	};
-
-	// Like scan(): every name must be valid at the destination, and the tree is bounded, before
-	// anything is written.
-	Uint64 files = 0, bytes = 0;
-	auto validate = [this]( const ArchiveExtraction::Member& entry ) -> VFSResult<void> {
-		const size_t slash = entry.path.rfind( '/' );
-		const auto name = std::string_view( entry.path ).substr( slash + 1 );
-		if ( !VFSPath::validName( name, mDestination ) )
-			return Err( VFSError( VFSErrorCode::InvalidURI, mDestination,
-								  "Directory entry is not a valid destination basename" ) );
-		if ( std::count( entry.path.begin(), entry.path.end(), '/' ) >= MaxDepth )
-			return Err(
-				VFSError( VFSErrorCode::TooManySymlinks, mSource, "Directory tree too deep" ) );
-		return Ok();
 	};
 
 	// A destination directory is resolved once, when the first member below it is reached:
@@ -762,27 +979,9 @@ VFSResult<void> TransferEngine::extractArchive( const VFSFileInfo& rootInfo ) {
 	};
 	UnorderedMap<std::string_view, Directory> directories;
 	directories.reserve( plan.directories.size() + 1 );
-	directories.emplace( std::string_view(), Directory{ &rootInfo, {} } );
-	for ( const auto& entry : plan.directories ) {
-		if ( auto valid = validate( entry ); !valid )
-			return valid;
+	directories.emplace( std::string_view(), Directory{ &mRoot.node.info, {} } );
+	for ( const auto& entry : plan.directories )
 		directories.emplace( entry.path, Directory{ &entry.info, {} } );
-	}
-	for ( const auto& entry : plan.files ) {
-		if ( auto valid = validate( entry ); !valid )
-			return valid;
-		// As scan(): links to directories are skipped without being counted.
-		if ( entry.info.isSymlink() && entry.info.targetType == FileType::Directory )
-			continue;
-		++files;
-		bytes += entry.info.size().value_or( 0 );
-	}
-	mState->updateProgress(
-		[&]( TransferProgress& p ) {
-			p.filesTotal = files;
-			p.bytesTotal = bytes;
-		},
-		true );
 
 	auto parentOf = []( std::string_view path ) {
 		const size_t slash = path.rfind( '/' );
@@ -810,7 +1009,8 @@ VFSResult<void> TransferEngine::extractArchive( const VFSFileInfo& rootInfo ) {
 			auto& [current, directory] = *it;
 			directory->resolved = true;
 			if ( current.empty() ) {
-				auto prepared = prepareDirectory( *directory->info, mSource, mDestination, 0 );
+				auto prepared =
+					prepareDirectory( *directory->info, mRoot.source, mRoot.destination, 0 );
 				if ( !prepared )
 					return Err( std::move( prepared ).error() );
 				directory->destination = std::move( prepared ).value();
@@ -837,8 +1037,11 @@ VFSResult<void> TransferEngine::extractArchive( const VFSFileInfo& rootInfo ) {
 		auto parent = resolve( parentOf( entry.path ) );
 		if ( !parent )
 			return Err( std::move( parent ).error() );
-		if ( !*parent.value() )
+		if ( !*parent.value() ) {
+			if ( !isDirectoryLink( entry.info ) )
+				advanceFiles( entry.info );
 			continue;
+		}
 		const auto name = std::string_view( entry.path ).substr( entry.path.rfind( '/' ) + 1 );
 		auto copied = copyEntry(
 			entry.info, sourceOf( entry.path ),
@@ -850,7 +1053,7 @@ VFSResult<void> TransferEngine::extractArchive( const VFSFileInfo& rootInfo ) {
 	}
 	// Directories that no file reached, such as empty ones, parents first.
 	for ( const auto& entry : plan.directories ) {
-		if ( auto cancelled = checkCancelled( mSource ); !cancelled )
+		if ( auto cancelled = checkCancelled( mRoot.source ); !cancelled )
 			return cancelled;
 		if ( auto resolved = resolve( entry.path ); !resolved )
 			return Err( std::move( resolved ).error() );
@@ -868,11 +1071,52 @@ void TransferEngine::advanceFiles( const VFSFileInfo& info, bool addBytes ) {
 		true );
 }
 
+void TransferEngine::countFile( const VFSFileInfo& info ) {
+	++mFilesTotal;
+	mBytesTotal += info.size().value_or( 0 );
+}
+
+void TransferEngine::advanceSkippedDirectory( const Node& node ) {
+	Uint64 files = 0, bytes = 0;
+	auto add = [&]( const auto& self, const Node& directory ) -> void {
+		for ( const auto& child : directory.children ) {
+			if ( isDirectoryLink( child.info ) )
+				continue;
+			if ( child.info.isDirectory() ) {
+				self( self, child );
+				continue;
+			}
+			++files;
+			bytes += child.info.size().value_or( 0 );
+		}
+	};
+	add( add, node );
+	mState->updateProgress(
+		[files, bytes]( TransferProgress& p ) {
+			p.filesDone += files;
+			p.bytesDone += bytes;
+		},
+		true );
+}
+
+void TransferEngine::addTransferredBytes( const VFSFileInfo& info, Uint64 bytes ) {
+	mResult.bytesTransferred += bytes;
+	const Uint64 scanned = info.size().value_or( 0 );
+	if ( bytes == scanned )
+		return;
+	// The scanned size was unknown or changed since: keep the total exact.
+	mBytesTotal = mBytesTotal - scanned + bytes;
+	mState->updateProgress( [this]( TransferProgress& p ) {
+		if ( p.bytesTotal )
+			p.bytesTotal = mBytesTotal;
+	} );
+}
+
 VFSResult<bool> TransferEngine::isSameFile( const URI& source, const URI& destination ) {
-	auto canonicalSource = await( mSrcProvider->canonicalize( source, mToken ) );
+	auto canonicalSource = await( mRoot.srcProvider->canonicalize( source, mToken ) );
 	if ( !canonicalSource )
 		return Err( std::move( canonicalSource ).error() );
-	auto canonicalDestination = await( mDstProvider->canonicalize( destination, mToken ) );
+	auto canonicalDestination = await( mRoot.dstProvider->canonicalize( destination, mToken ) );
 	if ( !canonicalDestination )
 		return Err( std::move( canonicalDestination ).error() );
 	return Ok( canonicalSource.value().getPath() == canonicalDestination.value().getPath() );
@@ -912,11 +1156,11 @@ VFSResult<ConflictResolution> TransferEngine::resolveConflict( const VFSFileInfo
 VFSResult<URI> TransferEngine::renamedDestination( const URI& destination, const std::string& name,
 												   bool directory ) {
 	auto validate = [this, directory]( URI renamed ) -> VFSResult<URI> {
-		if ( renamed == mSource )
+		if ( renamed == mRoot.source )
 			return Err( VFSError( VFSErrorCode::InvalidOperation, renamed,
 								  "Source and destination must remain distinct" ) );
-		if ( directory && mSameFileSystem ) {
-			if ( auto checked = checkDirectoryDestination( mSource, renamed ); !checked )
+		if ( directory && mRoot.sameFileSystem ) {
+			if ( auto checked = checkDirectoryDestination( mRoot.source, renamed ); !checked )
 				return Err( std::move( checked ).error() );
 		}
 		return Ok( std::move( renamed ) );
@@ -947,7 +1191,7 @@ VFSResult<std::optional<VFSFileInfo>>
 TransferEngine::inspectDestination( const URI& destination, const StatOptions& options,
 									detail::MTPUploadTarget* uploadTarget ) {
 #if EE_PLATFORM == EE_PLATFORM_LINUX
-	if ( auto* mtp = dynamic_cast<MTPProvider*>( mDstProvider ) ) {
+	if ( auto* mtp = dynamic_cast<MTPProvider*>( mRoot.dstProvider.get() ) ) {
 		auto target = await( mtp->prepareUpload( destination, mToken ) );
 		if ( !target ) {
 			if ( target.error().is( VFSErrorCode::NotFound ) )
@@ -962,7 +1206,7 @@ TransferEngine::inspectDestination( const URI& destination, const StatOptions& o
 #else
 	(void)uploadTarget;
 #endif
-	auto existing = await( mDstProvider->stat( destination, options, mToken ) );
+	auto existing = await( mRoot.dstProvider->stat( destination, options, mToken ) );
 	if ( existing )
 		return Ok( std::optional<VFSFileInfo>( std::move( existing ).value() ) );
 	if ( existing.error().is( VFSErrorCode::NotFound ) )
@@ -974,7 +1218,7 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 										  const URI& destination, bool overwrite,
 										  const ArchiveExtraction* extraction,
 										  detail::MTPUploadTarget* uploadTarget ) {
-	bool openingArchiveEntry = mArchiveSource != nullptr;
+	bool openingArchiveEntry = mRoot.archive != nullptr;
 	mState->updateProgress(
 		[&]( TransferProgress& p ) {
 			p.currentSource = source;
@@ -987,22 +1231,24 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 	// MTP does not expose symlinks, and prepareUpload already looked up the destination.
 	std::optional<URI> resolvedTarget;
 	if ( !uploadTarget ) {
-		auto target = FileWriter::resolveTarget( *mDstProvider, destination, mToken );
+		auto target = FileWriter::resolveTarget( *mRoot.dstProvider, destination, mToken );
 		if ( !target )
 			return Err( std::move( target ).error() );
 		resolvedTarget = std::move( target ).value();
 	}
 
 #if EE_PLATFORM == EE_PLATFORM_LINUX
-	auto* mtpDestination = uploadTarget ? static_cast<MTPProvider*>( mDstProvider ) : nullptr;
-	auto* mtpSource = mtpDestination ? dynamic_cast<MTPProvider*>( mSrcProvider ) : nullptr;
+	auto* mtpDestination =
+		uploadTarget ? static_cast<MTPProvider*>( mRoot.dstProvider.get() ) : nullptr;
+	auto* mtpSource =
+		mtpDestination ? dynamic_cast<MTPProvider*>( mRoot.srcProvider.get() ) : nullptr;
 #endif
 	auto srcOpened = await(
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 		mtpSource ? mtpSource->openRead( source, mToken, true ) :
 #endif
-		extraction ? mArchiveSource->openExtracted( source, *extraction, mToken )
-				   : mSrcProvider->open( source, OpenFlags::Read, mToken ) );
+		extraction ? mRoot.archive->openExtracted( source, *extraction, mToken )
+				   : mRoot.srcProvider->open( source, OpenFlags::Read, mToken ) );
 	if ( !srcOpened )
 		return Err( std::move( srcOpened ).error() );
 	FileHandle src( std::move( srcOpened ).value() );
@@ -1045,7 +1291,7 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 										   } ) );
 		await( src.close() );
 		if ( copied )
-			mResult.bytesTransferred += uploaded;
+			addTransferredBytes( info, uploaded );
 		else if ( uploaded )
 			mState->updateProgress( [&]( TransferProgress& p ) { p.bytesDone -= uploaded; }, true );
 		return copied;
@@ -1053,13 +1299,25 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 #endif
 
 	FileWriter::ReplaceOptions replace;
-	if ( mOptions.preservePermissions && info.permissions() )
-		replace.exactPermissions = info.permissions();
+	if ( mOptions.preservePermissions &&
+		 mRoot.dstProvider->capabilities( *resolvedTarget ).has( VFSCapability::Permissions ) ) {
+		// The path can name another file since it was scanned. Only the open handle describes the
+		// content that is copied: private data must not take the permissions of a public file.
+		auto opened = await( src.stat() );
+		if ( opened && opened.value().permissions() ) {
+			replace.exactPermissions = opened.value().permissions();
+		} else if ( opened || opened.error().is( VFSErrorCode::Unsupported ) ) {
+			replace.exactPermissions = info.permissions();
+		} else {
+			await( src.close() );
+			return Err( std::move( opened ).error() );
+		}
+	}
 	replace.overwrite = overwrite;
 	std::vector<Uint8> buffer( mOptions.chunkSize );
 	Uint64 offset = 0;
 	auto copied = FileWriter::replace(
-		*mDstProvider, *resolvedTarget, replace, mToken,
+		*mRoot.dstProvider, *resolvedTarget, replace, mToken,
 		[&]( FileHandle& dst ) -> VFSResult<void> {
 			while ( true ) {
 				if ( auto c = checkCancelled( source ); !c )
@@ -1088,7 +1346,7 @@ VFSResult<void> TransferEngine::copyFile( const VFSFileInfo& info, const URI& so
 	if ( openingArchiveEntry )
 		mState->updateActivity( {} );
 	if ( copied ) {
-		mResult.bytesTransferred += offset;
+		addTransferredBytes( info, offset );
 	} else if ( offset > 0 ) {
 		// The temporary was discarded. Do not count it again if a publication conflict
 		// resolves to retry or skip this entry.

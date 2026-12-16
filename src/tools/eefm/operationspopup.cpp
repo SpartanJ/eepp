@@ -85,9 +85,28 @@ void OperationsPopup::fit() {
 	UIPopUp::align( &mAnchor, mBox, true );
 }
 
-String OperationsPopup::byteProgressText( UISceneNode& scene, Uint64 done, Uint64 total ) {
-	return String::format( scene.i18n( "eefm_operation_bytes", "%s of %s" ).toUtf8(),
-						   FileSystem::sizeToString( done ), FileSystem::sizeToString( total ) );
+String OperationsPopup::progressText( UISceneNode& scene, const TransferProgress& progress ) {
+	String text;
+	if ( progress.filesTotal && *progress.filesTotal > 1 ) {
+		text = String::format( scene.i18n( "eefm_operation_files", "%llu of %llu files" ).toUtf8(),
+							   static_cast<unsigned long long>( progress.filesDone ),
+							   static_cast<unsigned long long>( *progress.filesTotal ) );
+	}
+	if ( progress.bytesTotal && *progress.bytesTotal > 0 ) {
+		if ( !text.empty() )
+			text += " · ";
+		text += String::format( scene.i18n( "eefm_operation_bytes", "%s of %s" ).toUtf8(),
+								FileSystem::sizeToString( progress.bytesDone ),
+								FileSystem::sizeToString( *progress.bytesTotal ) );
+	}
+	return text;
+}
+
+Float OperationsPopup::percentDone( const TransferProgress& progress ) {
+	const bool bytes = progress.bytesTotal && *progress.bytesTotal > 0;
+	const Uint64 done = bytes ? progress.bytesDone : progress.filesDone;
+	const Uint64 total = bytes ? *progress.bytesTotal : progress.filesTotal.value_or( 0 );
+	return total > 0 ? static_cast<Float>( std::min( 100., 100. * done / total ) ) : 0.f;
 }
 
 void OperationsPopup::update( Uint64 id, const String& label, const TransferProgress& progress,
@@ -147,9 +166,8 @@ void OperationsPopup::update( Uint64 id, const String& label, const TransferProg
 	const bool source = !progress.currentSource.empty();
 	const auto& uri = source ? progress.currentSource : progress.currentDestination;
 	row.detail->setVisible( !uri.empty() );
-	if ( row.showingSource != source || row.path != uri.getPath() ||
-		 row.openingSource != openingSource ) {
-		row.path = uri.getPath();
+	if ( row.showingSource != source || row.uri != uri || row.openingSource != openingSource ) {
+		row.uri = uri;
 		row.showingSource = source;
 		row.openingSource = openingSource;
 		const auto path = Location::clipboardText( uri );
@@ -164,8 +182,8 @@ void OperationsPopup::update( Uint64 id, const String& label, const TransferProg
 	}
 	const auto& total = transfer ? progress.bytesTotal : progress.filesTotal;
 	const auto done = transfer ? progress.bytesDone : progress.filesDone;
-	const bool known = total && *total > 0;
-	const Float percent = known ? std::min( 100., 100. * done / *total ) : 0;
+	const bool known = total && ( *total > 0 || progress.filesTotal.value_or( 0 ) > 0 );
+	const Float percent = percentDone( progress );
 	row.bar->setProgress( percent );
 	row.bar->setVisible( total.has_value() );
 	row.percent->setVisible( transfer && known );
@@ -177,21 +195,28 @@ void OperationsPopup::update( Uint64 id, const String& label, const TransferProg
 	}
 	row.cancel->setEnabled( !cancelling );
 	row.cancel->setVisible( cancellable );
-	if ( row.done == done && row.total == total && row.cancelling == cancelling )
+	if ( row.done == done && row.filesDone == progress.filesDone && row.total == total &&
+		 row.cancelling == cancelling )
 		return;
 	row.done = done;
+	row.filesDone = progress.filesDone;
 	row.total = total;
 	row.cancelling = cancelling;
 	if ( cancelling ) {
 		row.status->setText( mScene.i18n( "eefm_cancelling", "Cancelling..." ) );
 	} else if ( !transfer ) {
 		row.status->setText( String{} );
+	} else if ( !total && progress.filesDone > 0 ) {
+		// A move renames what it can before it knows how much is left to copy.
+		row.status->setText(
+			String::format( mScene.i18n( "eefm_files_done", "Files done: %llu" ).toUtf8(),
+							static_cast<unsigned long long>( progress.filesDone ) ) );
 	} else if ( !total ) {
 		row.status->setText( mScene.i18n( "eefm_preparing_operation", "Preparing..." ) );
-	} else if ( done >= *total ) {
+	} else if ( done >= *total && progress.filesDone + 1 >= progress.filesTotal.value_or( 0 ) ) {
 		row.status->setText( mScene.i18n( "eefm_finalizing_operation", "Finalizing..." ) );
 	} else {
-		row.status->setText( byteProgressText( mScene, done, *total ) );
+		row.status->setText( progressText( mScene, progress ) );
 	}
 }
 

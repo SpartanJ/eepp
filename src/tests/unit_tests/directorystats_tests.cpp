@@ -60,6 +60,20 @@ UTEST( VFSDirectoryStats, OverlappingSelectionsDoNotMeasureSubtreesTwice ) {
 	EXPECT_EQ( 1u, result.value().directories );
 }
 
+UTEST( VFSDirectoryStats, TrailingSeparatorsKeepLiteralEscapesInNames ) {
+	VirtualFileSystem vfs;
+	auto memory = std::make_shared<MemoryProvider>();
+	vfs.registerProvider( memory );
+	URI folder = URI( "mem://stats/" ).withAppendedSegment( "literal%20name" );
+	const URI child = folder.withAppendedSegment( "file" );
+	memory->putFile( child, "1234" );
+	folder.setRawPath( folder.getPath() + "/" );
+	auto result = waitFor( vfs.directoryStats( std::vector<URI>{ folder, child } ) );
+	ASSERT_TRUE( result );
+	EXPECT_EQ( 4u, result.value().size );
+	EXPECT_EQ( 1u, result.value().files );
+}
+
 UTEST( VFSDirectoryStats, KnownZeroAllocationStaysDistinctFromUnavailable ) {
 	class SparseProvider : public MemoryProvider {
 	  public:

@@ -39,7 +39,10 @@ struct TarFixture {
 				std::string_view link = {}, std::optional<Uint64> headerSize = {} ) {
 		std::array<char, 512> header{};
 		std::copy_n( name.data(), std::min<size_t>( name.size(), 100 ), header.data() );
-		std::snprintf( header.data() + 100, 8, "%07o", type == '5' ? 0755 : 0644 );
+		std::snprintf( header.data() + 100, 8, "%07o",
+					   type == '2'	 ? 0777
+					   : type == '5' ? 0755
+									 : 0644 );
 		std::snprintf( header.data() + 108, 8, "%07o", 1000 );
 		std::snprintf( header.data() + 116, 8, "%07o", 1000 );
 		std::snprintf( header.data() + 124, 12, "%011llo",
@@ -271,6 +274,28 @@ UTEST( ArchiveProvider, extractRootIntoExistingFolder ) {
 	EXPECT_TRUE( empty.value().isDirectory() );
 	EXPECT_STDSTREQ( "hidden", readString( vfs, root.withAppendedSegment( ".hidden" ) ) );
 }
+
+#if EE_PLATFORM != EE_PLATFORM_WIN
+UTEST( ArchiveProvider, extractedFileLinksTakeTheirTargetPermissions ) {
+	TempDir temp;
+	VirtualFileSystem vfs;
+	if ( !available( utest_result, vfs ) )
+		return;
+	TarFixture tar;
+	tar.entry( "dir/sub/link", "", '2', "../file" );
+	tar.entry( "dir/file", "contents" );
+	ASSERT_TRUE( tar.write( temp.path + "links.tar" ) );
+	const URI root =
+		ArchiveProvider::makeURI( temp.uri().withAppendedSegment( "links.tar" ), "dir" );
+	const URI out = temp.uri().withAppendedSegment( "out" );
+	ASSERT_TRUE( waitFor( vfs.copy( root, out ).completion() ) );
+	const URI link = out.withAppendedSegment( "sub" ).withAppendedSegment( "link" );
+	EXPECT_STDSTREQ( "contents", readString( vfs, link ) );
+	auto info = waitFor( vfs.stat( link ) );
+	ASSERT_TRUE( info );
+	EXPECT_EQ( 0644u, info.value().permissions().value_or( 0 ) );
+}
+#endif
 
 UTEST( ArchiveProvider, extractionStreamsInterleavedMembersWithOneDecoder ) {
 	TempDir temp;

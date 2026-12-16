@@ -191,7 +191,7 @@ class Measurement {
 			auto path = key.getPath();
 			while ( path.size() > 1 && path.back() == '/' )
 				path.pop_back();
-			key.setPath( path );
+			key.setRawPath( std::move( path ) );
 			selected = mRootCoverage.find( key );
 		}
 		for ( ;; ) {

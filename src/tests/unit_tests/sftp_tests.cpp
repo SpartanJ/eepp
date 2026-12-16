@@ -617,6 +617,23 @@ UTEST( SFTP, aliasesCannotCopyOrMoveOntoTheSameRemoteFile ) {
 			.revision ) );
 }
 
+UTEST( SFTP, batchOverlapIsFoundThroughHostAliases ) {
+	REQUIRE_SSHD();
+	SFTPFixture fx;
+	const std::string name = uniqueName( "alias-batch" );
+	FileSystem::makeDir( server.remoteRoot() + "/" + name );
+	ASSERT_TRUE( FileSystem::fileWrite( server.remoteRoot() + "/" + name + "-new",
+										std::string_view( "new" ) ) );
+	auto copied = waitFor( fx.vfs
+							   .copy( { { server.uri( "testhost", name + "-new" ),
+										  server.uri( "testhost", name + "/new" ) },
+										{ server.uri( "testhost-alias", name ),
+										  server.uri( "testhost-alias", name + "-out" ) } } )
+							   .completion() );
+	REQUIRE_OK( copied );
+	EXPECT_STDSTREQ( "new", readString( fx.vfs, server.uri( "testhost", name + "-out/new" ) ) );
+}
+
 UTEST( SFTP, aliasesUseNativeRenameOnlyOnTheirSharedSession ) {
 	REQUIRE_SSHD();
 	SFTPFixture fx;

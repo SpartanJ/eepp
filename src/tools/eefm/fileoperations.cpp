@@ -1181,7 +1181,8 @@ void FileOperations::dropFiles( const std::vector<URI>& uris, const URI& destina
 void FileOperations::transferFiles( const std::vector<URI>& sources, const URI& destination,
 									bool move, int paneIndex ) {
 	auto batch = std::make_shared<TransferBatch>();
-	batch->entries.reserve( sources.size() );
+	std::vector<TransferEntry> entries;
+	entries.reserve( sources.size() );
 	batch->pane = paneIndex;
 	batch->kind = move ? TransferKind::Move : TransferKind::Copy;
 	for ( const auto& source : sources ) {
@@ -1195,9 +1196,10 @@ void FileOperations::transferFiles( const std::vector<URI>& sources, const URI& 
 			auto [base, extension] = FileSystem::fileNameSplitExtension( name );
 			target = destination.withAppendedSegment( base + " (copy)" + extension );
 		}
-		batch->entries.emplace_back( source, std::move( target ) );
+		entries.push_back( { source, std::move( target ) } );
 	}
-	startNextTransfer( batch );
+	if ( !entries.empty() )
+		startTransfer( std::move( entries ), batch );
 }
 
 void FileOperations::extractArchive( const URI& file, const URI& destination, int paneIndex ) {
@@ -1205,10 +1207,9 @@ void FileOperations::extractArchive( const URI& file, const URI& destination, in
 	if ( root.empty() )
 		return;
 	auto batch = std::make_shared<TransferBatch>();
-	batch->entries.emplace_back( std::move( root ), destination );
 	batch->pane = paneIndex;
 	batch->kind = TransferKind::Extract;
-	startNextTransfer( batch );
+	startTransfer( { { std::move( root ), destination } }, batch );
 }
 
 void FileOperations::decompressFile( const URI& file, Compression::Mode mode, int paneIndex ) {
@@ -1239,7 +1240,7 @@ void FileOperations::compressFiles( std::vector<URI> sources, URI destination, i
 	auto path = destination.getPath();
 	if ( !String::toLower( path ).ends_with( ".zip" ) ) {
 		path += ".zip";
-		destination.setPath( path );
+		destination.setRawPath( std::move( path ) );
 	}
 	if ( !validateName( destination.getLastPathSegment(), destination.getParent() ) )
 		return;
@@ -1284,20 +1285,12 @@ void FileOperations::compressFiles( std::vector<URI> sources, URI destination, i
 		} );
 }
 
-void FileOperations::startNextTransfer( const std::shared_ptr<TransferBatch>& batch ) {
-	if ( batch->cancelled || batch->next == batch->entries.size() )
-		return;
-	const auto& entry = batch->entries[batch->next++];
-	startTransfer( entry.first, entry.second, batch );
-}
-
-void FileOperations::startTransfer( const URI& source, const URI& destination,
+void FileOperations::startTransfer( std::vector<TransferEntry> entries,
 									const std::shared_ptr<TransferBatch>& batch ) {
 	const auto kind = batch->kind;
 	CopyOptions options;
 	if ( kind == TransferKind::Extract )
 		options.overwrite = OverwritePolicy::MergeDirectories;
-	batch->conflictsSkipped = 0;
 	auto onConflict = [this, batch, executor = &mApp.executor()]( TransferConflict conflict,
 																  CancellationToken token ) {
 		TaskResolver<VFSResult<ConflictResolution>> resolve;
@@ -1348,24 +1341,31 @@ void FileOperations::startTransfer( const URI& source, const URI& destination,
 		return task;
 	};
 	const bool move = kind == TransferKind::Move;
-	const auto labelFormat = kind == TransferKind::Extract
-								 ? mUI->i18n( "eefm_extracting", "Extracting %s" )
-							 : move ? mUI->i18n( "eefm_moving", "Moving %s" )
-									: mUI->i18n( "eefm_copying", "Copying %s" );
-	String label = String::format( labelFormat.toUtf8(), Location::displayName( source ).toUtf8() );
-	auto transfer = move ? mVFS->move( source, destination, options, std::move( onConflict ) )
-						 : mVFS->copy( source, destination, options, std::move( onConflict ) );
-	trackTransfer( std::move( transfer ), destination, batch, std::move( label ) );
+	String label;
+	if ( entries.size() > 1 ) {
+		label = String::format( ( move ? mUI->i18n( "eefm_moving_items", "Moving %zu items" )
+									   : mUI->i18n( "eefm_copying_items", "Copying %zu items" ) )
+									.toUtf8(),
+								entries.size() );
+	} else {
+		const auto labelFormat = kind == TransferKind::Extract
+									 ? mUI->i18n( "eefm_extracting", "Extracting %s" )
+								 : move ? mUI->i18n( "eefm_moving", "Moving %s" )
+										: mUI->i18n( "eefm_copying", "Copying %s" );
+		label = String::format( labelFormat.toUtf8(),
+								Location::displayName( entries.front().source ).toUtf8() );
+	}
+	URI destination = entries.front().destination;
+	auto transfer = move ? mVFS->move( std::move( entries ), options, std::move( onConflict ) )
+						 : mVFS->copy( std::move( entries ), options, std::move( onConflict ) );
+	trackTransfer( std::move( transfer ), std::move( destination ), batch, std::move( label ) );
 }
 
 void FileOperations::trackTransfer( Transfer transfer, URI destination,
 									const std::shared_ptr<TransferBatch>& batch, String label ) {
 	const auto kind = batch->kind;
 	const bool createsFile = kind == TransferKind::Compress || kind == TransferKind::Decompress;
-	// A multi-entry paste is one operation: retain its identity as the next entry starts.
-	if ( batch->id == 0 )
-		batch->id = ++mLastOperationId;
-	const Uint64 id = batch->id;
+	const Uint64 id = ++mLastOperationId;
 	auto subscription = transfer.onProgress(
 		[this, id]( const TransferProgress& progress ) {
 			auto it = mOperations.find( id );
@@ -1392,7 +1392,23 @@ void FileOperations::trackTransfer( Transfer transfer, URI destination,
 			auto it = mOperations.find( id );
 			if ( it == mOperations.end() )
 				return;
-			String label = std::move( it->second.label );
+			const String label = std::move( it->second.label );
+			finishOperation( id );
+			// Views showing the folder that received the files, or its parent, recount their
+			// subfolders (a watch does not see changes inside a subfolder). A transfer that
+			// stopped midway keeps the entries it completed.
+			const URI folder =
+				kind == TransferKind::Extract ? destination : destination.getParent();
+			for ( auto& pane : mApp.panes().all() ) {
+				for ( auto& tab : pane->tabList ) {
+					const auto& shown = tab->model->uri();
+					if ( shown != folder && shown != folder.getParent() )
+						continue;
+					if ( result && createsFile && shown == folder )
+						tab->selectLater( destination.getLastPathSegment() );
+					tab->model->refresh();
+				}
+			}
 			if ( result ) {
 				if ( result.value().filesSkipped > batch->conflictsSkipped ) {
 					Dialogs::showMessage(
@@ -1407,38 +1423,15 @@ void FileOperations::trackTransfer( Transfer transfer, URI destination,
 							static_cast<unsigned long long>( result.value().filesSkipped -
 															 batch->conflictsSkipped ) ) );
 				}
-				// Views showing the folder that received the files recount it (a watch on the
-				// parent does not see changes inside a subfolder).
-				URI folder = destination.getParent();
-				for ( auto& pane : mApp.panes().all() ) {
-					for ( auto& tab : pane->tabList ) {
-						if ( createsFile && tab->model->uri() == folder ) {
-							tab->selectLater( destination.getLastPathSegment() );
-							tab->model->refresh();
-						}
-						if ( ( tab->model->uri() == folder.getParent() &&
-							   folder != tab->model->uri() ) ||
-							 ( kind == TransferKind::Extract && tab->model->uri() == destination ) )
-							tab->model->refresh();
-					}
-				}
-				if ( !batch->cancelled && batch->next < batch->entries.size() ) {
-					mOperations.erase( it );
-					startNextTransfer( batch );
-				} else {
-					finishOperation( id );
-				}
 				return;
 			}
-			finishOperation( id );
+			batch->cancelled = true;
 			if ( result.error().is( VFSErrorCode::Cancelled ) ) {
-				batch->cancelled = true;
 				if ( batch->dialog && !batch->dialog->isClosing() )
 					batch->dialog->closeWindow();
 				return;
 			}
 			reportError( label, result.error() );
-			batch->cancelled = true;
 		} );
 }
 
@@ -1453,7 +1446,9 @@ void FileOperations::updateOperations() {
 	auto popup = mOperationsPopup.lock();
 	for ( auto& pane : mApp.panes().all() ) {
 		size_t count = 0;
-		Uint64 done = 0, total = 0;
+		// The sums of the operations whose totals are known.
+		TransferProgress transferred, removed;
+		transferred.filesTotal = transferred.bytesTotal = removed.filesTotal = 0;
 		const String* label = nullptr;
 		String indexingLabel;
 		bool unknownTotal = false, canCancel = false;
@@ -1491,11 +1486,18 @@ void FileOperations::updateOperations() {
 				label = &operation.label;
 				indexingLabel = std::move( archiveStatus );
 			}
-			const auto& jobTotal =
-				transfer ? operation.progress.bytesTotal : operation.progress.filesTotal;
-			done += transfer ? operation.progress.bytesDone : operation.progress.filesDone;
-			total += jobTotal.value_or( 0 );
-			unknownTotal |= !jobTotal.has_value();
+			const auto& progress = operation.progress;
+			if ( !( transfer ? progress.bytesTotal : progress.filesTotal ) ) {
+				unknownTotal = true;
+			} else {
+				auto& sum = transfer ? transferred : removed;
+				sum.filesDone += progress.filesDone;
+				*sum.filesTotal += progress.filesTotal.value_or( 0 );
+				if ( transfer ) {
+					sum.bytesDone += progress.bytesDone;
+					*sum.bytesTotal += *progress.bytesTotal;
+				}
+			}
 			hasTransfers |= transfer;
 			hasRemovals |= std::holds_alternative<ActiveRemoval>( operation.work );
 			canCancel |= cancellable && !cancelling;
@@ -1507,27 +1509,28 @@ void FileOperations::updateOperations() {
 				popup->close();
 			continue;
 		}
+		String text;
 		if ( count == 1 ) {
-			if ( !indexingLabel.empty() ) {
-				pane->transferText->setText( indexingLabel );
-			} else if ( hasTransfers && !unknownTotal && total > 0 ) {
-				pane->transferText->setText(
-					OperationsPopup::byteProgressText( *mUI, done, total ) + " · " + *label );
-			} else {
-				pane->transferText->setText( *label );
-			}
+			text = indexingLabel.empty() ? *label : std::move( indexingLabel );
 		} else {
-			pane->transferText->setText( String::format(
-				mUI->i18n( "eefm_operations_count", "%zu operations" ).toUtf8(), count ) );
+			text = String::format( mUI->i18n( "eefm_operations_count", "%zu operations" ).toUtf8(),
+								   count );
 		}
+		// A single removal already shows its count in its label.
+		String progressText = OperationsPopup::progressText( *mUI, transferred );
+		if ( count > 1 && progressText.empty() && *removed.filesTotal > 0 )
+			progressText = removedItemsText( removed );
+		// The numbers come last next to a short count, and first before a name that can be long.
+		if ( !progressText.empty() )
+			text = count > 1 ? text + " · " + progressText : progressText + " · " + text;
+		pane->transferText->setText( text );
 		const bool determinate = !unknownTotal && !( hasTransfers && hasRemovals );
 		pane->transferBar->setVisible( determinate );
 		pane->operationLoader->setVisible( !determinate );
 		pane->operationCancel->setEnabled( canCancel );
-		pane->transferBar->setProgress( determinate && total > 0
-											? static_cast<Float>( done ) * 100.f /
-												  static_cast<Float>( total )
-											: 0.f );
+		pane->transferBar->setProgress(
+			determinate ? OperationsPopup::percentDone( hasTransfers ? transferred : removed )
+						: 0.f );
 	}
 }
 
@@ -1699,13 +1702,17 @@ void FileOperations::deleteNext( Uint64 id, std::vector<URI> selection ) {
 		} );
 }
 
+String FileOperations::removedItemsText( const TransferProgress& progress ) const {
+	return String::format(
+		mUI->i18n( "eefm_deleted_items_of_total", "%llu of %llu items deleted" ).toUtf8(),
+		static_cast<unsigned long long>( progress.filesDone ),
+		static_cast<unsigned long long>( *progress.filesTotal ) );
+}
+
 void FileOperations::updateRemovalLabel( ActiveOperation& operation ) {
 	const auto done = operation.progress.filesDone;
 	if ( operation.progress.filesTotal ) {
-		operation.label = String::format(
-			mUI->i18n( "eefm_deleted_items_of_total", "%llu of %llu items deleted" ).toUtf8(),
-			static_cast<unsigned long long>( done ),
-			static_cast<unsigned long long>( *operation.progress.filesTotal ) );
+		operation.label = removedItemsText( operation.progress );
 	} else if ( done == 0 ) {
 		operation.label = mUI->i18n( "eefm_deleting", "Deleting..." );
 	} else if ( done == 1 ) {

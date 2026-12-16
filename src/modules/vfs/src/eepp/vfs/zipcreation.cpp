@@ -229,6 +229,7 @@ VFSResult<TransferResult> ZipCreation::run() {
 					 } );
 				 } ) )
 				return error();
+			Uint64 files = 0;
 			for ( size_t i = 0; i < mEntries.size(); ++i ) {
 				if ( mToken.isCancellationRequested() )
 					return error();
@@ -244,7 +245,7 @@ VFSResult<TransferResult> ZipCreation::run() {
 						entry.name, metadata );
 				} else {
 					added = archive.addStream(
-						[this, i]() -> std::unique_ptr<IOStream> {
+						[this, i, files]() -> std::unique_ptr<IOStream> {
 							const auto& entry = mEntries[i];
 							auto checked = checkSource( entry );
 							if ( !checked ) {
@@ -253,6 +254,8 @@ VFSResult<TransferResult> ZipCreation::run() {
 							}
 							mState->updateProgress( [&]( TransferProgress& progress ) {
 								progress.currentSource = entry.uri;
+								// Entries are written in order: the previous ones are done.
+								progress.filesDone = files;
 							} );
 							auto stream = await( mVfs.openStream( entry.uri, {}, mToken ) );
 							if ( !stream ) {
@@ -266,6 +269,7 @@ VFSResult<TransferResult> ZipCreation::run() {
 				}
 				if ( !added )
 					return error();
+				files += entry.type != FileType::Directory;
 			}
 			if ( !archive.close() )
 				return error();

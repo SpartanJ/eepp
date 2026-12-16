@@ -137,10 +137,7 @@ class FileOperations {
 
 	/** One paste/drop/extraction: conflicts share decisions, and prompts are sequential. */
 	struct TransferBatch {
-		std::vector<std::pair<URI, URI>> entries;
-		size_t next{ 0 };
 		Uint64 conflictsSkipped{ 0 };
-		Uint64 id{ 0 };
 		UIWindow* dialog{ nullptr };
 		std::optional<ConflictAction> files;
 		std::optional<ConflictAction> folders;
@@ -213,6 +210,9 @@ class FileOperations {
 
 	void deleteNext( Uint64 id, std::vector<URI> selection );
 
+	/** "X of Y items deleted", for a removal whose total is known. */
+	String removedItemsText( const TransferProgress& progress ) const;
+
 	void updateRemovalLabel( ActiveOperation& operation );
 
 	void updateRemovalProgress();
@@ -237,12 +237,12 @@ class FileOperations {
 	void compressFiles( std::vector<URI> sources, URI destination, int paneIndex,
 						Uint64 suffix = 0 );
 
+	/** @param destination What the transfer creates; any of its entries when there are several. */
 	void trackTransfer( Transfer transfer, URI destination,
 						const std::shared_ptr<TransferBatch>& batch, String label );
 
-	void startNextTransfer( const std::shared_ptr<TransferBatch>& batch );
-
-	void startTransfer( const URI& source, const URI& destination,
+	/** Copies, moves or extracts entries that go to the same folder, as one operation. */
+	void startTransfer( std::vector<TransferEntry> entries,
 						const std::shared_ptr<TransferBatch>& batch );
 
 	void cancelOperation( Uint64 id );
