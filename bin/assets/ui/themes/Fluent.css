@@ -43,10 +43,12 @@
 	--back: #202020;
 	--list-back: #282828;
 	--list-back-alt: #2b2b2b;
-	/* Flyouts: the solid fallback of AcrylicBackgroundFillColorDefault, and SurfaceStrokeColorFlyout.
-	   Menus have no shadow here, so the stroke is SurfaceStrokeColorDefault, which is visible. */
+	/* Flyouts: the solid fallback of AcrylicBackgroundFillColorDefault, SurfaceStrokeColorFlyout and
+	   their shadow. Windows use SurfaceStrokeColorDefault. */
 	--menu-back: #2c2c2c;
-	--menu-border: #75757566;
+	--menu-border: #00000033;
+	--menu-shadow: #00000066;
+	--window-border: #75757566;
 
 	/* Controls: ControlFillColorDefault, Secondary, Tertiary, Disabled and InputActive. */
 	--control-fill: #ffffff0f;
@@ -146,6 +148,11 @@
 	--glyph-caret-right: url("data:image/svg,<svg viewBox='0 0 8 8'><path d='M6 4L2 7V1Z' fill='white' stroke='white' stroke-width='1' stroke-linejoin='round'/></svg>");
 	--glyph-check: url("data:image/svg,<svg viewBox='0 0 12 12'><path d='M2 6.4L4.7 9L10 3.4' fill='none' stroke='white' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
 	--glyph-dot: url("data:image/svg,<svg viewBox='0 0 12 12'><circle cx='6' cy='6' r='6' fill='white'/></svg>");
+	--glyph-pill: url("data:image/svg,<svg viewBox='0 0 15 12'><rect width='15' height='12' rx='6' fill='white'/></svg>");
+	--glyph-tab-foot-left: url("data:image/svg,<svg viewBox='0 0 4 4'><path d='M4 0V4H0A4 4 0 0 0 4 0Z' fill='white'/></svg>");
+	--glyph-tab-foot-right: url("data:image/svg,<svg viewBox='0 0 4 4'><path d='M0 0V4H4A4 4 0 0 1 0 0Z' fill='white'/></svg>");
+	--glyph-tab-head-left: url("data:image/svg,<svg viewBox='0 0 4 4'><path d='M4 4V0H0A4 4 0 0 1 4 4Z' fill='white'/></svg>");
+	--glyph-tab-head-right: url("data:image/svg,<svg viewBox='0 0 4 4'><path d='M0 4V0H4A4 4 0 0 0 0 4Z' fill='white'/></svg>");
 	--glyph-close: url("data:image/svg,<svg viewBox='0 0 10 10'><path d='M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5' fill='none' stroke='white' stroke-width='1' stroke-linecap='round'/></svg>");
 	--glyph-maximize: url("data:image/svg,<svg viewBox='0 0 10 10'><rect x='0.5' y='0.5' width='9' height='9' rx='1.5' fill='none' stroke='white' stroke-width='1'/></svg>");
 	--glyph-minimize: url("data:image/svg,<svg viewBox='0 0 10 10'><path d='M0.5 5.5H9.5' fill='none' stroke='white' stroke-width='1' stroke-linecap='round'/></svg>");
@@ -291,6 +298,7 @@ DateTimePicker,
 TextArea,
 textarea,
 TextView,
+ToggleSwitch,
 Anchor,
 MenuBar::button,
 ListView::cell,
@@ -371,10 +379,10 @@ DropDownModelList:hover {
 	background-color: var(--control-fill-hover);
 }
 
-PushButton:focus,
-SelectButton:focus,
-DropDownList:focus,
-DropDownModelList:focus {
+PushButton:focus-visible,
+SelectButton:focus-visible,
+DropDownList:focus-visible,
+DropDownModelList:focus-visible {
 	border-color: var(--focus-outer);
 	border-top-color: var(--focus-outer);
 	border-bottom-color: var(--focus-outer);
@@ -390,8 +398,8 @@ SelectButton {
 	foreground-position-y: 0, 0, 2dp, bottom 2dp;
 }
 
-PushButton:focus,
-SelectButton:focus {
+PushButton:focus-visible,
+SelectButton:focus-visible {
 	foreground-image: var(--focus-inner-ring);
 }
 
@@ -432,8 +440,8 @@ PushButton.primary:hover {
 	tint: var(--font-selected-pressed);
 }
 
-SelectButton:selected:focus,
-PushButton.primary:focus {
+SelectButton:selected:focus-visible,
+PushButton.primary:focus-visible {
 	border-color: var(--focus-outer);
 	border-top-color: var(--focus-outer);
 	border-bottom-color: var(--focus-outer);
@@ -554,7 +562,7 @@ SpinBox::input {
 
 ComboBox::DropDownList,
 ComboBox::DropDownList:hover,
-ComboBox::DropDownList:focus,
+ComboBox::DropDownList:focus-visible,
 ComboBox::DropDownList:disabled,
 SpinBox::input,
 SpinBox::input:hover,
@@ -594,6 +602,7 @@ SpinBox::btnup:pressed {
 
 checkbox:disabled,
 RadioButton:disabled,
+ToggleSwitch:disabled,
 SpinBox:disabled > SpinBox::input,
 ComboBox:disabled > ComboBox::DropDownList,
 ListBox:disabled ListBox::item {
@@ -710,10 +719,10 @@ RadioButton:pressed RadioButton::active {
 	background-color: var(--accent-fill-pressed);
 }
 
-CheckBox:focus CheckBox::active,
-CheckBox:focus CheckBox::inactive,
-RadioButton:focus RadioButton::active,
-RadioButton:focus RadioButton::inactive {
+CheckBox:focus-visible CheckBox::active,
+CheckBox:focus-visible CheckBox::inactive,
+RadioButton:focus-visible RadioButton::active,
+RadioButton:focus-visible RadioButton::inactive {
 	border-color: var(--focus-outer);
 	border-width: 2dp;
 }
@@ -726,6 +735,84 @@ RadioButton:disabled RadioButton::inactive {
 
 CheckBox:disabled CheckBox::active,
 RadioButton:disabled RadioButton::active {
+	border-color: transparent;
+	background-color: var(--accent-fill-disabled);
+	foreground-tint: var(--font-on-accent-disabled);
+}
+
+/* Toggle switches: WinUI's 40x20 track, at the scale of the other marks. The knob grows while hovered
+   and stretches while pressed. */
+
+ToggleSwitch {
+	text-decoration: none;
+}
+
+ToggleSwitch::active,
+ToggleSwitch::inactive {
+	width: 36dp;
+	height: 18dp;
+	border-width: 1dp;
+	border-radius: 9dp;
+	background-image: none;
+	foreground-image: var(--glyph-dot);
+	foreground-size: 10dp 10dp;
+	foreground-position-y: center;
+	transition: background-color 0.083s;
+}
+
+ToggleSwitch::inactive {
+	border-color: var(--check-border);
+	background-color: var(--control-alt-fill);
+	foreground-position-x: start 4dp;
+	foreground-tint: var(--font-hint);
+}
+
+ToggleSwitch::active {
+	border-color: transparent;
+	background-color: var(--primary);
+	foreground-position-x: end 4dp;
+	foreground-tint: var(--font-selected-pressed);
+}
+
+ToggleSwitch:hover ToggleSwitch::inactive {
+	background-color: var(--control-alt-fill-hover);
+	foreground-size: 12dp 12dp;
+	foreground-position-x: start 3dp;
+}
+
+ToggleSwitch:hover ToggleSwitch::active {
+	background-color: var(--accent-fill-hover);
+	foreground-size: 12dp 12dp;
+	foreground-position-x: end 3dp;
+}
+
+ToggleSwitch:pressed ToggleSwitch::inactive {
+	background-color: var(--control-alt-fill-pressed);
+	foreground-image: var(--glyph-pill);
+	foreground-size: 15dp 12dp;
+	foreground-position-x: start 3dp;
+}
+
+ToggleSwitch:pressed ToggleSwitch::active {
+	background-color: var(--accent-fill-pressed);
+	foreground-image: var(--glyph-pill);
+	foreground-size: 15dp 12dp;
+	foreground-position-x: end 3dp;
+}
+
+ToggleSwitch:focus-visible ToggleSwitch::active,
+ToggleSwitch:focus-visible ToggleSwitch::inactive {
+	border-color: var(--focus-outer);
+	border-width: 2dp;
+}
+
+ToggleSwitch:disabled ToggleSwitch::inactive {
+	border-color: var(--check-disabled-border);
+	background-color: transparent;
+	foreground-tint: var(--disabled-color);
+}
+
+ToggleSwitch:disabled ToggleSwitch::active {
 	border-color: transparent;
 	background-color: var(--accent-fill-disabled);
 	foreground-tint: var(--font-on-accent-disabled);
@@ -750,11 +837,14 @@ ComboBox::DropDownList::ListBox {
 	border-color: var(--menu-border);
 	border-width: 1dp;
 	border-radius: var(--overlay-radius);
+	shadow-color: var(--menu-shadow);
+	shadow-offset: 0dp 6dp;
+	shadow-size: 14dp;
 	padding: 4dp;
 }
 
-ListBox:focus,
-ListView:focus {
+ListBox:focus-visible,
+ListView:focus-visible {
 	border-color: var(--control-strong-stroke);
 }
 
@@ -832,6 +922,9 @@ Tooltip {
 	border-width: 1dp;
 	border-color: var(--menu-border);
 	border-radius: var(--control-radius);
+	shadow-color: var(--menu-shadow);
+	shadow-offset: 0dp 3dp;
+	shadow-size: 7dp;
 }
 
 /* Sliders: a 4dp track and a thumb whose accent dot grows while hovered and shrinks while dragged. */
@@ -845,6 +938,12 @@ Slider {
 Slider::vback,
 Slider::hback {
 	background-color: var(--slider-back);
+	border-radius: 2dp;
+}
+
+Slider::vfill,
+Slider::hfill {
+	background-color: var(--primary);
 	border-radius: 2dp;
 }
 
@@ -885,8 +984,8 @@ Slider::hbutton:pressed {
 	foreground-tint: var(--accent-fill-pressed);
 }
 
-Slider:focus > Slider::vbutton,
-Slider:focus > Slider::hbutton {
+Slider:focus-visible > Slider::vbutton,
+Slider:focus-visible > Slider::hbutton {
 	border-color: var(--focus-outer);
 	border-top-color: var(--focus-outer);
 	border-bottom-color: var(--focus-outer);
@@ -896,6 +995,11 @@ Slider:focus > Slider::hbutton {
 Slider:disabled > Slider::vback,
 Slider:disabled > Slider::hback {
 	background-color: var(--control-strong-stroke-disabled);
+}
+
+Slider:disabled Slider::vfill,
+Slider:disabled Slider::hfill {
+	background-color: var(--accent-fill-disabled);
 }
 
 Slider:disabled > Slider::vbutton,
@@ -1111,6 +1215,7 @@ Tab {
 	foreground-image: rectangle(solid, var(--divider));
 	foreground-size: 1dp 50%;
 	foreground-position: right center;
+	foreground-tint: #ffffff;
 	transition: background-color 0.083s;
 	color: var(--tab-font-inactive);
 }
@@ -1130,12 +1235,17 @@ Tab::text {
 	text-overflow: clip;
 }
 
+/* The feet of the selected tab curve into the content layer, outside of the tab. */
 Tab:selected,
 Tab:selected:hover {
 	background-color: var(--tab-active);
 	border-color: var(--card-stroke);
 	border-width: 1dp 1dp 0dp 1dp;
-	foreground-image: none;
+	foreground-image: var(--glyph-tab-foot-left), var(--glyph-tab-foot-right);
+	foreground-size: 4dp 4dp, 4dp 4dp;
+	foreground-position-x: -4dp, right -4dp;
+	foreground-position-y: bottom, bottom;
+	foreground-tint: var(--tab-active), var(--tab-active);
 	color: var(--font);
 }
 
@@ -1149,6 +1259,8 @@ TabWidget.tabs-bottom > TabWidget::TabBar > Tab {
 TabWidget.tabs-bottom > TabWidget::TabBar > Tab:selected,
 TabWidget.tabs-bottom > TabWidget::TabBar > Tab:selected:hover {
 	border-width: 0dp 1dp 1dp 1dp;
+	foreground-image: var(--glyph-tab-head-left), var(--glyph-tab-head-right);
+	foreground-position-y: top, top;
 }
 
 tab::icon {
@@ -1240,6 +1352,7 @@ TabWidget::Viewport > TabWidget::TabBar > Tab:selected:hover {
 	foreground-image: rectangle(solid, var(--primary), 0º, 1dp);
 	foreground-size: 3dp 16dp;
 	foreground-position: 4dp center;
+	foreground-tint: #ffffff;
 }
 
 TabWidget.tabs-right > Splitter > TabWidget::Viewport > TabWidget::TabBar > Tab:selected,
@@ -1285,7 +1398,7 @@ code > Loader {
 Window {
 	background-color: var(--back);
 	border-width: 1dp;
-	border-color: var(--menu-border);
+	border-color: var(--window-border);
 	border-radius: var(--overlay-radius);
 	window-border-size: 1dp 1dp;
 	window-titlebar-size: 32dp 32dp;
@@ -1403,6 +1516,9 @@ PopUpMenu {
 	border-width: 1dp;
 	border-color: var(--menu-border);
 	border-radius: var(--overlay-radius);
+	shadow-color: var(--menu-shadow);
+	shadow-offset: 0dp 6dp;
+	shadow-size: 14dp;
 	/* Items fill the menu's width, so only vertical padding is honored. */
 	padding: 3dp 0dp 3dp 0dp;
 }
@@ -1765,6 +1881,9 @@ Calendar {
 	border-color: var(--menu-border);
 	border-width: 1dp;
 	border-radius: var(--overlay-radius);
+	shadow-color: var(--menu-shadow);
+	shadow-offset: 0dp 6dp;
+	shadow-size: 14dp;
 	width: auto;
 	height: auto;
 	/* Square day cells: seven columns by nine rows, with the title, weekdays and Today. */
@@ -1854,10 +1973,14 @@ DateTimePicker::popup {
 	border-color: var(--menu-border);
 	border-width: 1dp;
 	border-radius: var(--overlay-radius);
+	shadow-color: var(--menu-shadow);
+	shadow-offset: 0dp 6dp;
+	shadow-size: 14dp;
 }
 
 DateTimePicker::popup > Calendar {
 	border-width: 0;
+	shadow-color: transparent;
 	background-color: transparent;
 }
 
@@ -1901,6 +2024,12 @@ DateTimePicker::time-up:hover, DateTimePicker::time-down:hover {
 .appbackground TreeView TreeView::row:selected TreeView::cell.git_history_secondary,
 .appbackground TreeView TreeView::row:selected TreeView::cell.git_history_hash {
 	color: var(--font-hint);
+}
+
+.appbackground TreeView TreeView::row:selected TreeView::cell.git_history_action,
+.appbackground TreeView TreeView::row:selected TreeView::cell.git_highlight_style {
+	color: var(--font-highlight);
+	tint: var(--font);
 }
 
 TableView > TableView::row:nth-child(even):selected,
@@ -1958,6 +2087,8 @@ TreeView TreeView::cell[class*="eproc-cpu-fill"] {
 	--divider: #0000000f;
 
 	--nested-tab-back: #0000000a;
+	--menu-border: #0000000f;
+	--menu-shadow: #0000002b;
 	--focus-outer: #000000e4;
 	--focus-inner: #ffffffb3;
 
