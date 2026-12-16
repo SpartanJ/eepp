@@ -6,10 +6,11 @@ Choose the terminal scheme under **Terminal → Appearance**. UI, syntax, and te
 schemes can be selected independently.
 
 Each palette CSS file changes only `:root` variables and inherits Breeze's widget styles through
-`--inherit-base-theme: true`. Nocturne and Haiku are complete themes instead: they style every
-widget themselves and follow the light or dark appearance preference. The optional `--color-scheme: light` or `dark` selects the
-appropriate UI media rules while the palette is active. Returning to a theme without this
-variable restores the user's configured appearance preference.
+`--inherit-base-theme: true`. Nocturne, Haiku and Fluent are complete themes instead: they style
+every widget themselves and follow the light or dark appearance preference. The optional
+`--color-scheme: light` or `dark` selects the appropriate UI media rules while the palette is
+active. Returning to a theme without this variable restores the user's configured appearance
+preference.
 
 A file with the same name in the user's `themes` directory overrides a bundled palette.
 
@@ -43,3 +44,13 @@ Haiku reproduces the control look of the [Haiku operating system](https://github
 the default UI colors. The dark scheme draws the same geometry with the Night palette of the
 [Sekka design system](https://sekka.computer/design/) (MIT OR Apache-2.0), which is Tokyo Night;
 see the Tokyo Night license above. The Haiku sources the values come from are named in the CSS.
+
+Fluent reproduces native Windows 11 applications. Its colors, geometry and states are adapted from
+the control styles of [WinUI 3](https://github.com/microsoft/microsoft-ui-xaml) in Windows App SDK
+2.7.2; the CSS names the WinUI resource behind each value. Mica and Acrylic use their solid
+fallback colors, and no Microsoft font or icon is included. To change the accent, override the
+variables of the "Accent" group: `--primary` sets the fills, `--accent-text` and `--font-highlight`
+the links, and `--font-selected-pressed` the text on accent fills, which must stay readable on the
+chosen color. The light scheme sets them again inside its media rule.
+
+See [WinUI's MIT license](Fluent.LICENSE.txt).
