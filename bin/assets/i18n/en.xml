@@ -49,6 +49,8 @@ This operation cannot be reverted!</string>
 	<string name="build_error_display_off">Off</string>
 	<string name="build_error_display_marker">Line Marker</string>
 	<string name="build_error_display_inline">Inline Message</string>
+	<string name="show_selected_build_error_only">Show Only the Selected Build Error</string>
+	<string name="show_selected_build_error_only_desc">When build error display is on, show only the error selected in Build &gt; Issues.</string>
 	<string name="build_issue_file_suggestion">The compiler reported %s. Open this possible match?</string>
 	<string name="build_cloned_name">New Cloned Build Name:</string>
 	<string name="build_configuration">Build Configuration</string>

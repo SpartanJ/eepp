@@ -312,6 +312,7 @@ enum class BuildErrorDisplay : Uint8 { Off, LineMarker, InlineMessage };
 
 struct BuildConfig {
 	BuildErrorDisplay errorDisplay{ BuildErrorDisplay::Off };
+	bool showSelectedErrorOnly{ false };
 	bool openIssuesOnFailure{ false };
 };
 

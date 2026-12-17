@@ -71,6 +71,23 @@ class StatusBuildOutputController::BuildDiagnostics : public UICodeEditorPlugin 
 		invalidateEditors();
 	}
 
+	void setSelectedIssue( bool selectedOnly, const StatusMessage* issue ) {
+		if ( !selectedOnly && !mSelectedOnly )
+			return;
+		mSelectedOnly = selectedOnly;
+		mSelectedPath.clear();
+		mSelectedBuildLine = -1;
+		mSelectedMessage.clear();
+		if ( selectedOnly && issue && issue->type == ProjectOutputParserTypes::Error &&
+			 issue->line > 0 && !issue->file.empty() &&
+			 !FileSystem::isRelativePath( issue->file ) ) {
+			mSelectedPath = normalize( issue->file );
+			mSelectedBuildLine = issue->line - 1;
+			mSelectedMessage = issue->message.empty() ? issue->output : issue->message;
+		}
+		invalidateEditors();
+	}
+
 	void invalidateEditors() const {
 		for ( const auto& [editor, binding] : mEditors )
 			editor->invalidateDraw();
@@ -116,10 +133,12 @@ class StatusBuildOutputController::BuildDiagnostics : public UICodeEditorPlugin 
 		if ( !lines )
 			return nullptr;
 		auto match = lines->find( line );
-		if ( match == lines->end() || match->second.empty() )
+		if ( match == lines->end() || !shows( match->second ) )
 			return nullptr;
-		return inlineBounds( editor, line ).getWidth() >= PixelDensity::dpToPx( 24.f )
-				   ? &match->second
+		const auto& message = mSelectedOnly ? mSelectedMessage : match->second.message;
+		return !message.empty() &&
+					   inlineBounds( editor, line ).getWidth() >= PixelDensity::dpToPx( 24.f )
+				   ? &message
 				   : nullptr;
 	}
 
@@ -143,7 +162,7 @@ class StatusBuildOutputController::BuildDiagnostics : public UICodeEditorPlugin 
 		const Float markHeight = std::max( 1.f, eefloor( height * 0.55f ) );
 		for ( auto it = diagnostics->lower_bound( lines.first );
 			  it != diagnostics->end() && it->first <= lines.second; ++it ) {
-			if ( !view.isLineVisible( it->first ) )
+			if ( !shows( it->second ) || !view.isLineVisible( it->first ) )
 				continue;
 			const Float y = scroll.y + view.getLineYOffset( it->first, height );
 			p.drawRectangle( Rectf( { x, std::round( y + ( height - markHeight ) * 0.5f ) },
@@ -238,6 +257,14 @@ class StatusBuildOutputController::BuildDiagnostics : public UICodeEditorPlugin 
 	UnorderedMap<TextDocument*, std::unique_ptr<Client>> mDocuments;
 	UnorderedMap<std::string, BuildDiagnosticLines> mFiles;
 	bool mBuilding{ false };
+	bool mSelectedOnly{ false };
+	std::string mSelectedPath;
+	Int64 mSelectedBuildLine{ -1 };
+	String mSelectedMessage;
+
+	bool shows( const BuildDiagnosticLines::Diagnostic& diagnostic ) const {
+		return !mSelectedOnly || diagnostic.buildLine == mSelectedBuildLine;
+	}
 
 	static std::string normalize( const std::string& path ) {
 		auto canonical = FileSystem::getRealPath( path, true );
@@ -264,7 +291,8 @@ class StatusBuildOutputController::BuildDiagnostics : public UICodeEditorPlugin 
 		if ( binding == mEditors.end() || !binding->second.doc )
 			return nullptr;
 		auto client = mDocuments.find( binding->second.doc );
-		if ( client == mDocuments.end() )
+		if ( client == mDocuments.end() ||
+			 ( mSelectedOnly && client->second->path != mSelectedPath ) )
 			return nullptr;
 		auto file = mFiles.find( client->second->path );
 		return file == mFiles.end() ? nullptr : &file->second.lines();
@@ -408,6 +436,21 @@ void StatusBuildOutputController::updateErrorDisplay() {
 		mContext->getSplitter()->forEachEditor(
 			[this]( UICodeEditor* editor ) { registerEditor( editor ); } );
 	}
+	updateSelectedDiagnostic();
+}
+
+void StatusBuildOutputController::updateSelectedDiagnostic() {
+	if ( !mDiagnostics )
+		return;
+	const bool selectedOnly = mContext->getConfig().build.showSelectedErrorOnly;
+	const StatusMessage* issue = nullptr;
+	if ( selectedOnly && mIssuesFromBuild && mTableIssues &&
+		 !mTableIssues->getSelection().isEmpty() ) {
+		const auto row = mTableIssues->getSelection().first().row();
+		if ( row >= 0 && static_cast<size_t>( row ) < mStatusResults.size() )
+			issue = &mStatusResults[row];
+	}
+	mDiagnostics->setSelectedIssue( selectedOnly, issue );
 }
 
 void StatusBuildOutputController::cancelBuildDiagnostics() {
@@ -418,6 +461,8 @@ void StatusBuildOutputController::cancelBuildDiagnostics() {
 
 void StatusBuildOutputController::clearBuildDiagnostics() {
 	++mBuildGeneration;
+	mIssuesFromBuild = false;
+	updateSelectedDiagnostic();
 	if ( mDiagnostics )
 		mDiagnostics->clear();
 	if ( mBuildButton && mStopButton ) {
@@ -562,11 +607,15 @@ void StatusBuildOutputController::runBuild( const std::string& buildName,
 	show();
 	showBuildOutput();
 
+	mIssuesFromBuild = false;
 	mStatusResults.clear();
-	if ( mTableIssues && mTableIssues->getModel() )
-		mTableIssues->getModel()->invalidate();
-	if ( !isClean && mTableIssues )
+	if ( mTableIssues ) {
 		mTableIssues->getSelection().clear();
+		if ( mTableIssues->getModel() )
+			mTableIssues->getModel()->invalidate();
+	}
+	mIssuesFromBuild = !isClean;
+	updateSelectedDiagnostic();
 	mBuildOutput->getDocument().reset();
 	mBuildOutput->invalidateLongestLineWidth();
 	mBuildOutput->setScrollY( mBuildOutput->getMaxScroll().y );
@@ -1016,6 +1065,7 @@ void StatusBuildOutputController::createContainer() {
 		StatusMessageModel::create( mStatusResults, mContext->getUISceneNode() ) );
 	setHeaderWidth();
 	mTableIssues->on( Event::OnSizeChange, [this]( auto ) { setHeaderWidth(); } );
+	mTableIssues->setOnSelectionChange( [this] { updateSelectedDiagnostic(); } );
 	mTableIssues->onModelEvent( [this]( const ModelEvent* modelEvent ) {
 		auto model = modelEvent->getModel();
 		auto idx = modelEvent->getModelIndex();

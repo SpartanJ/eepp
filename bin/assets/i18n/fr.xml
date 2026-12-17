@@ -50,6 +50,8 @@ Cette opération est irréversible !</string>
 	<string name="build_error_display_off">Désactivé</string>
 	<string name="build_error_display_marker">Marqueur de ligne</string>
 	<string name="build_error_display_inline">Message en ligne</string>
+	<string name="show_selected_build_error_only">Afficher uniquement l’erreur de compilation sélectionnée</string>
+	<string name="show_selected_build_error_only_desc">Lorsque l’affichage des erreurs de compilation est activé, afficher uniquement l’erreur sélectionnée dans Compilation &gt; Problèmes.</string>
 	<string name="build_issue_file_suggestion">Le compilateur a indiqué %s. Ouvrir ce fichier qui pourrait correspondre ?</string>
 	<string name="build_cloned_name">Nouveau nom de construction clonée :</string>
 	<string name="build_configuration">Configuration de la construction</string>

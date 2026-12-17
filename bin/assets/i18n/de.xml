@@ -65,6 +65,8 @@ Diese Operation kann nicht rückgängig gemacht werden!</string>
 	<string name="build_error_display_off">Aus</string>
 	<string name="build_error_display_marker">Zeilenmarkierung</string>
 	<string name="build_error_display_inline">Inline-Meldung</string>
+	<string name="show_selected_build_error_only">Nur den ausgewählten Build-Fehler anzeigen</string>
+	<string name="show_selected_build_error_only_desc">Wenn die Anzeige von Build-Fehlern aktiv ist, nur den unter Build &gt; Probleme ausgewählten Fehler anzeigen.</string>
 	<string name="build_issue_file_suggestion">Der Compiler meldete %s. Diese möglicherweise passende Datei öffnen?</string>
 	<string name="build_cloned_name">Neuer Name für Build-Klon:</string>
 	<string name="build_configuration">Build-Konfiguration</string>

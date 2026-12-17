@@ -203,6 +203,17 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 			if ( auto* controller = mApp->getStatusBuildOutputController() )
 				controller->updateErrorDisplay();
 		} );
+	addBool(
+		panel,
+		{ "showSelectedBuildErrorOnly", "general.build",
+		  mApp->i18n( "show_selected_build_error_only", "Show Only the Selected Build Error" ),
+		  mApp->i18n(
+			  "show_selected_build_error_only_desc",
+			  "When build error display is on, show only the error selected in Build > Issues." ) },
+		&mApp->getConfig().build.showSelectedErrorOnly, [this]( bool ) {
+			if ( auto* controller = mApp->getStatusBuildOutputController() )
+				controller->updateErrorDisplay();
+		} );
 	addCategory( panel, "general.keybindings", mApp->i18n( "general", "General" ),
 				 mApp->i18n( "kb_title", "Keyboard Shortcuts" ) );
 	panel.panel->addCustomWidget(

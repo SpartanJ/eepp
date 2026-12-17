@@ -90,6 +90,7 @@ class StatusBuildOutputController : public StatusBarElement {
 	std::unique_ptr<BuildDiagnostics> mDiagnostics;
 	Uint64 mBuildGeneration{ 0 };
 	bool mBuildCancelled{ false };
+	bool mIssuesFromBuild{ false };
 	bool mScrollLocked{ true };
 	MainThreadLifetime<StatusBuildOutputController> mLifetime;
 
@@ -112,6 +113,8 @@ class StatusBuildOutputController : public StatusBarElement {
 	void onLoadDone( const Variant& lineNum, const Variant& colNum );
 
 	void setHeaderWidth();
+
+	void updateSelectedDiagnostic();
 };
 
 } // namespace ecode

@@ -45,6 +45,8 @@
 	<string name="build_error_display_off">关闭</string>
 	<string name="build_error_display_marker">行标记</string>
 	<string name="build_error_display_inline">行内消息</string>
+	<string name="show_selected_build_error_only">仅显示选中的构建错误</string>
+	<string name="show_selected_build_error_only_desc">启用构建错误显示时，仅显示在“构建 &gt; 问题”中选中的错误。</string>
 	<string name="build_issue_file_suggestion">编译器报告的路径为 %s。要打开这个可能匹配的文件吗？</string>
 	<string name="build_cloned_name">新克隆的构建名：</string>
 	<string name="build_configuration">构建的配置</string>

@@ -20,7 +20,12 @@ class BuildDiagnosticLines {
 		bool preservesLastLine;
 	};
 
-	using Lines = std::map<Int64, String>;
+	struct Diagnostic {
+		Int64 buildLine;
+		String message;
+	};
+
+	using Lines = std::map<Int64, Diagnostic>;
 
 	void invalidate() {
 		mInvalid = true;
@@ -58,7 +63,7 @@ class BuildDiagnosticLines {
 			if ( !current )
 				return;
 		}
-		mLines.try_emplace( *current, message );
+		mLines.try_emplace( *current, line, message );
 	}
 
 	void finish() { mEdits.clear(); }

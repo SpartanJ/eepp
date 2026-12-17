@@ -407,6 +407,7 @@ void AppConfig::load( const std::string& confPath, std::string& keybindingsPath,
 
 	build.openIssuesOnFailure = ini.getValueB( "build", "open_issues_on_failure", false );
 	build.errorDisplay = buildErrorDisplayFromString( ini.getValue( "build", "error_display" ) );
+	build.showSelectedErrorOnly = ini.getValueB( "build", "show_selected_error_only", false );
 
 	std::map<std::string, bool> pluginsEnabled;
 	const auto& creators = pluginManager->getDefinitions();
@@ -635,6 +636,7 @@ void AppConfig::save( const std::vector<std::string>& recentFiles,
 
 	ini.setValueB( "build", "open_issues_on_failure", build.openIssuesOnFailure );
 	ini.setValue( "build", "error_display", buildErrorDisplayToString( build.errorDisplay ) );
+	ini.setValueB( "build", "show_selected_error_only", build.showSelectedErrorOnly );
 
 	if ( !pluginManager->pluginsDisabled() ) {
 		const auto& pluginsEnabled = pluginManager->getPluginsEnabled();

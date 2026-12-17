@@ -1353,7 +1353,7 @@ UTEST( BuildDiagnostics, DoesNotRestoreErrorsForLinesEditedDuringBuild ) {
 	diagnostics.finish();
 	ASSERT_EQ( 1u, diagnostics.lines().size() );
 	EXPECT_EQ( 6, diagnostics.lines().begin()->first );
-	EXPECT_TRUE( diagnostics.lines().begin()->second == "line still valid" );
+	EXPECT_TRUE( diagnostics.lines().begin()->second.message == "line still valid" );
 }
 
 UTEST( BuildDiagnostics, WholeLineDeletionPreservesFollowingError ) {
@@ -1363,7 +1363,25 @@ UTEST( BuildDiagnostics, WholeLineDeletionPreservesFollowingError ) {
 	diagnostics.apply( { 2, 4, 0, true }, false );
 	ASSERT_EQ( 1u, diagnostics.lines().size() );
 	EXPECT_EQ( 2, diagnostics.lines().begin()->first );
-	EXPECT_TRUE( diagnostics.lines().begin()->second == "following" );
+	EXPECT_TRUE( diagnostics.lines().begin()->second.message == "following" );
+}
+
+UTEST( BuildDiagnostics, OriginalBuildLineSurvivesEditsBeforeAndAfterResults ) {
+	ecode::BuildDiagnosticLines diagnostics;
+	diagnostics.apply( { 2, 2, 1, true }, true );
+	diagnostics.add( 10, "earlier error" );
+	diagnostics.add( 11, "selected error" );
+	diagnostics.finish();
+
+	// The selected error moves onto an earlier issue's original build line.
+	diagnostics.apply( { 9, 11, 0, false }, false );
+	ASSERT_EQ( 1u, diagnostics.lines().size() );
+	EXPECT_EQ( 10, diagnostics.lines().begin()->first );
+	EXPECT_EQ( 11, diagnostics.lines().begin()->second.buildLine );
+	EXPECT_TRUE( diagnostics.lines().begin()->second.message == "selected error" );
+
+	diagnostics.apply( { 10, 10, 0, false }, false );
+	EXPECT_TRUE( diagnostics.lines().empty() );
 }
 
 UTEST( BuildDiagnostics, InvalidatedFileRejectsLateResults ) {
