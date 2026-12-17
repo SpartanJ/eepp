@@ -59,8 +59,10 @@ std::vector<GalleryPage> overviewPages() {
 								<DropDownList layout_width="200dp" selected-text="Haiku">
 									<item>Haiku</item>
 									<item>Breeze</item>
+									<item>Cupertino</item>
 									<item>Fluent</item>
 									<item>Nocturne</item>
+									<item>Win10</item>
 								</DropDownList>
 							</hbox>
 							<hbox class="showcase-field">

@@ -5,14 +5,19 @@
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/css/stylesheetselectorrule.hpp>
 #include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiborderdrawable.hpp>
 #include <eepp/ui/uicombobox.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uilistbox.hpp>
+#include <eepp/ui/uiprogressbar.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
 #include <eepp/ui/uislider.hpp>
 #include <eepp/ui/uistate.hpp>
+#include <eepp/ui/uitheme.hpp>
 #include <eepp/ui/uitoggleswitch.hpp>
+#include <eepp/ui/uiwidgettable.hpp>
+#include <eepp/ui/uiwidgettablerow.hpp>
 #include <eepp/window/input.hpp>
 
 using namespace EE;
@@ -33,6 +38,18 @@ struct WidgetStates {
 	static UIApplication::Settings settings( Float density = 1 ) {
 		return UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(),
 										density );
+	}
+
+	/** What UIApplication::applyUITheme does: the new stylesheet, then the theme itself. */
+	static void switchTheme( UISceneNode* ui, const UIThemePtr& theme, const std::string& css ) {
+		{
+			auto context = ui->makeCurrent();
+			ui->setStyleSheet( css );
+			ui->setTheme( theme.get() );
+			ui->reloadStyle( true, true, true );
+		}
+		for ( int i = 0; i < 3; ++i )
+			ui->update( Milliseconds( 16 ) );
 	}
 };
 
@@ -90,6 +107,145 @@ UTEST( ThemeSwitch, DeclaredSizeReturnsWhenTheMinimumShrinks ) {
 	ui->update( Milliseconds( 16 ) );
 	EXPECT_NEAR( 20.f, box->getSize().getWidth(), 0.01f );
 	EXPECT_NEAR( 3.f, box->getSize().getHeight(), 0.01f );
+}
+
+// A border takes the widget's opacity when it is drawn: a color that changed before the first draw
+// is the one drawn.
+UTEST( ThemeSwitch, BorderColorChangedBeforeTheFirstDraw ) {
+	UIApplication app( WidgetStates::window(), WidgetStates::settings() );
+	auto* ui = app.getUI();
+	ui->setStyleSheet( ".bc { border: 1dp solid #00000080; }" );
+	ui->loadLayoutFromString( R"xml(<Widget id="bc" class="bc" lw="20dp" lh="20dp" />)xml" );
+	auto* widget = ui->find<UIWidget>( "bc" );
+	ui->update( Milliseconds( 16 ) );
+
+	UIThemePtr theme = UITheme::New( "bc-theme", "bc-theme" );
+	WidgetStates::switchTheme( ui, theme, ".bc { border: 1dp solid transparent; }" );
+	ui->update( Milliseconds( 16 ) );
+	widget->getBorder()->setAlpha( widget->getAlpha() );
+	const auto& borders = widget->getBorder()->getBorders();
+	EXPECT_EQ( 0, (int)borders.left.color.a );
+	EXPECT_EQ( 0, (int)borders.right.color.a );
+	EXPECT_EQ( 0, (int)borders.top.color.a );
+	EXPECT_EQ( 0, (int)borders.bottom.color.a );
+}
+
+// A maximum lowered below a size brings it down, and the declared size returns with the maximum.
+UTEST( ThemeSwitch, FixedSizeFollowsTheMaximum ) {
+	UIApplication app( WidgetStates::window(), WidgetStates::settings() );
+	auto* ui = app.getUI();
+	ui->setStyleSheet( ".fm { min-width: 18dp; max-width: 18dp; max-height: 18dp; }" );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<Widget id="fm_given" class="fm" />
+		<Widget id="fm_declared" class="fm" layout_width="40dp" layout_height="30dp" />
+	</vbox>)xml" );
+	auto* given = ui->find<UIWidget>( "fm_given" );
+	auto* declared = ui->find<UIWidget>( "fm_declared" );
+	given->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	given->setSize( 18, 18 );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 18.f, declared->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 18.f, declared->getSize().getHeight(), 0.01f );
+
+	UIThemePtr theme = UITheme::New( "fm-theme", "fm-theme" );
+	WidgetStates::switchTheme( ui, theme,
+							   ".fm { min-width: 16dp; max-width: 16dp; max-height: 16dp; }" );
+	for ( auto* widget : { given, declared } ) {
+		EXPECT_NEAR( 16.f, widget->getSize().getWidth(), 0.01f );
+		EXPECT_NEAR( 16.f, widget->getSize().getHeight(), 0.01f );
+	}
+
+	WidgetStates::switchTheme( ui, theme, ".fm { max-width: 24dp; max-height: 24dp; }" );
+	EXPECT_NEAR( 24.f, declared->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 24.f, declared->getSize().getHeight(), 0.01f );
+
+	WidgetStates::switchTheme( ui, theme, ".fm { color: white; }" );
+	EXPECT_NEAR( 40.f, declared->getSize().getWidth(), 0.01f );
+	EXPECT_NEAR( 30.f, declared->getSize().getHeight(), 0.01f );
+}
+
+// A scroll bar given only a length still takes its thickness from the theme.
+UTEST( ThemeSwitch, ScrollBarWithALengthFollowsTheThickness ) {
+	UIApplication app( WidgetStates::window(), WidgetStates::settings() );
+	auto* ui = app.getUI();
+	const char* thick = "ScrollBar { min-width: 17dp; min-height: 17dp; }";
+	const char* thin = "ScrollBar { min-width: 12dp; min-height: 12dp; }";
+	ui->setStyleSheet( thick );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<ScrollBar id="sl_v" orientation="vertical" layout_height="100dp" />
+		<ScrollBar id="sl_h" orientation="horizontal" layout_width="100dp" />
+		<ScrollBar id="sl_own" orientation="vertical" layout_width="20dp" layout_height="100dp" />
+	</vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* vertical = ui->find<UIScrollBar>( "sl_v" );
+	auto* horizontal = ui->find<UIScrollBar>( "sl_h" );
+	auto* own = ui->find<UIScrollBar>( "sl_own" );
+	UIThemePtr theme = UITheme::New( "sl-theme", "sl-theme" );
+	const auto check = [&]( Float thickness ) {
+		EXPECT_NEAR( thickness, vertical->getSize().getWidth(), 0.01f );
+		EXPECT_NEAR( 100.f, vertical->getSize().getHeight(), 0.01f );
+		EXPECT_NEAR( thickness, horizontal->getSize().getHeight(), 0.01f );
+		EXPECT_NEAR( 100.f, horizontal->getSize().getWidth(), 0.01f );
+		EXPECT_NEAR( 20.f, own->getSize().getWidth(), 0.01f );
+	};
+	check( 17 );
+	WidgetStates::switchTheme( ui, theme, thin );
+	check( 12 );
+	WidgetStates::switchTheme( ui, theme, thick );
+	check( 17 );
+}
+
+// The thumb of a list box is as long as the share of the rows that fit, whatever the theme does to
+// their height or to the room around them.
+UTEST( ThemeSwitch, ListBoxThumbFollowsTheRows ) {
+	UIApplication app( WidgetStates::window(), WidgetStates::settings() );
+	auto* ui = app.getUI();
+	const std::string bar( "ScrollBar { min-width: 10dp; min-height: 10dp; }" );
+	ui->setStyleSheet( bar + "ListBox { row-height: 20dp; }" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><ListBox id="lt_list" layout_width="100dp" layout_height="100dp" /></vbox>)xml" );
+	auto* list = ui->find<UIListBox>( "lt_list" );
+	for ( int i = 0; i < 20; ++i )
+		list->addListBoxItem( "row" );
+	ui->update( Milliseconds( 16 ) );
+	UIThemePtr theme = UITheme::New( "lt-theme", "lt-theme" );
+	const auto check = [&]() {
+		const Rectf padding( list->getContainerPadding() );
+		const Float room = 100.f - padding.Top - padding.Bottom;
+		EXPECT_NEAR( room / ( list->getRowHeight() * 20.f ),
+					 list->getVerticalScrollBar()->getPageStep(), 0.001f );
+	};
+	check();
+	WidgetStates::switchTheme( ui, theme, bar + "ListBox { row-height: 10dp; }" );
+	EXPECT_EQ( 10u, list->getRowHeight() );
+	check();
+	WidgetStates::switchTheme( ui, theme, bar + "ListBox { row-height: 10dp; padding: 8dp; }" );
+	check();
+	WidgetStates::switchTheme( ui, theme, bar );
+	check();
+}
+
+// A theme with no skin for a progress bar has no height for it: one given to it stays.
+UTEST( ThemeSwitch, ProgressBarKeepsItsHeight ) {
+	UIApplication app( WidgetStates::window(), WidgetStates::settings() );
+	auto* ui = app.getUI();
+	ui->setStyleSheet( "ProgressBar { min-height: 14dp; }" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><WidgetTable id="ph_table" layout_width="200dp" layout_height="100dp" /></vbox>)xml" );
+	auto* table = ui->find<UIWidgetTable>( "ph_table" );
+	table->setColumnsCount( 1 );
+	table->setRowHeight( 32 );
+	table->setColumnWidth( 0, 150 );
+	auto* row = UIWidgetTableRow::New();
+	table->add( row );
+	auto* cell = UIProgressBar::New();
+	row->setColumn( 0, cell );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( 32.f, cell->getSize().getHeight(), 0.01f );
+	UIThemePtr theme = UITheme::New( "ph-theme", "ph-theme" );
+	WidgetStates::switchTheme( ui, theme, "ProgressBar { min-height: 6dp; }" );
+	EXPECT_NEAR( 32.f, cell->getSize().getHeight(), 0.01f );
+	EXPECT_NEAR( 150.f, cell->getSize().getWidth(), 0.01f );
 }
 
 UTEST( UIWidget, FocusVisibleFollowsTheKeyboard ) {

@@ -6,10 +6,10 @@ Choose the terminal scheme under **Terminal → Appearance**. UI, syntax, and te
 schemes can be selected independently.
 
 Each palette CSS file changes only `:root` variables and inherits Breeze's widget styles through
-`--inherit-base-theme: true`. Nocturne, Haiku and Fluent are complete themes instead: they style
-every widget themselves and follow the light or dark appearance preference. The optional
-`--color-scheme: light` or `dark` selects the appropriate UI media rules while the palette is
-active. Returning to a theme without this variable restores the user's configured appearance
+`--inherit-base-theme: true`. Nocturne, Haiku, Fluent, Win10 and Cupertino are complete themes
+instead: they style every widget themselves and follow the light or dark appearance preference. The
+optional `--color-scheme: light` or `dark` selects the appropriate UI media rules while the palette
+is active. Returning to a theme without this variable restores the user's configured appearance
 preference.
 
 A file with the same name in the user's `themes` directory overrides a bundled palette.
@@ -54,3 +54,21 @@ the links, and `--font-selected-pressed` the text on accent fills, which must st
 chosen color. The light scheme sets them again inside its media rule.
 
 See [WinUI's MIT license](Fluent.LICENSE.txt).
+
+Win10 reproduces the classic desktop controls of Windows 10 22H2 (ComCtl32 v6 with visual styles).
+Its colors and geometry were measured on that system at 100% and 150% scale; the glyphs are drawn
+for this theme, and no Microsoft font, icon or bitmap is included. The dark scheme keeps the same
+geometry, with the colors of the native dark controls where Windows has them and a readable
+treatment in the same style where it doesn't. To change the accent, override the variables of the
+"Accent" group; the light scheme sets some of them again inside its media rule, next to the pale
+blue tints of its hovered, pressed and selected parts.
+
+Cupertino follows the standard controls of macOS 15.8.3 (AppKit), light and dark, with the default
+blue accent. Its colors and sizes were measured on that system, where one point is `1dp` here. All
+its surfaces are opaque, the glyphs are drawn for this theme, and no Apple font, symbol or artwork
+is included: text uses the system font on macOS and the font of the application elsewhere. It
+styles three optional classes: `primary` on a `PushButton` for the default button of a dialog,
+`segmented` on a container of `SelectButton`s for a segmented control, and `search` on a `TextInput`
+for a search field. Focus rings straddle the edge of their control instead of surrounding it,
+because layouts clip what their children draw outside. To change the accent, override the variables
+of the "Accent" and "Selected rows" groups in both schemes.

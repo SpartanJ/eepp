@@ -279,6 +279,9 @@ class EE_API UIRichText : public UIHTMLWidget {
 
 	void rebuildRichText( RichText& richText, IntrinsicMode mode = IntrinsicMode::None );
 	void updateDefaultSpansStyle();
+
+	/** Applies a change to the text style that changes how the text is painted, not its size. */
+	void onTextPaintChanged();
 };
 
 class EE_API UIHTMLHtml : public UIRichText {

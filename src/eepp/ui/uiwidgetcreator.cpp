@@ -79,7 +79,7 @@ UIWidgetCreator::RegisteredWidgetCallbackMap UIWidgetCreator::registeredWidget =
 
 static const std::string_view getHTMLBasicDefaultsCSS() {
 	return R"css(
-body { margin: 0.67em; }
+body { margin: 8dp; }
 
 h1 { font-size: 2em; font-weight: bold; margin: 0.67em 0; }
 h2 { font-size: 1.5em; font-weight: bold; margin: 0.83em 0; }

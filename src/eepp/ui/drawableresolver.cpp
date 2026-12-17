@@ -186,7 +186,7 @@ std::string dataURITextureKey( const std::string& name, Float svgScale ) {
 	MD5::Context hashContext;
 	MD5::init( hashContext );
 	MD5::update( hashContext, name.data(), name.size() );
-	if ( String::startsWith( name, "data:image/svg+xml" ) )
+	if ( String::startsWith( name, "data:image/svg" ) )
 		MD5::update( hashContext, &svgScale, sizeof( svgScale ) );
 	return MD5::result( hashContext ).toHexString();
 }
@@ -334,7 +334,7 @@ TexturePtr DrawableResolver::resolveSvgRaster( const std::string& name, Float sv
 		return {};
 
 	ResourceScope& scope = mSceneNode ? *mSceneNode->getResourceScope() : *mResourceScope;
-	if ( String::startsWith( name, "data:image/svg+xml" ) ) {
+	if ( String::startsWith( name, "data:image/svg" ) ) {
 		const std::string key = dataURITextureKey( name, svgScale );
 		if ( auto texture = scope.findTexture( key ) )
 			return texture;

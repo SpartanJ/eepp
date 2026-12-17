@@ -916,11 +916,10 @@ void DrawableImageParser::registerBaseParsers() {
 			} else if ( Color::isColorString( param ) ) {
 				colors.push_back( Color::fromString( param ) );
 			} else {
-				int intVal = 0;
+				const Int32 radius = PixelDensity::toPxFromStringI( param );
 
-				if ( PixelDensity::toPxFromStringI( param ) ) {
-					drawable->setCorners( intVal );
-				}
+				if ( radius > 0 )
+					drawable->setCorners( radius );
 			}
 		}
 

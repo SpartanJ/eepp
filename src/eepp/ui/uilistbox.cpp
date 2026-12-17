@@ -294,6 +294,7 @@ void UIListBox::onSizeChange() {
 void UIListBox::onPaddingChange() {
 	containerResize();
 	updateScroll();
+	updatePageStep();
 }
 
 void UIListBox::setRowHeight() {
@@ -314,6 +315,7 @@ void UIListBox::setRowHeight() {
 	if ( tOldRowHeight != mRowHeight ) {
 		updateScroll();
 		updateListBoxItemsSize();
+		updatePageStep();
 	}
 }
 
@@ -817,6 +819,7 @@ void UIListBox::setRowHeight( const Uint32& height ) {
 
 		updateListBoxItemsSize();
 		updateScroll();
+		updatePageStep();
 	}
 }
 

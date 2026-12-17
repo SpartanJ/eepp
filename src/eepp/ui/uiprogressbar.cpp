@@ -123,7 +123,9 @@ void UIProgressBar::onThemeLoaded() {
 	setMinSize( Sizef( eemax( mMinSize.x, getSkinSize().getWidth() ),
 					   eemax( mMinSize.y, getSkinSize().getHeight() ) ) );
 
-	if ( mFlags & UI_AUTO_SIZE ) {
+	// Without a skin the theme has no height for it: the one it was given, as by a table cell,
+	// stays.
+	if ( ( mFlags & UI_AUTO_SIZE ) && getSkinSize().getHeight() > 0 ) {
 		setHeight( getSkinSize().getHeight() );
 	}
 

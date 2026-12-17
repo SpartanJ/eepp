@@ -3585,6 +3585,37 @@ UTEST( UISceneDensity, WorkerFileLookupDoesNotWaitBehindItsQueuedPreparation ) {
 	EXPECT_TRUE( pending->getPixelsSize() == Sizef( 10, 6 ) );
 }
 
+// The short media type that themes use for their glyphs is the same image: it follows the drawn
+// size.
+UTEST( UISceneDensity, ShortSvgDataUrisRasterizeAtTheirDrawnSize ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	scene->setStyleSheet( R"css(#glyph {
+		foreground-image: url("data:image/svg,<svg viewBox='0 0 24 24'><path d='M3 3H21V21Z' fill='white'/></svg>");
+		foreground-size: 12dp 12dp;
+	})css" );
+	scene->loadLayoutFromString( R"xml(<Widget id="glyph" lw="24dp" lh="24dp" />)xml" );
+	auto* widget = scene->find<UIWidget>( "glyph" );
+	const auto rasterBecomes = [&]( const Sizef& size ) {
+		Clock limit;
+		while ( limit.getElapsedTime() < Seconds( 2 ) ) {
+			scene->update( Milliseconds( 16 ) );
+			auto context = scene->makeCurrent();
+			scene->draw();
+			const auto drawable = widget->getForeground()->getLayer( 0 )->getDrawable();
+			if ( drawable && drawable->getDrawableType() == Drawable::TEXTUREDRAWABLE &&
+				 static_cast<TextureDrawable*>( drawable.get() )->getPixelsSize() == size )
+				return true;
+			std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
+		}
+		return false;
+	};
+	EXPECT_TRUE( rasterBecomes( Sizef( 12, 12 ) ) );
+	scene->setPixelDensity( 2.f );
+	EXPECT_TRUE( rasterBecomes( Sizef( 24, 24 ) ) );
+}
+
 UTEST( UISceneDensity, SvgImagesRasterizeAtTheirDrawnSize ) {
 	DensityApplication fixture;
 	auto* scene = fixture.app.getUI();

@@ -254,6 +254,9 @@ class EE_API UIStyle : public UIState {
 
 	bool isTransientProperty( PropertyId propertyId ) const;
 
+	/** @return True if a value has a length in em, ex or ch, which follows the font size. */
+	static bool usesFontRelativeLength( const CSS::StyleSheetProperty& property );
+
 	/** The properties of an image layer: the image and those that place and color it. */
 	static std::span<const PropertyId> getLayerProperties( bool background );
 
@@ -291,6 +294,10 @@ class EE_API UIStyle : public UIState {
 
 	bool restoreBaseValue( PropertyId propertyId,
 						   std::shared_ptr<ElementDefinition> prevDefinition );
+
+	/** Gives the descendants that inherited a property their own value back, when the widget that
+	 * declared it has no value of its own for them to inherit. */
+	void restoreDescendantsBaseValue( PropertyId propertyId );
 
 	void updateAnimations();
 

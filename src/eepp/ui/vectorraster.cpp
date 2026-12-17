@@ -34,7 +34,7 @@ std::unique_ptr<VectorRaster> VectorRaster::create( UINode* owner, std::string s
 													DrawableAccess currentDrawable ) {
 	const std::string_view view( source );
 	if ( !view.starts_with( "http://" ) && !view.starts_with( "https://" ) &&
-		 !view.starts_with( "data:image/svg+xml" ) && !DrawableResolver::isSvgPath( view ) )
+		 !view.starts_with( "data:image/svg" ) && !DrawableResolver::isSvgPath( view ) )
 		return {};
 	return std::make_unique<VectorRaster>( owner, std::move( source ),
 										   std::move( currentDrawable ) );

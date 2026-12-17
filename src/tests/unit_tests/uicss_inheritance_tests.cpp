@@ -3708,6 +3708,73 @@ UTEST( ThemeSwitch, InheritedBaseValueFollowsTheParent ) {
 	(void)parent;
 }
 
+// Text that inherited its font from a container of the old theme, which has no font of its own,
+// gets its font back, at any depth.
+UTEST( ThemeSwitch, InheritedFontLeavesWithItsTheme ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#ts_font { }" );
+	ui->loadLayoutFromString( R"xml(<vbox id="ts_font">
+		<TextView id="ts_font_text" text="Text" />
+		<PushButton id="ts_font_button" text="Button" />
+		<hbox><TextView id="ts_font_deep" text="Deep" /></hbox>
+	</vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* text = ui->find<UITextView>( "ts_font_text" );
+	auto* button = ui->find<UIPushButton>( "ts_font_button" );
+	auto* deep = ui->find<UITextView>( "ts_font_deep" );
+	ASSERT_TRUE( text != nullptr && button != nullptr && deep != nullptr );
+	Font* original = text->getFont();
+	ASSERT_TRUE( original != nullptr );
+
+	switchStyleSheet( ui, "#ts_font { font-family: monospace; }" );
+	ASSERT_TRUE( text->getFont() != original );
+	EXPECT_TRUE( button->getTextView()->getFont() == text->getFont() );
+	EXPECT_TRUE( deep->getFont() == text->getFont() );
+
+	switchStyleSheet( ui, "#ts_font { }" );
+	EXPECT_TRUE( text->getFont() == original );
+	EXPECT_TRUE( button->getTextView()->getFont() == original );
+	EXPECT_TRUE( deep->getFont() == original );
+
+	// Also text that was loaded under the theme that declares the font.
+	switchStyleSheet( ui, "#ts_font2 { font-family: monospace; }" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox id="ts_font2"><TextView id="ts_font_late" text="Late" /></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* late = ui->find<UITextView>( "ts_font_late" );
+	ASSERT_TRUE( late != nullptr );
+	ASSERT_TRUE( late->getFont() != original );
+	switchStyleSheet( ui, "#ts_font2 { }" );
+	EXPECT_TRUE( late->getFont() == original );
+}
+
+// A placeholder resolves its font family as any text does: by generic name, from a list, and
+// keeping the font it has when the system lacks the family.
+UTEST( UITextInput, HintFontFamilyResolvesAsFontFamily ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#hf_missing, #hf_edit_missing { hint-font-family: "A family no system has"; }
+		#hf_list, #hf_edit_list { hint-font-family: "A family no system has", monospace; }
+		#hf_mono { font-family: monospace; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(<vbox>
+		<TextInput id="hf_missing" hint="Hint" />
+		<TextInput id="hf_list" hint="Hint" />
+		<TextEdit id="hf_edit_missing" hint="Hint" />
+		<TextEdit id="hf_edit_list" hint="Hint" />
+		<TextView id="hf_mono" text="Text" />
+	</vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	Font* mono = ui->find<UITextView>( "hf_mono" )->getFont();
+	ASSERT_TRUE( mono != nullptr );
+	EXPECT_TRUE( ui->find<UITextInput>( "hf_missing" )->getHintFont() != nullptr );
+	EXPECT_TRUE( ui->find<UITextInput>( "hf_list" )->getHintFont() == mono );
+	EXPECT_TRUE( ui->find<UITextEdit>( "hf_edit_missing" )->getHintFont() != nullptr );
+	EXPECT_TRUE( ui->find<UITextEdit>( "hf_edit_list" )->getHintFont() == mono );
+}
+
 UTEST( ThemeSwitch, RunningTransitionDoesNotOutliveTheTheme ) {
 	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
 	UISceneNode* ui = app.getUI();
@@ -4085,4 +4152,60 @@ UTEST( UIStyle, LayersAStateRemovedComeBackWithTheirSizeAndPosition ) {
 	ASSERT_TRUE( widget->getForeground()->layerExists( 1 ) );
 	for ( size_t i = 0; i < before.size(); ++i )
 		EXPECT_STDSTREQ( before[i], value( ids[i], 1 ) );
+}
+
+// An em is the element's own font size, also while that size and the lengths it measures are
+// first applied together.
+UTEST( UIStyle, EmLengthsUseTheFontSizeDeclaredWithThem ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#em_text { font-size: 2em; margin-top: 0.5em; padding-left: 1em; min-height: 3em; }
+		#em_text.larger { font-size: 3em; margin-top: 1em; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(<vbox><TextView id="em_text" text="Text" /></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* text = ui->find<UITextView>( "em_text" );
+	ASSERT_TRUE( text != nullptr );
+	const auto check = [&]( Float fontSize, Float margin ) {
+		EXPECT_NEAR( fontSize, (Float)text->getFontSize(), 0.01f );
+		EXPECT_NEAR( margin, text->getLayoutMargin().Top, 0.01f );
+		EXPECT_NEAR( fontSize, text->getPadding().Left, 0.01f );
+		EXPECT_NEAR( fontSize * 3, text->getMinSize().getHeight(), 0.01f );
+	};
+	check( 24, 12 );
+	ui->reloadStyle( true, true, true );
+	ui->update( Milliseconds( 16 ) );
+	check( 24, 12 );
+	// With its font size, the lengths declared in em that didn't change themselves change too.
+	text->addClass( "larger" );
+	ui->update( Milliseconds( 16 ) );
+	check( 36, 36 );
+}
+
+// Text laid out with a block's style takes its new color, when nothing else changes with it.
+UTEST( ThemeSwitch, LaidOutTextTakesTheNewColorOfItsBlock ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#lt_block { color: #ff0000; }" );
+	ui->loadLayoutFromString(
+		R"xml(<vbox><div id="lt_block" layout_width="200dp">Some text</div></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* block = ui->find<UIRichText>( "lt_block" );
+	ASSERT_TRUE( block != nullptr );
+	const auto check = [&]( const Color& color ) {
+		size_t runs = 0;
+		for ( const auto& line : block->getRichText().getLines() ) {
+			for ( const auto& span : line.spans ) {
+				if ( span.type != RichText::RenderSpan::Type::Text || !span.text )
+					continue;
+				EXPECT_TRUE( span.text->getFillColor() == color );
+				++runs;
+			}
+		}
+		EXPECT_GE( runs, size_t{ 1 } );
+	};
+	check( Color( 255, 0, 0 ) );
+	switchStyleSheet( ui, "#lt_block { color: #0000ff; }" );
+	check( Color( 0, 0, 255 ) );
 }

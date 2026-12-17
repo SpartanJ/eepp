@@ -2,6 +2,9 @@
 
 #include <eepp/graphics/fontfamily.hpp>
 #include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/globalbatchrenderer.hpp>
+#include <eepp/graphics/pixeldensity.hpp>
+#include <eepp/graphics/rectangledrawable.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
@@ -609,5 +612,49 @@ UTEST( DrawableImageParser, UnpositionedStopsKeepTheirPlace ) {
 	const auto& radialStops = static_cast<RadialGradientDrawable*>( radial.get() )->getColorStops();
 	ASSERT_EQ( (size_t)2, radialStops.size() );
 	EXPECT_NEAR( 100.f, radialStops[1].value, 0.01f );
+	Engine::destroySingleton();
+}
+
+// rectangle()'s last parameter is the radius of its corners.
+UTEST( DrawableImageParser, RectangleRadius ) {
+	Engine::instance()->createWindow( WindowSettings( 512, 512, "DrawableImageParser test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	UISceneNode* sceneNode = initDrawableParserTest();
+	UINode* node = createTestNode( sceneNode );
+
+	auto& parser = StyleSheetSpecification::instance()->getDrawableImageParser();
+	const auto create = [&]( const std::string& radius ) {
+		return parser.createDrawable( "rectangle(solid, #ff0000, 0º, " + radius + ")",
+									  Sizef( 40, 40 ), node );
+	};
+	DrawablePtr drawable = create( "8dp" );
+	ASSERT_TRUE( drawable != NULL );
+	ASSERT_EQ( drawable->getDrawableType(), Drawable::RECTANGLE );
+	EXPECT_EQ( static_cast<RectangleDrawable*>( drawable.get() )->getCorners(),
+			   (Uint32)PixelDensity::dpToPxI( 8 ) );
+
+	auto* window = Engine::instance()->getCurrentWindow();
+	window->setClearColor( RGB( 0, 0, 0 ) );
+	window->clear();
+	drawable->draw( Vector2f( 10, 10 ), Sizef( 40, 40 ) );
+	// A radius larger than the rectangle makes a pill.
+	DrawablePtr pill = create( "100dp" );
+	ASSERT_TRUE( pill != NULL );
+	pill->draw( Vector2f( 60, 10 ), Sizef( 40, 20 ) );
+	// The rounded shape takes the opacity, as the square one does.
+	DrawablePtr faded = create( "8dp" );
+	ASSERT_TRUE( faded != NULL );
+	faded->setAlpha( 0 );
+	faded->draw( Vector2f( 110, 10 ), Sizef( 40, 40 ) );
+	GlobalBatchRenderer::instance()->draw();
+	Image image = window->getFrontBufferImage();
+	EXPECT_EQ( (int)image.getPixel( 11, 11 ).r, 0 );
+	EXPECT_EQ( (int)image.getPixel( 30, 30 ).r, 255 );
+	EXPECT_EQ( (int)image.getPixel( 61, 11 ).r, 0 );
+	EXPECT_EQ( (int)image.getPixel( 80, 20 ).r, 255 );
+	EXPECT_EQ( (int)image.getPixel( 61, 35 ).r, 0 );
+	EXPECT_EQ( (int)image.getPixel( 130, 30 ).r, 0 );
 	Engine::destroySingleton();
 }

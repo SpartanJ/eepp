@@ -847,11 +847,17 @@ const Color& UIRichText::getFontColor() const {
 	return mRichText.getFontStyleConfig().FontColor;
 }
 
+void UIRichText::onTextPaintChanged() {
+	mRichText.invalidate();
+	// The text laid out keeps a copy of the style: its runs are built again with the new one.
+	notifyLayoutAttrChange( LayoutInvalidation::TextFormatting );
+	updateDefaultSpansStyle();
+}
+
 UIRichText* UIRichText::setFontColor( const Color& color ) {
 	if ( mRichText.getFontStyleConfig().FontColor != color ) {
 		mRichText.getFontStyleConfig().FontColor = color;
-		mRichText.invalidate();
-		updateDefaultSpansStyle();
+		onTextPaintChanged();
 	}
 	return this;
 }
@@ -863,8 +869,7 @@ const Color& UIRichText::getFontBackgroundColor() const {
 UIRichText* UIRichText::setFontBackgroundColor( const Color& color ) {
 	if ( mRichText.getFontStyleConfig().BackgroundColor != color ) {
 		mRichText.getFontStyleConfig().BackgroundColor = color;
-		mRichText.invalidate();
-		updateDefaultSpansStyle();
+		onTextPaintChanged();
 	}
 	return this;
 }
@@ -880,8 +885,7 @@ UIRichText* UIRichText::setFontShadowColor( const Color& color ) {
 			mRichText.getFontStyleConfig().Style |= Text::Shadow;
 		else
 			mRichText.getFontStyleConfig().Style &= ~Text::Shadow;
-		mRichText.invalidate();
-		updateDefaultSpansStyle();
+		onTextPaintChanged();
 	}
 	return this;
 }
@@ -893,8 +897,7 @@ const Vector2f& UIRichText::getFontShadowOffset() const {
 UIRichText* UIRichText::setFontShadowOffset( const Vector2f& offset ) {
 	if ( mRichText.getFontStyleConfig().ShadowOffset != offset ) {
 		mRichText.getFontStyleConfig().ShadowOffset = offset;
-		mRichText.invalidate();
-		updateDefaultSpansStyle();
+		onTextPaintChanged();
 	}
 	return this;
 }
@@ -922,8 +925,7 @@ const Color& UIRichText::getOutlineColor() const {
 UIRichText* UIRichText::setOutlineColor( const Color& outlineColor ) {
 	if ( mRichText.getFontStyleConfig().OutlineColor != outlineColor ) {
 		mRichText.getFontStyleConfig().OutlineColor = outlineColor;
-		mRichText.invalidate();
-		updateDefaultSpansStyle();
+		onTextPaintChanged();
 	}
 	return this;
 }

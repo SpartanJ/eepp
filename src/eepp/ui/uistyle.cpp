@@ -209,6 +209,7 @@ void UIStyle::applyInheritedProperties() {
 			UIStyle* inheritedStyle = nullptr;
 			auto inheritedProp = getInheritedProperty( propId, &inheritedStyle );
 			if ( inheritedProp ) {
+				captureBaseValue( propId );
 				auto resolvedProperty = inheritedStyle->resolveProperty( inheritedProp );
 				mWidget->applyProperty( *resolvedProperty.get() );
 			}
@@ -691,6 +692,16 @@ void UIStyle::onStateChange() {
 			}
 		}
 
+		// Lengths in em measure again with another font size, even unchanged themselves.
+		if ( newDefinition && changedProperties.contains( PropertyId::FontSize ) ) {
+			for ( const auto& declared : newDefinition->getProperties() ) {
+				if ( declared.second.getPropertyDefinition() &&
+					 usesFontRelativeLength( declared.second ) )
+					changedProperties.insert(
+						declared.second.getPropertyDefinition()->getPropertyId() );
+			}
+		}
+
 		mDefinition = newDefinition;
 		mCountedStateless = nullptr;
 
@@ -993,6 +1004,24 @@ void UIStyle::capturePropertyFallback( const StyleSheetProperty& property ) {
 										asDeclaredValue( definition, std::move( value ) ),
 										inherited } );
 	}
+}
+
+bool UIStyle::usesFontRelativeLength( const StyleSheetProperty& property ) {
+	// What a variable holds is only known once it is resolved.
+	if ( property.needsValueSubstitution() )
+		return true;
+	const std::string& value = property.getValue();
+	for ( size_t i = 1; i + 1 < value.size(); ++i ) {
+		if ( !std::isdigit( static_cast<unsigned char>( value[i - 1] ) ) && value[i - 1] != '.' )
+			continue;
+		const std::string_view unit( std::string_view( value ).substr( i, 2 ) );
+		if ( ( String::iequals( unit, "em" ) || String::iequals( unit, "ex" ) ||
+			   String::iequals( unit, "ch" ) ) &&
+			 ( i + 2 == value.size() ||
+			   !std::isalnum( static_cast<unsigned char>( value[i + 2] ) ) ) )
+			return true;
+	}
+	return false;
 }
 
 std::span<const PropertyId> UIStyle::getLayerProperties( bool background ) {
@@ -1328,6 +1357,9 @@ bool UIStyle::restoreBaseValue( PropertyId propertyId,
 										  ? CSS::CSSFunctionBounds::quoteString( it->value )
 										  : it->value );
 			const bool fromCode = it->fromCode;
+			// A container has no font, color or any other property of text: there is no value for
+			// its descendants to inherit.
+			const bool unsupported = it->value.empty();
 			// Restored, the value is the widget's own again, which the application may change
 			// before a rule declares the property next: that rule captures it anew.
 			mBaseValues.erase( it );
@@ -1338,12 +1370,31 @@ bool UIStyle::restoreBaseValue( PropertyId propertyId,
 			else if ( fromCode && propertyId == PropertyId::MinHeight )
 				mWidget->setMinHeightEq( "" );
 			// Descendants that inherited the value going away inherit this one instead.
-			if ( value.getPropertyDefinition()->isInherited() )
-				mWidget->propagateInheritedProperty( value );
+			if ( value.getPropertyDefinition()->isInherited() ) {
+				if ( unsupported )
+					restoreDescendantsBaseValue( propertyId );
+				else
+					mWidget->propagateInheritedProperty( value );
+			}
 			return true;
 		}
 	}
 	return false;
+}
+
+void UIStyle::restoreDescendantsBaseValue( PropertyId propertyId ) {
+	for ( Node* child = mWidget->getFirstChild(); child; child = child->getNextNode() ) {
+		UIStyle* style = child->isWidget() ? child->asType<UIWidget>()->getUIStyle() : nullptr;
+		if ( nullptr == style )
+			continue;
+		const StyleSheetProperty* own = style->hasLocalProperty( propertyId )
+											? style->getCascadedProperty( propertyId )
+											: nullptr;
+		if ( own && own->getValue() != "inherit" )
+			continue;
+		if ( !style->restoreBaseValue( propertyId, style->mDefinition ) )
+			style->restoreDescendantsBaseValue( propertyId );
+	}
 }
 
 void UIStyle::clearPropertyFallbacks( PropertyId propertyId ) {

@@ -528,17 +528,25 @@ void UIScrollBar::fitThicknessToMinSize() {
 	// A styled bar is as thick as its minimum size, which only ever grows a widget: follow it when
 	// it shrinks too, as when a theme with thinner scroll bars replaces another. A skin sets the
 	// thickness of skinned bars instead.
-	if ( !( mFlags & UI_AUTO_SIZE ) || NULL != mSlider->getBackSlider()->getSkin() ||
+	if ( NULL != mSlider->getBackSlider()->getSkin() ||
 		 NULL != mSlider->getSliderButton()->getSkin() )
 		return;
 
 	const Sizef minSize( getMinSize() );
+	const auto declares = [this]( bool width ) {
+		return mStyle && ( width ? ( mStyle->hasLocalProperty( PropertyId::Width ) ||
+									 mStyle->hasLocalProperty( PropertyId::LayoutWidth ) )
+								 : ( mStyle->hasLocalProperty( PropertyId::Height ) ||
+									 mStyle->hasLocalProperty( PropertyId::LayoutHeight ) ) );
+	};
 
 	// A thickness the style sets, with a width or height, is not the bar's to change.
-	if ( mStyle && ( isVertical() ? ( mStyle->hasLocalProperty( PropertyId::Width ) ||
-									  mStyle->hasLocalProperty( PropertyId::LayoutWidth ) )
-								  : ( mStyle->hasLocalProperty( PropertyId::Height ) ||
-									  mStyle->hasLocalProperty( PropertyId::LayoutHeight ) ) ) )
+	if ( declares( isVertical() ) )
+		return;
+
+	// A length the style sets ends the automatic size of both axes, but says nothing of the
+	// thickness: only without one was it ended for the bar as a whole.
+	if ( !( mFlags & UI_AUTO_SIZE ) && !declares( !isVertical() ) )
 		return;
 
 	const Float minimum = isVertical() ? minSize.getWidth() : minSize.getHeight();

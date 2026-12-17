@@ -2463,6 +2463,49 @@ void UIWidget::beginAttributesTransaction() {
 
 void UIWidget::onAttributesTransactionEnd() {}
 
+std::optional<StyleSheetProperty> UIWidget::getDeclaredLayoutSize( bool horizontal ) const {
+	const StyleSheetProperty* cascaded =
+		mStyle ? mStyle->getCascadedProperty( horizontal ? PropertyId::LayoutWidth
+														 : PropertyId::LayoutHeight )
+			   : nullptr;
+	if ( !cascaded )
+		return {};
+	std::optional<StyleSheetProperty> declared( *cascaded );
+	mStyle->applyVarValues( &*declared );
+	return declared;
+}
+
+void UIWidget::applyMaxSize( const std::string& maximum, bool horizontal ) {
+	const std::string& limit = horizontal ? mMaxWidthEq : mMaxHeightEq;
+	const auto along = [horizontal]( const Sizef& size ) {
+		return horizontal ? size.getWidth() : size.getHeight();
+	};
+	const bool wasLimited = !limit.empty();
+	const Float previous = along( getMaxSize() );
+	if ( horizontal )
+		setMaxWidthEq( maximum );
+	else
+		setMaxHeightEq( maximum );
+
+	// Any other size is found again by the widget or its layout, within the new maximum.
+	if ( ( horizontal ? mWidthPolicy : mHeightPolicy ) != SizePolicy::Fixed )
+		return;
+
+	if ( wasLimited && std::abs( along( getSize() ) - previous ) <= 0.01f &&
+		 ( limit.empty() || along( getMaxSize() ) > previous ) ) {
+		const auto declared = getDeclaredLayoutSize( horizontal );
+		if ( declared && sizeLengthAsDp( this, *declared ) > previous )
+			applyProperty( *declared );
+		return;
+	}
+
+	// A share of a parent with no size yet is no limit: the size would not come back once it has.
+	if ( limit.empty() || ( limit.find( '%' ) != std::string::npos &&
+							( !getParent() || along( getParent()->getSize() ) <= 0 ) ) )
+		return;
+	fitSizeToLimits();
+}
+
 void UIWidget::shrinkToMinSize( Float previous, Float minimum, bool horizontal, bool resize ) {
 	// A minimum size only ever grows a widget, so one at the old minimum would keep that size when
 	// the minimum shrinks, as when a theme replaces another. Its layout sizes it again from its
@@ -2474,16 +2517,11 @@ void UIWidget::shrinkToMinSize( Float previous, Float minimum, bool horizontal, 
 	const Float size = horizontal ? getSize().getWidth() : getSize().getHeight();
 	if ( std::abs( size - previous ) > 0.01f )
 		return;
-	if ( policy == SizePolicy::Fixed && mStyle ) {
+	if ( policy == SizePolicy::Fixed ) {
 		// A size its style declares, which the old minimum was covering, shows again.
-		const StyleSheetProperty* cascaded = mStyle->getCascadedProperty(
-			horizontal ? PropertyId::LayoutWidth : PropertyId::LayoutHeight );
-		if ( cascaded ) {
-			StyleSheetProperty declared( *cascaded );
-			mStyle->applyVarValues( &declared );
-			if ( sizeLengthAsDp( this, declared ) < previous )
-				applyProperty( declared );
-		}
+		const auto declared = getDeclaredLayoutSize( horizontal );
+		if ( declared && sizeLengthAsDp( this, *declared ) < previous )
+			applyProperty( *declared );
 		return;
 	}
 	if ( policy != SizePolicy::WrapContent )
@@ -3808,7 +3846,7 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 			break;
 		}
 		case PropertyId::MaxWidth:
-			setMaxWidthEq( attribute.getValue() );
+			applyMaxSize( attribute.getValue(), true );
 			break;
 		case PropertyId::MinHeight: {
 			const Float previous = getMinSize().getHeight();
@@ -3817,7 +3855,7 @@ bool UIWidget::applyProperty( const StyleSheetProperty& attribute ) {
 			break;
 		}
 		case PropertyId::MaxHeight:
-			setMaxHeightEq( attribute.getValue() );
+			applyMaxSize( attribute.getValue(), false );
 			break;
 		case PropertyId::BorderLeftColor:
 			setBorderEnabled( true )->setColorLeft( attribute.asColor() );

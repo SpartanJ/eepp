@@ -197,9 +197,12 @@ void RectangleDrawable::updateVertex() {
 	Float yscalediff = size.getHeight() * mScale.y - size.getHeight();
 	Vector2f Center( mPosition.x + size.getWidth() * 0.5f + xscalediff,
 					 mPosition.y + size.getHeight() * 0.5f + yscalediff );
+	// The corners can't be larger than half of the rectangle.
+	const unsigned int corners =
+		eemin( mCorners, (Uint32)( eemin( size.getWidth(), size.getHeight() ) * 0.5f ) );
 	Polygon2f Poly = Polygon2f::createRoundedRectangle(
 		mPosition.x - xscalediff, mPosition.y - yscalediff, size.getWidth() + xscalediff,
-		size.getHeight() + yscalediff, mCorners );
+		size.getHeight() + yscalediff, corners );
 	Vector2f poly;
 	Poly.rotate( mRotation, Center );
 
@@ -209,19 +212,20 @@ void RectangleDrawable::updateVertex() {
 			mVertexBuffer->addColor( mColor );
 		}
 	} else {
+		const auto blend = [this]( Color color ) { return color.blendAlpha( mColor.a ); };
 		for ( i = 0; i < Poly.getSize(); i++ ) {
 			poly = Poly[i];
 
 			if ( poly.x <= Center.x && poly.y <= Center.y )
-				mVertexBuffer->addColor( mRectColors.TopLeft );
+				mVertexBuffer->addColor( blend( mRectColors.TopLeft ) );
 			else if ( poly.x <= Center.x && poly.y >= Center.y )
-				mVertexBuffer->addColor( mRectColors.BottomLeft );
+				mVertexBuffer->addColor( blend( mRectColors.BottomLeft ) );
 			else if ( poly.x > Center.x && poly.y > Center.y )
-				mVertexBuffer->addColor( mRectColors.BottomRight );
+				mVertexBuffer->addColor( blend( mRectColors.BottomRight ) );
 			else if ( poly.x > Center.x && poly.y < Center.y )
-				mVertexBuffer->addColor( mRectColors.TopRight );
+				mVertexBuffer->addColor( blend( mRectColors.TopRight ) );
 			else
-				mVertexBuffer->addColor( mRectColors.TopLeft );
+				mVertexBuffer->addColor( blend( mRectColors.TopLeft ) );
 
 			mVertexBuffer->addVertex( poly );
 		}

@@ -10,6 +10,7 @@
 #include <eepp/ui/layoutinvalidation.hpp>
 #include <eepp/ui/uinode.hpp>
 #include <memory>
+#include <optional>
 
 namespace pugi {
 class xml_node;
@@ -1891,6 +1892,14 @@ class EE_API UIWidget : public UINode {
 	 * size there, after that minimum shrinks. With resize, for a widget that sizes itself, it
 	 * also takes the new minimum size, to grow back from to its content. */
 	void shrinkToMinSize( Float previous, Float minimum, bool horizontal, bool resize );
+
+	/** Sets the maximum size along an axis. A widget of fixed size is brought down to it, and one
+	 * at the old maximum takes again the larger size its style declares once the new one allows it.
+	 */
+	void applyMaxSize( const std::string& maximum, bool horizontal );
+
+	/** @return The layout size the style declares along an axis, with its variables resolved. */
+	std::optional<StyleSheetProperty> getDeclaredLayoutSize( bool horizontal ) const;
 
 	/**
 	 * @brief Handles auto-size events.

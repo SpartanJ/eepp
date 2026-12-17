@@ -18,6 +18,10 @@ enum class PropertyId : Uint16 {
 	Invalid = 0,
 	Id,
 	Class,
+	// Changed properties are applied in this order. The font comes before any length, which can be
+	// declared in em, ex or ch: units of the element's own font.
+	FontFamily,
+	FontSize,
 	X,
 	Y,
 	Width,
@@ -91,8 +95,6 @@ enum class PropertyId : Uint16 {
 	TextShadowOffset,
 	SelectionColor,
 	SelectionBackColor,
-	FontFamily,
-	FontSize,
 	FontStyle,
 	FontWeight,
 	TextDecoration,

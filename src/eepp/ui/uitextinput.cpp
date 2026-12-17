@@ -744,12 +744,13 @@ bool UITextInput::applyProperty( const StyleSheetProperty& attribute ) {
 		case PropertyId::HintFontSize:
 			setHintFontSize( lengthFromValue( attribute ) );
 			break;
-		case PropertyId::HintFontFamily:
-			setHintFont(
-				getUISceneNode()
-					? getUISceneNode()->getResourceScope()->findFont( attribute.value() ).get()
-					: nullptr );
+		case PropertyId::HintFontFamily: {
+			Font* font =
+				getUISceneNode()->getFontFromNamesList( attribute.value(), getHintFontStyle() );
+			if ( NULL != font && font->loaded() )
+				setHintFont( font );
 			break;
+		}
 		case PropertyId::HintFontStyle:
 			setHintFontStyle( attribute.asFontStyle() );
 			break;
