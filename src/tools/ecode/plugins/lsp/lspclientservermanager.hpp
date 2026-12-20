@@ -60,6 +60,9 @@ class LSPClientServerManager {
 
 	LSPClientServer* getOneLSPClientServer( const std::string& language );
 
+	// Returns whether the registered server can supply document symbols or is still starting.
+	bool prepareDocumentSymbols( TextDocument& doc, bool request );
+
 	void getAndGoToLocation( const std::shared_ptr<TextDocument>& doc, const std::string& search );
 
 	PluginManager* getPluginManager() const;

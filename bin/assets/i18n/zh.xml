@@ -435,6 +435,17 @@ Name your stash (optional):</string>
 	<string name="lsp_refresh_semantic_highlighting">Lsp Refresh Semantic Highlighting</string>
 	<string name="lsp_breadcrumb_navigation">面包屑导航</string>
 	<string name="lsp_breadcrumb_navigation_desc">在编辑器上方显示语言感知的面包屑导航。</string>
+	<string name="lsp_show_outline">显示大纲面板</string>
+	<string name="lsp_show_outline_desc">添加一个侧栏标签页，显示当前编辑器中的符号。</string>
+	<string name="lsp_outline">大纲</string>
+	<string name="lsp_outline_sort">排序大纲</string>
+	<string name="lsp_outline_source_order">源码顺序</string>
+	<string name="lsp_outline_alphabetical">字母顺序</string>
+	<string name="lsp_outline_no_file">打开文件以查看其大纲。</string>
+	<string name="lsp_outline_loading">正在加载符号…</string>
+	<string name="lsp_outline_unavailable">此文件的文档符号不可用。</string>
+	<string name="lsp_outline_empty">没有文档符号。</string>
+	<string name="lsp_outline_no_matches">没有匹配的符号。</string>
 	<string name="lsp_breadcrumb_height">面包屑高度</string>
 	<string name="lsp_breadcrumb_height_desc">使用 CSS 长度设置编辑器面包屑的高度。</string>
 	<string name="lsp_disable_semantic_highlighting_lang">禁用语义高亮的语言</string>

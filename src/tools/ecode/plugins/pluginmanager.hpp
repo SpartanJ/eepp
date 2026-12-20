@@ -100,7 +100,8 @@ enum class PluginMessageType {
 	FoldingRanges,		   // Request to the LSP server the folding ranges of a document
 	WorkspaceDiagnostic,   // Informs the current workspace diagnostic
 	LanguageServerReady,   // Informs that an LSP server is ready
-	Undefined
+	Undefined,
+	ActiveEditorChanged // The active widget in the editor splitter changed.
 };
 
 enum class PluginMessageFormat {

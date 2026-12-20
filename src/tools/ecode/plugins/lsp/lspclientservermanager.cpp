@@ -568,6 +568,22 @@ std::vector<LSPClientServer*> LSPClientServerManager::getLSPClientServers( const
 	return servers;
 }
 
+bool LSPClientServerManager::prepareDocumentSymbols( TextDocument& doc, bool request ) {
+	Lock lock( mClientsMutex );
+	for ( const auto& [id, server] : mClients ) {
+		if ( !server || mErasingClients.count( id ) || !server->hasDocument( &doc ) )
+			continue;
+		if ( !server->isReady() )
+			return true;
+		if ( server->getCapabilities().documentSymbolProvider ) {
+			if ( request )
+				server->requestDocumentSymbols( doc.getURI() );
+			return true;
+		}
+	}
+	return false;
+}
+
 LSPClientServer* LSPClientServerManager::getOneLSPClientServer( UICodeEditor* editor ) {
 	return getOneLSPClientServer( editor->getDocumentRef() );
 }

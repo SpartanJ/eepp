@@ -539,6 +539,17 @@ Be aware that many of the core keybindings can be found there.</string>
 	<string name="lsp_refresh_semantic_highlighting">Lsp Refresh Semantic Highlighting</string>
 	<string name="lsp_breadcrumb_navigation">Breadcrumb Navigation</string>
 	<string name="lsp_breadcrumb_navigation_desc">Display language-aware breadcrumb navigation above the editor.</string>
+	<string name="lsp_show_outline">Show Outline Panel</string>
+	<string name="lsp_show_outline_desc">Add a sidebar tab that shows symbols for the active editor.</string>
+	<string name="lsp_outline">Outline</string>
+	<string name="lsp_outline_sort">Sort Outline</string>
+	<string name="lsp_outline_source_order">Source Order</string>
+	<string name="lsp_outline_alphabetical">Alphabetical</string>
+	<string name="lsp_outline_no_file">Open a file to see its outline.</string>
+	<string name="lsp_outline_loading">Loading symbols…</string>
+	<string name="lsp_outline_unavailable">Document symbols are unavailable for this file.</string>
+	<string name="lsp_outline_empty">No document symbols.</string>
+	<string name="lsp_outline_no_matches">No matching symbols.</string>
 	<string name="lsp_breadcrumb_height">Breadcrumb Height</string>
 	<string name="lsp_breadcrumb_height_desc">Height of the editor breadcrumb using a CSS length.</string>
 	<string name="lsp_disable_semantic_highlighting_lang">Disable Semantic Highlighting Languages</string>

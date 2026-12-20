@@ -305,6 +305,8 @@ void GitPlugin::unregisterEditors() {
 		mStatusButton = nullptr;
 	}
 	if ( mSidePanel && mTab ) {
+		if ( auto* context = getPluginContext() )
+			context->saveSidePanelTabsOrder();
 		mSidePanel->removeTab( mTab );
 		mTab = nullptr;
 	}
@@ -4052,6 +4054,8 @@ void GitPlugin::buildSidePanelTab() {
 		mTab = mSidePanel->add( i18n( "source_control", "Source Control" ), mTabContents,
 								iconDrawable( "source-control", 12.f ) );
 		mTab->setId( "source_control_tab" );
+		if ( auto* context = getPluginContext() )
+			context->restoreSidePanelTabPosition( mTab );
 		mTab->setTextAsFallback( true );
 		return;
 	}
@@ -4201,6 +4205,8 @@ void GitPlugin::buildSidePanelTab() {
 	mTab = mSidePanel->add( i18n( "source_control", "Source Control" ), mTabContents,
 							iconDrawable( "source-control", 12.f ) );
 	mTab->setId( "source_control_tab" );
+	if ( auto* context = getPluginContext() )
+		context->restoreSidePanelTabPosition( mTab );
 	mTab->setTextAsFallback( true );
 
 	mTabContents->bind( "git_panel_switcher", mPanelSwicher );
@@ -4600,6 +4606,8 @@ void GitPlugin::buildSidePanelTab() {
 
 void GitPlugin::hideSidePanel() {
 	if ( mSidePanel && mTab ) {
+		if ( auto* context = getPluginContext() )
+			context->saveSidePanelTabsOrder();
 		mSidePanel->removeTab( mTab, false );
 		mTab = nullptr;
 	}

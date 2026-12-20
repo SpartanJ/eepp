@@ -1778,6 +1778,10 @@ void App::syncProjectTreeWithEditor( UICodeEditor* editor ) {
 }
 
 void App::onWidgetFocusChange( UIWidget* widget ) {
+	if ( mPluginManager )
+		mPluginManager->sendBroadcast( PluginMessageType::ActiveEditorChanged,
+									   PluginMessageFormat::Empty, nullptr );
+
 	if ( mConfig.editor.showDocInfo && mDocInfo )
 		mDocInfo->setVisible( widget && widget->isType( UI_TYPE_CODEEDITOR ) );
 
@@ -4459,10 +4463,33 @@ void App::cleanUpRecentFolders() {
 }
 
 void App::saveSidePanelTabsOrder() {
-	mConfig.windowState.sidePanelTabsOrder.clear();
-	mConfig.windowState.sidePanelTabsOrder.reserve( mSidePanel->getTabCount() );
+	if ( !mSidePanel || mDestroyingApp )
+		return;
+
+	auto& saved = mConfig.windowState.sidePanelTabsOrder;
+	std::vector<std::string> order;
+	order.reserve( eemax<size_t>( saved.size(), mSidePanel->getTabCount() ) );
 	for ( Uint32 i = 0; i < mSidePanel->getTabCount(); i++ )
-		mConfig.windowState.sidePanelTabsOrder.emplace_back( mSidePanel->getTab( i )->getId() );
+		order.emplace_back( mSidePanel->getTab( i )->getId() );
+
+	// Optional plugin tabs can be temporarily absent when the session is saved.
+	for ( size_t i = 0; i < saved.size(); ++i ) {
+		if ( std::find( order.begin(), order.end(), saved[i] ) == order.end() )
+			order.insert( order.begin() + eemin( i, order.size() ), saved[i] );
+	}
+	saved = std::move( order );
+}
+
+void App::restoreSidePanelTabPosition( UITab* tab ) {
+	const auto& saved = mConfig.windowState.sidePanelTabsOrder;
+	const auto pos = std::find( saved.begin(), saved.end(), tab->getId() );
+	if ( pos == saved.end() )
+		return;
+
+	const auto index = std::count_if( saved.begin(), pos, [this]( const std::string& id ) {
+		return mSidePanel->getTabById( id ) != nullptr;
+	} );
+	mSidePanel->moveTab( tab, static_cast<Uint32>( index ) );
 }
 
 void App::loadFolder( std::string path, bool forceNewWindow ) {
@@ -4582,18 +4609,11 @@ void App::loadFolder( std::string path, bool forceNewWindow ) {
 }
 
 void App::sortSidePanel() {
-	mConfig.windowState.sidePanelTabsOrder.erase(
-		std::remove_if(
-			mConfig.windowState.sidePanelTabsOrder.begin(),
-			mConfig.windowState.sidePanelTabsOrder.end(),
-			[this]( const std::string& id ) { return mSidePanel->getTabById( id ) == nullptr; } ),
-		mConfig.windowState.sidePanelTabsOrder.end() );
-
-	for ( size_t i = 0; i < mConfig.windowState.sidePanelTabsOrder.size(); ++i ) {
-		UITab* targetTab = mSidePanel->getTabById( mConfig.windowState.sidePanelTabsOrder[i] );
-		UITab* currentTab = mSidePanel->getTab( i );
-		if ( targetTab && currentTab != targetTab )
-			mSidePanel->swapTabs( currentTab, targetTab );
+	Uint32 index = 0;
+	for ( const auto& id : mConfig.windowState.sidePanelTabsOrder ) {
+		auto* tab = mSidePanel->getTabById( id );
+		if ( tab && mSidePanel->getTabIndex( tab ) >= index )
+			mSidePanel->moveTab( tab, index++ );
 	}
 }
 

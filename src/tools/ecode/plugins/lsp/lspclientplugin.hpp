@@ -14,6 +14,8 @@
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
 #include <eepp/ui/uilistview.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uitreeview.hpp>
 using namespace EE;
 using namespace EE::System;
 using namespace EE::UI;
@@ -132,6 +134,8 @@ class LSPClientPlugin : public Plugin {
 	bool mSilence{ false };
 	bool mTrimLogs{ false };
 	bool mBreadcrumb{ true };
+	std::atomic<bool> mShowOutline{ false };
+	std::atomic<Uint64> mOutlineWorkspace{ 0 };
 	bool mBrokenUserConfigFile{ false };
 	UICodeEditor* mHoveringBreadcrumb{ nullptr };
 	StyleSheetLength mBreadcrumbHeight{ "20dp" };
@@ -217,10 +221,38 @@ class LSPClientPlugin : public Plugin {
 		TextDocument* document;
 		Uint64 sequence;
 		int version;
+		Uint64 workspace;
+
+		bool isCurrent( Uint64 currentWorkspace ) const {
+			const auto liveRevision = revision.lock();
+			return workspace == currentWorkspace && liveRevision && *liveRevision == version;
+		}
 	};
 
+	UITab* mOutlineTab{ nullptr };
+	UITextInput* mOutlineFilter{ nullptr };
+	UIPopUpMenu* mOutlineSortMenu{ nullptr };
+	bool mOutlineAlphabetical{ false };
+	UITreeView* mOutlineTree{ nullptr };
+	UITextView* mOutlineStatus{ nullptr };
+	std::weak_ptr<TextDocument> mOutlineDocument;
+	std::optional<DocumentSymbolRequest> mOutlineSnapshot;
+	URI mOutlineURI;
+	Uint64 mOutlineViewWorkspace{ 0 };
+
+	UICodeEditor* getOutlineEditor() const;
+
+	void queueOutlineRefresh();
+
+	void refreshOutline();
+
+	void showOutlineSortMenu( UIWidget* button );
+
+	void updateOutlineModel();
+
 	void requestDocumentSymbols( LSPClientServer& server, const URI& uri, TextDocument* doc,
-								 const std::shared_ptr<std::atomic<int>>& revision, int version );
+								 const std::shared_ptr<std::atomic<int>>& revision, int version,
+								 Uint64 workspace );
 
 	void setDocumentSymbolsFromResponse( const URI& docURI, const DocumentSymbolRequest& request,
 										 LSPSymbolInformationList&& res );

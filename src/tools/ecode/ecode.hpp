@@ -633,6 +633,10 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	UITabWidget* getSidePanel() const override;
 
+	void restoreSidePanelTabPosition( UITab* tab ) override;
+
+	void saveSidePanelTabsOrder() override;
+
 	const KeyBindings::ShortcutMap& getRealLocalKeybindings() const;
 
 	const KeyBindings::ShortcutMap& getRealSplitterKeybindings() const;
@@ -820,7 +824,6 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void sortSidePanel();
 
-	void saveSidePanelTabsOrder();
 
 	void saveAllProcess();
 

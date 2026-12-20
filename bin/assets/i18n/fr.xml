@@ -533,6 +533,17 @@ La mémoire de discussion ne pourra être supprimée manuellement que dans l'his
 	<string name="lsp_refresh_semantic_highlighting">LSP : actualiser la mise en évidence sémantique</string>
 	<string name="lsp_breadcrumb_navigation">Navigation par fil d’Ariane</string>
 	<string name="lsp_breadcrumb_navigation_desc">Afficher la navigation contextuelle par fil d’Ariane au-dessus de l’éditeur.</string>
+	<string name="lsp_show_outline">Afficher le panneau Plan</string>
+	<string name="lsp_show_outline_desc">Ajouter un onglet latéral qui affiche les symboles de l’éditeur actif.</string>
+	<string name="lsp_outline">Plan</string>
+	<string name="lsp_outline_sort">Trier le plan</string>
+	<string name="lsp_outline_source_order">Ordre du code source</string>
+	<string name="lsp_outline_alphabetical">Ordre alphabétique</string>
+	<string name="lsp_outline_no_file">Ouvrez un fichier pour afficher son plan.</string>
+	<string name="lsp_outline_loading">Chargement des symboles…</string>
+	<string name="lsp_outline_unavailable">Les symboles de document ne sont pas disponibles pour ce fichier.</string>
+	<string name="lsp_outline_empty">Aucun symbole de document.</string>
+	<string name="lsp_outline_no_matches">Aucun symbole correspondant.</string>
 	<string name="lsp_breadcrumb_height">Hauteur du fil d’Ariane</string>
 	<string name="lsp_breadcrumb_height_desc">Hauteur du fil d’Ariane de l’éditeur exprimée comme une longueur CSS.</string>
 	<string name="lsp_disable_semantic_highlighting_lang">Désactiver la coloration sémantique pour certaines langues</string>

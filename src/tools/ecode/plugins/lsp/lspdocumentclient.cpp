@@ -428,13 +428,14 @@ void LSPDocumentClient::queueOpen( bool reopen ) {
 void LSPDocumentClient::requestSymbols() {
 	if ( !mServer->isReady() || !mServer->getCapabilities().documentSymbolProvider )
 		return;
+	const auto workspace = mServer->getManager()->getPlugin()->mOutlineWorkspace.load();
 	mServer->queueDocumentMessage(
-		[server = mServer, uri = mDoc->getURI(), document = mDoc, revision = mRevision] {
+		[server = mServer, uri = mDoc->getURI(), document = mDoc, revision = mRevision, workspace] {
 			const int sent = revision->sent;
 			if ( sent <= 0 || revision->current != sent )
 				return;
 			server->getManager()->getPlugin()->requestDocumentSymbols(
-				*server, uri, document, { revision, &revision->current }, sent );
+				*server, uri, document, { revision, &revision->current }, sent, workspace );
 		} );
 }
 

@@ -219,6 +219,7 @@ ResourcePtr<UIIconTheme> IconManager::init( const std::string& iconThemeName,
 
 		for ( const auto& icon : std::initializer_list<IconPair>{
 
+				  { "sort-precedence", 0xeb55 },
 				  { "symbol-text", 0xea93 },
 				  { "symbol-method", 0xea8c },
 				  { "symbol-function", 0xea8c },

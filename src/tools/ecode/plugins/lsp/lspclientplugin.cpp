@@ -2,6 +2,7 @@
 #include "../../notificationcenter.hpp"
 #include "../../settingspage.hpp"
 #include "../../version.hpp"
+#include "../plugincontextprovider.hpp"
 #include <eepp/graphics/primitives.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/lock.hpp>
@@ -10,6 +11,7 @@
 #include <eepp/ui/tools/uicodeeditorsplitter.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
 #include <eepp/ui/uilistview.hpp>
+#include <eepp/ui/uimenuradiobutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
 #include <eepp/ui/uistyle.hpp>
@@ -65,6 +67,11 @@ void LSPClientPlugin::registerSettings( SettingsPage& page ) {
 				  i18n( "lsp_breadcrumb_navigation_desc",
 						"Display language-aware breadcrumb navigation above the editor." ),
 				  mBreadcrumb );
+	page.addBool( "show-outline", "/config/show_outline",
+				  i18n( "lsp_show_outline", "Show Outline Panel" ),
+				  i18n( "lsp_show_outline_desc",
+						"Add a sidebar tab that shows symbols for the active editor." ),
+				  mShowOutline.load() );
 	page.addText(
 		"breadcrumb-height", "/config/breadcrumb_height",
 		i18n( "lsp_breadcrumb_height", "Breadcrumb Height" ),
@@ -124,36 +131,30 @@ class LSPSymbolInfoTreeModel : public Model {
 	size_t rowCount( const ModelIndex& index ) const override {
 		if ( !index.isValid() )
 			return mInfo.size();
-		if ( index.internalId() == -1 )
-			return mInfo[index.row()].children.size();
-		if ( index.internalData() )
-			return static_cast<LSPSymbolInformation*>( index.internalData() )->children.size();
-		return 0;
-	};
+		const auto* node = static_cast<const LSPSymbolInformation*>( index.internalData() );
+		return node ? node->children.size() : 0;
+	}
 
 	size_t columnCount( const ModelIndex& ) const override { return 1; }
 
 	ModelIndex index( int row, int column, const ModelIndex& parent ) const override {
+		if ( row < 0 || static_cast<size_t>( row ) >= rowCount( parent ) )
+			return {};
 		if ( !parent.isValid() )
-			return createIndex( row, column, &mInfo[row], -1 );
-		if ( parent.internalData() ) {
-			LSPSymbolInformation* parentNode =
-				static_cast<LSPSymbolInformation*>( parent.internalData() );
-			return createIndex( row, column, &parentNode->children[row], parent.row() );
-		}
-		return {};
+			return createIndex( row, column, &mInfo[row] );
+		const auto* node = static_cast<const LSPSymbolInformation*>( parent.internalData() );
+		return createIndex( row, column, &node->children[row] );
 	}
 
 	ModelIndex parentIndex( const ModelIndex& index ) const override {
-		if ( !index.isValid() || index.internalId() == -1 )
+		if ( !index.isValid() )
 			return {};
-		if ( index.internalData() ) {
-			LSPSymbolInformation* node = static_cast<LSPSymbolInformation*>( index.internalData() );
-			if ( !node->parent )
-				return {};
-			return createIndex( index.internalId(), 0, node->parent );
-		}
-		return {};
+		const auto* node = static_cast<const LSPSymbolInformation*>( index.internalData() );
+		if ( !node || !node->parent )
+			return {};
+		const auto* parent = node->parent;
+		const auto& siblings = parent->parent ? parent->parent->children : mInfo;
+		return createIndex( static_cast<int>( parent - siblings.data() ), 0, parent );
 	}
 
 	Variant data( const ModelIndex& index, ModelRole role ) const override {
@@ -176,6 +177,8 @@ class LSPSymbolInfoTreeModel : public Model {
 	std::optional<LSPSymbolInformation> filterNode( const LSPSymbolInformation& node,
 													const std::string& query ) {
 		LSPSymbolInformation filteredNode( node.name, node.kind, node.range, node.detail );
+		filteredNode.selectionRange = node.selectionRange;
+		filteredNode.url = node.url;
 
 		for ( const auto& child : node.children ) {
 			if ( auto filteredChild = filterNode( child, query ); filteredChild ) {
@@ -191,6 +194,22 @@ class LSPSymbolInfoTreeModel : public Model {
 		return std::nullopt;
 	}
 
+  public:
+	static void sortOutline( LSPSymbolInformationList& symbols, bool alphabetical ) {
+		std::stable_sort( symbols.begin(), symbols.end(),
+						  [alphabetical]( const auto& a, const auto& b ) {
+							  if ( alphabetical ) {
+								  const auto order = String::icompare( a.name, b.name );
+								  if ( order != 0 )
+									  return order < 0;
+							  }
+							  return a.range.start() < b.range.start();
+						  } );
+		for ( auto& symbol : symbols )
+			sortOutline( symbol.children, alphabetical );
+	}
+
+  protected:
 	void filter( const std::string& query ) {
 		std::vector<LSPSymbolInformation> filteredRoots;
 
@@ -315,6 +334,17 @@ LSPClientPlugin::~LSPClientPlugin() {
 
 void LSPClientPlugin::unregisterEditors() {
 	mLifetime.invalidate();
+	if ( mOutlineSortMenu ) {
+		mOutlineSortMenu->setOwnerNode( nullptr );
+		mOutlineSortMenu->close();
+		mOutlineSortMenu = nullptr;
+	}
+	if ( mOutlineTab ) {
+		if ( auto* context = getPluginContext() )
+			context->saveSidePanelTabsOrder();
+		mOutlineTab->getTabWidget()->removeTab( mOutlineTab, true, true );
+		mOutlineTab = nullptr;
+	}
 	while ( !mEditors.empty() )
 		mEditors.begin()->first->unregisterPlugin( this );
 	mClientManager.detachDocuments();
@@ -602,11 +632,11 @@ bool LSPClientPlugin::processDocumentFormattingResponse( const URI& uri,
 void LSPClientPlugin::requestDocumentSymbols( LSPClientServer& server, const URI& uri,
 											  TextDocument* doc,
 											  const std::shared_ptr<std::atomic<int>>& revision,
-											  int version ) {
-	DocumentSymbolRequest request{ revision, doc, 0, version };
+											  int version, Uint64 workspace ) {
+	DocumentSymbolRequest request{ revision, doc, 0, version, workspace };
 	{
 		Lock lock( mDocSymbolsMutex );
-		if ( *revision != version )
+		if ( *revision != version || workspace != mOutlineWorkspace )
 			return;
 		request.sequence = ++mNextDocSymbolRequest;
 		mDocSymbolRequests[uri] = request.sequence;
@@ -637,8 +667,7 @@ void LSPClientPlugin::setDocumentSymbolsFromResponse( const URI& docURI,
 		if ( latest == mDocSymbolRequests.end() || latest->second != request.sequence )
 			return;
 		mDocSymbolRequests.erase( latest );
-		const auto revision = request.revision.lock();
-		if ( !revision || *revision != request.version )
+		if ( !request.isCurrent( mOutlineWorkspace ) )
 			return;
 
 		mDocFlatSymbols[docURI] = !LSPSymbolInformationListHelper::isFlat( res )
@@ -649,6 +678,16 @@ void LSPClientPlugin::setDocumentSymbolsFromResponse( const URI& docURI,
 		mDocSymbols[docURI] = std::move( res );
 	}
 	updateCurrentSymbol( *request.document );
+	if ( mOutlineTab ) {
+		auto* editor = getOutlineEditor();
+		if ( editor && &editor->getDocument() == request.document ) {
+			mOutlineDocument = editor->getDocumentRef();
+			mOutlineURI = docURI;
+			mOutlineViewWorkspace = request.workspace;
+			mOutlineSnapshot = request;
+			updateOutlineModel();
+		}
+	}
 
 	const PluginIDType id( docURI.toString() );
 
@@ -853,8 +892,15 @@ PluginRequestHandle LSPClientPlugin::processMessage( const PluginMessage& msg ) 
 			subscribeFileSystemListener();
 			break;
 		}
+		case PluginMessageType::ActiveEditorChanged: {
+			queueOutlineRefresh();
+			break;
+		}
 		case PluginMessageType::WorkspaceFolderChanged: {
 			mClientManager.didChangeWorkspaceFolders( msg.asJSON()["folder"] );
+			if ( mShowOutline )
+				++mOutlineWorkspace;
+			queueOutlineRefresh();
 			break;
 		}
 		case PluginMessageType::CodeCompletion: {
@@ -948,13 +994,16 @@ PluginRequestHandle LSPClientPlugin::processMessage( const PluginMessage& msg ) 
 			processFoldingRanges( msg );
 			break;
 		}
-		case PluginMessageType::WorkspaceDiagnostic:
-		case PluginMessageType::LanguageServerReady: {
+		case PluginMessageType::LanguageServerReady:
+			queueOutlineRefresh();
+			[[fallthrough]];
+		case PluginMessageType::WorkspaceDiagnostic: {
 			processWorkspaceDiagnostic( msg );
 			break;
 		}
 		case ecode::PluginMessageType::UIReady: {
 			mLifetime.setDispatcher( getUISceneNode() );
+			queueOutlineRefresh();
 			if ( mBrokenUserConfigFile )
 				displayBrokenUserConfigFileWarning();
 			break;
@@ -1022,6 +1071,7 @@ void LSPClientPlugin::load( PluginManager* pluginManager ) {
 		if ( mDocs.find( doc.first ) != mDocs.end() )
 			mClientManager.tryRunServer( doc.second );
 	mDelayedDocs.clear();
+	queueOutlineRefresh();
 	if ( mReady ) {
 		fireReadyCbs();
 		setReady( clock.getElapsedTime() );
@@ -1086,7 +1136,8 @@ void LSPClientPlugin::validateConfigValues( const nlohmann::json& config ) const
 							{ "semantic_highlighting", Type::boolean },
 							{ "disable_semantic_highlighting_lang", Type::array },
 							{ "breadcrumb_navigation", Type::boolean },
-							{ "breadcrumb_height", Type::string } } );
+							{ "breadcrumb_height", Type::string },
+							{ "show_outline", Type::boolean } } );
 
 	const auto servers = config.find( "servers" );
 	if ( servers == config.end() )
@@ -1198,6 +1249,11 @@ void LSPClientPlugin::loadLSPConfig( std::vector<LSPDefinition>& lsps, const std
 			mBreadcrumb = config.value( "breadcrumb_navigation", true );
 		else if ( updateConfigFile )
 			config["breadcrumb_navigation"] = mBreadcrumb;
+
+		if ( config.contains( "show_outline" ) )
+			mShowOutline = config.value( "show_outline", false );
+		else if ( updateConfigFile )
+			config["show_outline"] = mShowOutline.load();
 
 		if ( config.contains( "breadcrumb_height" ) )
 			mBreadcrumbHeight = config.value( "breadcrumb_height", "20dp" );
@@ -1591,6 +1647,7 @@ void LSPClientPlugin::onRegister( UICodeEditor* editor ) {
 		mEditorDocs[editor] = editor->getDocumentRef().get();
 		mClientManager.run( editor->getDocumentRef() );
 		updateCurrentSymbol( editor->getDocument() );
+		queueOutlineRefresh();
 	} ) );
 
 	listeners.push_back( editor->on( Event::OnCursorPosChange, [this, editor]( const Event* ) {
@@ -1616,7 +1673,15 @@ void LSPClientPlugin::onRegister( UICodeEditor* editor ) {
 			}
 
 			updateCurrentSymbol( editor->getDocument() );
+			queueOutlineRefresh();
 		} ) );
+
+	if ( mShowOutline ) {
+		listeners.push_back( editor->on( Event::OnDocumentMoved,
+										 [this]( const Event* ) { queueOutlineRefresh(); } ) );
+		listeners.push_back( editor->on( Event::OnDocumentSave,
+										 [this]( const Event* ) { queueOutlineRefresh(); } ) );
+	}
 
 	if ( mBreadcrumb ) {
 		mPluginTopSpace = mBreadcrumbHeight.asPixels(
@@ -1658,6 +1723,8 @@ void LSPClientPlugin::onUnregister( UICodeEditor* editor ) {
 
 	if ( mShuttingDown && !mUnregistering )
 		return;
+
+	queueOutlineRefresh();
 
 	editor->removeActionsByTag( getMouseMoveHash( editor ) );
 
@@ -2158,6 +2225,152 @@ void LSPClientPlugin::updateCurrentSymbol( TextDocument& doc ) {
 				editor->invalidateDraw();
 		} );
 	}
+}
+
+UICodeEditor* LSPClientPlugin::getOutlineEditor() const {
+	auto* splitter = getManager()->getSplitter();
+	auto* widget = splitter ? splitter->getCurWidget() : nullptr;
+	if ( !widget || !widget->isType( UI_TYPE_CODEEDITOR ) )
+		return nullptr;
+	auto* editor = widget->asType<UICodeEditor>();
+	return editor->hasDocument() && !editor->getDocument().isLoading() &&
+				   editor->getDocument().hasFilepath()
+			   ? editor
+			   : nullptr;
+}
+
+void LSPClientPlugin::queueOutlineRefresh() {
+	if ( !mShowOutline || mShuttingDown )
+		return;
+	mLifetime.weakHandle().run( []( LSPClientPlugin* plugin ) { plugin->refreshOutline(); } );
+}
+
+void LSPClientPlugin::refreshOutline() {
+	if ( !mOutlineTab ) {
+		auto* context = getPluginContext();
+		auto* sidePanel = context ? context->getSidePanel() : nullptr;
+		if ( !sidePanel )
+			return;
+		static constexpr auto LAYOUT = R"xml(
+			<vbox lw="mp" lh="mp" padding="4dp">
+				<hbox lw="mp" lh="wc">
+					<TextInput id="outline_filter" lw="0" lw8="1" lh="wc" lg="center_vertical" hint="@string(search_symbols_ellipsis, Search Symbols...)" />
+					<PushButton id="outline_sort" lw="24dp" lh="24dp" lg="center_vertical" margin-left="4dp" icon="icon(sort-precedence, 14dp)" tooltip="@string(lsp_outline_sort, Sort Outline)" />
+				</hbox>
+				<TextView id="outline_status" lw="mp" lh="wc" word-wrap="true" margin="4dp" />
+				<TreeView id="outline_tree" lw="mp" lh="0" lw8="1" />
+			</vbox>
+		)xml";
+		auto* contents = getUISceneNode()->loadLayoutFromString( LAYOUT );
+		mOutlineTab = sidePanel->add( i18n( "lsp_outline", "Outline" ), contents,
+									  iconDrawable( "symbol-method", 12.f ) );
+		mOutlineTab->setId( "lsp_outline_tab" );
+		context->restoreSidePanelTabPosition( mOutlineTab );
+		mOutlineTab->setTextAsFallback( true );
+		contents->bind( "outline_filter", mOutlineFilter );
+		auto* sortButton = contents->find<UIWidget>( "outline_sort" );
+		contents->bind( "outline_status", mOutlineStatus );
+		contents->bind( "outline_tree", mOutlineTree );
+		mOutlineTree->setHeadersVisible( false );
+		mOutlineTree->setAutoExpandOnSingleColumn( true );
+		mOutlineFilter->on( Event::OnTextChanged,
+							[this]( const Event* ) { updateOutlineModel(); } );
+		sortButton->onClick(
+			[this, sortButton]( const Event* ) { showOutlineSortMenu( sortButton ); } );
+		mOutlineTree->setOnSelection( [this]( const ModelIndex& index ) {
+			auto* editor = getOutlineEditor();
+			if ( !editor || !mOutlineSnapshot ||
+				 mOutlineDocument.lock() != editor->getDocumentRef() ||
+				 mOutlineURI != editor->getDocument().getURI() ||
+				 !mOutlineSnapshot->isCurrent( mOutlineWorkspace ) )
+				return;
+			const auto* node = static_cast<const LSPSymbolInformation*>( index.internalData() );
+			if ( !node || ( !node->url.empty() && node->url != mOutlineURI ) )
+				return;
+			const auto position =
+				node->selectionRange.isValid() ? node->selectionRange.start() : node->range.start();
+			if ( position.isValid() ) {
+				editor->getDocument().setSelection( position );
+				editor->scrollTo( position, true );
+			}
+		} );
+	}
+
+	auto* editor = getOutlineEditor();
+	const auto doc = editor ? editor->getDocumentRef() : nullptr;
+	const URI uri = doc ? doc->getURI() : URI{};
+	const auto workspace = mOutlineWorkspace.load();
+	const bool changed =
+		mOutlineDocument.lock() != doc || mOutlineURI != uri || mOutlineViewWorkspace != workspace;
+	if ( changed ) {
+		mOutlineDocument = doc;
+		mOutlineURI = uri;
+		mOutlineViewWorkspace = workspace;
+		mOutlineSnapshot.reset();
+		mOutlineTree->setModel( nullptr );
+	}
+	if ( mOutlineSnapshot )
+		return;
+	if ( !doc ) {
+		mOutlineStatus->setText( i18n( "lsp_outline_no_file", "Open a file to see its outline." ) );
+	} else if ( mClientManager.prepareDocumentSymbols( *doc, changed ) ) {
+		mOutlineStatus->setText( i18n( "lsp_outline_loading", "Loading symbols…" ) );
+	} else {
+		mOutlineStatus->setText(
+			i18n( "lsp_outline_unavailable", "Document symbols are unavailable for this file." ) );
+	}
+	mOutlineStatus->setVisible( true );
+}
+
+void LSPClientPlugin::showOutlineSortMenu( UIWidget* button ) {
+	if ( !mOutlineSortMenu ) {
+		mOutlineSortMenu = UIPopUpMenu::New();
+		mOutlineSortMenu->setOwnerNode( button );
+		mOutlineSortMenu
+			->addRadioButton( i18n( "lsp_outline_source_order", "Source Order" ),
+							  !mOutlineAlphabetical )
+			->setId( "source-order" );
+		mOutlineSortMenu
+			->addRadioButton( i18n( "lsp_outline_alphabetical", "Alphabetical" ),
+							  mOutlineAlphabetical )
+			->setId( "alphabetical" );
+		mOutlineSortMenu->on( Event::OnItemClicked, [this]( const Event* event ) {
+			const bool alphabetical = event->getNode()->getId() == "alphabetical";
+			if ( alphabetical != mOutlineAlphabetical ) {
+				mOutlineAlphabetical = alphabetical;
+				updateOutlineModel();
+			}
+		} );
+	}
+	auto position = button->getScreenPos();
+	UIMenu::findBestMenuPos( position, mOutlineSortMenu, nullptr, nullptr, button );
+	mOutlineSortMenu->setPixelsPosition( position );
+	mOutlineSortMenu->show();
+}
+
+void LSPClientPlugin::updateOutlineModel() {
+	auto doc = mOutlineDocument.lock();
+	if ( !doc || !mOutlineSnapshot || doc->getURI() != mOutlineURI ||
+		 !mOutlineSnapshot->isCurrent( mOutlineWorkspace ) )
+		return;
+	LSPSymbolInformationList symbols;
+	{
+		Lock l( mDocSymbolsMutex );
+		const auto it = mDocSymbols.find( mOutlineURI );
+		if ( it != mDocSymbols.end() )
+			symbols = it->second;
+	}
+	const bool empty = symbols.empty();
+	LSPSymbolInfoTreeModel::sortOutline( symbols, mOutlineAlphabetical );
+	auto model = LSPSymbolInfoTreeModel::create( getUISceneNode(), std::move( symbols ),
+												 mOutlineFilter->getText().toUtf8() );
+	const bool noResults = model->rowCount( {} ) == 0;
+	mOutlineTree->setModel( std::move( model ) );
+	mOutlineTree->expandAll();
+	mOutlineStatus->setVisible( noResults );
+	if ( noResults )
+		mOutlineStatus->setText( empty ? i18n( "lsp_outline_empty", "No document symbols." )
+									   : i18n( "lsp_outline_no_matches", "No matching symbols." ) );
 }
 
 void LSPClientPlugin::showDocumentSymbols( UICodeEditor* editor ) {

@@ -21,6 +21,7 @@ namespace UI {
 
 class UISplitter;
 class UILayout;
+class UITab;
 class UITabWidget;
 class UISceneNode;
 class UICodeEditor;
@@ -102,6 +103,10 @@ class PluginContextProvider {
 	virtual ProjectBuildManager* getProjectBuildManager() const = 0;
 
 	virtual UITabWidget* getSidePanel() const = 0;
+
+	virtual void restoreSidePanelTabPosition( UITab* tab ) = 0;
+
+	virtual void saveSidePanelTabsOrder() = 0;
 
 	virtual String i18n( const std::string& key, const String& def ) = 0;
 

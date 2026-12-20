@@ -550,6 +550,17 @@ Beachten Sie, dass der Großteil der Tastenzuweisungen hier definiert wird.</str
 	<string name="lsp_refresh_semantic_highlighting">LSP: Semantische Markierungen aktualisieren</string>
 	<string name="lsp_breadcrumb_navigation">Breadcrumb-Navigation</string>
 	<string name="lsp_breadcrumb_navigation_desc">Sprachbezogene Breadcrumb-Navigation über dem Editor anzeigen.</string>
+	<string name="lsp_show_outline">Gliederung anzeigen</string>
+	<string name="lsp_show_outline_desc">Einen Seitenleisten-Tab mit den Symbolen des aktiven Editors hinzufügen.</string>
+	<string name="lsp_outline">Gliederung</string>
+	<string name="lsp_outline_sort">Gliederung sortieren</string>
+	<string name="lsp_outline_source_order">Reihenfolge im Quelltext</string>
+	<string name="lsp_outline_alphabetical">Alphabetisch</string>
+	<string name="lsp_outline_no_file">Eine Datei öffnen, um ihre Gliederung anzuzeigen.</string>
+	<string name="lsp_outline_loading">Symbole werden geladen…</string>
+	<string name="lsp_outline_unavailable">Für diese Datei sind keine Dokumentsymbole verfügbar.</string>
+	<string name="lsp_outline_empty">Keine Dokumentsymbole.</string>
+	<string name="lsp_outline_no_matches">Keine passenden Symbole.</string>
 	<string name="lsp_breadcrumb_height">Breadcrumb-Höhe</string>
 	<string name="lsp_breadcrumb_height_desc">Höhe der Editor-Breadcrumb-Navigation als CSS-Längenangabe.</string>
 	<string name="lsp_disable_semantic_highlighting_lang">Semantische Hervorhebung für Sprachen deaktivieren</string>
