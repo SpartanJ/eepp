@@ -37,6 +37,12 @@ llvmpipe is installed. On such a display, select Mesa/llvmpipe with the
 [external driver controls](#external-driver-controls) while leaving this variable unset, or use a
 supported offscreen runtime.
 
+On macOS, full `eepp-unit_tests` runs request software OpenGL by default as a temporary workaround
+for desktop stalls after repeated creation and destruction of accelerated contexts. The longer-term
+fix is to reuse windows and GL contexts across compatible groups of rendering tests. The tests
+still use native windows. Focused `--filter` runs use the usual renderer selection. Set
+`EEPP_FORCE_SOFTWARE_RENDERING=0` to use the usual renderer selection for a full run as well.
+
 ```sh
 # Keep the application's saved MSAA preference, but disable it for this launch.
 EEPP_MSAA=0 ./bin/eeiv
