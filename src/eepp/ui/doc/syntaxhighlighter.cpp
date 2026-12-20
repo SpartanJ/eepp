@@ -62,7 +62,6 @@ TokenizedLine SyntaxHighlighter::tokenizeLine( const size_t& line, const SyntaxS
 			SyntaxTokenLen chunkSize =
 				textSize > mMaxTokenizationLength ? mMaxTokenizationLength : textSize;
 			SyntaxTokenPosition token{ SyntaxStyleTypes::Normal, pos, chunkSize };
-			token.len = len;
 			tokenizedLine.tokens.emplace_back( token );
 			textSize -= chunkSize;
 			pos += chunkSize;
