@@ -204,3 +204,48 @@ UTEST( RegExEngines, uncachedPatternIsFreedByItsOwnEngine ) {
 
 	RegExCache::destroySingleton();
 }
+
+UTEST( RegEx, reusableSubjectPreservesByteOffsetsAndCaptures ) {
+	std::string text( 5000, 'x' );
+	text += "\xC3\xA9!";
+	const RegEx::MatchSubject subject( text );
+	RegEx regex( R"((?<=x)(\x{e9}))", RegEx::Options::Utf | RegEx::Options::Anchored );
+	PatternMatcher::Range matches[4];
+	ASSERT_TRUE( regex.matches( subject, matches, 5000 ) );
+	EXPECT_EQ( regex.getNumMatches(), 2ul );
+	EXPECT_EQ( matches[0].start, 5000 );
+	EXPECT_EQ( matches[1].end, 5002 );
+
+	EXPECT_FALSE( regex.matches( subject, matches, 5001 ) );
+	EXPECT_EQ( regex.getNumMatches(), 0ul );
+	EXPECT_FALSE( regex.matches( subject, matches, -1 ) );
+	EXPECT_FALSE( regex.matches( subject, matches, 5004 ) );
+	EXPECT_TRUE( regex.matches( subject, matches, 5000 ) );
+
+	RegEx atEnd( R"(\z)", RegEx::Options::Utf );
+	EXPECT_TRUE( atEnd.matches( subject, matches, 5003 ) );
+	EXPECT_EQ( matches[0].start, 5003 );
+}
+
+UTEST( RegEx, reusableSubjectPreservesInvalidUtf8AndOnigurumaBehavior ) {
+	std::string text( 5000, 'x' );
+	text += "\xED\xA0\x80"; // Invalid UTF-8 encoding of a surrogate.
+	text += "end";
+	const RegEx::MatchSubject subject( text );
+	RegEx regex( "end", RegEx::Options::Utf | RegEx::Options::Anchored );
+	PatternMatcher::Range checked[4], reused[4];
+	EXPECT_FALSE( regex.matches( subject, reused, 5000 ) );
+	const bool expected = regex.matches( text, checked, 5003 );
+	EXPECT_EQ( regex.matches( subject, reused, 5003 ), expected );
+	if ( expected ) {
+		EXPECT_EQ( checked[0].start, reused[0].start );
+		EXPECT_EQ( checked[0].end, reused[0].end );
+	}
+
+	const std::string valid( 5000, 'a' );
+	const RegEx::MatchSubject validSubject( valid );
+	RegEx onig( "a+", RegEx::Options::Utf | RegEx::Options::UseOniguruma );
+	ASSERT_TRUE( onig.matches( validSubject, reused, 4998 ) );
+	EXPECT_EQ( reused[0].start, 4998 );
+	EXPECT_EQ( reused[0].end, 5000 );
+}

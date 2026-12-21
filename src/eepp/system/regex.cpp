@@ -4,6 +4,7 @@
 
 #include <oniguruma/oniguruma.h>
 #include <pcre2.h>
+#include <thirdparty/utf8cpp/utf8.h>
 
 namespace EE { namespace System {
 
@@ -148,8 +149,36 @@ void RegEx::MatchDataDeleter::operator()( void* matchData ) const {
 
 RegEx::~RegEx() = default;
 
-bool RegEx::matches( const char* stringSearch, int stringStartOffset,
-					 PatternMatcher::Range* matchList, size_t stringLength ) const {
+bool RegEx::matches( const MatchSubject& subject, PatternMatcher::Range* matchList,
+					 int stringStartOffset ) const {
+	static constexpr size_t MinReusableValidationLength = 4096;
+	const auto& text = subject.mText;
+	if ( stringStartOffset < 0 || static_cast<size_t>( stringStartOffset ) > text.size() ) {
+		mMatchNum = 0;
+		return false;
+	}
+
+	bool skipUtfCheck = false;
+	if ( mValid && ( mOptions & Options::Utf ) && !( mOptions & Options::UseOniguruma ) &&
+		 text.size() >= MinReusableValidationLength ) {
+		const auto offset = static_cast<size_t>( stringStartOffset );
+		// PCRE2 also checks that the start offset is a UTF-8 boundary. Retain its checked path
+		// for an invalid offset or invalid input (including matches at an offset after bad bytes).
+		if ( offset == text.size() || ( static_cast<Uint8>( text[offset] ) & 0xC0 ) != 0x80 ) {
+			if ( subject.mValidation == MatchSubject::Validation::Unchecked ) {
+				subject.mValidation = utf8::is_valid( text.begin(), text.end() )
+										  ? MatchSubject::Validation::Valid
+										  : MatchSubject::Validation::Invalid;
+			}
+			skipUtfCheck = subject.mValidation == MatchSubject::Validation::Valid;
+		}
+	}
+	return matchesImpl( text.data(), stringStartOffset, matchList, text.size(), skipUtfCheck );
+}
+
+bool RegEx::matchesImpl( const char* stringSearch, int stringStartOffset,
+						 PatternMatcher::Range* matchList, size_t stringLength,
+						 bool skipUtfCheck ) const {
 	if ( !mValid || !mCompiledPattern ) {
 		mMatchNum = 0;
 		return false;
@@ -240,9 +269,9 @@ bool RegEx::matches( const char* stringSearch, int stringStartOffset,
 						  subject,			 // the subject string
 						  stringLength,		 // the length of the subject
 						  stringStartOffset, // start at offset in the subject
-						  0,				 // default options
-						  match_data,		 // match data
-						  NULL				 // match context
+						  skipUtfCheck ? PCRE2_NO_UTF_CHECK : 0,
+						  match_data, // match data
+						  NULL		  // match context
 	);
 
 	if ( rc < 0 ) {

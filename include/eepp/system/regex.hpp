@@ -81,6 +81,25 @@ class EE_API RegEx : public PatternMatcher {
 		UseOniguruma = 0x20000000u,
 	};
 
+	/** Shares UTF-8 validation across repeated matches against the same string. The string must
+	 *  remain alive and unchanged for this object's lifetime. Use one subject per thread. */
+	class MatchSubject {
+	  public:
+		explicit MatchSubject( const std::string& text ) : mText( text ) {}
+
+		MatchSubject( const std::string&& ) = delete;
+
+		const std::string& text() const { return mText; }
+
+	  private:
+		friend class RegEx;
+
+		enum class Validation : Uint8 { Unchecked, Valid, Invalid };
+
+		const std::string& mText;
+		mutable Validation mValidation{ Validation::Unchecked };
+	};
+
 	RegEx( std::string_view pattern, Uint32 options = Options::Utf | Options::AllowFallback,
 		   bool useCache = true );
 
@@ -94,12 +113,17 @@ class EE_API RegEx : public PatternMatcher {
 	virtual bool isValid() const override { return mValid; }
 
 	virtual bool matches( const char* stringSearch, int stringStartOffset,
-						  PatternMatcher::Range* matchList, size_t stringLength ) const override;
+						  PatternMatcher::Range* matchList, size_t stringLength ) const override {
+		return matchesImpl( stringSearch, stringStartOffset, matchList, stringLength, false );
+	}
 
 	/** @note Not thread-safe: the object keeps reusable match state (mMatchNum, mMatchData), so a
 	 *  single instance must not be used from several threads at once. Construct one per thread. */
 	virtual bool matches( const std::string& str, PatternMatcher::Range* matchList = nullptr,
 						  int stringStartOffset = 0 ) const override;
+
+	bool matches( const MatchSubject& subject, PatternMatcher::Range* matchList,
+				  int stringStartOffset = 0 ) const;
 
 	virtual const size_t& getNumMatches() const override;
 
@@ -132,6 +156,11 @@ class EE_API RegEx : public PatternMatcher {
 	bool mFilterOutCaptures : 1 { false };
 
 	bool initWithOnigumura( std::string_view pattern, bool useCache );
+
+  private:
+	bool matchesImpl( const char* stringSearch, int stringStartOffset,
+					  PatternMatcher::Range* matchList, size_t stringLength,
+					  bool skipUtfCheck ) const;
 };
 
 }} // namespace EE::System
