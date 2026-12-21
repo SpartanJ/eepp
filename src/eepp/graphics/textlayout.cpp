@@ -1,4 +1,5 @@
 #include <eepp/core/lrucache.hpp>
+#include <eepp/graphics/fontservice.hpp>
 #include <eepp/graphics/fonttruetype.hpp>
 #include <eepp/graphics/text.hpp>
 #include <eepp/graphics/textlayout.hpp>
@@ -255,30 +256,37 @@ static inline Uint64 textLayoutHash( const String::View& string, Font* font,
 						std::hash<Float>()( initialXOffset ) );
 }
 
-static LRULayoutCache& getLayoutCache( bool invalidate = false, Font* font = nullptr ) {
+static LRULayoutCache& getLayoutCache() {
 	static LRULayoutCache sLayoutCache;
-	if ( invalidate ) {
-		if ( !font ) {
-			sLayoutCache.clear();
-		} else {
-			sLayoutCache.eraseIf( [font]( Uint64, const LayoutCacheEntry& entry ) {
-				if ( !entry.layout || entry.sourceFont == font )
-					return true;
-				for ( const ShapedTextParagraph& paragraph : entry.layout->paragraphs ) {
-					for ( const ShapedGlyph& glyph : paragraph.shapedGlyphs ) {
-						if ( glyph.font == font )
-							return true;
-					}
-				}
-				return false;
-			} );
-		}
-	}
 	return sLayoutCache;
 }
 
+static auto& getLongLineShapeCache() {
+	// Bound storage by glyph data size rather than paragraph count.
+	static constexpr std::size_t SHAPE_CACHE_BYTES = 64 * 1024 * 1024;
+	static WeightedLRUCache<Uint64, LayoutCacheEntry> sLongLineShapeCache( SHAPE_CACHE_BYTES );
+	return sLongLineShapeCache;
+}
+
 void TextLayout::clearLayoutCache( Font* font ) {
-	getLayoutCache( true, font );
+	// Entries also borrow fallback fonts; clear this small cache on any font invalidation.
+	getLongLineShapeCache().clear();
+	if ( !font ) {
+		getLayoutCache().clear();
+		return;
+	}
+	auto usesFont = [font]( Uint64, const LayoutCacheEntry& entry ) {
+		if ( !entry.layout || entry.sourceFont == font )
+			return true;
+		for ( const ShapedTextParagraph& paragraph : entry.layout->paragraphs ) {
+			for ( const ShapedGlyph& glyph : paragraph.shapedGlyphs ) {
+				if ( glyph.font == font )
+					return true;
+			}
+		}
+		return false;
+	};
+	getLayoutCache().eraseIf( usesFont );
 }
 
 TextLayout::Cache TextLayout::layout( const String::View& string, Font* font,
@@ -312,6 +320,47 @@ TextLayout::Cache TextLayout::layout( const String::View& string, Font* font,
 	Uint32 spaceGlyphIndex = 0;
 	Float hspace = font->getGlyphAdvance( ' ', characterSize, bold, italic, outlineThickness );
 	Float vspace = font->getLineSpacing( characterSize );
+	const bool shouldWrap = wrapMode != LineWrapMode::NoWrap && wrapWidth;
+	const auto finishLayout = [&]( std::shared_ptr<TextLayout> layout ) {
+		if ( shouldWrap )
+			wrapLayout( string, *layout, wrapMode, wrapWidth, vspace, keepIndentation, font,
+						characterSize, style, tabWidth, outlineThickness, hspace );
+		getLayoutCache().put( hash, { font, layout } );
+		return layout;
+	};
+
+	// Changing viewport width (for example when the scrollbar appears) needs new breaks,
+	// but the glyphs and positions before wrapping depend only on the shaping inputs.
+	bool reuseShape = false;
+	Uint64 shapeHash = 0;
+	Uint32 shapeGeneration = 0;
+#ifdef EE_TEXT_SHAPER_ENABLED
+	static constexpr auto MIN_REUSABLE_SHAPE_LENGTH = 32768u;
+	reuseShape = shouldWrap && string.size() >= MIN_REUSABLE_SHAPE_LENGTH &&
+				 Text::TextShaperEnabled && font->getType() == FontType::TTF &&
+				 !Text::canSkipShaping( textDrawHints );
+	if ( reuseShape ) {
+		shapeHash = textLayoutHash( string, font, characterSize, style, tabWidth, outlineThickness,
+									tabOffset, textDrawHints, baseDirection, LineWrapMode::NoWrap,
+									0, false, initialXOffset );
+		shapeGeneration = Text::GlobalInvalidationId;
+		const auto* trueType = static_cast<const FontTrueType*>( font );
+		const auto* service = trueType->getFontService();
+		shapeHash = hashCombine(
+			shapeHash, shapeGeneration, Text::TextShaperOptimizations,
+			trueType->isFallbackFontEnabled(), trueType->isSystemFallbackEnabled(),
+			trueType->isEmojiFallbackEnabled(), std::hash<const FontService*>()( service ) );
+		if ( service ) {
+			shapeHash = hashCombine( shapeHash, std::hash<Font*>()( service->getEmojiFont() ),
+									 std::hash<Font*>()( service->getColorEmojiFont() ) );
+			for ( const auto& fallback : service->getFallbackFonts() )
+				shapeHash = hashCombine( shapeHash, std::hash<Font*>()( fallback.get() ) );
+		}
+		if ( auto cached = getLongLineShapeCache().get( shapeHash ) )
+			return finishLayout( std::make_shared<TextLayout>( *cached->layout ) );
+	}
+#endif
+
 	Vector2f pen{ initialXOffset, 0 };
 	Float maxWidth = 0;
 
@@ -556,13 +605,19 @@ TextLayout::Cache TextLayout::layout( const String::View& string, Font* font,
 	result.size = { maxWidth, std::ceil( pen.y ) };
 	result.hasMixedDirection = !!gdc.ltr + !!gdc.rtl + !!gdc.ttb + !!gdc.btt + !!gdc.other > 1;
 
-	if ( wrapMode != LineWrapMode::NoWrap && wrapWidth ) {
-		wrapLayout( string, result, wrapMode, wrapWidth, vspace, keepIndentation, font,
-					characterSize, style, tabWidth, outlineThickness, hspace );
+	if ( reuseShape && shapeGeneration == Text::GlobalInvalidationId ) {
+		std::size_t bytes = sizeof( TextLayout );
+		for ( const auto& paragraph : result.paragraphs ) {
+			bytes += sizeof( ShapedTextParagraph ) +
+					 paragraph.shapedGlyphs.size() * sizeof( ShapedGlyph ) +
+					 paragraph.wrapInfo.wraps.size() * sizeof( std::size_t ) +
+					 paragraph.wrapInfo.wrapsWidth.size() * sizeof( Float );
+		}
+		auto& cache = getLongLineShapeCache();
+		if ( bytes <= cache.capacity() )
+			cache.put( shapeHash, { font, std::make_shared<TextLayout>( result ) }, bytes );
 	}
-
-	getLayoutCache().put( hash, { font, resultPtr } );
-	return resultPtr;
+	return finishLayout( std::move( resultPtr ) );
 }
 
 TextLayout::Cache TextLayout::layout( const String& string, Font* font, const Uint32& fontSize,
