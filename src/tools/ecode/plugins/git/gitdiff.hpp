@@ -2,6 +2,7 @@
 #define ECODE_GITDIFF_HPP
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,8 +17,17 @@ struct GitLineDecoration {
 };
 
 struct ComputedGitLineDiff {
+	struct Block {
+		std::size_t first;
+		std::size_t last;
+	};
+
 	std::vector<GitLineDecoration> lines;
+	std::vector<Block> blocks;
 	bool deletedAtEOF{ false };
+
+	std::optional<std::size_t> findChangeLine( std::size_t cursor, std::size_t lineCount,
+											   bool forward ) const;
 };
 
 void normalizeGitDiffText( std::string& text );

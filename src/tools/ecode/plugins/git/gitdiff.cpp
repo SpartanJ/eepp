@@ -44,6 +44,8 @@ class LineDiffBuilder {
 				finishEditBlock();
 				mResult.lines.emplace_back(
 					GitLineDecoration{ GitLineChange::None, mDeletedBeforeNextLine } );
+				if ( mDeletedBeforeNextLine )
+					mResult.blocks.push_back( { mCurrentIndex, mCurrentIndex } );
 				mDeletedBeforeNextLine = false;
 				++mCurrentIndex;
 				break;
@@ -68,6 +70,10 @@ class LineDiffBuilder {
 		// entire-file deletion can still be rendered at that boundary.
 		if ( mResult.deletedAtEOF && mResult.lines.empty() )
 			mResult.lines.emplace_back();
+		if ( mResult.deletedAtEOF ) {
+			const auto last = mResult.lines.size() - 1;
+			mResult.blocks.push_back( { last, last } );
+		}
 		return std::move( mResult );
 	}
 
@@ -88,6 +94,9 @@ class LineDiffBuilder {
 			mResult.lines[mBlockStart + i].change =
 				i < modifiedCount ? GitLineChange::Modified : GitLineChange::Added;
 		}
+
+		if ( mAddedCount != 0 )
+			mResult.blocks.push_back( { mBlockStart, mBlockStart + mAddedCount - 1 } );
 
 		if ( mDeletedCount > modifiedCount ) {
 			if ( mAddedCount != 0 )
@@ -141,6 +150,26 @@ void appendLines( std::string_view text, std::vector<std::string_view>& lines ) 
 }
 
 } // namespace GitDiffDetail
+
+std::optional<std::size_t> ComputedGitLineDiff::findChangeLine( std::size_t cursor,
+																std::size_t lineCount,
+																bool forward ) const {
+	const auto end = std::lower_bound(
+		blocks.begin(), blocks.end(), lineCount,
+		[]( const Block& block, std::size_t line ) { return block.first < line; } );
+	if ( end == blocks.begin() )
+		return {};
+
+	const auto next =
+		std::upper_bound( blocks.begin(), end, cursor, []( std::size_t line, const Block& block ) {
+			return line < block.first;
+		} );
+	const auto current = next != blocks.begin() && ( next - 1 )->last >= cursor ? next - 1 : end;
+	const auto previous = current != end ? current : next;
+	const auto target = forward ? ( next == end ? blocks.begin() : next )
+								: ( previous == blocks.begin() ? end - 1 : previous - 1 );
+	return target == current ? std::nullopt : std::optional<std::size_t>( target->first );
+}
 
 void normalizeGitDiffText( std::string& text ) {
 	const std::size_t firstCarriageReturn = text.find( '\r' );

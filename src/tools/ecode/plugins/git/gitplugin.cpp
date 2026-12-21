@@ -469,14 +469,26 @@ void GitPlugin::load( PluginManager* pluginManager ) {
 
 	if ( mKeyBindings.empty() ) {
 		mKeyBindings["git-blame"] = "alt+shift+b";
+#if EE_PLATFORM == EE_PLATFORM_HAIKU
+		// Mod2 is Ctrl by default on Haiku, where Ctrl+Shift+Up/Down changes selection case.
+		mKeyBindings["git-next-change"] = "mod2+shift+pagedown";
+		mKeyBindings["git-previous-change"] = "mod2+shift+pageup";
+#else
+		mKeyBindings["git-next-change"] = "mod2+shift+down";
+		mKeyBindings["git-previous-change"] = "mod2+shift+up";
+#endif
 	}
 
-	if ( j.contains( "keybindings" ) ) {
+	if ( !j.contains( "keybindings" ) || !j["keybindings"].is_object() ) {
+		j["keybindings"] = json::object();
+		updateConfigFile = true;
+	}
+	{
 		auto& kb = j["keybindings"];
-		auto list = { "git-blame" };
+		auto list = { "git-blame", "git-next-change", "git-previous-change" };
 		for ( const auto& key : list ) {
 			if ( kb.contains( key ) ) {
-				if ( !kb[key].empty() )
+				if ( kb[key].is_string() )
 					mKeyBindings[key] = kb[key];
 			} else {
 				kb[key] = mKeyBindings[key];
@@ -490,6 +502,11 @@ void GitPlugin::load( PluginManager* pluginManager ) {
 		if ( newData != data && writeConfigFile( path, newData ) ) {
 			mConfigHash = String::hash( newData );
 		}
+	}
+
+	if ( !mDiffGutterEnabled ) {
+		mKeyBindings.erase( "git-next-change" );
+		mKeyBindings.erase( "git-previous-change" );
 	}
 
 	mGit = std::make_shared<Git>( pluginManager->getWorkspaceFolder() );
@@ -1124,8 +1141,7 @@ void GitPlugin::onRegisterListeners( UICodeEditor* editor, std::vector<Uint32>& 
 
 		auto& state = it->second;
 		++state.generation;
-		state.lines.clear();
-		state.deletedAtEOF = false;
+		state.diff = {};
 		redrawDocumentDiff( doc );
 		if ( getUISceneNode() )
 			getUISceneNode()->removeActionsByTag( getDiffGutterDebounceTag( doc ) );
@@ -1239,8 +1255,7 @@ void GitPlugin::loadDocumentDiffBaseline( TextDocument* doc ) {
 			state.baselineState = result.success() || addedFile ? GitBaselineState::Loaded
 																: GitBaselineState::Unavailable;
 			state.baseline.reset();
-			state.lines.clear();
-			state.deletedAtEOF = false;
+			state.diff = {};
 			++state.generation;
 			if ( state.baselineState == GitBaselineState::Loaded ) {
 				state.baseline =
@@ -1294,8 +1309,7 @@ void GitPlugin::scheduleDocumentDiff( TextDocument* doc ) {
 			state.diffRunning = false;
 			if ( state.generation == generation &&
 				 state.baselineState == GitBaselineState::Loaded ) {
-				state.lines = std::move( result.lines );
-				state.deletedAtEOF = result.deletedAtEOF;
+				state.diff = std::move( result );
 				plugin->redrawDocumentDiff( doc );
 			}
 			if ( state.diffPending && state.baselineState == GitBaselineState::Loaded ) {
@@ -1348,8 +1362,7 @@ void GitPlugin::resetDocumentDiff( TextDocument* doc, GitDocumentDiff& state ) {
 	++state.baselineGeneration;
 	++state.generation;
 	state.baseline.reset();
-	state.lines.clear();
-	state.deletedAtEOF = false;
+	state.diff = {};
 	state.baselineState = GitBaselineState::Pending;
 	state.diffPending = false;
 	redrawDocumentDiff( doc );
@@ -1373,7 +1386,19 @@ void GitPlugin::redrawDocumentDiff( TextDocument* doc ) {
 	}
 }
 
+void GitPlugin::onRegisterDocument( TextDocument* doc ) {
+	if ( !mDiffGutterEnabled || !doc )
+		return;
+	doc->setCommand( "git-next-change", [this]( TextDocument::Client* client ) {
+		goToGitChange( static_cast<UICodeEditor*>( client ), true );
+	} );
+	doc->setCommand( "git-previous-change", [this]( TextDocument::Client* client ) {
+		goToGitChange( static_cast<UICodeEditor*>( client ), false );
+	} );
+}
+
 void GitPlugin::onDocumentLoaded( TextDocument* doc ) {
+	onRegisterDocument( doc );
 	if ( mDiffGutterEnabled )
 		ensureDocumentDiff( doc );
 }
@@ -1395,8 +1420,11 @@ void GitPlugin::onDocumentChanged( UICodeEditor* editor, TextDocument* oldDoc ) 
 			mDocumentDiffs.erase( oldDoc );
 		}
 	}
-	if ( editor && editor->hasDocument() )
-		ensureDocumentDiff( editor->getDocumentRef().get() );
+	if ( editor && editor->hasDocument() ) {
+		auto* doc = editor->getDocumentRef().get();
+		onRegisterDocument( doc );
+		ensureDocumentDiff( doc );
+	}
 }
 
 void GitPlugin::onUnregisterDocument( TextDocument* doc ) {
@@ -1414,7 +1442,17 @@ void GitPlugin::onRegisterEditor( UICodeEditor* editor ) {
 		if ( editor->hasDocument() )
 			ensureDocumentDiff( editor->getDocumentRef().get() );
 	}
-	PluginBase::onRegisterEditor( editor );
+	auto& bindings = editor->getKeyBindings();
+	for ( const auto& [command, binding] : mKeyBindings ) {
+		if ( binding.empty() )
+			continue;
+		const auto shortcut = bindings.getShortcutFromString( binding );
+		if ( command != "git-blame" &&
+			 ( shortcut.key == KEY_UNKNOWN || !bindings.getCommandFromKeyBind( shortcut ).empty() ||
+			   bindings.hasCommand( command ) ) )
+			continue;
+		bindings.addKeybind( shortcut, command );
+	}
 }
 
 void GitPlugin::onUnregisterEditor( UICodeEditor* editor ) {
@@ -1422,6 +1460,21 @@ void GitPlugin::onUnregisterEditor( UICodeEditor* editor ) {
 		editor->unregisterGutterSpace( this );
 		editor->invalidateDraw();
 	}
+}
+
+void GitPlugin::goToGitChange( UICodeEditor* editor, bool forward ) {
+	if ( !mDiffGutterEnabled || !editor || !editor->hasDocument() )
+		return;
+
+	auto& doc = editor->getDocument();
+	auto it = mDocumentDiffs.find( &doc );
+	if ( it == mDocumentDiffs.end() || it->second.baselineState != GitBaselineState::Loaded )
+		return;
+
+	const auto target = it->second.diff.findChangeLine( doc.getSelection().start().line(),
+														doc.linesCount(), forward );
+	if ( target )
+		editor->goToLine( { static_cast<Int64>( *target ), 0 } );
 }
 
 void GitPlugin::drawGutter( UICodeEditor* editor, const Int64& index, const Vector2f& screenStart,
@@ -1437,11 +1490,11 @@ void GitPlugin::drawGutter( UICodeEditor* editor, const Int64& index, const Vect
 
 	const auto& state = it->second;
 	const size_t lineIndex = static_cast<size_t>( index );
-	if ( lineIndex >= state.lines.size() )
+	if ( lineIndex >= state.diff.lines.size() )
 		return;
 
-	const GitLineDecoration& decoration = state.lines[lineIndex];
-	const bool deletedAtEOF = state.deletedAtEOF && lineIndex + 1 == state.lines.size();
+	const GitLineDecoration& decoration = state.diff.lines[lineIndex];
+	const bool deletedAtEOF = state.diff.deletedAtEOF && lineIndex + 1 == state.diff.lines.size();
 	if ( decoration.change == GitLineChange::None && !decoration.deletedBefore && !deletedAtEOF )
 		return;
 
@@ -1507,11 +1560,12 @@ void GitPlugin::minimapDrawBefore( UICodeEditor* editor, const DocumentLineRange
 			continue;
 
 		const size_t lineIndex = static_cast<size_t>( line );
-		if ( lineIndex >= state.lines.size() )
+		if ( lineIndex >= state.diff.lines.size() )
 			continue;
 
-		const GitLineDecoration& decoration = state.lines[lineIndex];
-		const bool deletedAtEOF = state.deletedAtEOF && lineIndex + 1 == state.lines.size();
+		const GitLineDecoration& decoration = state.diff.lines[lineIndex];
+		const bool deletedAtEOF =
+			state.diff.deletedAtEOF && lineIndex + 1 == state.diff.lines.size();
 		if ( decoration.change == GitLineChange::None && !decoration.deletedBefore &&
 			 !deletedAtEOF )
 			continue;
@@ -3022,11 +3076,6 @@ void GitPlugin::stashDrop( const Git::Branch& branch ) {
 void GitPlugin::onRegister( UICodeEditor* editor ) {
 	PluginBase::onRegister( editor );
 
-	for ( auto& kb : mKeyBindings ) {
-		if ( !kb.second.empty() )
-			editor->getKeyBindings().addKeybindString( kb.second, kb.first );
-	}
-
 	if ( !editor->hasDocument() )
 		return;
 
@@ -3058,8 +3107,8 @@ void GitPlugin::onUnregister( UICodeEditor* editor ) {
 	}
 }
 
-bool GitPlugin::onCreateContextMenu( UICodeEditor*, UIPopUpMenu* menu, const Vector2i& /*position*/,
-									 const Uint32& /*flags*/ ) {
+bool GitPlugin::onCreateContextMenu( UICodeEditor* editor, UIPopUpMenu* menu,
+									 const Vector2i& /*position*/, const Uint32& /*flags*/ ) {
 	if ( !mGitFound )
 		return false;
 
@@ -3068,17 +3117,21 @@ bool GitPlugin::onCreateContextMenu( UICodeEditor*, UIPopUpMenu* menu, const Vec
 	auto* subMenu = UIPopUpMenu::New();
 	subMenu->addClass( "gitplugin_menu" );
 
-	auto addFn = [this, subMenu]( const std::string& txtKey, const std::string& txtVal,
-								  const std::string& icon = "" ) {
+	auto addFn = [this, subMenu, editor]( const std::string& txtKey, const String& label,
+										  const std::string& icon = "" ) {
 		subMenu
-			->add( i18n( txtKey, txtVal ),
+			->add( label,
 				   !icon.empty() ? findIcon( icon )->createDrawable( PixelDensity::dpToPxI( 12 ) )
 								 : nullptr,
-				   KeyBindings::keybindFormat( mKeyBindings[txtKey] ) )
+				   editor->getKeyBindings().getCommandKeybindString( txtKey ) )
 			->setId( txtKey );
 	};
 
-	addFn( "git-blame", "Git Blame" );
+	addFn( "git-blame", i18n( "git_blame", "Git Blame" ) );
+	if ( mDiffGutterEnabled ) {
+		addFn( "git-previous-change", i18n( "git_previous_change", "Previous Git Change" ) );
+		addFn( "git-next-change", i18n( "git_next_change", "Next Git Change" ) );
+	}
 
 	menu->addSubMenu( i18n( "git", "Git" ),
 					  mManager->getUISceneNode()

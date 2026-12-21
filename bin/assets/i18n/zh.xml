@@ -305,11 +305,13 @@ Enter the name for the branch:</string>
 	<string name="git_ignored">已忽略</string>
 	<string name="git_local_branches">本地分支</string>
 	<string name="git_merge_branch">合并分支</string>
+	<string name="git_next_change">下一处 Git 更改</string>
 	<string name="git_no_git_repo">这个文件夹不是一个Git仓库</string>
 	<string name="git_not_found">未找到Git可执行文件，请检查PATH环境变量</string>
 	<string name="git_nothing_to_commit">没有待提交的内容</string>
 	<string name="git_open_diff">Open Diff</string>
 	<string name="git_open_file">打开文件</string>
+	<string name="git_previous_change">上一处 Git 更改</string>
 	<string name="git_pull">拉取请求</string>
 	<string name="git_push">提交请求</string>
 	<string name="git_push_commit">提交commit</string>

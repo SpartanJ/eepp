@@ -403,12 +403,14 @@ Zweignamen eingeben:</string>
 	<string name="git_ignored">Ignoriert</string>
 	<string name="git_local_branches">Lokale Zweige</string>
 	<string name="git_merge_branch">Zweig vereinigen</string>
+	<string name="git_next_change">Nächste Git-Änderung</string>
 	<string name="git_no_git_repo">Aktueller Ordner ist kein Git-Repo.</string>
 	<string name="git_not_found">Git-Anwendungsdatei nicht gefunden.
 Bitte Zugänglichkeit von Git über PATH prüfen</string>
 	<string name="git_nothing_to_commit">Keine Änderungen für Commit</string>
 	<string name="git_open_diff">Diff öffnen</string>
 	<string name="git_open_file">Datei öffnen</string>
+	<string name="git_previous_change">Vorherige Git-Änderung</string>
 	<string name="git_pull">Git-Pull</string>
 	<string name="git_push">Git-Push</string>
 	<string name="git_push_commit">Commit pushen</string>

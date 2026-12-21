@@ -392,12 +392,14 @@ Enter the name for the branch:</string>
 	<string name="git_ignored">Ignored</string>
 	<string name="git_local_branches">Local Branches</string>
 	<string name="git_merge_branch">Merge Branch</string>
+	<string name="git_next_change">Next Git Change</string>
 	<string name="git_no_git_repo">Current folder is not a Git repository.</string>
 	<string name="git_not_found">Git binary not found.
 Please check that git is accesible via PATH</string>
 	<string name="git_nothing_to_commit">Nothing to Commit</string>
 	<string name="git_open_diff">Open Diff</string>
 	<string name="git_open_file">Open File</string>
+	<string name="git_previous_change">Previous Git Change</string>
 	<string name="git_pull">Git Pull</string>
 	<string name="git_push">Git Push</string>
 	<string name="git_push_commit">Push commit</string>

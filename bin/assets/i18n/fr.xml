@@ -386,12 +386,14 @@ Entrez le nom de la branche :</string>
 	<string name="git_ignored">Ignoré</string>
 	<string name="git_local_branches">Branches locales</string>
 	<string name="git_merge_branch">Fusionner la branche</string>
+	<string name="git_next_change">Modification Git suivante</string>
 	<string name="git_no_git_repo">Le dossier actuel n'est pas un dépôt Git.</string>
 	<string name="git_not_found">Binaire Git introuvable.
 Veuillez vérifier que git est accessible via le PATH</string>
 	<string name="git_nothing_to_commit">Rien à valider</string>
 	<string name="git_open_diff">Ouvrir les différences</string>
 	<string name="git_open_file">Ouvrir le fichier</string>
+	<string name="git_previous_change">Modification Git précédente</string>
 	<string name="git_pull">Git pull</string>
 	<string name="git_push">Git push</string>
 	<string name="git_push_commit">Pousser le commit</string>

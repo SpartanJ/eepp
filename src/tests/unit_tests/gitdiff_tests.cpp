@@ -66,3 +66,36 @@ UTEST( GitDiff, NormalizesDocumentLineEndingsWithoutReallocation ) {
 	EXPECT_TRUE( text == "A\nB\nC\n" );
 	EXPECT_TRUE( text.data() == storage );
 }
+
+UTEST( GitDiff, NavigatesBetweenBlocksAndWraps ) {
+	const auto diff =
+		computeGitLineDiff( "A\nB\nC\nD\nE\nF\nG\nH\nI", "A\nX\nY\nZ\nC\nE\nF\nG\nQ\nI" );
+	const auto lines = diff.lines.size();
+
+	// Modified and added lines form a single block. Deleting D marks E.
+	EXPECT_TRUE( diff.findChangeLine( 0, lines, true ) == 1 );
+	EXPECT_TRUE( diff.findChangeLine( 2, lines, true ) == 5 );
+	EXPECT_TRUE( diff.findChangeLine( 2, lines, false ) == 8 );
+	EXPECT_TRUE( diff.findChangeLine( 5, lines, false ) == 1 );
+	EXPECT_TRUE( diff.findChangeLine( 6, lines, true ) == 8 );
+	EXPECT_TRUE( diff.findChangeLine( 8, lines, true ) == 1 );
+	EXPECT_TRUE( diff.findChangeLine( 0, lines, false ) == 8 );
+
+	// A newer document may already be shorter than its last finished gutter diff.
+	EXPECT_TRUE( diff.findChangeLine( 5, 7, true ) == 1 );
+	EXPECT_FALSE( diff.findChangeLine( 2, 4, true ).has_value() );
+	EXPECT_FALSE( diff.findChangeLine( 0, 0, false ).has_value() );
+}
+
+UTEST( GitDiff, NavigatesDeletionAnchorsIncludingEndOfFile ) {
+	const auto diff = computeGitLineDiff( "old\nA\nB\nC\ntrailing", "A\nX\nC" );
+	EXPECT_TRUE( diff.findChangeLine( 0, 3, true ) == 1 );
+	EXPECT_TRUE( diff.findChangeLine( 1, 3, true ) == 2 );
+	EXPECT_TRUE( diff.findChangeLine( 2, 3, true ) == 0 );
+	EXPECT_TRUE( diff.findChangeLine( 0, 3, false ) == 2 );
+
+	const auto empty = computeGitLineDiff( "old", "" );
+	EXPECT_EQ( empty.blocks.size(), 1u );
+	EXPECT_FALSE( empty.findChangeLine( 0, 1, true ).has_value() );
+	EXPECT_FALSE( computeGitLineDiff( "same", "same" ).findChangeLine( 0, 1, true ).has_value() );
+}

@@ -295,11 +295,10 @@ class GitPlugin : public PluginBase {
 		std::string path;
 		std::string repoPath;
 		std::shared_ptr<const std::string> baseline;
-		std::vector<GitLineDecoration> lines;
+		ComputedGitLineDiff diff;
 		Uint64 generation{ 0 };
 		Uint64 baselineGeneration{ 0 };
 		GitBaselineState baselineState{ GitBaselineState::Pending };
-		bool deletedAtEOF{ false };
 		bool diffRunning{ false };
 		bool diffPending{ false };
 		Uint32 identity{ 0 };
@@ -324,6 +323,8 @@ class GitPlugin : public PluginBase {
 	void hideTooltip( UICodeEditor* editor );
 
 	void onRegisterListeners( UICodeEditor*, std::vector<Uint32>& listeners ) override;
+
+	void onRegisterDocument( TextDocument* doc ) override;
 
 	void onDocumentLoaded( TextDocument* doc ) override;
 
@@ -368,6 +369,8 @@ class GitPlugin : public PluginBase {
 	void invalidateAllDocumentDiffBaselines();
 
 	void redrawDocumentDiff( TextDocument* doc );
+
+	void goToGitChange( UICodeEditor* editor, bool forward );
 
 	void blame( UICodeEditor* editor );
 
