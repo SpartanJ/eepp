@@ -13,7 +13,12 @@ using namespace EE::System;
 
 namespace EE { namespace UI { namespace Doc {
 
-static constexpr auto REGEX_FLAGS = RegEx::Options::Utf | RegEx::Options::AllowFallback;
+// NoStartOptimize: PCRE2 otherwise scans ahead for a pattern's required literal (such as a closing
+// quote) on every anchored call, which is quadratic on long lines that lack it. Anchored matches
+// gain little from the start optimizations, and no syntax pattern uses backtracking verbs whose
+// results they could change.
+static constexpr auto REGEX_FLAGS =
+	RegEx::Options::Utf | RegEx::Options::AllowFallback | RegEx::Options::NoStartOptimize;
 
 struct PatternStackItem {
 	const std::vector<SyntaxPattern>* patterns{ nullptr };
