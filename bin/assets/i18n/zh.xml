@@ -196,6 +196,7 @@
 	<string name="edit_build">编辑构建</string>
 	<string name="edit_custom_output_parser">编辑已选的自定义输出解析器</string>
 	<string name="edit_settings_json">编辑设置 JSON</string>
+	<string name="edit_plugin_settings_json">编辑 %s 的 JSON 设置</string>
 	<string name="edit_settings_json_desc">打开完整的插件配置文件。</string>
 	<string name="editor_font_and_size_ellipsis">编辑器字体和大小...</string>
 	<string name="editor_font_features">编辑器字体特性</string>

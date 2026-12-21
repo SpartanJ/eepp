@@ -262,6 +262,7 @@ Voulez-vous le télécharger maintenant ?</string>
 	<string name="edit_build">Modifier la construction</string>
 	<string name="edit_custom_output_parser">Modifier l'analyseur de sortie personnalisé sélectionné</string>
 	<string name="edit_settings_json">Modifier les paramètres JSON</string>
+	<string name="edit_plugin_settings_json">Modifier les paramètres JSON de %s</string>
 	<string name="edit_settings_json_desc">Ouvrir le fichier de configuration complet du plugin.</string>
 	<string name="editor_font_and_size_ellipsis">Police et taille de l'éditeur...</string>
 	<string name="editor_font_features">Fonctionnalités de la police de l'éditeur</string>

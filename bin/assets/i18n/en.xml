@@ -266,6 +266,7 @@ Do you want to download it now?</string>
 	<string name="edit_build">Edit Build</string>
 	<string name="edit_custom_output_parser">Edit Selected Custom Output Parser</string>
 	<string name="edit_settings_json">Edit Settings JSON</string>
+	<string name="edit_plugin_settings_json">Edit %s Settings JSON</string>
 	<string name="edit_settings_json_desc">Open the complete plugin configuration file.</string>
 	<string name="editor_font_and_size_ellipsis">Editor Font &amp; Size...</string>
 	<string name="editor_font_features">Editor Font Features</string>

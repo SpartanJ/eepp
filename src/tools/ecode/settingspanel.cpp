@@ -1625,9 +1625,10 @@ void SettingsPanel::addPluginSettings( PanelState& panel ) {
 		SettingsPage page( panel.panel->getModel(), document, category, plugin->getId() );
 		plugin->registerSettings( page );
 		const std::string path = document->path();
+		const auto label = mApp->i18n( "edit_plugin_settings_json", "Edit %s Settings JSON" );
 		addAction( panel,
 				   { plugin->getId() + ".edit-json", category,
-					 mApp->i18n( "edit_settings_json", "Edit Settings JSON" ),
+					 String::format( label.toUtf8(), plugin->getTitle() ),
 					 mApp->i18n( "edit_settings_json_desc",
 								 "Open the complete plugin configuration file." ) },
 				   mApp->i18n( "open_file_ellipsis", "Open File..." ), [this, &panel, path] {

@@ -277,6 +277,7 @@ Soll es jetzt heruntergeladen werden?</string>
 	<string name="edit_build">Build bearbeiten</string>
 	<string name="edit_custom_output_parser">Angewählten individuellen Output-Parser bearbeiten</string>
 	<string name="edit_settings_json">JSON-Einstellungen bearbeiten</string>
+	<string name="edit_plugin_settings_json">JSON-Einstellungen für %s bearbeiten</string>
 	<string name="edit_settings_json_desc">Vollständige Plugin-Konfigurationsdatei öffnen.</string>
 	<string name="editor_font_and_size_ellipsis">Editor-Schriftart und -größe...</string>
 	<string name="editor_font_features">Editor-Schriftfunktionen</string>
