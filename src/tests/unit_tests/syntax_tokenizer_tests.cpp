@@ -191,3 +191,31 @@ UTEST( SyntaxTokenizer, indentedScopeUsesTabStopsAndRestartsOnDedent ) {
 	EXPECT_TRUE( TokenizerLines::has( tokens, "heading", SyntaxStyleTypes::Keyword ) );
 	EXPECT_TRUE( doc.state == SyntaxState{} );
 }
+
+UTEST( SyntaxTokenizer, longUtf8ScriptKeepsNestedStateAndCodepointPositions ) {
+	TokenizerLines html{ TokenizerLines::syntax( "HTML" ) };
+	html.line( "<script>\n" );
+	ASSERT_TRUE( html.language().getLanguageName() == "JavaScript" );
+
+	const std::string fragment = "const label = \"caf\xC3\xA9\"; ";
+	std::string text;
+	for ( int i = 0; i < 250; ++i )
+		text += fragment;
+	text += '\n';
+	const auto [tokens, nextState] =
+		SyntaxTokenizer::tokenizePosition( html.parent, text, html.state );
+	ASSERT_FALSE( tokens.empty() );
+	EXPECT_TRUE( SyntaxTokenizer::retrieveSyntaxState( html.parent, nextState )
+					 .currentSyntax->getLanguageName() == "JavaScript" );
+	EXPECT_EQ( tokens.front().type, SyntaxStyleTypes::Keyword );
+	size_t covered = 0;
+	for ( const auto& token : tokens ) {
+		EXPECT_EQ( token.pos, covered );
+		covered += token.len;
+	}
+	EXPECT_EQ( covered, EE::String::utf8Length( text ) );
+
+	html.state = nextState;
+	html.line( "</script><p>done</p>\n" );
+	EXPECT_TRUE( &html.language() == &html.parent );
+}

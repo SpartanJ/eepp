@@ -128,8 +128,9 @@ struct NonEscapedMatch {
 	}
 };
 
-static NonEscapedMatch findNonEscaped( const std::string& text, const std::string& pattern,
-									   int offset, const std::string& escapeStr,
+static NonEscapedMatch findNonEscaped( const RegEx::MatchSubject& subject,
+									   const std::string& pattern, int offset,
+									   const std::string& escapeStr,
 									   SyntaxPatternMatchType matchType, bool anchored ) {
 	eeASSERT( !pattern.empty() );
 	if ( pattern.empty() )
@@ -144,9 +145,13 @@ static NonEscapedMatch findNonEscaped( const std::string& text, const std::strin
 					: std::variant<RegEx, LuaPattern, ParserMatcher>( ParserMatcher( pattern ) ) );
 	PatternMatcher& words =
 		std::visit( []( auto& patternType ) -> PatternMatcher& { return patternType; }, wordsVar );
+	const auto& text = subject.text();
+	auto* regex = std::get_if<RegEx>( &wordsVar );
 	int start, end;
 	PatternMatcher::Range matches[6];
-	while ( words.find( text, start, end, offset, 0, matches ) ) {
+	while ( regex ? regex->matches( subject, matches, offset )
+				  : words.matches( text.c_str(), offset, matches, text.size() ) ) {
+		words.range( 0, start, end, matches );
 		if ( !escapeStr.empty() && isScaped( text, start, escapeStr ) ) {
 			offset = end;
 		} else {
@@ -432,9 +437,11 @@ pushTokensToOpenCloseSubsyntax( int i, std::string_view textv, const SyntaxPatte
 }
 
 template <typename T>
-static size_t handleLineBoundaries( const SyntaxDefinition& syntax, const std::string& text,
-									SyntaxState& state, SyntaxStateRestored& restored,
-									SmallVector<T, 4>& tokens, bool skipSeparator ) {
+static size_t handleLineBoundaries( const SyntaxDefinition& syntax,
+									const RegEx::MatchSubject& subject, SyntaxState& state,
+									SyntaxStateRestored& restored, SmallVector<T, 4>& tokens,
+									bool skipSeparator ) {
+	const auto& text = subject.text();
 	const auto* owner = &syntax;
 	for ( size_t level = 0; level + 1 < restored.currentLevel; ++level ) {
 		const auto* pattern = owner->getPatternFromState( state.state[level] );
@@ -452,7 +459,7 @@ static size_t handleLineBoundaries( const SyntaxDefinition& syntax, const std::s
 		} else if ( pattern->isLineFence() ) {
 			const auto expected = LineScopeState::getBoundary( state, level );
 			const auto match =
-				findNonEscaped( text, pattern->patterns[1], 0, {}, pattern->matchType, true );
+				findNonEscaped( subject, pattern->patterns[1], 0, {}, pattern->matchType, true );
 			const Uint32 width = match.numMatches > 1 && match.matches[1].start >= 0
 									 ? match.matches[1].end - match.matches[1].start
 									 : 0;
@@ -496,6 +503,7 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 
 	std::array<PatternMatcher::Range, MAX_MATCHES> matches;
 	const std::string_view textv{ text };
+	const RegEx::MatchSubject subject( text );
 	SyntaxState retState = state;
 	SyntaxStateRestored curState = SyntaxTokenizer::retrieveSyntaxState( syntax, state );
 	std::vector<size_t> priorityMap;
@@ -521,7 +529,9 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 			[]( auto& patternType ) -> PatternMatcher& { return patternType; }, wordsVar );
 		if ( !words.isValid() ) // Skip invalid patterns
 			return false;
-		if ( words.matches( text, matches.data(), startIdx ) &&
+		auto* regex = std::get_if<RegEx>( &wordsVar );
+		if ( ( regex ? regex->matches( subject, matches.data(), startIdx )
+					 : words.matches( text, matches.data(), startIdx ) ) &&
 			 ( numMatches = words.getNumMatches() ) > 0 ) {
 			if ( shouldCloseSubSyntax ) {
 				if ( shouldCloseSubSyntax->range.second >= matches[0].end ) {
@@ -770,9 +780,10 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 
 	size_t size = text.size();
 	size_t startIdx = startIndex;
-	if ( startIndex == 0 && curState.currentLevel >= 2 )
-		startIdx = handleLineBoundaries( syntax, text, retState, curState, tokens,
+	if ( startIndex == 0 && curState.currentLevel >= 2 ) {
+		startIdx = handleLineBoundaries( syntax, subject, retState, curState, tokens,
 										 skipSubSyntaxSeparator );
+	}
 	if ( curState.subsyntaxInfo && curState.subsyntaxInfo->hasLineBoundary() &&
 		 curState.currentSyntax->getPatterns().empty() ) {
 		const auto* fence = curState.subsyntaxInfo;
@@ -801,7 +812,7 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 
 		if ( activePattern ) {
 			auto endRange = findNonEscaped(
-				text, activePattern->patterns[1], startIdx,
+				subject, activePattern->patterns[1], startIdx,
 				activePattern->patterns.size() >= 3 ? activePattern->patterns[2] : emptyStr,
 				activePattern->matchType, false );
 
@@ -950,7 +961,7 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 					 curState.subsyntaxInfo->patterns.size() > 1 &&
 					 curState.currentSyntax->getLanguageIndex() != syntax.getLanguageIndex() ) {
 					auto rangeSubsyntax =
-						findNonEscaped( text, curState.subsyntaxInfo->patterns[1], startIdx,
+						findNonEscaped( subject, curState.subsyntaxInfo->patterns[1], startIdx,
 										curState.subsyntaxInfo->patterns.size() >= 3
 											? curState.subsyntaxInfo->patterns[2]
 											: emptyStr,
@@ -997,7 +1008,7 @@ _tokenize( const SyntaxDefinition& syntax, const std::string& text, const Syntax
 		if ( curState.subsyntaxInfo != nullptr && !curState.subsyntaxInfo->hasLineBoundary() &&
 			 curState.subsyntaxInfo->patterns.size() > 1 ) {
 			auto rangeSubsyntax = findNonEscaped(
-				text, curState.subsyntaxInfo->patterns[1], startIdx,
+				subject, curState.subsyntaxInfo->patterns[1], startIdx,
 				curState.subsyntaxInfo->patterns.size() >= 3 ? curState.subsyntaxInfo->patterns[2]
 															 : emptyStr,
 				curState.subsyntaxInfo->matchType, true );
