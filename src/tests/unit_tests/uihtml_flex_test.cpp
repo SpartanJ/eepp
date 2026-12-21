@@ -22,7 +22,13 @@ using namespace EE::UI;
 using namespace EE::Window;
 using namespace EE::Graphics;
 
-static void init_flex_test() {
+static void init_flex_test( Uint32 width = 1024, Uint32 height = 650,
+							const char* title = "Flex Test" ) {
+	// Flex layout cases use a single window and do not upload resources on a worker.
+	Engine::instance()->createWindow( WindowSettings( width, height, title, WindowStyle::Default,
+													  WindowBackend::Default, 32, {}, 1, false,
+													  true ),
+									  ContextSettings( false, 0, 0, GLv_default, false, false ) );
 	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
 	FontTrueType* font = FontTrueType::New( "NotoSans-Regular" ).get();
 	font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );
@@ -43,11 +49,7 @@ UTEST( FlexContainer, vendorPrefixedDisplayValues ) {
 }
 
 UTEST( FlexContainer, webkitFlexFooterKeepsColumnsAndVerticalLists ) {
-	Engine::instance()->createWindow( WindowSettings( 800, 600, "WebKit Flex Footer Test",
-													  WindowStyle::Default, WindowBackend::Default,
-													  32, {}, 1, false, true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_flex_test();
+	init_flex_test( 800, 600, "WebKit Flex Footer Test" );
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	sceneNode->loadLayoutFromString( Tools::HTMLFormatter::HTMLtoXML( R"html(
@@ -97,10 +99,6 @@ UTEST( FlexContainer, webkitFlexFooterKeepsColumnsAndVerticalLists ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, collectsInFlowChildren ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -130,10 +128,6 @@ UTEST( FlexContainer, collectsInFlowChildren ) {
 }
 
 UTEST( FlexContainer, skipsOutOfFlowChildren ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -165,10 +159,6 @@ UTEST( FlexContainer, skipsOutOfFlowChildren ) {
 }
 
 UTEST( FlexContainer, skipsDisplayNoneChildren ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -198,10 +188,6 @@ UTEST( FlexContainer, skipsDisplayNoneChildren ) {
 }
 
 UTEST( FlexContainer, sortsByOrder ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -236,10 +222,6 @@ UTEST( FlexContainer, sortsByOrder ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, defaultRowLayout ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -269,10 +251,6 @@ UTEST( FlexContainer, defaultRowLayout ) {
 }
 
 UTEST( FlexContainer, rowReverseLayout ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -302,10 +280,6 @@ UTEST( FlexContainer, rowReverseLayout ) {
 }
 
 UTEST( FlexContainer, columnLayout ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -336,10 +310,6 @@ UTEST( FlexContainer, columnLayout ) {
 }
 
 UTEST( FlexContainer, columnReverseLayout ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -369,10 +339,6 @@ UTEST( FlexContainer, columnReverseLayout ) {
 }
 
 UTEST( FlexContainer, wrapCreatesMultipleLines ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -410,10 +376,6 @@ UTEST( FlexContainer, wrapCreatesMultipleLines ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, justifyContentFlexStart ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -437,10 +399,6 @@ UTEST( FlexContainer, justifyContentFlexStart ) {
 }
 
 UTEST( FlexContainer, justifyContentCenter ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -465,10 +423,6 @@ UTEST( FlexContainer, justifyContentCenter ) {
 }
 
 UTEST( FlexContainer, justifyContentFlexEnd ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -493,10 +447,6 @@ UTEST( FlexContainer, justifyContentFlexEnd ) {
 }
 
 UTEST( FlexContainer, justifyContentSpaceBetween ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -527,10 +477,6 @@ UTEST( FlexContainer, justifyContentSpaceBetween ) {
 }
 
 UTEST( FlexContainer, justifyContentSpaceAround ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -563,10 +509,6 @@ UTEST( FlexContainer, justifyContentSpaceAround ) {
 }
 
 UTEST( FlexContainer, justifyContentSpaceEvenly ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -603,10 +545,6 @@ UTEST( FlexContainer, justifyContentSpaceEvenly ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, alignItemsStretch ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -631,10 +569,6 @@ UTEST( FlexContainer, alignItemsStretch ) {
 }
 
 UTEST( FlexContainer, alignItemsCenter ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -659,10 +593,6 @@ UTEST( FlexContainer, alignItemsCenter ) {
 }
 
 UTEST( FlexContainer, alignItemsFlexStart ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -687,10 +617,6 @@ UTEST( FlexContainer, alignItemsFlexStart ) {
 }
 
 UTEST( FlexContainer, alignItemsFlexEnd ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -719,10 +645,6 @@ UTEST( FlexContainer, alignItemsFlexEnd ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, alignSelfOverride ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -759,10 +681,6 @@ UTEST( FlexContainer, alignSelfOverride ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, flexGrowDistributesSpace ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -793,10 +711,6 @@ UTEST( FlexContainer, flexGrowDistributesSpace ) {
 }
 
 UTEST( FlexContainer, flexGrowProportional ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -829,10 +743,6 @@ UTEST( FlexContainer, flexGrowProportional ) {
 }
 
 UTEST( FlexContainer, flexShrinkContractsItems ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -862,10 +772,6 @@ UTEST( FlexContainer, flexShrinkContractsItems ) {
 }
 
 UTEST( FlexContainer, flexBasisFixed ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -894,10 +800,6 @@ UTEST( FlexContainer, flexBasisFixed ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, flexShorthand ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -927,10 +829,6 @@ UTEST( FlexContainer, flexShorthand ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, alignContentSpaceBetween ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -965,10 +863,6 @@ UTEST( FlexContainer, alignContentSpaceBetween ) {
 }
 
 UTEST( FlexContainer, alignContentCenter ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1000,10 +894,6 @@ UTEST( FlexContainer, alignContentCenter ) {
 }
 
 UTEST( FlexContainer, alignContentStretch ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1039,10 +929,6 @@ UTEST( FlexContainer, alignContentStretch ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, gapRowColumn ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1072,10 +958,6 @@ UTEST( FlexContainer, gapRowColumn ) {
 }
 
 UTEST( FlexContainer, gapShorthand ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1109,10 +991,6 @@ UTEST( FlexContainer, gapShorthand ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, inlineFlexShrinkWraps ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1139,10 +1017,6 @@ UTEST( FlexContainer, inlineFlexShrinkWraps ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, emptyContainer ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1161,10 +1035,6 @@ UTEST( FlexContainer, emptyContainer ) {
 }
 
 UTEST( FlexContainer, nestedFlexContainer ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1195,10 +1065,6 @@ UTEST( FlexContainer, nestedFlexContainer ) {
 }
 
 UTEST( FlexContainer, negativeOrder ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1229,10 +1095,6 @@ UTEST( FlexContainer, negativeOrder ) {
 }
 
 UTEST( FlexContainer, fixedWidthItem ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1262,10 +1124,6 @@ UTEST( FlexContainer, fixedWidthItem ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, blockifiesInlineChildren ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1296,10 +1154,6 @@ UTEST( FlexContainer, blockifiesInlineChildren ) {
 }
 
 UTEST( FlexContainer, textSpanInsideFlexGetsSize ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1324,10 +1178,6 @@ UTEST( FlexContainer, textSpanInsideFlexGetsSize ) {
 }
 
 UTEST( FlexContainer, flexDirectionColumnWithTextContent ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1489,10 +1339,6 @@ UTEST( FlexProperties, enumConversions ) {
 UTEST( FlexContainer, iterativeFlexResolutionWithMinWidths ) {
 	// G1: When a flex item hits its min-width, remaining free space is
 	// redistributed to other items (iterative §9.7 algorithm).
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1534,11 +1380,7 @@ UTEST( FlexContainer, iterativeFlexResolutionWithMinWidths ) {
 }
 
 UTEST( FlexContainer, explicitZeroMinWidthOverridesIntrinsicMinimum ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex explicit minimum test",
-													  WindowStyle::Default, WindowBackend::Default,
-													  32, {}, 1, false, true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_flex_test();
+	init_flex_test( 1024, 650, "Flex explicit minimum test" );
 	auto* scene = SceneManager::instance()->getUISceneNode();
 	scene->loadLayoutFromString( Tools::HTMLFormatter::HTMLtoXML( R"html(
 		<html><head><style>
@@ -1566,10 +1408,6 @@ UTEST( FlexContainer, explicitZeroMinWidthOverridesIntrinsicMinimum ) {
 UTEST( FlexContainer, crossAxisAutoMargins ) {
 	// G4: margin: auto on the cross axis should center/position the item
 	// within the line before align-self applies (§8.1).
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1604,10 +1442,6 @@ UTEST( FlexContainer, crossAxisAutoMargins ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, anonymousTextNodeSizing ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1639,10 +1473,6 @@ UTEST( FlexContainer, anonymousTextNodeSizing ) {
 }
 
 UTEST( FlexContainer, anonymousTextNodeWithFixedSibling ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1677,10 +1507,6 @@ UTEST( FlexContainer, anonymousTextNodeWithFixedSibling ) {
 }
 
 UTEST( FlexContainer, anonymousTextNodeWrapping ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1713,10 +1539,6 @@ UTEST( FlexContainer, anonymousTextNodeWrapping ) {
 }
 
 UTEST( FlexContainer, visibilityCollapsePreservesCrossSize ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1753,10 +1575,6 @@ UTEST( FlexContainer, visibilityCollapsePreservesCrossSize ) {
 }
 
 UTEST( FlexContainer, visibilityCollapseWithTextNode ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1802,10 +1620,6 @@ UTEST( FlexContainer, visibilityCollapseWithTextNode ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, wrapReverse ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1844,10 +1658,6 @@ UTEST( FlexContainer, wrapReverse ) {
 }
 
 UTEST( FlexContainer, autoMarginMainAxis ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1875,10 +1685,6 @@ UTEST( FlexContainer, autoMarginMainAxis ) {
 }
 
 UTEST( FlexContainer, autoMarginMainAxisBothSides ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1903,10 +1709,6 @@ UTEST( FlexContainer, autoMarginMainAxisBothSides ) {
 }
 
 UTEST( FlexContainer, percentageBasis ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1931,10 +1733,6 @@ UTEST( FlexContainer, percentageBasis ) {
 }
 
 UTEST( FlexContainer, flexBasisZeroPercent ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1964,10 +1762,6 @@ UTEST( FlexContainer, flexBasisZeroPercent ) {
 }
 
 UTEST( FlexContainer, stretchWithFixedCrossSize ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -1996,10 +1790,6 @@ UTEST( FlexContainer, stretchWithFixedCrossSize ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, percentageMarginResolvesAgainstFlexContainerWidth ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2028,10 +1818,6 @@ UTEST( FlexContainer, percentageMarginResolvesAgainstFlexContainerWidth ) {
 }
 
 UTEST( FlexContainer, percentageMarginAllSidesResolveAgainstWidth ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2064,10 +1850,6 @@ UTEST( FlexContainer, percentageMarginAllSidesResolveAgainstWidth ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( FlexContainer, flexBasisContentUsesContentSize ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2100,10 +1882,6 @@ UTEST( FlexContainer, flexBasisContentUsesContentSize ) {
 }
 
 UTEST( FlexContainer, flexBasisContentIgnoresExplicitWidth ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2137,10 +1915,6 @@ UTEST( FlexContainer, flexBasisContentIgnoresExplicitWidth ) {
 }
 
 UTEST( FlexContainer, orderPaintSortFlagDifferentOrders ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2183,10 +1957,6 @@ UTEST( FlexContainer, orderPaintSortFlagDifferentOrders ) {
 }
 
 UTEST( FlexContainer, orderPaintSortFlagEqualOrders ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2218,10 +1988,6 @@ UTEST( FlexContainer, orderPaintSortFlagEqualOrders ) {
 }
 
 UTEST( FlexContainer, orderPaintSortSingleItem ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2246,10 +2012,6 @@ UTEST( FlexContainer, orderPaintSortSingleItem ) {
 }
 
 UTEST( FlexContainer, orderPaintSortNegatives ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2289,10 +2051,6 @@ UTEST( FlexContainer, orderPaintSortNegatives ) {
 }
 
 UTEST( FlexContainer, directionReverseLayoutKeepsColumnPaintOrder ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2338,10 +2096,6 @@ UTEST( FlexContainer, directionReverseLayoutKeepsColumnPaintOrder ) {
 }
 
 UTEST( FlexContainer, directionReverseLayoutKeepsRowPaintOrder ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2387,10 +2141,6 @@ UTEST( FlexContainer, directionReverseLayoutKeepsRowPaintOrder ) {
 }
 
 UTEST( FlexContainer, directionReverseLayoutUsesOrderModifiedPaintOrder ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2443,11 +2193,7 @@ UTEST( FlexContainer, directionReverseLayoutUsesOrderModifiedPaintOrder ) {
 }
 
 UTEST( FlexContainer, floatDoesNotChangeFlexItemPaintPhase ) {
-	Engine::instance()->createWindow( WindowSettings( 640, 480, "Flex paint float",
-													  WindowStyle::Default, WindowBackend::Default,
-													  32, {}, 1, false, true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_flex_test();
+	init_flex_test( 640, 480, "Flex paint float" );
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 	auto* flex = UIHTMLWidget::New();
 	flex->setParent( sceneNode->getRoot() );
@@ -2469,10 +2215,6 @@ UTEST( FlexContainer, floatDoesNotChangeFlexItemPaintPhase ) {
 }
 
 UTEST( FlexContainer, alignItemsBaselineBasic ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2506,10 +2248,6 @@ UTEST( FlexContainer, alignItemsBaselineBasic ) {
 }
 
 UTEST( FlexContainer, containerGetBaseline ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2537,10 +2275,6 @@ UTEST( FlexContainer, containerGetBaseline ) {
 }
 
 UTEST( FlexContainer, baselinePositionsLargerItemCorrectly ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2577,10 +2311,6 @@ UTEST( FlexContainer, baselinePositionsLargerItemCorrectly ) {
 }
 
 UTEST( FlexContainer, percentageBasisIndefiniteContainer ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2606,10 +2336,6 @@ UTEST( FlexContainer, percentageBasisIndefiniteContainer ) {
 }
 
 UTEST( FlexContainer, flexBasisZeroLength ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2640,10 +2366,6 @@ UTEST( FlexContainer, flexBasisZeroLength ) {
 }
 
 UTEST( FlexContainer, wrapWithAutoWidth ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2677,10 +2399,6 @@ UTEST( FlexContainer, wrapWithAutoWidth ) {
 }
 
 UTEST( FlexContainer, alignContentSpaceEvenly ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2717,10 +2435,6 @@ UTEST( FlexContainer, alignContentSpaceEvenly ) {
 }
 
 UTEST( FlexContainer, gapNormal ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
@@ -2751,10 +2465,6 @@ UTEST( FlexContainer, gapNormal ) {
 }
 
 UTEST( FlexContainer, baselineWithText ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Flex Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 

@@ -37,6 +37,21 @@ static void init_grid_test() {
 	themeManager->applyDefaultTheme( sceneNode->getRoot() );
 }
 
+static void init_grid_layout_test( Uint32 width = 1024, Uint32 height = 650,
+								   const char* title = "Grid Test" ) {
+	Engine::instance()->createWindow( WindowSettings( width, height, title, WindowStyle::Default,
+													  WindowBackend::Default, 32, {}, 1, false,
+													  true ),
+									  ContextSettings( false, 0, 0, GLv_default, false, false ) );
+	init_grid_test();
+}
+
+static ContextSettings grid_html_test_context( bool sharedGLContext = false ) {
+	ContextSettings context;
+	context.SharedGLContext = sharedGLContext;
+	return context;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Phase 0: Display routing and property defaults
 // ─────────────────────────────────────────────────────────────────────────────
@@ -49,11 +64,7 @@ UTEST( GridProperties, displayGridEnumConversions ) {
 }
 
 UTEST( GridProperties, longhandDefaults ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -112,11 +123,7 @@ UTEST( GridLineParser, parseEmpty ) {
 }
 
 UTEST( GridPlacement, columnExplicitLines ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -138,11 +145,7 @@ UTEST( GridPlacement, columnExplicitLines ) {
 }
 
 UTEST( GridPlacement, usesSpanKeyword ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -162,11 +165,7 @@ UTEST( GridPlacement, usesSpanKeyword ) {
 }
 
 UTEST( GridPlacement, negativeEndLine ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -190,11 +189,7 @@ UTEST( GridPlacement, negativeEndLine ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridAutoPlacement, rowFlowFillsColumnsThenRows ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -235,11 +230,7 @@ UTEST( GridAutoPlacement, rowFlowFillsColumnsThenRows ) {
 }
 
 UTEST( GridAutoPlacement, columnFlowFillsRowsThenColumns ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -273,11 +264,7 @@ UTEST( GridAutoPlacement, columnFlowFillsRowsThenColumns ) {
 }
 
 UTEST( GridAutoPlacement, definiteLeavesHoleForSparse ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -318,11 +305,7 @@ UTEST( GridAutoPlacement, definiteLeavesHoleForSparse ) {
 }
 
 UTEST( GridAutoPlacement, sparseSkipsOccupiedCells ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -368,11 +351,7 @@ UTEST( GridAutoPlacement, sparseSkipsOccupiedCells ) {
 }
 
 UTEST( GridAutoPlacement, honorsOrder ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -407,11 +386,7 @@ UTEST( GridAutoPlacement, honorsOrder ) {
 }
 
 UTEST( GridAutoPlacement, spanSkipsTooSmallHoles ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -447,11 +422,7 @@ UTEST( GridAutoPlacement, spanSkipsTooSmallHoles ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridLayout, fixedTracksPositionCorrectly ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -631,11 +602,7 @@ UTEST( GridParser, percentageRemainsPercentage ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, inlineGridSetsWrapContentWidth ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -653,11 +620,7 @@ UTEST( GridContainer, inlineGridSetsWrapContentWidth ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, collectsInFlowChildren ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -686,11 +649,7 @@ UTEST( GridContainer, collectsInFlowChildren ) {
 }
 
 UTEST( GridContainer, skipsOutOfFlowChildren ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -721,11 +680,7 @@ UTEST( GridContainer, skipsOutOfFlowChildren ) {
 }
 
 UTEST( GridContainer, skipsDisplayNoneChildren ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -753,11 +708,7 @@ UTEST( GridContainer, skipsDisplayNoneChildren ) {
 }
 
 UTEST( GridContainer, ignoresWhitespaceTextNodes ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -783,11 +734,7 @@ UTEST( GridContainer, ignoresWhitespaceTextNodes ) {
 }
 
 UTEST( GridContainer, anonymousTextNodeItem ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -807,11 +754,7 @@ UTEST( GridContainer, anonymousTextNodeItem ) {
 }
 
 UTEST( GridContainer, blockifiesInlineChildren ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	// Inline-block child inside a grid container should be blockified (not be inline)
@@ -836,11 +779,7 @@ UTEST( GridContainer, blockifiesInlineChildren ) {
 }
 
 UTEST( GridContainer, floatDoesNotAffectGridItemPlacement ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -948,11 +887,7 @@ UTEST( GridParser, autoRepeatPositionInsert ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, autoFitColumnCount ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -990,11 +925,7 @@ UTEST( GridContainer, autoFitColumnCount ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, itemWidthStretch ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1020,11 +951,7 @@ UTEST( GridContainer, itemWidthStretch ) {
 }
 
 UTEST( GridContainer, itemHeightStretch ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1060,11 +987,7 @@ UTEST( GridContainer, itemHeightStretch ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, gapBetweenItems ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1101,11 +1024,7 @@ UTEST( GridContainer, gapBetweenItems ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, spanningItemWidthIncludesGaps ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1133,11 +1052,7 @@ UTEST( GridContainer, spanningItemWidthIncludesGaps ) {
 }
 
 UTEST( GridContainer, spanningItemTwoColumns ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1166,11 +1081,7 @@ UTEST( GridContainer, spanningItemTwoColumns ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, justifyContentCenter ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1197,11 +1108,7 @@ UTEST( GridContainer, justifyContentCenter ) {
 }
 
 UTEST( GridContainer, justifyContentSpaceBetween ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1230,11 +1137,7 @@ UTEST( GridContainer, justifyContentSpaceBetween ) {
 }
 
 UTEST( GridContainer, justifyContentSpaceAround ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1262,11 +1165,7 @@ UTEST( GridContainer, justifyContentSpaceAround ) {
 }
 
 UTEST( GridContainer, justifyContentSpaceEvenly ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1297,11 +1196,7 @@ UTEST( GridContainer, justifyContentSpaceEvenly ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, rowGapWorks ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1341,11 +1236,7 @@ UTEST( GridContainer, rowGapWorks ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, negativeLineClamped ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1378,11 +1269,7 @@ UTEST( GridContainer, negativeLineClamped ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, emptyGridNoCrash ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1404,11 +1291,7 @@ UTEST( GridContainer, emptyGridNoCrash ) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 UTEST( GridContainer, fullGridLayoutSmoke ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1463,11 +1346,7 @@ UTEST( GridParser, rejectNegativeFr ) {
 
 // P4: Auto-repeat zero-min tracks fills space
 UTEST( GridContainer, autoRepeatZeroMinFillsContainer ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1490,11 +1369,7 @@ UTEST( GridContainer, autoRepeatZeroMinFillsContainer ) {
 
 // PL1: Definite span on auto axis
 UTEST( GridContainer, definiteColumnSpanAutoRow ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1533,11 +1408,7 @@ UTEST( GridContainer, definiteColumnSpanAutoRow ) {
 
 // PL2: Dense auto-placement fills holes
 UTEST( GridContainer, denseAutoPlacement ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1575,11 +1446,7 @@ UTEST( GridContainer, denseAutoPlacement ) {
 
 // TS4: Flex distribution clamps to growth limit
 UTEST( GridContainer, flexGrowthLimit ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1603,11 +1470,7 @@ UTEST( GridContainer, flexGrowthLimit ) {
 
 // TS7: grid-auto-rows/columns
 UTEST( GridContainer, implicitTrackSizing ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1637,11 +1500,7 @@ UTEST( GridContainer, implicitTrackSizing ) {
 
 // I1: computeIntrinsicWidths with auto-repeat
 UTEST( GridContainer, intrinsicWidthAutoRepeat ) {
-	Engine::instance()->createWindow( WindowSettings( 1024, 650, "Grid Test", WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	UIHTMLWidget* grid = UIHTMLWidget::New();
@@ -1671,7 +1530,7 @@ UTEST( GridContainer, basicHTMLGrid ) {
 	Engine::instance()->createWindow( WindowSettings( 1024, 650, "UIHTML Grid Test",
 													  WindowStyle::Default, WindowBackend::Default,
 													  32, {}, 1, false, true ),
-									  ContextSettings() );
+									  grid_html_test_context() );
 	init_grid_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 	sceneNode->setURI( "file://" + Sys::getProcessPath() + "assets/html/" );
@@ -1697,7 +1556,7 @@ UTEST( GridContainer, downloadGridLayout ) {
 	Engine::instance()->createWindow( WindowSettings( 1024, 650, "UIHTML Grid Download Test",
 													  WindowStyle::Default, WindowBackend::Default,
 													  32, {}, 1, false, true ),
-									  ContextSettings() );
+									  grid_html_test_context() );
 	init_grid_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 	sceneNode->setURI( "file://" + Sys::getProcessPath() + "assets/html/" );
@@ -1760,7 +1619,7 @@ UTEST( GridContainer, gridTestFixturePlacesSpanningItems ) {
 	Engine::instance()->createWindow( WindowSettings( 1024, 650, "UIHTML Grid Fixture Test",
 													  WindowStyle::Default, WindowBackend::Default,
 													  32, {}, 1, false, true ),
-									  ContextSettings() );
+									  grid_html_test_context() );
 	init_grid_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 	sceneNode->setURI( "file://" + Sys::getProcessPath() + "assets/html/" );
@@ -1833,7 +1692,7 @@ UTEST( GridContainer, gridSpanItemsKeepSaneHeightAndDrawText ) {
 	auto* win = Engine::instance()->createWindow(
 		WindowSettings( 1024, 650, "UIHTML Grid Span Text Test", WindowStyle::Default,
 						WindowBackend::Default, 32, {}, 1, false, true ),
-		ContextSettings() );
+		grid_html_test_context() );
 	init_grid_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 	sceneNode->setURI( "file://" + Sys::getProcessPath() + "assets/html/" );
@@ -1892,10 +1751,11 @@ UTEST( GridContainer, gridSpanItemsKeepSaneHeightAndDrawText ) {
 }
 
 UTEST( GridContainer, newsblurReducedGrid ) {
+	// Keep sharing enabled for the fixture that loads image resources.
 	Engine::instance()->createWindow( WindowSettings( 1024, 650, "UIHTML Grid NewsBlur Test",
 													  WindowStyle::Default, WindowBackend::Default,
 													  32, {}, 1, false, true ),
-									  ContextSettings() );
+									  grid_html_test_context( true ) );
 	init_grid_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 	sceneNode->setURI( "file://" + Sys::getProcessPath() + "assets/html/" );
@@ -1933,7 +1793,7 @@ UTEST( GridContainer, gradientFixtureAutoFitItemsStayInsideOnResize ) {
 	Engine::instance()->createWindow( WindowSettings( 1024, 650, "UIHTML Grid Gradient Test",
 													  WindowStyle::Default, WindowBackend::Default,
 													  32, {}, 1, false, true ),
-									  ContextSettings(), 2.f );
+									  grid_html_test_context(), 2.f );
 	init_grid_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 	sceneNode->setURI( "file://" + Sys::getProcessPath() + "assets/html/" );
@@ -1997,11 +1857,7 @@ UTEST( GridContainer, gradientFixtureAutoFitItemsStayInsideOnResize ) {
 }
 
 UTEST( GridContainer, autoMarginsAbsorbGridAreaFreeSpace ) {
-	Engine::instance()->createWindow( WindowSettings( 640, 480, "Grid Auto Margins",
-													  WindowStyle::Default, WindowBackend::Default,
-													  32, {}, 1, false, true ),
-									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
-	init_grid_test();
+	init_grid_layout_test( 640, 480, "Grid Auto Margins" );
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( R"html(
 		<html><body>
