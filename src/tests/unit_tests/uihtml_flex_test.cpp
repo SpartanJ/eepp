@@ -2,8 +2,11 @@
 
 #include <eepp/graphics/fontfamily.hpp>
 #include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/textlayout.hpp>
+#include <eepp/graphics/texturefactory.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/flexlayouter.hpp>
@@ -22,23 +25,30 @@ using namespace EE::UI;
 using namespace EE::Window;
 using namespace EE::Graphics;
 
-static void init_flex_test( Uint32 width = 1024, Uint32 height = 650,
-							const char* title = "Flex Test" ) {
+static EE::Window::Window* create_flex_window( Uint32 width, Uint32 height, const char* title ) {
 	// Flex layout cases use a single window and do not upload resources on a worker.
-	Engine::instance()->createWindow( WindowSettings( width, height, title, WindowStyle::Default,
-													  WindowBackend::Default, 32, {}, 1, false,
-													  true ),
-									  ContextSettings( false, 0, 0, GLv_default, false, false ) );
-	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
-	FontTrueType* font = FontTrueType::New( "NotoSans-Regular" ).get();
-	font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );
-	FontFamily::loadFromRegular( font );
-	UISceneNode* sceneNode = UISceneNode::New();
+	return Engine::instance()->createWindow(
+		WindowSettings( width, height, title, WindowStyle::Default, WindowBackend::Default, 32, {},
+						1, false, true ),
+		ContextSettings( false, 0, 0, GLv_default, false, false ) );
+}
+
+static void init_flex_scene( UISceneNode* sceneNode, FontTrueType* font ) {
 	SceneManager::instance()->add( sceneNode );
 	SceneManager::instance()->setCurrentSceneNode( sceneNode );
 	UIThemeManager* themeManager = sceneNode->getUIThemeManager();
 	themeManager->setDefaultFont( font );
 	themeManager->applyDefaultTheme( sceneNode->getRoot() );
+}
+
+static void init_flex_test( Uint32 width = 1024, Uint32 height = 650,
+							const char* title = "Flex Test" ) {
+	create_flex_window( width, height, title );
+	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
+	FontTrueType* font = FontTrueType::New( "NotoSans-Regular" ).get();
+	font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );
+	FontFamily::loadFromRegular( font );
+	init_flex_scene( UISceneNode::New(), font );
 }
 
 UTEST( FlexContainer, vendorPrefixedDisplayValues ) {
@@ -127,64 +137,86 @@ UTEST( FlexContainer, collectsInFlowChildren ) {
 	Engine::destroySingleton();
 }
 
-UTEST( FlexContainer, skipsOutOfFlowChildren ) {
-	init_flex_test();
-	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+UTEST( FlexContainer, skipsExcludedChildren ) {
+	ScopedOp destroyEngine( nullptr, [] { Engine::destroySingleton(); } );
+	auto* window = create_flex_window( 1024, 650, "Flex excluded children" );
+	ASSERT_TRUE( window && window->isOpen() );
+	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
+	auto* manager = SceneManager::instance();
 
-	UIHTMLWidget* flex = UIHTMLWidget::New();
-	flex->setParent( sceneNode->getRoot() );
-	flex->setDisplay( CSSDisplay::Flex );
-	flex->setPixelsSize( 500, 200 );
-	flex->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	enum class Exclusion { OutOfFlow, DisplayNone };
+	for ( Exclusion exclusion : { Exclusion::OutOfFlow, Exclusion::DisplayNone } ) {
+		ASSERT_EQ( manager->count(), 0u );
+		ASSERT_TRUE( manager->getCurrentSceneNode() == nullptr );
+		ASSERT_EQ( Engine::instance()->getWindowCount(), 1u );
+		ASSERT_TRUE( Engine::instance()->getCurrentWindow() == window );
 
-	UIHTMLWidget* normalChild = UIHTMLWidget::New();
-	normalChild->setParent( flex );
-	normalChild->setPixelsSize( 100, 50 );
-	normalChild->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		auto* sceneNode = UISceneNode::New( window, false );
+		ScopedOp destroyScene( nullptr, [&] {
+			manager->remove( sceneNode );
+			eeDelete( sceneNode );
+			TextLayout::clearLayoutCache();
+			if ( auto* factory = TextureFactory::existsSingleton() )
+				factory->collectReleasedTextures();
+		} );
+		auto font = FontTrueType::New( "NotoSans-Regular", *sceneNode->getResourceScope() );
+		ASSERT_TRUE( font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" ) );
+		FontFamily::loadFromRegular( font.get() );
+		init_flex_scene( sceneNode, font.get() );
+		ASSERT_EQ( sceneNode->getRoot()->getChildCount(), 0u );
 
-	UIHTMLWidget* absoluteChild = UIHTMLWidget::New();
-	absoluteChild->setParent( flex );
-	absoluteChild->setCSSPosition( CSSPosition::Absolute );
-	absoluteChild->setPixelsSize( 100, 50 );
-	absoluteChild->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
-	absoluteChild->setPixelsPosition( 0, 0 );
+		const bool outOfFlow = exclusion == Exclusion::OutOfFlow;
+		const Color childColor = outOfFlow ? Color::Red : Color::Green;
+		auto* flex = UIHTMLWidget::New();
+		flex->setParent( sceneNode->getRoot() );
+		flex->setDisplay( CSSDisplay::Flex );
+		flex->setPixelsSize( 500, 200 );
+		flex->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		if ( outOfFlow )
+			flex->setBackgroundColor( Color::Blue );
 
-	sceneNode->updateDirtyLayouts();
+		auto* visibleChild = UIHTMLWidget::New();
+		visibleChild->setParent( flex );
+		visibleChild->setPixelsSize( 100, 50 );
+		visibleChild->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		visibleChild->setBackgroundColor( childColor );
 
-	// Normal child should be laid out by flex; absolute should stay at its explicit position
-	EXPECT_GT( normalChild->getPixelsPosition().x, -1.f );
-	EXPECT_NEAR( absoluteChild->getPixelsPosition().x, 0.f, 1.f );
+		auto* excludedChild = UIHTMLWidget::New();
+		excludedChild->setParent( flex );
+		excludedChild->setPixelsSize( 100, 50 );
+		excludedChild->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		if ( outOfFlow ) {
+			excludedChild->setCSSPosition( CSSPosition::Absolute );
+			excludedChild->setPixelsPosition( 0, 0 );
+		} else {
+			excludedChild->setDisplay( CSSDisplay::None );
+			excludedChild->setBackgroundColor( Color::Blue );
+		}
 
-	Engine::destroySingleton();
-}
+		sceneNode->updateDirtyLayouts();
+		EXPECT_GT( visibleChild->getPixelsPosition().x, -1.f );
+		if ( outOfFlow )
+			EXPECT_NEAR( excludedChild->getPixelsPosition().x, 0.f, 1.f );
 
-UTEST( FlexContainer, skipsDisplayNoneChildren ) {
-	init_flex_test();
-	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+		window->setView( window->getDefaultView(), true );
+		window->setClearColor( Color::Black );
+		window->clear();
+		manager->draw( window );
 
-	UIHTMLWidget* flex = UIHTMLWidget::New();
-	flex->setParent( sceneNode->getRoot() );
-	flex->setDisplay( CSSDisplay::Flex );
-	flex->setPixelsSize( 500, 200 );
-	flex->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
-
-	UIHTMLWidget* visibleChild = UIHTMLWidget::New();
-	visibleChild->setParent( flex );
-	visibleChild->setPixelsSize( 100, 50 );
-	visibleChild->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
-
-	UIHTMLWidget* hiddenChild = UIHTMLWidget::New();
-	hiddenChild->setParent( flex );
-	hiddenChild->setDisplay( CSSDisplay::None );
-	hiddenChild->setPixelsSize( 100, 50 );
-	hiddenChild->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
-
-	sceneNode->updateDirtyLayouts();
-
-	// Visible child should be laid out; hidden child should not affect layout
-	EXPECT_GT( visibleChild->getPixelsPosition().x, -1.f );
-
-	Engine::destroySingleton();
+		// Read one row from inside the child to the area painted only by the first scene.
+		constexpr int sampleDistance = 100;
+		Uint8 row[( sampleDistance + 1 ) * 3];
+		FrameReadback readback{ row,
+								{ sampleDistance + 1, 1 },
+								sizeof( row ),
+								{ 20, static_cast<int>( window->getHeight() ) - 21 } };
+		ASSERT_TRUE( window->readFrameBuffer( readback ) );
+		EXPECT_TRUE_MSG( Color( row[0], row[1], row[2] ) == childColor, "Visible child pixel" );
+		const Uint8* tail = row + sampleDistance * 3;
+		EXPECT_TRUE_MSG( Color( tail[0], tail[1], tail[2] ) ==
+							 ( outOfFlow ? Color::Blue : Color::Black ),
+						 "Previous scene background must disappear on the reused host" );
+	}
 }
 
 UTEST( FlexContainer, sortsByOrder ) {
