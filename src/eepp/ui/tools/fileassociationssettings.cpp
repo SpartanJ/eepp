@@ -6,6 +6,7 @@
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uiloader.hpp>
 #include <eepp/ui/uimessagebox.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -29,17 +30,13 @@ class FileAssociationsModel final : public Model {
 		bool registered{ false };
 	};
 
-	FileAssociationsModel( std::vector<std::string> extensions,
-						   const std::vector<std::string>& registered, String registeredColumn,
+	FileAssociationsModel( std::vector<std::string> extensions, String registeredColumn,
 						   String extensionColumn ) :
 		mRegisteredColumn( std::move( registeredColumn ) ),
 		mExtensionColumn( std::move( extensionColumn ) ) {
-		UnorderedSet<std::string> registeredSet( registered.begin(), registered.end() );
 		mEntries.reserve( extensions.size() );
-		for ( auto& extension : extensions ) {
-			const bool selected = registeredSet.contains( extension );
-			mEntries.push_back( { std::move( extension ), selected } );
-		}
+		for ( auto& extension : extensions )
+			mEntries.push_back( { std::move( extension ), false } );
 	}
 
 	size_t rowCount( const ModelIndex& = {} ) const { return mEntries.size(); }
@@ -64,6 +61,13 @@ class FileAssociationsModel final : public Model {
 	void setRegistered( size_t row, bool registered ) {
 		if ( row < mEntries.size() )
 			mEntries[row].registered = registered;
+	}
+
+	void setRegisteredExtensions( const std::vector<std::string>& registered ) {
+		UnorderedSet<std::string_view> registeredSet( registered.begin(), registered.end() );
+		for ( auto& entry : mEntries )
+			entry.registered = registeredSet.contains( entry.extension );
+		invalidate( Model::UpdateFlag::DontInvalidateIndexes );
 	}
 
 	void setAllRegistered( bool registered ) {
@@ -164,7 +168,13 @@ struct FileAssociationsViewState {
 	UIPushButton* selectAll{ nullptr };
 	UIPushButton* clear{ nullptr };
 	UIPushButton* apply{ nullptr };
+	UILoader* loader{ nullptr };
 	bool applying{ false };
+	// The installed state is queried in the background the first time the controls are created:
+	// the platform queries are slow (macOS asks LaunchServices once per extension) and must not
+	// block the panel's creation or the UI thread.
+	bool loading{ false };
+	bool loaded{ false };
 	bool platformIntegrationInstalled{ false };
 
 	explicit FileAssociationsViewState( UISettingsPanel* panel ) :
@@ -183,6 +193,12 @@ struct FileAssociationsViewState {
 			apply->setEnabled( enabled );
 	}
 
+	void refreshControls() {
+		setControlsEnabled( loaded && !applying );
+		if ( loader )
+			loader->setVisible( !loaded );
+	}
+
 	void clearControls() {
 		layout = nullptr;
 		platformIntegration = nullptr;
@@ -190,6 +206,7 @@ struct FileAssociationsViewState {
 		selectAll = nullptr;
 		clear = nullptr;
 		apply = nullptr;
+		loader = nullptr;
 	}
 };
 
@@ -281,22 +298,16 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 	if ( !translate )
 		translate = []( const std::string&, const String& fallback ) { return fallback; };
 	std::sort( extensions.begin(), extensions.end() );
-	FileAssociation association( application );
-	auto registered = extensions.empty() ? std::vector<std::string>{}
-										 : association.getRegisteredExtensions( extensions );
 	auto viewState = std::make_shared<FileAssociationsViewState>( panel );
 	viewState->completion = std::move( completion );
 	if ( !extensions.empty() ) {
 		viewState->model = std::make_shared<FileAssociationsModel>(
-			std::move( extensions ), registered, translate( "registered", "Registered" ),
+			std::move( extensions ), translate( "registered", "Registered" ),
 			translate( "extension", "Extension" ) );
 	}
 	panel->on( Event::OnClose, [viewState]( const Event* ) { viewState->lifetime.invalidate(); } );
 	const bool shellContextMenu =
 		!shellContextMenuText.empty() && FileAssociation::supportsShellContextMenu();
-	viewState->platformIntegrationInstalled = shellContextMenu
-												  ? association.isShellContextMenuInstalled()
-												  : association.isDesktopEntryInstalled();
 	panel->addCustomWidget(
 		std::move( descriptor ),
 		[application = std::move( application ), viewState, threadPool,
@@ -305,7 +316,9 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 			static constexpr const char* layoutSource = R"xml(
 <vbox id="file_associations_container" lw="mp" lh="wc">
 	<CheckBox id="platform_integration" lw="wc" lh="wc" margin-bottom="6dp" />
-	<vbox id="file_associations_table_container" lw="mp" lh="320dp" />
+	<RelativeLayout id="file_associations_table_container" lw="mp" lh="320dp">
+		<Loader id="file_associations_loader" lw="32dp" lh="32dp" outline-thickness="3dp" lg="center" />
+	</RelativeLayout>
 	<hbox lw="mp" lh="wc" margin-top="8dp" gravity="right">
 		<PushButton id="select_all_associations" lw="wc" lh="wc" margin-right="4dp" />
 		<PushButton id="clear_associations" lw="wc" lh="wc" margin-right="4dp" />
@@ -317,6 +330,7 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 			auto* platformIntegration = layout->find<UICheckBox>( "platform_integration" );
 			viewState->layout = layout;
 			viewState->platformIntegration = platformIntegration;
+			viewState->loader = layout->find<UILoader>( "file_associations_loader" );
 			layout->on( Event::OnClose, [viewState, layout]( const Event* ) {
 				if ( viewState->layout == layout )
 					viewState->clearControls();
@@ -340,6 +354,7 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 				table->setColumnsWidthPercentage( { 0.2f, 0.8f } );
 				table->setModel( viewState->model );
 				table->setHeadersVisible( true );
+				viewState->loader->toFront();
 			} else {
 				layout->find<UIWidget>( "file_associations_table_container" )->setVisible( false );
 			}
@@ -399,7 +414,7 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 					lifetime.run( [success, integrationInstalled,
 								   error = std::move( error )]( FileAssociationsViewState* state ) {
 						state->applying = false;
-						state->setControlsEnabled( true );
+						state->refreshControls();
 						if ( success ) {
 							state->platformIntegrationInstalled = integrationInstalled;
 							if ( state->platformIntegration )
@@ -410,7 +425,34 @@ void FileAssociationsSettings::addTo( UISettingsPanel* panel, SettingDescriptor 
 					} );
 				} );
 			} );
-			viewState->setControlsEnabled( !viewState->applying );
+			if ( !viewState->loaded && !viewState->loading ) {
+				viewState->loading = true;
+				// The worker owns copies: the model and application belong to the UI thread.
+				auto extensions =
+					viewState->model ? viewState->model->extensions() : std::vector<std::string>{};
+				threadPool->run( [application, extensions = std::move( extensions ),
+								  shellContextMenu, lifetime = viewState->lifetime.weakHandle()] {
+					FileAssociation association( application );
+					auto registered = extensions.empty()
+										  ? std::vector<std::string>{}
+										  : association.getRegisteredExtensions( extensions );
+					const bool installed = shellContextMenu
+											   ? association.isShellContextMenuInstalled()
+											   : association.isDesktopEntryInstalled();
+					lifetime.run( [registered = std::move( registered ),
+								   installed]( FileAssociationsViewState* state ) {
+						state->loading = false;
+						state->loaded = true;
+						state->platformIntegrationInstalled = installed;
+						if ( state->model )
+							state->model->setRegisteredExtensions( registered );
+						if ( state->platformIntegration )
+							state->platformIntegration->setChecked( installed );
+						state->refreshControls();
+					} );
+				} );
+			}
+			viewState->refreshControls();
 			return layout;
 		} );
 }

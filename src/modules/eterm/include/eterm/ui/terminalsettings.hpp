@@ -88,6 +88,9 @@ class EE_ETERM_API TerminalSettings {
 		Save save;
 	};
 
+	/** Fills the shell suggestions with the shells found in PATH, off the UI thread. */
+	void detectShells( EE::String defaultShell, std::string configured );
+
 	UISettingsPanel* mPanel;
 	UISceneNode* mScene;
 	std::shared_ptr<const Actions> mActions;

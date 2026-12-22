@@ -97,24 +97,51 @@ void TerminalSettings::addExclusiveMode( bool& enabled ) {
 		} );
 }
 
+void TerminalSettings::detectShells( String defaultShell, std::string configured ) {
+	// Searching PATH costs a stat per entry and shell, and an entry on a network or automounted
+	// filesystem can take milliseconds to answer each, so the search must not block the UI.
+	struct Detection {
+		MainThreadLifetime<UISettingsPanel> lifetime;
+		explicit Detection( UISettingsPanel* panel ) : lifetime( panel, panel ) {}
+	};
+	auto detection = std::make_shared<Detection>( mPanel );
+	mPanel->on( Event::OnClose, [detection]( const Event* ) { detection->lifetime.invalidate(); } );
+	auto search = [defaultShell = std::move( defaultShell ), configured = std::move( configured ),
+				   lifetime = detection->lifetime.weakHandle()]() mutable {
+		static constexpr const char* knownShells[] = { "bash", "sh",  "zsh",		"fish",
+													   "nu",   "csh", "tcsh",		"ksh",
+													   "dash", "cmd", "powershell", "pwsh" };
+		std::vector<String> shells{ std::move( defaultShell ) };
+		for ( const auto* name : knownShells ) {
+			auto path = Sys::which( name );
+			if ( !path.empty() )
+				shells.emplace_back( path );
+		}
+		if ( !configured.empty() &&
+			 std::find( shells.begin(), shells.end(), String( configured ) ) == shells.end() )
+			shells.emplace_back( configured );
+		lifetime.run( [shells = std::move( shells )]( UISettingsPanel* panel ) mutable {
+			panel->setEditableChoices( "terminalShell", std::move( shells ) );
+		} );
+	};
+	if ( auto threadPool = mScene->getThreadPool() ) {
+		threadPool->run( std::move( search ) );
+	} else {
+		search();
+	}
+}
+
 void TerminalSettings::addShell( std::string& shell, std::string& arguments, Save applyShell,
 								 Save applyArguments ) {
 	if ( !mScene )
 		return;
 
-	static constexpr const char* knownShells[] = { "bash", "sh",  "zsh",		"fish",
-												   "nu",   "csh", "tcsh",		"ksh",
-												   "dash", "cmd", "powershell", "pwsh" };
 	const auto defaultShell = mScene->i18n( "system_default", "System Default" );
+	// The detected shells are added when the background search finishes.
 	std::vector<String> shells{ defaultShell };
-	for ( const auto* name : knownShells ) {
-		auto path = Sys::which( name );
-		if ( !path.empty() )
-			shells.emplace_back( path );
-	}
-	if ( !shell.empty() &&
-		 std::find( shells.begin(), shells.end(), String( shell ) ) == shells.end() )
+	if ( !shell.empty() )
 		shells.emplace_back( shell );
+	detectShells( defaultShell, shell );
 	mPanel->addEditableChoice(
 		{ "terminalShell", "terminal.behavior", mScene->i18n( "terminal_shell", "Terminal Shell" ),
 		  mScene->i18n( "terminal_shell_desc",

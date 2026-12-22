@@ -8,6 +8,7 @@
 #include <eepp/ui/tools/uisettingspanel.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uicombobox.hpp>
 #include <eepp/ui/uidropdownmodellist.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
 #include <eepp/ui/uimessagebox.hpp>
@@ -275,6 +276,55 @@ UTEST( UISettingsPanel, materializesCustomWidgets ) {
 
 	EXPECT_NE( nullptr, panel->find<UIWidget>( "setting_associations" ) );
 	EXPECT_NE( nullptr, panel->find<UIWidget>( "custom_associations" ) );
+}
+
+UTEST( UISettingsPanel, replacesEditableChoicesBeforeAndAfterMaterialization ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - UISettingsPanel Editable Choices Test",
+						WindowStyle::Default, WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* panel = UISettingsPanel::New( app.getUI()->getRoot() );
+	String value( "/bin/custom" );
+	int setterCalls = 0;
+	const auto addShell = [&]( const std::string& id, const std::string& category ) {
+		return panel->addEditableChoice(
+			{ id, category, "Shell", "Shell executable", {} }, { "Default", value },
+			[&value] { return value; },
+			[&value, &setterCalls]( const String& choice ) {
+				++setterCalls;
+				value = choice;
+				return true;
+			} );
+	};
+	EXPECT_TRUE( panel->addCategory( "terminal.first", "Terminal", "First" ) );
+	EXPECT_TRUE( panel->addCategory( "terminal.second", "Terminal", "Second" ) );
+	EXPECT_TRUE( addShell( "visibleShell", "terminal.first" ) );
+	EXPECT_TRUE( addShell( "laterShell", "terminal.second" ) );
+	panel->build();
+
+	const auto listItems = [panel]( const std::string& id ) {
+		std::vector<std::string> items;
+		auto* list =
+			panel->find<UIWidget>( "setting_" + id )->find<UIComboBox>( "setting_control_widget" );
+		for ( Uint32 i = 0; i < list->getListBox()->getItemsCount(); ++i )
+			items.emplace_back( list->getListBox()->getItemText( i ).toUtf8() );
+		return std::make_pair( items, list->getText().toUtf8() );
+	};
+	const std::vector<std::string> expected{ "Default", "/bin/zsh", "/bin/custom" };
+	panel->setEditableChoices( "visibleShell", { "Default", "/bin/zsh", "/bin/custom" } );
+	auto [visibleItems, visibleText] = listItems( "visibleShell" );
+	EXPECT_TRUE( expected == visibleItems );
+	EXPECT_STDSTREQ( "/bin/custom", visibleText );
+	EXPECT_EQ( 0, setterCalls );
+
+	EXPECT_EQ( nullptr, panel->find<UIWidget>( "setting_laterShell" ) );
+	panel->setEditableChoices( "laterShell", { "Default", "/bin/zsh", "/bin/custom" } );
+	panel->selectCategory( "terminal.second" );
+	auto [laterItems, laterText] = listItems( "laterShell" );
+	EXPECT_TRUE( expected == laterItems );
+	EXPECT_STDSTREQ( "/bin/custom", laterText );
+	EXPECT_EQ( 0, setterCalls );
+	EXPECT_STDSTREQ( "/bin/custom", value.toUtf8() );
 }
 
 UTEST( UISettingsPanel, filtersAcrossUnmaterializedCategories ) {

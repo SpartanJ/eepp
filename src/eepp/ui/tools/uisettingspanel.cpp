@@ -419,6 +419,8 @@ struct UISettingsPanel::Impl {
 	std::string categoryFilter;
 	String searchResultsText{ "Search Results" };
 	bool built{ false };
+	// Replacing a combo box's items resets its text, which must not reach the setting.
+	bool replacingChoices{ false };
 };
 
 void SettingsModel::clear() {
@@ -1027,6 +1029,27 @@ void UISettingsPanel::setSettingDescription( const std::string& id, String descr
 	}
 }
 
+void UISettingsPanel::setEditableChoices( const std::string& id, std::vector<String> choices ) {
+	auto& settings = mImpl->model.settings();
+	for ( size_t i = 0; i < settings.size(); ++i ) {
+		if ( settings[i].descriptor.id != id )
+			continue;
+		auto* value = std::get_if<EditableChoiceSetting>( &settings[i].value );
+		if ( !value )
+			return;
+		value->choices = std::move( choices );
+		if ( i < mImpl->settingViews.size() && mImpl->settingViews[i].row ) {
+			auto* combo = mImpl->settingViews[i].row->find<UIComboBox>( "setting_control_widget" );
+			const String text = combo->getText();
+			BoolScopedOp replacing( mImpl->replacingChoices, true );
+			combo->getListBox()->clear();
+			combo->getListBox()->addListBoxItems( value->choices );
+			combo->setText( text );
+		}
+		return;
+	}
+}
+
 void UISettingsPanel::refreshTextSetting( const std::string& id ) {
 	refreshTextSetting( *mImpl, id );
 }
@@ -1258,7 +1281,9 @@ void UISettingsPanel::materializeCategory( Impl& panel, const std::string& categ
 				combo->getListBox()->addListBoxItem( choice );
 			combo->setText( value->get() );
 			panel.connections +=
-				combo->connect( Event::OnValueChange, [combo, value]( const Event* ) {
+				combo->connect( Event::OnValueChange, [&panel, combo, value]( const Event* ) {
+					if ( panel.replacingChoices )
+						return;
 					if ( !value->set( combo->getText() ) ) {
 						combo->addClass( "error" );
 						combo->getDropDownList()->addClass( "error" );

@@ -222,6 +222,10 @@ class EE_API UISettingsPanel : public UILinearLayout {
 	/** Updates a setting's description, including rows created later. */
 	void setSettingDescription( const std::string& id, String description );
 
+	/** Replaces an editable choice setting's suggestions, including rows created later. The
+	 * current text is kept. Lets slow-to-discover choices be filled in asynchronously. */
+	void setEditableChoices( const std::string& id, std::vector<String> choices );
+
 	void refreshTextSetting( const std::string& id );
 
 	void setSearchResultsText( String text );
