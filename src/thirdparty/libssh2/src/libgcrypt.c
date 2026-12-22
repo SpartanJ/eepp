@@ -243,6 +243,40 @@ int ssh2_dsa_new(ssh2_dsa_ctx **dsa, LIBSSH2_SESSION *session,
 #endif
 
 #if LIBSSH2_RSA
+static int gcrypt_rsa_new_openssh_priv(ssh2_rsa_ctx **rsa,
+                                       LIBSSH2_SESSION *session,
+                                       const char *filename,
+                                       const char *blob, size_t blob_len,
+                                       const char *passphrase)
+{
+    struct string_buf *decrypted = NULL;
+    unsigned char *n, *e, *d, *p, *q, *coeff;
+    size_t nlen, elen, dlen, plen, qlen, coefflen;
+    int ret;
+
+    if(ssh2_openssh_pem_parse(session, filename, blob, blob_len,
+                              passphrase, &decrypted))
+        return -1;
+
+    /* "ssh-rsa", n, e, d, iqmp, p, q, then the comment */
+    if(ssh2_match_string(decrypted, "ssh-rsa") ||
+       ssh2_get_bignum_bytes(decrypted, &n, &nlen) ||
+       ssh2_get_bignum_bytes(decrypted, &e, &elen) ||
+       ssh2_get_bignum_bytes(decrypted, &d, &dlen) ||
+       ssh2_get_bignum_bytes(decrypted, &coeff, &coefflen) ||
+       ssh2_get_bignum_bytes(decrypted, &p, &plen) ||
+       ssh2_get_bignum_bytes(decrypted, &q, &qlen))
+        ret = -1;
+    else
+        /* the format has no CRT exponents, which ssh2_rsa_new() ignores */
+        ret = ssh2_rsa_new(rsa, session, e, elen, n, nlen, d, dlen,
+                           p, plen, q, qlen, NULL, 0, NULL, 0,
+                           coeff, coefflen);
+
+    ssh2_string_buf_free(session, decrypted);
+    return ret;
+}
+
 int ssh2_rsa_new_priv(ssh2_rsa_ctx **rsa,
                       LIBSSH2_SESSION *session,
                       const char *filename,
@@ -250,7 +284,7 @@ int ssh2_rsa_new_priv(ssh2_rsa_ctx **rsa,
                       const char *passphrase)
 {
     unsigned char *data, *save_data;
-    size_t datalen;
+    size_t datalen, save_datalen;
     int ret;
     unsigned char *n, *e, *d, *p, *q, *e1, *e2, *coeff;
     unsigned int nlen, elen, dlen, plen, qlen, e1len, e2len, coefflen;
@@ -259,9 +293,11 @@ int ssh2_rsa_new_priv(ssh2_rsa_ctx **rsa,
                          filename, blob, blob_len, passphrase,
                          &data, &datalen, NULL);
     if(ret)
-        return -1;
+        return gcrypt_rsa_new_openssh_priv(rsa, session, filename,
+                                           blob, blob_len, passphrase);
 
     save_data = data;
+    save_datalen = datalen;
 
     if(ssh2_pem_decode_sequence(&data, &datalen)) {
         ret = -1;
@@ -348,7 +384,7 @@ int ssh2_rsa_new_priv(ssh2_rsa_ctx **rsa,
     ret = 0;
 
 fail:
-    SSH2_FREE(session, save_data);
+    ssh2_zero_free(session, save_data, save_datalen);
     return ret;
 }
 #endif

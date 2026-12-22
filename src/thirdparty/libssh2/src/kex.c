@@ -214,8 +214,9 @@ static int kex_finish(LIBSSH2_SESSION *session,
     }
 
     /* Cleanup any existing cipher */
-    if(session->local.crypt->dtor)
+    if(session->local.crypt && session->local.crypt->dtor)
         session->local.crypt->dtor(session, &session->local.crypt_abstract);
+    session->local.crypt = session->local.crypt_next;
 
     /* Calculate IV/Secret/Key for each direction */
     if(session->local.crypt->init) {
@@ -253,9 +254,10 @@ static int kex_finish(LIBSSH2_SESSION *session,
     ssh2_deb((session, LIBSSH2_TRACE_KEX,
               "Client to Server IV and Key calculated"));
 
-    if(session->remote.crypt->dtor)
+    if(session->remote.crypt && session->remote.crypt->dtor)
         /* Cleanup any existing cipher */
         session->remote.crypt->dtor(session, &session->remote.crypt_abstract);
+    session->remote.crypt = session->remote.crypt_next;
 
     if(session->remote.crypt->init) {
         unsigned char *iv = NULL, *secret = NULL;
@@ -292,8 +294,9 @@ static int kex_finish(LIBSSH2_SESSION *session,
     ssh2_deb((session, LIBSSH2_TRACE_KEX,
               "Server to Client IV and Key calculated"));
 
-    if(session->local.mac->dtor)
+    if(session->local.mac && session->local.mac->dtor)
         session->local.mac->dtor(session, &session->local.mac_abstract);
+    session->local.mac = session->local.mac_next;
 
     if(session->local.mac->init) {
         unsigned char *key = NULL;
@@ -313,8 +316,9 @@ static int kex_finish(LIBSSH2_SESSION *session,
     ssh2_deb((session, LIBSSH2_TRACE_KEX,
               "Client to Server HMAC Key calculated"));
 
-    if(session->remote.mac->dtor)
+    if(session->remote.mac && session->remote.mac->dtor)
         session->remote.mac->dtor(session, &session->remote.mac_abstract);
+    session->remote.mac = session->remote.mac_next;
 
     if(session->remote.mac->init) {
         unsigned char *key = NULL;
@@ -339,6 +343,7 @@ static int kex_finish(LIBSSH2_SESSION *session,
     /* Cleanup any existing compression */
     if(session->local.comp && session->local.comp->dtor)
         session->local.comp->dtor(session, 1, &session->local.comp_abstract);
+    session->local.comp = session->local.comp_next;
 
     if(session->local.comp && session->local.comp->init &&
        session->local.comp->init(session, 1, &session->local.comp_abstract))
@@ -348,6 +353,7 @@ static int kex_finish(LIBSSH2_SESSION *session,
 
     if(session->remote.comp && session->remote.comp->dtor)
         session->remote.comp->dtor(session, 0, &session->remote.comp_abstract);
+    session->remote.comp = session->remote.comp_next;
 
     if(session->remote.comp && session->remote.comp->init &&
        session->remote.comp->init(session, 0, &session->remote.comp_abstract))
@@ -1894,6 +1900,7 @@ static int kex_mlkem_nistp(LIBSSH2_SESSION *session,
         /* parse INIT reply data */
         unsigned char *server_public_key;
         size_t shared_secret_len;
+        size_t ecdh_len, bn_len;
         size_t server_public_key_len;
         struct string_buf buf;
 
@@ -1949,8 +1956,18 @@ static int kex_mlkem_nistp(LIBSSH2_SESSION *session,
             goto clean_exit;
         }
 
-        shared_secret_len = SSH2_MLKEM_SHARED_SECRET_LEN +
-                            ssh2_bn_bytes(exchange_state->k);
+        /* The ECDH secret is a fixed-width byte array
+           (32 bytes for P-256, 48 for P-384), but ssh2_bn_to_bin()
+           omits leading zero bytes. Zero fill the field and write
+           the value right-aligned. */
+        ecdh_len = (curve == SSH2_EC_CURVE_NISTP256) ? 32 : 48;
+        bn_len = ssh2_bn_bytes(exchange_state->k);
+        if(bn_len == 0 || bn_len > ecdh_len) {
+            ret = ssh2_err(session, LIBSSH2_ERROR_OUT_OF_BOUNDARY,
+                           "Invalid ECDH shared secret length");
+            goto clean_exit;
+        }
+        shared_secret_len = SSH2_MLKEM_SHARED_SECRET_LEN + ecdh_len;
         shared_secret = SSH2_ALLOC(session, shared_secret_len);
         if(!shared_secret) {
             ret = ssh2_err(session, LIBSSH2_ERROR_ALLOC,
@@ -1969,8 +1986,10 @@ static int kex_mlkem_nistp(LIBSSH2_SESSION *session,
             goto clean_exit;
         }
 
+        memset(shared_secret + SSH2_MLKEM_SHARED_SECRET_LEN, 0, ecdh_len);
         if(ssh2_bn_to_bin(exchange_state->k,
-                          shared_secret + SSH2_MLKEM_SHARED_SECRET_LEN)) {
+                          shared_secret + SSH2_MLKEM_SHARED_SECRET_LEN +
+                          ecdh_len - bn_len)) {
             ssh2_explicit_zero(shared_secret, shared_secret_len);
             ret = ssh2_err(session, LIBSSH2_ERROR_OUT_OF_BOUNDARY,
                            "Cannot write shared secret");
@@ -2561,11 +2580,9 @@ static int kex_mlkem768x25519_sha256(
             goto clean_exit;
         }
 
-        /* The x25519 shared secret is a fixed-width 32-byte string, but
-           ssh2_bn_to_bin() omits leading zero bytes. Zero-fill the field and
-           write the value right-aligned; otherwise a secret with a leading
-           zero byte is left-shifted and the tail of shared_secret is hashed
-           uninitialized. */
+         /* The x25519 shared secret is a fixed-width 32-byte array, but
+           ssh2_bn_to_bin() omits leading zero bytes. Zero fill the field and
+           write the value right-aligned. */
         x25519_len = ssh2_bn_bytes(exchange_state->k);
         if(x25519_len == 0 || x25519_len > SSH2_ED25519_KEY_LEN) {
             ssh2_explicit_zero(shared_secret, sizeof(shared_secret));
@@ -2873,27 +2890,27 @@ static const struct kex_method kex_method_strict_client_extension = {
 
 static const struct kex_method *kex_methods[] = {
 #if LIBSSH2_MLKEM
+#if LIBSSH2_ECDSA
+    &kex_method_ssh_mlkem1024_nistp384_sha384,
+    &kex_method_ssh_mlkem768_nistp256_sha256,
+#endif
 #if LIBSSH2_ED25519
     &kex_method_ssh_mlkem768_x25519_sha256,
 #endif
-#if LIBSSH2_ECDSA
-    &kex_method_ssh_mlkem768_nistp256_sha256,
-    &kex_method_ssh_mlkem1024_nistp384_sha384,
-#endif
 #endif /* LIBSSH2_MLKEM */
+#if LIBSSH2_ECDSA
+    &kex_method_ecdh_sha2_nistp521,
+    &kex_method_ecdh_sha2_nistp384,
+    &kex_method_ecdh_sha2_nistp256,
+#endif
 #if LIBSSH2_ED25519
     &kex_method_ssh_curve25519_sha256,
     &kex_method_ssh_curve25519_sha256_libssh,
 #endif
-#if LIBSSH2_ECDSA
-    &kex_method_ecdh_sha2_nistp256,
-    &kex_method_ecdh_sha2_nistp384,
-    &kex_method_ecdh_sha2_nistp521,
-#endif
-    &kex_method_diffie_hellman_group_exchange_sha256,
-    &kex_method_diffie_hellman_group16_sha512,
     &kex_method_diffie_hellman_group18_sha512,
+    &kex_method_diffie_hellman_group16_sha512,
     &kex_method_diffie_hellman_group14_sha256,
+    &kex_method_diffie_hellman_group_exchange_sha256,
 #ifdef LIBSSH2_KEX_SHA1_ENABLE
     &kex_method_diffie_hellman_group14_sha1,
     &kex_method_diffie_hellman_group1_sha1,
@@ -3290,7 +3307,8 @@ static int kex_agree_kex_hostkey(LIBSSH2_SESSION *session,
                 /* We have agreed on a key exchange method,
                  * Can we agree on a host key that works with this kex?
                  */
-                if(kex_agree_hostkey(session, method->flags, hostkey,
+                if(method->exchange_keys &&
+                   kex_agree_hostkey(session, method->flags, hostkey,
                                      hostkey_len) == 0) {
                     session->kex = method;
                     if(session->burn_optimistic_kexinit && kex == q)
@@ -3358,7 +3376,7 @@ static int kex_agree_crypt(LIBSSH2_SESSION *session,
                 if(!method)
                     return -1;  /* Invalid method -- Should never be reached */
 
-                endpoint->crypt = method;
+                endpoint->crypt_next = method;
                 return 0;
             }
 
@@ -3371,7 +3389,7 @@ static int kex_agree_crypt(LIBSSH2_SESSION *session,
         s = ssh2_kex_agree_instr(crypt, crypt_len,
                                  (*cryptp)->name, strlen((*cryptp)->name));
         if(s) {
-            endpoint->crypt = *cryptp;
+            endpoint->crypt_next = *cryptp;
             return 0;
         }
         cryptp++;
@@ -3392,11 +3410,11 @@ static int kex_agree_mac(LIBSSH2_SESSION *session,
     const char *s;
     (void)session;
 
-    override = ssh2_mac_override(endpoint->crypt);
+    override = ssh2_mac_override(endpoint->crypt_next);
     if(override) {
         /* This crypto method has its own hmac method built-in, so a separate
          * negotiation (and use) of a separate hmac method is unnecessary */
-        endpoint->mac = override;
+        endpoint->mac_next = override;
         return 0;
     }
 
@@ -3415,7 +3433,7 @@ static int kex_agree_mac(LIBSSH2_SESSION *session,
                 if(!method)
                     return -1;  /* Invalid method -- Should never be reached */
 
-                endpoint->mac = method;
+                endpoint->mac_next = method;
                 return 0;
             }
 
@@ -3428,7 +3446,7 @@ static int kex_agree_mac(LIBSSH2_SESSION *session,
         s = ssh2_kex_agree_instr(mac, mac_len,
                                  (*macp)->name, strlen((*macp)->name));
         if(s) {
-            endpoint->mac = *macp;
+            endpoint->mac_next = *macp;
             return 0;
         }
         macp++;
@@ -3463,7 +3481,7 @@ static int kex_agree_comp(LIBSSH2_SESSION *session,
                 if(!method)
                     return -1;  /* Invalid method -- Should never be reached */
 
-                endpoint->comp = method;
+                endpoint->comp_next = method;
                 return 0;
             }
 
@@ -3476,7 +3494,7 @@ static int kex_agree_comp(LIBSSH2_SESSION *session,
         s = ssh2_kex_agree_instr(comp, comp_len,
                                  (*compp)->name, strlen((*compp)->name));
         if(s) {
-            endpoint->comp = *compp;
+            endpoint->comp_next = *compp;
             return 0;
         }
         compp++;
@@ -3574,17 +3592,17 @@ static int kex_agree_methods(LIBSSH2_SESSION *session, unsigned char *data,
     ssh2_deb((session, LIBSSH2_TRACE_KEX, "Agreed on HOSTKEY method: %s",
               session->hostkey->name));
     ssh2_deb((session, LIBSSH2_TRACE_KEX, "Agreed on CRYPT_CS method: %s",
-              session->local.crypt->name));
+              session->local.crypt_next->name));
     ssh2_deb((session, LIBSSH2_TRACE_KEX, "Agreed on CRYPT_SC method: %s",
-              session->remote.crypt->name));
+              session->remote.crypt_next->name));
     ssh2_deb((session, LIBSSH2_TRACE_KEX, "Agreed on MAC_CS method: %s",
-              session->local.mac->name));
+              session->local.mac_next->name));
     ssh2_deb((session, LIBSSH2_TRACE_KEX, "Agreed on MAC_SC method: %s",
-              session->remote.mac->name));
+              session->remote.mac_next->name));
     ssh2_deb((session, LIBSSH2_TRACE_KEX, "Agreed on COMP_CS method: %s",
-              session->local.comp->name));
+              session->local.comp_next->name));
     ssh2_deb((session, LIBSSH2_TRACE_KEX, "Agreed on COMP_SC method: %s",
-              session->remote.comp->name));
+              session->remote.comp_next->name));
 
     return 0;
 }
@@ -3690,10 +3708,13 @@ int ssh2_kex_exchange(LIBSSH2_SESSION *session, int reexchange,
     else
         key_state->state = ssh2_NB_state_sent2;
 
-    if(rc == 0 && session->kex && session->kex->exchange_keys &&
-       key_state->state == ssh2_NB_state_sent2) {
-        retcode = session->kex->exchange_keys(session,
-                                              &key_state->key_state_low);
+    if(rc == 0 && session->kex && key_state->state == ssh2_NB_state_sent2) {
+        if(session->kex->exchange_keys)
+            retcode = session->kex->exchange_keys(session,
+                                                  &key_state->key_state_low);
+        else
+            retcode = LIBSSH2_ERROR_PROTO;  /* No exchange keys present */
+
         if(retcode == LIBSSH2_ERROR_EAGAIN) {
             session->state &= ~SSH2_STATE_KEX_ACTIVE;
             return retcode;

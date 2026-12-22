@@ -745,9 +745,16 @@ int ssh2_hash_init(ssh2_hash_ctx *ctx, ssh2_hash_alg alg)
 
 int ssh2_hash_update(ssh2_hash_ctx *ctx, const void *input, size_t input_len)
 {
-    return input_len <= ULONG_MAX &&
-        BCRYPT_SUCCESS(BCryptHashData(ctx->hHash, SSH2_UNCONST(input),
-                                      (ULONG)input_len, 0));
+    const BYTE *bytes = input;
+    do {
+        ULONG ilen = (ULONG)SSH2_MIN(input_len, ULONG_MAX);
+        if(!BCRYPT_SUCCESS(BCryptHashData(ctx->hHash, SSH2_UNCONST(bytes),
+                                          ilen, 0)))
+            return 0;
+        input_len -= ilen;
+        bytes += ilen;
+    } while(input_len);
+    return 1;
 }
 
 int ssh2_hash_final(ssh2_hash_ctx *ctx, void *digest, size_t digest_len)
@@ -2111,7 +2118,7 @@ int ssh2_ecdh_gen_k(OUT ssh2_bn **k, LIBSSH2_SESSION *session,
     int result = LIBSSH2_ERROR_NONE;
     NTSTATUS status;
 
-    BCRYPT_KEY_HANDLE publickey_handle;
+    BCRYPT_KEY_HANDLE publickey_handle = NULL;
     BCRYPT_SECRET_HANDLE agreed_secret_handle = NULL;
     ULONG secret_len;
     struct ecdsa_point server_publickey;
@@ -2212,6 +2219,9 @@ cleanup:
 
     if(agreed_secret_handle)
         BCryptDestroySecret(agreed_secret_handle);
+
+    if(publickey_handle)
+        BCryptDestroyKey(publickey_handle);
 
     return result;
 }

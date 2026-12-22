@@ -337,6 +337,12 @@ static int transport_fullpacket(LIBSSH2_SESSION *session,
             session->fullpacket_payload_len = data_len;
         }
 
+        /* the payload must at least hold the message type */
+        if(session->fullpacket_payload_len < 1) {
+            SSH2_SAFEFREE(session, p->payload);
+            return LIBSSH2_ERROR_PROTO;
+        }
+
         session->fullpacket_packet_type = p->payload[0];
 
         transport_debugdump(session, "ssh2_transport_read() plain",
@@ -628,6 +634,12 @@ int ssh2_transport_read(LIBSSH2_SESSION *session)
                     /* we collect entire undecrypted packet including the
                        packet length field that we run MAC over */
                     p->packet_length = ssh2_ntohu32(block);
+
+                    if(p->packet_length < 1)
+                        return LIBSSH2_ERROR_DECRYPT;
+                    else if(p->packet_length > LIBSSH2_PACKET_MAXPAYLOAD)
+                        return LIBSSH2_ERROR_OUT_OF_BOUNDARY;
+
                     total_num = 4 + p->packet_length + remote_mac->mac_len;
                 }
                 else {

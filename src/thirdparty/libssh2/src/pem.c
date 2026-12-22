@@ -177,6 +177,8 @@ int ssh2_pem_parse(LIBSSH2_SESSION *session,
             goto out;
         blob = filedata;
         blob_len = filedata_len;
+        /* reading the file worked, reset error */
+        ret = -1;
     }
 
     do {
@@ -279,8 +281,10 @@ int ssh2_pem_parse(LIBSSH2_SESSION *session,
             hok &= ssh2_hash_update(&ctx, iv, 8);
             hok &= ssh2_hash_final(&ctx, secret, SSH2_MD5_DIG_LEN);
         }
-        if(!hok)
+        if(!hok) {
+            ssh2_explicit_zero(secret, sizeof(secret));
             goto out;
+        }
         if(method->secret_len > SSH2_MD5_DIG_LEN) {
             hok = ssh2_hash_init(&ctx, SSH2_MD5_ALG);
             if(hok) {
@@ -290,8 +294,10 @@ int ssh2_pem_parse(LIBSSH2_SESSION *session,
                 hok &= ssh2_hash_final(&ctx, secret + SSH2_MD5_DIG_LEN,
                                        SSH2_MD5_DIG_LEN);
             }
-            if(!hok)
+            if(!hok) {
+                ssh2_explicit_zero(secret, sizeof(secret));
                 goto out;
+            }
         }
 
         /* Initialize the decryption */
@@ -339,6 +345,10 @@ int ssh2_pem_parse(LIBSSH2_SESSION *session,
             }
         }
 
+        /* Clean up */
+        ssh2_explicit_zero(secret, sizeof(secret));
+        method->dtor(session, &abstract);
+
         /* Account for padding */
         padding = (*data)[*datalen - 1];
         if(padding > *datalen) {
@@ -347,10 +357,6 @@ int ssh2_pem_parse(LIBSSH2_SESSION *session,
         }
         memset(&(*data)[*datalen - padding], 0, padding);
         *datalen -= padding;
-
-        /* Clean up */
-        ssh2_explicit_zero(secret, sizeof(secret));
-        method->dtor(session, &abstract);
 #else
         ret = ssh2_err(session, LIBSSH2_ERROR_ALGO_UNSUPPORTED,
                        "Unable to decrypt PEM, MD5 not enabled");
@@ -820,7 +826,8 @@ static int pem_read_asn1_length(const unsigned char *data,
 
     if(*len >= 0x80) {
         lenlen = *len & 0x7F;
-        if(1 + lenlen > datalen)
+        /* 0x80 is the indefinite form and carries no length octets */
+        if(lenlen < 1 || 1 + lenlen > datalen)
             return -1;
         *len = data[1];
         if(lenlen > 1) {

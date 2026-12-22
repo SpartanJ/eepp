@@ -1452,7 +1452,10 @@ static constexpr FT_Render_Mode fontSetRenderOptions( FT_Library library,
 	if ( glyphFormat == FT_GLYPH_FORMAT_SVG )
 		return FT_RENDER_MODE_NORMAL;
 	if ( antialiasing == FontAntialiasing::Subpixel ) {
-		unsigned char weights[] = { 0x10, 0x40, 0x70, 0x40, 0x10 };
+		// The weights are in 1/256 units and must sum to at most 256: since FreeType 2.14.2 the
+		// LCD filter adds them into each 8-bit subpixel without clamping, so a larger sum wraps
+		// full coverage around to near zero.
+		unsigned char weights[] = { 0x0F, 0x3C, 0x6A, 0x3C, 0x0F };
 		switch ( hinting ) {
 			case FontHinting::None:
 				FT_Library_SetLcdFilter( library, FT_LCD_FILTER_NONE );

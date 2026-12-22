@@ -220,6 +220,14 @@ static int session_banner_send(LIBSSH2_SESSION *session)
         session->banner_TxRx_state = ssh2_NB_state_created;
     }
 
+    if(session->banner_TxRx_state == ssh2_NB_state_created) {
+        if(session->local.banner) {
+            /* reset custom banner fields on partial send */
+            banner_len = strlen(session->local.banner);
+            banner = session->local.banner;
+        }
+    }
+
     /* no outgoing block yet! */
     session->socket_block_directions &= ~LIBSSH2_SESSION_BLOCK_OUTBOUND;
 
@@ -248,7 +256,7 @@ static int session_banner_send(LIBSSH2_SESSION *session)
         }
         session->banner_TxRx_state = ssh2_NB_state_idle;
         session->banner_TxRx_total_send = 0;
-        return LIBSSH2_ERROR_SOCKET_RECV;
+        return LIBSSH2_ERROR_BANNER_SEND;
     }
 
     /* Set the state back to idle */
