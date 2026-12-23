@@ -4,16 +4,17 @@
 #include <eepp/core/observablevector.hpp>
 #include <eepp/scene/actionmanager.hpp>
 #include <eepp/system/filesystem.hpp>
-#include <eepp/ui/models/observablelistmodel.hpp>
-#include <eepp/ui/uiapplication.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/ui/databinding/uibindinggroup.hpp>
-#include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/databinding/uicommand.hpp>
 #include <eepp/ui/databinding/uiobservedelivery.hpp>
 #include <eepp/ui/databinding/uiproperty.hpp>
+#include <eepp/ui/databinding/uivaluebinding.hpp>
+#include <eepp/ui/models/observablelistmodel.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uitextinput.hpp>
-#include <eepp/ui/databinding/uivaluebinding.hpp>
 #include <thread>
 
 using namespace EE;
@@ -665,4 +666,58 @@ UTEST( UIValueBinding, convertsFormattedModelValues ) {
 	EXPECT_TRUE( binding.isValid() );
 
 	eeDelete( widget );
+}
+
+// The guards leave the value as they found it, also when they are nested or change nothing.
+UTEST( ScopedOp, boolGuardsRestoreThePreviousValue ) {
+	for ( bool previous : { false, true } ) {
+		for ( bool during : { false, true } ) {
+			bool value = previous;
+			{
+				EE::System::BoolScopedOp outer( value, during );
+				EXPECT_EQ( value, during );
+				{
+					EE::System::BoolScopedOp inner( value, during );
+					EXPECT_EQ( value, during );
+				}
+				EXPECT_EQ( value, during );
+			}
+			EXPECT_EQ( value, previous );
+			{
+				EE::System::BoolScopedOpOptional optional( true, value, during );
+				EXPECT_EQ( value, during );
+			}
+			EXPECT_EQ( value, previous );
+			{
+				EE::System::BoolScopedOpOptional skipped( false, value, during );
+				EXPECT_EQ( value, previous );
+			}
+			EXPECT_EQ( value, previous );
+		}
+	}
+}
+
+// Without an initial value the guards flip whatever value they find when they end.
+UTEST( ScopedOp, boolGuardsWithoutInitialValueFlipOnExit ) {
+	for ( bool atExit : { false, true } ) {
+		bool value = false;
+		{
+			EE::System::BoolScopedOp guard( value );
+			EXPECT_FALSE( value );
+			value = atExit;
+		}
+		EXPECT_EQ( value, !atExit );
+		value = false;
+		{
+			EE::System::BoolScopedOpOptional guard( true, value );
+			value = atExit;
+		}
+		EXPECT_EQ( value, !atExit );
+		value = false;
+		{
+			EE::System::BoolScopedOpOptional skipped( false, value );
+			value = atExit;
+		}
+		EXPECT_EQ( value, atExit );
+	}
 }

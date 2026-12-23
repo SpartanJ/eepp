@@ -10,6 +10,7 @@
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uitableview.hpp>
+#include <eepp/ui/uitextview.hpp>
 #include <eepp/ui/uitreeview.hpp>
 #include <eepp/ui/uiwidget.hpp>
 #include <eepp/window/window.hpp>
@@ -57,6 +58,20 @@ struct InvalidationScene {
 };
 
 } // namespace
+
+UTEST( Invalidation, textOverflowRedrawsTheText ) {
+	InvalidationScene test;
+	auto* text = UITextView::New();
+	text->setParent( test.scene );
+	text->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	text->setPixelsSize( 100, 20 );
+	text->setTextAlign( UI_HALIGN_RIGHT );
+	text->setText( "A text that is much longer than its widget" );
+	EXPECT_FALSE( test.invalidates( [] {} ) );
+	EXPECT_TRUE( test.invalidates( [&] { text->setTextOverflow( "ellipsis" ); } ) );
+	EXPECT_FALSE( test.invalidates( [&] { text->setTextOverflow( "ellipsis" ); } ) );
+	EXPECT_TRUE( test.invalidates( [&] { text->setTextOverflow( "clip" ); } ) );
+}
 
 UTEST( Invalidation, repeatedValuesOnlyInvalidateOnce ) {
 	InvalidationScene test;

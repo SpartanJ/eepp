@@ -1604,7 +1604,7 @@ UTEST( FontRendering, textSizes ) {
 
 	ASSERT_TRUE_MSG( win->isOpen(), "Failed to create Window" );
 
-	Text::TextShaperEnabled = false;
+	BoolScopedOp shaperDisabled( Text::TextShaperEnabled, false );
 
 	FontTrueType* font = FontTrueType::New( "NotoSans-Regular" ).get();
 	font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );
@@ -1705,7 +1705,7 @@ UTEST( FontRendering, textStyles ) {
 
 	ASSERT_TRUE_MSG( win->isOpen(), "Failed to create Window" );
 
-	Text::TextShaperEnabled = false;
+	BoolScopedOp shaperDisabled( Text::TextShaperEnabled, false );
 
 	FontTrueType* font = FontTrueType::New( "NotoSans-Regular" ).get();
 	font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );
@@ -1788,7 +1788,7 @@ UTEST( FontRendering, emojisWithText ) {
 
 	ASSERT_TRUE_MSG( win->isOpen(), "Failed to create Window" );
 
-	Text::TextShaperEnabled = false;
+	BoolScopedOp shaperDisabled( Text::TextShaperEnabled, false );
 
 	FontTrueType* font = FontTrueType::New( "NotoSans-Regular" ).get();
 	font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );
@@ -2371,7 +2371,7 @@ UTEST( FontRendering, TextSelection ) {
 	ASSERT_TRUE_MSG( win->isOpen(), "Failed to create Window" );
 	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
 
-	Text::TextShaperEnabled = false;
+	BoolScopedOp shaperDisabled( Text::TextShaperEnabled, false );
 
 	FontTrueType* font = FontTrueType::New( "NotoSans-Regular" ).get();
 	bool loaded = font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );

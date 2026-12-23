@@ -485,8 +485,10 @@ UTEST( VFSLocal, recursiveRemovalKeepsOpenedAncestorsDuringReplacement ) {
 	auto result = waitFor( vfs.remove( URI::fromFSPath( tree ), RemoveOptions{ true } ) );
 	done = true;
 	replacer.join();
+	// Between the rename and the symlink there is nothing at the path.
 	EXPECT_TRUE( result || result.error().is( VFSErrorCode::ChangedExternally ) ||
-				 result.error().is( VFSErrorCode::NotDirectory ) );
+				 result.error().is( VFSErrorCode::NotDirectory ) ||
+				 result.error().is( VFSErrorCode::NotFound ) );
 	// The operation may finish before the replacer runs; outside bytes must survive either way.
 	for ( size_t i = 0; i < 1200; ++i ) {
 		std::string bytes;

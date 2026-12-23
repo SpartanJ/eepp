@@ -1118,6 +1118,42 @@ Text::findLastCharPosWithinLength( Font* font, const Uint32& fontSize, const Str
 								tabWidth, outlineThickness, tabOffset, 0, direction );
 		size_t lastStringIndex = 0;
 		for ( const ShapedTextParagraph& sp : layout->paragraphs ) {
+			const bool hasRTL =
+				std::any_of( sp.shapedGlyphs.begin(), sp.shapedGlyphs.end(), []( const auto& sg ) {
+					return sg.direction == TextDirection::RightToLeft;
+				} );
+			if ( hasRTL ) {
+				if ( sp.size.getWidth() <= maxWidth ) {
+					for ( const ShapedGlyph& sg : sp.shapedGlyphs )
+						lastStringIndex = std::max<size_t>( lastStringIndex, sg.stringIndex );
+					continue;
+				}
+				// The glyphs are in visual order, but the position is a logical one.
+				// Kept between calls: this is a hot path and must not allocate each time.
+				static std::vector<std::pair<size_t, Float>> advances;
+				advances.clear();
+				advances.reserve( sp.shapedGlyphs.size() );
+				for ( const ShapedGlyph& sg : sp.shapedGlyphs )
+					advances.emplace_back( sg.stringIndex, sg.advance.x );
+				std::sort( advances.begin(), advances.end(),
+						   []( const auto& a, const auto& b ) { return a.first < b.first; } );
+				size_t cut = 0;
+				for ( Float x = advances[0].second; x <= maxWidth && cut + 1 < advances.size(); )
+					x += advances[++cut].second;
+				// Letters can change their shape, and width, where the text is cut.
+				while ( advances[cut].first > 0 &&
+						getTextWidth( font, fontSize,
+									  String::View( string.data(), advances[cut].first ), style,
+									  tabWidth, outlineThickness, textDrawHints, direction,
+									  tabOffset ) > maxWidth ) {
+					const size_t rejected = advances[cut].first;
+					while ( cut > 0 && advances[cut].first == rejected )
+						cut--;
+					if ( advances[cut].first == rejected )
+						return 0;
+				}
+				return advances[cut].first;
+			}
 			for ( const ShapedGlyph& sg : sp.shapedGlyphs ) {
 				Glyph metrics = sg.font->getGlyphByIndex( sg.glyphIndex, fontSize, bold, italic,
 														  outlineThickness );

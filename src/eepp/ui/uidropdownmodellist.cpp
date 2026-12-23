@@ -296,15 +296,6 @@ void UIDropDownModelList::alignFix() {
 		mPaddingPx.Left += space;
 	updateTextOverflow();
 	UIDropDown::alignFix();
-	// The input aligns using the full label width. With ellipsis, align the visible label instead.
-	if ( hasTextOverflow() ) {
-		const Float width = mSize.x - mPaddingPx.Left - mPaddingPx.Right;
-		const Float textWidth = mTextCache.getTextWidth();
-		if ( Font::getHorizontalAlign( getFlags() ) == UI_HALIGN_RIGHT )
-			mRealAlignOffset.x = width - textWidth;
-		else if ( Font::getHorizontalAlign( getFlags() ) == UI_HALIGN_CENTER )
-			mRealAlignOffset.x = std::trunc( ( width - textWidth ) * 0.5f );
-	}
 	mPaddingPx = padding;
 	if ( !rtl )
 		mRealAlignOffset.x += space;

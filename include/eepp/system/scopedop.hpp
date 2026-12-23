@@ -2,6 +2,7 @@
 #define EE_SYSTEM_SCOPEDOP_HPP
 
 #include <atomic>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -54,20 +55,30 @@ template <typename EndOp> class ScopedOpOptional {
 	EndOp mEndOp;
 };
 
+/** Sets a bool and restores its previous value on destruction. Without an initial value it only
+ * flips the bool on destruction. */
 class BoolScopedOp {
   public:
 	explicit BoolScopedOp( bool& boolRef ) : boolRef( boolRef ) {}
 
-	explicit BoolScopedOp( bool& boolRef, bool initialVal ) : boolRef( boolRef ) {
+	explicit BoolScopedOp( bool& boolRef, bool initialVal ) :
+		boolRef( boolRef ), previousVal( boolRef ) {
 		boolRef = initialVal;
 	}
 
-	~BoolScopedOp() { boolRef = !boolRef; }
+	~BoolScopedOp() { boolRef = previousVal.value_or( !boolRef ); }
+
+	BoolScopedOp( const BoolScopedOp& ) = delete;
+
+	BoolScopedOp& operator=( const BoolScopedOp& ) = delete;
 
   private:
 	bool& boolRef;
+	std::optional<bool> previousVal;
 };
 
+/** Sets a bool and flips it on destruction, whatever its previous value was. ecode's plugins start
+ * as loading, and rely on this to stop being so. */
 class AtomicBoolScopedOp {
   public:
 	explicit AtomicBoolScopedOp( std::atomic<bool>& boolRef ) : boolRef( boolRef ) {}
@@ -83,24 +94,32 @@ class AtomicBoolScopedOp {
 	std::atomic<bool>& boolRef;
 };
 
+/** Like BoolScopedOp, but when cond is false it neither reads nor writes the bool. */
 class BoolScopedOpOptional {
   public:
 	explicit BoolScopedOpOptional( bool cond, bool& boolRef ) : cond( cond ), boolRef( boolRef ) {}
 
 	explicit BoolScopedOpOptional( bool cond, bool& boolRef, bool initialVal ) :
 		cond( cond ), boolRef( boolRef ) {
-		if ( cond )
+		if ( cond ) {
+			previousVal = boolRef;
 			boolRef = initialVal;
+		}
 	}
 
 	~BoolScopedOpOptional() {
 		if ( cond )
-			boolRef = !boolRef;
+			boolRef = previousVal.value_or( !boolRef );
 	}
+
+	BoolScopedOpOptional( const BoolScopedOpOptional& ) = delete;
+
+	BoolScopedOpOptional& operator=( const BoolScopedOpOptional& ) = delete;
 
   private:
 	bool cond;
 	bool& boolRef;
+	std::optional<bool> previousVal;
 };
 
 }} // namespace EE::System

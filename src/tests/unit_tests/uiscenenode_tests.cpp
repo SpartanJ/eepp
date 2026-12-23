@@ -2058,6 +2058,82 @@ UTEST( UIWindow, CompactTitlebarFitsAndRestoresFullWidth ) {
 	EXPECT_EQ( 48.f, window->getContainer()->getPixelsPosition().y );
 }
 
+// An alignment places the text that is drawn: the shortened one, not the whole string.
+UTEST( UITextView, ShortenedTextIsAlignedByItsVisibleWidth ) {
+	UIApplication app(
+		WindowSettings{ 320, 200, "Text overflow" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* text = UITextView::New();
+	text->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	text->setPixelsSize( 200, 20 );
+	text->setText( String( std::string( 100, 'm' ) ) );
+	const auto visible = [text] { return text->getTextCache()->getTextWidth(); };
+	for ( Uint32 align : { UI_HALIGN_CENTER, UI_HALIGN_RIGHT } ) {
+		const auto check = [&]( Float available ) {
+			const Float free = available - visible();
+			EXPECT_GE( free, 0.f );
+			EXPECT_NEAR( text->getRealAlignOffset().x,
+						 align == UI_HALIGN_CENTER ? free * 0.5f : free, 1.f );
+		};
+		text->setTextOverflow( "clip" );
+		text->setTextAlign( align );
+		EXPECT_LT( text->getRealAlignOffset().x, 0.f );
+		text->setTextOverflow( "ellipsis" );
+		check( 200.f );
+		text->setPadding( Rectf( 30, 0, 30, 0 ) );
+		check( 140.f );
+		text->setPadding( Rectf( 0, 0, 0, 0 ) );
+		check( 200.f );
+	}
+}
+
+// Right-to-left text is drawn in another order than it is stored, but it is shortened at its end.
+UTEST( UITextView, ShortenedRightToLeftTextFits ) {
+	UIApplication app(
+		WindowSettings{ 320, 200, "Text overflow" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	const std::string fonts( Sys::getProcessPath() + "assets/fonts/" );
+	auto arabic = FontTrueType::New( "overflow-arabic", fonts + "NotoNaskhArabic-Regular.ttf" );
+	auto hebrew = FontTrueType::New( "overflow-hebrew", fonts + "NotoSansHebrew-Regular.ttf" );
+	const String ellipsis( u8"\u2026" );
+	const std::vector<std::pair<Font*, String>> cases = {
+		{ arabic.get(),
+		  String( u8"مرحباً بالعالم هذا اسم ملف طويل جداً لا يتسع له عنوان النافذة أبداً" ) },
+		{ hebrew.get(),
+		  String( u8"שלום עולם זהו שם קובץ ארוך מאוד שאינו נכנס בכותרת החלון בשום אופן" ) },
+		{ hebrew.get(),
+		  String( u8"report 2026 שלום עולם זהו שם קובץ ארוך (copy) מאוד שאינו נכנס final.txt" ) },
+		{ hebrew.get(),
+		  String( u8"שלום עולם report 2026 זהו שם קובץ ארוך (copy) מאוד שאינו נכנס בכותרת" ) } };
+	auto* text = UITextView::New();
+	text->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	text->setTextOverflow( "ellipsis" );
+	for ( bool shaper : { true, false } ) {
+		BoolScopedOp shaperEnabled( Text::TextShaperEnabled, shaper );
+		for ( auto direction : { UIDirectionValue::Inherit, UIDirectionValue::LeftToRight,
+								 UIDirectionValue::RightToLeft } ) {
+			text->setDirectionOverride( direction );
+			for ( const auto& [font, string] : cases ) {
+				text->setFont( font );
+				text->setText( string );
+				for ( Float width = 40; width <= 260; width++ ) {
+					text->setPixelsSize( width, 30 );
+					const String& shown = text->getTextCache()->getString();
+					ASSERT_GT( shown.size(), 1ul );
+					EXPECT_TRUE( shown.substr( shown.size() - 1 ) == ellipsis );
+					EXPECT_TRUE( shown.substr( 0, shown.size() - 1 ) ==
+								 string.substr( 0, shown.size() - 1 ) );
+					EXPECT_LE( text->getTextCache()->getTextWidth(), width );
+					// It does not drop more than a couple of letters that would fit.
+					EXPECT_GT( text->getTextCache()->getTextWidth(), width - 30.f );
+				}
+				text->setPixelsSize( 2000, 30 );
+				EXPECT_TRUE( text->getTextCache()->getString() == string );
+			}
+		}
+	}
+}
+
 // Haiku's window buttons show that they are pressed, also under the pointer, where they are hovered
 // too.
 UTEST( UIWindow, HaikuTitleButtonsShowTheirPressedState ) {

@@ -476,15 +476,16 @@ void UITextView::onAutoSize() {
 }
 
 void UITextView::alignFix() {
+	// The text that is drawn, which text-overflow can have shortened.
+	const Float textWidth = mTextCache.getTextWidth();
 	switch ( Font::getHorizontalAlign( getFlags() ) ) {
 		case UI_HALIGN_CENTER:
 			mRealAlignOffset.x =
 				(Float)( (Int32)( ( mSize.x - mPaddingPx.Left - mPaddingPx.Right ) * 0.5f -
-								  getTextWidth() * 0.5f ) );
+								  textWidth * 0.5f ) );
 			break;
 		case UI_HALIGN_RIGHT:
-			mRealAlignOffset.x =
-				( (Float)mSize.x - mPaddingPx.Left - mPaddingPx.Right - (Float)getTextWidth() );
+			mRealAlignOffset.x = mSize.x - mPaddingPx.Left - mPaddingPx.Right - textWidth;
 			break;
 		case UI_HALIGN_LEFT:
 			mRealAlignOffset.x = 0;
@@ -563,6 +564,7 @@ void UITextView::onAlphaChange() {
 }
 
 void UITextView::onPaddingChange() {
+	updateTextOverflow();
 	autoWrap();
 	alignFix();
 	UIWidget::onPaddingChange();
@@ -575,7 +577,8 @@ void UITextView::setTheme( UITheme* Theme ) {
 }
 
 Float UITextView::getTextWidth() {
-	return hasTextOverflow() ? Text::getTextWidth( mString, mFontStyleConfig, 4, mTextDrawHints )
+	return hasTextOverflow() ? Text::getTextWidth( mString, mFontStyleConfig, 4, mTextDrawHints,
+												   mTextCache.getDirection() )
 							 : mTextCache.getTextWidth();
 }
 
@@ -1045,18 +1048,19 @@ void UITextView::loadFromXmlNode( const pugi::xml_node& node ) {
 
 void UITextView::updateTextOverflow() {
 	if ( hasTextOverflow() ) {
-		mTextOverflowWidth =
-			Text::getTextWidth( mTextOverflow, mFontStyleConfig, 4, mTextDrawHints );
+		mTextOverflowWidth = Text::getTextWidth( mTextOverflow, mFontStyleConfig, 4, mTextDrawHints,
+												 mTextCache.getDirection() );
 
 		Float maxWidth = mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right;
 
 		std::size_t charPos = Text::findLastCharPosWithinLength(
-			mString, maxWidth, mFontStyleConfig, 4, {}, mTextDrawHints );
+			mString, maxWidth, mFontStyleConfig, 4, {}, mTextDrawHints, mTextCache.getDirection() );
 
 		if ( charPos != mString.size() ) {
 			maxWidth -= mTextOverflowWidth;
-			charPos = Text::findLastCharPosWithinLength( mString, maxWidth, mFontStyleConfig, 4, {},
-														 mTextDrawHints );
+			charPos =
+				Text::findLastCharPosWithinLength( mString, maxWidth, mFontStyleConfig, 4, {},
+												   mTextDrawHints, mTextCache.getDirection() );
 			mTextCache.setString( mString.view().substr( 0, charPos ) + mTextOverflow );
 		} else {
 			if ( mFlags & UI_WORD_WRAP ) {
@@ -1089,6 +1093,8 @@ UITextView* UITextView::setTextOverflow( const std::string_view& textOverflow ) 
 	}
 
 	updateTextOverflow();
+	alignFix();
+	invalidateDraw();
 
 	return this;
 }
