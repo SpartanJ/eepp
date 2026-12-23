@@ -8,8 +8,8 @@
 #include <eepp/window/joystickmanager.hpp>
 #include <eepp/window/window.hpp>
 
-#include <deque>
 #include <mutex>
+#include <vector>
 
 using namespace EE::Graphics;
 
@@ -371,7 +371,11 @@ class EE_API Input {
 
 	std::map<Uint32, InputCallback> mCallbacks;
 	std::mutex mInjectedEventsMutex;
-	std::deque<InputEvent> mInjectedEvents;
+	/** Events enqueued by producer threads, guarded by mInjectedEventsMutex. */
+	std::vector<InputEvent> mInjectedEvents;
+	/** Main thread only: the batch drainQueuedEvents() is processing. It swaps with
+	 * mInjectedEvents, so both buffers keep their capacity and draining does not allocate. */
+	std::vector<InputEvent> mDrainingEvents;
 
 	InputFinger* getFingerId( const Int64& fingerId );
 

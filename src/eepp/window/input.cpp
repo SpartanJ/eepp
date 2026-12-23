@@ -394,13 +394,22 @@ bool Input::enqueueEvent( InputEvent event ) {
 }
 
 void Input::drainQueuedEvents() {
-	std::deque<InputEvent> events;
+	// Taken out of the member while processing: an event handler that drains again (re-entrancy)
+	// then sees an empty buffer instead of one being iterated.
+	std::vector<InputEvent> events( std::move( mDrainingEvents ) );
 	{
 		std::lock_guard<std::mutex> lock( mInjectedEventsMutex );
+		if ( mInjectedEvents.empty() ) {
+			mDrainingEvents = std::move( events );
+			return;
+		}
 		events.swap( mInjectedEvents );
 	}
 	for ( InputEvent& event : events )
 		processEvent( &event );
+	// Keeps the capacity for the next swap.
+	events.clear();
+	mDrainingEvents = std::move( events );
 }
 
 InputFinger* Input::getFingerId( const Int64& fingerId ) {

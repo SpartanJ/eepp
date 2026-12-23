@@ -156,17 +156,17 @@ class PixelSetterWidget : public UIWidget {
 	int densityChanges{ 0 };
 
   protected:
-	void onPixelDensityChange( Float oldDensity, Float newDensity ) {
+	void onPixelDensityChange( Float oldDensity, Float newDensity ) override {
 		++densityChanges;
 		UIWidget::onPixelDensityChange( oldDensity, newDensity );
 	}
 
-	void onPaddingChange() {
+	void onPaddingChange() override {
 		++paddingChanges;
 		UIWidget::onPaddingChange();
 	}
 
-	void onMarginChange() {
+	void onMarginChange() override {
 		++marginChanges;
 		UIWidget::onMarginChange();
 	}
@@ -216,7 +216,7 @@ class DensityCreationWidget : public UIWidget {
 	UIWindow* createdWindow{ nullptr };
 
   protected:
-	void onPixelDensityChange( Float oldDensity, Float newDensity ) {
+	void onPixelDensityChange( Float oldDensity, Float newDensity ) override {
 		UIWidget::onPixelDensityChange( oldDensity, newDensity );
 		if ( !created ) {
 			if ( victim && reparentTo ) {

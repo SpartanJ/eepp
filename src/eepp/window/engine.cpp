@@ -421,11 +421,6 @@ bool Engine::existsWindow( EE::Window::Window* window ) {
 	return false;
 }
 
-void Engine::forEachWindow( std::function<void( EE::Window::Window* )> cb ) {
-	for ( auto& it : mWindows )
-		cb( it.second );
-}
-
 EE::Window::Window* Engine::getWindowID( const Uint32& winID ) {
 	for ( auto& it : mWindows ) {
 		if ( it.first == winID )

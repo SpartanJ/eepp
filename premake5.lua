@@ -954,7 +954,12 @@ function set_apple_config()
 				local sdl3lib = popen("pkg-config --variable=libdir sdl3"):gsub("\n", "")
 				if sdl3lib ~= "" then
 					libdirs { sdl3lib }
-					linkoptions { '-Wl,-rpath,"' .. sdl3lib .. '"' }
+					-- Some sdl3.pc files (Homebrew's) already emit this rpath in --libs, which is
+					-- linked too; adding it again makes ld warn about a duplicate -rpath.
+					local sdl3libs = popen("pkg-config --libs sdl3")
+					if not sdl3libs:find( "-rpath," .. sdl3lib, 1, true ) then
+						linkoptions { '-Wl,-rpath,"' .. sdl3lib .. '"' }
+					end
 				end
 			end
 		end

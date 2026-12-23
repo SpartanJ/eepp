@@ -102,7 +102,13 @@ class EE_API Engine {
 	/** @return If the window instance is inside the window list. */
 	bool existsWindow( EE::Window::Window* window );
 
-	void forEachWindow( std::function<void( EE::Window::Window* )> cb );
+	/** Calls @p cb with every window. The callback runs synchronously and is never stored, so it
+	 * is taken as a template instead of a std::function: the main loop calls this every pass
+	 * (IdleWaiter::wait()), and type erasure could heap allocate on each call. */
+	template <typename Callback> void forEachWindow( Callback&& cb ) {
+		for ( auto& it : mWindows )
+			cb( it.second );
+	}
 
 	EE::Window::Window* getWindowID( const Uint32& winID );
 
