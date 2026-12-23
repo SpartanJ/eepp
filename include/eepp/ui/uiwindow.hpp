@@ -38,6 +38,11 @@ static const Uint32 UI_WIN_DEFAULT_FLAGS = UI_WIN_CLOSE_BUTTON |
 
 class EE_API UIWindow : public UIWidget {
   public:
+	/** The side of the title bar that holds the buttons, in the direction of the interface. The
+	 * close button is always the outermost: Start orders them close, minimize, maximize, and End
+	 * minimize, maximize, close. */
+	enum class ButtonsPosition { Start, End };
+
 	class StyleConfig {
 	  public:
 		StyleConfig() {}
@@ -54,6 +59,7 @@ class EE_API UIWindow : public UIWidget {
 		Uint8 BaseAlpha = 255;
 		bool TitlebarAutoSize = true;
 		bool BorderAutoSize = true;
+		UIWindow::ButtonsPosition ButtonsPosition = UIWindow::ButtonsPosition::End;
 	};
 
 	enum WindowBaseContainerType {
@@ -338,6 +344,10 @@ class EE_API UIWindow : public UIWidget {
 
 	void calcMinWinSize();
 
+	/** Places the buttons of a title bar that is not compact at the side that the style chooses. */
+	void layoutButtons( const Vector2f& buttonsOffset );
+
+	/** Gives the title the space that the buttons leave. */
 	void fixTitleSize();
 
 	Uint32 onMouseDoubleClick( const Vector2i& position, const Uint32& flags );

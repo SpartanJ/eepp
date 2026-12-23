@@ -3197,6 +3197,24 @@ Sets the window titlebar buttons position offset.
 
 ---
 
+### window-buttons-position
+
+Sets the side of the title bar that holds the buttons, in the direction of the interface: in a
+right-to-left one, `start` is the right side. The close button is always the outermost, so `start`
+orders them close, minimize, maximize, and `end` minimize, maximize, close. A negative horizontal
+`window-buttons-offset` moves them inwards from either side. The title uses the space that they leave,
+and a centered title is centered in the window while it fits. It has no effect on a title bar with
+`window-titlebar-compact`.
+
+* Applicable to: EE::UI::UIWindow (Window)
+* Data Type: [string-list](#string-list-data-type)
+* Value List:
+  * `start`: The buttons are at the start of the title bar.
+  * `end`: The buttons are at the end of the title bar.
+* Default value: `end`
+
+---
+
 ### window-buttons-separation
 
 Sets the separation between the window titlebar buttons.

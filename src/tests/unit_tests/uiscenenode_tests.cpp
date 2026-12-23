@@ -2134,6 +2134,114 @@ UTEST( UITextView, ShortenedRightToLeftTextFits ) {
 	}
 }
 
+// The buttons go on the side that the theme chooses, with the close button always outermost, and
+// the title never runs under them.
+UTEST( UIWindow, ButtonsPositionAndTitleKeepClearOfEachOther ) {
+	UIApplication app(
+		WindowSettings{ 640, 480, "Window buttons position" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* scene = app.getUI();
+	scene->getUIThemeManager()->setDefaultEffectsEnabled( false );
+	const std::string chrome = R"css(
+		Window { window-titlebar-size: 24dp 24dp; window-border-size: 2dp 2dp;
+			window-buttons-offset: -6dp 0dp; window-buttons-separation: 8dp; }
+		Window::close, Window::maximize, Window::minimize { width: 12dp; height: 12dp; }
+		Window::title { padding: 0dp 4dp; text-overflow: ellipsis; }
+	)css";
+	const std::string start = "Window { window-buttons-position: start; }";
+	const auto setStyle = [&]( const std::string& style ) {
+		scene->setStyleSheet( chrome + style );
+		scene->reloadStyle( true, true, true );
+		scene->update( Milliseconds( 16 ) );
+	};
+	const auto x = []( const UINode* node ) { return node->getPixelsPosition().x; };
+	const auto right = []( const UINode* node ) {
+		return node->getPixelsPosition().x + node->getPixelsSize().getWidth();
+	};
+	setStyle( "" );
+	auto* window = scene
+					   ->loadLayoutFromString( R"xml(
+		<window width="300dp" height="100dp" window-flags="default|maximize|minimize" />
+	)xml" )
+					   ->asType<UIWindow>();
+	window->setTitle( "Title" );
+	window->setSizeWithDecoration( 300.f, 100.f );
+	window->show();
+	scene->update( Milliseconds( 16 ) );
+	const auto* close = window->getButtonClose();
+	const auto* maximize = window->getButtonMaximize();
+	const auto* minimize = window->getButtonMinimize();
+	const auto* title = window->getTitleTextBox();
+	ASSERT_TRUE( close && maximize && minimize && title );
+	const String longTitle( std::string( 200, 'm' ) );
+
+	const auto checkRight = [&]( const UINode* second, const UINode* third ) {
+		EXPECT_EQ( right( close ), 292.f );
+		EXPECT_EQ( right( second ), x( close ) - 8.f );
+		EXPECT_EQ( right( third ), x( second ) - 8.f );
+		EXPECT_LE( right( title ), x( third ) );
+	};
+	const auto checkLeft = [&]( const UINode* second, const UINode* third ) {
+		EXPECT_EQ( x( close ), 8.f );
+		EXPECT_EQ( x( second ), right( close ) + 8.f );
+		EXPECT_EQ( x( third ), right( second ) + 8.f );
+		EXPECT_GE( x( title ), right( third ) );
+	};
+	for ( const String& text : { String( "Title" ), longTitle } ) {
+		window->setTitle( text );
+		setStyle( "" );
+		checkRight( maximize, minimize );
+		setStyle( start );
+		EXPECT_STDSTREQ(
+			static_cast<UIWidget*>( window )->getPropertyString( "window-buttons-position" ),
+			"start" );
+		checkLeft( minimize, maximize );
+
+		window->setDirection( UIDirection::RightToLeft );
+		checkRight( minimize, maximize );
+		setStyle( "" );
+		checkLeft( maximize, minimize );
+		window->setDirection( UIDirection::LeftToRight );
+		checkRight( maximize, minimize );
+		EXPECT_STDSTREQ(
+			static_cast<UIWidget*>( window )->getPropertyString( "window-buttons-position" ),
+			"end" );
+	}
+
+	// A centered title is centered in the window while it fits beside the buttons, also when only
+	// its alignment changes, and otherwise uses all the space that they leave.
+	const auto center = [&]( const UINode* node ) { return ( x( node ) + right( node ) ) * 0.5f; };
+	const std::string startTitle = start + "Window::title { text-align: start; }";
+	window->setTitle( "Title" );
+	setStyle( startTitle );
+	EXPECT_NE( center( title ), 150.f );
+	setStyle( start + "Window::title { text-align: center; }" );
+	EXPECT_EQ( center( title ), 150.f );
+	window->setTitle( longTitle );
+	checkLeft( minimize, maximize );
+	EXPECT_EQ( right( title ), 298.f );
+	EXPECT_GE( title->getRealAlignOffset().x, 0.f );
+	window->setTitle( "Title" );
+	EXPECT_EQ( center( title ), 150.f );
+	setStyle( startTitle );
+	EXPECT_EQ( right( title ), 298.f );
+
+	// Without some buttons, the others close the gap.
+	window->setWindowFlags( UI_WIN_CLOSE_BUTTON | UI_WIN_MAXIMIZE_BUTTON | UI_WIN_RESIZEABLE );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( window->getButtonMinimize() == nullptr );
+	ASSERT_TRUE( window->getButtonMaximize() != nullptr );
+	EXPECT_EQ( x( window->getButtonMaximize() ), right( window->getButtonClose() ) + 8.f );
+	window->setWindowFlags( UI_WIN_MINIMIZE_BUTTON );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( window->getButtonClose() == nullptr && window->getButtonMinimize() );
+	EXPECT_EQ( x( window->getButtonMinimize() ), 8.f );
+	window->setWindowFlags( 0 );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( x( title ), 2.f );
+	EXPECT_EQ( right( title ), 298.f );
+}
+
 // Haiku's window buttons show that they are pressed, also under the pointer, where they are hovered
 // too.
 UTEST( UIWindow, HaikuTitleButtonsShowTheirPressedState ) {

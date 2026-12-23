@@ -1503,6 +1503,7 @@ Window {
 	border-radius: 10dp;
 	window-border-size: 1dp 1dp;
 	window-titlebar-size: 28dp 28dp;
+	window-buttons-position: start;
 	window-buttons-offset: -9dp 0dp;
 	window-buttons-separation: 8dp;
 	window-flags: default|shadow;
@@ -1522,7 +1523,7 @@ Window::border::bottom {
 Window::title {
 	color: var(--font-hint);
 	font-style: bold;
-	text-align: start;
+	text-align: center;
 	text-overflow: ellipsis;
 	padding: 0dp 12dp;
 }

@@ -178,6 +178,7 @@ enum class PropertyId : Uint16 {
 	WindowTitle,
 	WindowOpacity,
 	WindowButtonsOffset,
+	WindowButtonsPosition,
 	WindowFlags,
 	WindowTitlebarSize,
 	WindowBorderSize,

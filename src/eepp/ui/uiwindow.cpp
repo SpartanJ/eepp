@@ -24,12 +24,29 @@
 #include <eepp/window/engine.hpp>
 #include <eepp/window/runtime.hpp>
 
+#include <array>
+
 #include <nlohmann/json.hpp>
 
 #define PUGIXML_HEADER_ONLY
 #include <pugixml/pugixml.hpp>
 
 namespace EE { namespace UI {
+
+/** The title of a window, which is placed by how its text is aligned. */
+class WindowTitle : public UITextView {
+  public:
+	std::function<void()> onAligned;
+
+	WindowTitle() : UITextView( "window::title" ) {}
+
+  protected:
+	void onAlignChange() override {
+		UITextView::onAlignChange();
+		if ( onAligned )
+			onAligned();
+	}
+};
 
 UIWindow* UIWindow::NewOpt( UIWindow::WindowBaseContainerType type,
 							const StyleConfig& windowStyleConfig ) {
@@ -315,6 +332,7 @@ void UIWindow::onContainerPositionChange( const Event* ) {
 
 void UIWindow::updateWinFlags() {
 	bool needsUpdate = false;
+	bool buttonRemoved = false;
 
 	writeNodeFlag( NODE_FLAG_FRAME_BUFFER,
 				   ( mStyleConfig.WinFlags & UI_WIN_FRAME_BUFFER ) ? 1 : 0 );
@@ -385,6 +403,7 @@ void UIWindow::updateWinFlags() {
 		} else if ( NULL != mButtonClose ) {
 			mButtonClose->setVisible( false )->setEnabled( false )->close();
 			mButtonClose = NULL;
+			buttonRemoved = true;
 		}
 
 		if ( isMaximizable() ) {
@@ -401,6 +420,7 @@ void UIWindow::updateWinFlags() {
 		} else if ( NULL != mButtonMaximize ) {
 			mButtonMaximize->setVisible( false )->setEnabled( false )->close();
 			mButtonMaximize = NULL;
+			buttonRemoved = true;
 		}
 
 		if ( mStyleConfig.WinFlags & UI_WIN_MINIMIZE_BUTTON ) {
@@ -417,6 +437,7 @@ void UIWindow::updateWinFlags() {
 		} else if ( NULL != mButtonMinimize ) {
 			mButtonMinimize->setVisible( false )->setEnabled( false )->close();
 			mButtonMinimize = NULL;
+			buttonRemoved = true;
 		}
 
 		if ( NULL != mTitle ) {
@@ -493,6 +514,10 @@ void UIWindow::updateWinFlags() {
 	if ( needsUpdate ) {
 		applyDefaultTheme();
 	}
+
+	// The others and the title take the space of the removed button.
+	if ( buttonRemoved )
+		fixChildrenSize();
 }
 
 void UIWindow::createFrameBuffer() {
@@ -925,78 +950,30 @@ void UIWindow::fixChildrenSize() {
 	if ( mBorderTop )
 		return;
 
-	Uint32 yPos;
-
-	if ( NULL != mButtonClose ) {
-		yPos = mWindowDecoration->getPixelsSize().getHeight() / 2 -
-			   mButtonClose->getPixelsSize().getHeight() / 2 + posFix.y;
-
-		mButtonClose->setPixelsPosition( mWindowDecoration->getPixelsSize().getWidth() -
-											 mBorderRight->getPixelsSize().getWidth() -
-											 mButtonClose->getPixelsSize().getWidth() + posFix.x,
-										 yPos );
-	}
-
-	if ( NULL != mButtonMaximize ) {
-		yPos = mWindowDecoration->getPixelsSize().getHeight() / 2 -
-			   mButtonMaximize->getPixelsSize().getHeight() / 2 + posFix.y;
-
-		if ( NULL != mButtonClose ) {
-			mButtonMaximize->setPixelsPosition(
-				mButtonClose->getPixelsPosition().x -
-					PixelDensity::dpToPx( mStyleConfig.ButtonsSeparation ) -
-					mButtonMaximize->getPixelsSize().getWidth(),
-				yPos );
-		} else {
-			mButtonMaximize->setPixelsPosition( mWindowDecoration->getPixelsSize().getWidth() -
-													mBorderRight->getPixelsSize().getWidth() -
-													mButtonMaximize->getPixelsSize().getWidth() +
-													posFix.x,
-												yPos );
-		}
-	}
-
-	if ( NULL != mButtonMinimize ) {
-		yPos = mWindowDecoration->getPixelsSize().getHeight() / 2 -
-			   mButtonMinimize->getPixelsSize().getHeight() / 2 + posFix.y;
-
-		if ( NULL != mButtonMaximize ) {
-			mButtonMinimize->setPixelsPosition(
-				mButtonMaximize->getPixelsPosition().x -
-					PixelDensity::dpToPx( mStyleConfig.ButtonsSeparation ) -
-					mButtonMinimize->getPixelsSize().getWidth(),
-				yPos );
-		} else {
-			if ( NULL != mButtonClose ) {
-				mButtonMinimize->setPixelsPosition(
-					mButtonClose->getPixelsPosition().x -
-						PixelDensity::dpToPx( mStyleConfig.ButtonsSeparation ) -
-						mButtonMinimize->getPixelsSize().getWidth(),
-					yPos );
-			} else {
-				mButtonMinimize->setPixelsPosition(
-					mWindowDecoration->getPixelsSize().getWidth() -
-						mBorderRight->getPixelsSize().getWidth() -
-						mButtonMinimize->getPixelsSize().getWidth() + posFix.x,
-					yPos );
-			}
-		}
-	}
-
-	// Custom window chrome mirrors in RTL: the button group moves to the left edge with the
-	// close button outermost. Native decorations follow the platform instead.
-	if ( isRTL() ) {
-		const Float decorationWidth = mWindowDecoration->getPixelsSize().getWidth();
-		for ( UIWidget* button : { mButtonClose, mButtonMaximize, mButtonMinimize } ) {
-			if ( NULL != button ) {
-				button->setPixelsPosition( decorationWidth - button->getPixelsPosition().x -
-											   button->getPixelsSize().getWidth(),
-										   button->getPixelsPosition().y );
-			}
-		}
-	}
-
+	layoutButtons( posFix );
 	fixTitleSize();
+}
+
+void UIWindow::layoutButtons( const Vector2f& buttonsOffset ) {
+	// Custom window chrome mirrors in RTL. Native decorations follow the platform instead.
+	const bool start = mStyleConfig.ButtonsPosition == ButtonsPosition::Start;
+	const bool left = start != isRTL();
+	const Sizef& decoration = mWindowDecoration->getPixelsSize();
+	const Float separation = PixelDensity::dpToPx( mStyleConfig.ButtonsSeparation );
+	const std::array<UIWidget*, 3> fromEdge{ mButtonClose,
+											 start ? mButtonMinimize : mButtonMaximize,
+											 start ? mButtonMaximize : mButtonMinimize };
+	Float inset =
+		( left ? mBorderLeft : mBorderRight )->getPixelsSize().getWidth() - buttonsOffset.x;
+	for ( UIWidget* button : fromEdge ) {
+		if ( !button )
+			continue;
+		const Sizef& size = button->getPixelsSize();
+		button->setPixelsPosition(
+			left ? inset : decoration.getWidth() - inset - size.getWidth(),
+			std::floor( decoration.getHeight() / 2 - size.getHeight() / 2 + buttonsOffset.y ) );
+		inset += size.getWidth() + separation;
+	}
 }
 
 Float UIWindow::getTitlebarLayoutHeight() const {
@@ -1490,7 +1467,8 @@ UIWindow* UIWindow::setTitle( const String& text ) {
 		return this;
 
 	if ( NULL == mTitle ) {
-		mTitle = UITextView::NewWithTag( "window::title" );
+		auto* title = eeNew( WindowTitle, () );
+		mTitle = title;
 		mTitle->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
 		mTitle->writeNodeFlag( NODE_FLAG_OWNED_BY_NODE, 1 );
 		mTitle->setParent( this );
@@ -1500,8 +1478,14 @@ UIWindow* UIWindow::setTitle( const String& text ) {
 		mTitle->setClipType( ClipType::ContentBox );
 		mTitle->setVisible( !( mStyleConfig.WinFlags & UI_WIN_NO_DECORATION ) );
 		auto relayout = [this]( const Event* ) {
-			if ( mCompactTitlebar && mWindowDecoration )
+			if ( !mCompactTitlebar )
+				fixTitleSize();
+			else if ( mWindowDecoration )
 				fixChildrenSize();
+		};
+		title->onAligned = [this] {
+			if ( !mCompactTitlebar )
+				fixTitleSize();
 		};
 		for ( auto event : { Event::OnTextChanged, Event::OnFontChanged, Event::OnFontStyleChanged,
 							 Event::OnPaddingChange } )
@@ -1517,12 +1501,36 @@ UIWindow* UIWindow::setTitle( const String& text ) {
 }
 
 void UIWindow::fixTitleSize() {
-	if ( NULL != mWindowDecoration && NULL != mTitle ) {
-		mTitle->setSize( mWindowDecoration->getSize().getWidth() -
-							 mBorderLeft->getSize().getWidth() - mBorderRight->getSize().getWidth(),
-						 mWindowDecoration->getSize().getHeight() );
-		mTitle->setPosition( mBorderLeft->getSize().getWidth(), 0 );
+	if ( NULL == mWindowDecoration || NULL == mTitle )
+		return;
+
+	const Sizef& decoration = mWindowDecoration->getPixelsSize();
+	const bool buttonsAtLeft =
+		( mStyleConfig.ButtonsPosition == ButtonsPosition::Start ) != isRTL();
+	Float left = mBorderLeft->getPixelsSize().getWidth();
+	Float right = mBorderRight->getPixelsSize().getWidth();
+	for ( const UIWidget* button : { mButtonClose, mButtonMaximize, mButtonMinimize } ) {
+		if ( !button )
+			continue;
+		const Float x = button->getPixelsPosition().x;
+		if ( buttonsAtLeft )
+			left = eemax( left, x + button->getPixelsSize().getWidth() );
+		else
+			right = eemax( right, decoration.getWidth() - x );
 	}
+
+	// A centered title is centered in the window, not in the space beside the buttons, if it fits.
+	if ( mTitle->getHorizontalAlign() == UI_HALIGN_CENTER ) {
+		const Float inset = eemax( left, right );
+		const Rectf& padding = mTitle->getPixelsPadding();
+		if ( mTitle->getTextWidth() + padding.Left + padding.Right <=
+			 decoration.getWidth() - inset * 2 )
+			left = right = inset;
+	}
+
+	mTitle->setPixelsSize( eemax( 0.f, decoration.getWidth() - left - right ),
+						   decoration.getHeight() );
+	mTitle->setPixelsPosition( left, 0 );
 }
 
 String UIWindow::getTitle() const {
@@ -1931,6 +1939,8 @@ std::string UIWindow::getPropertyString( const PropertyDefinition* propertyDef,
 		case PropertyId::WindowButtonsOffset:
 			return String::format( "%ddp", mStyleConfig.ButtonsOffset.x ) + " " +
 				   String::format( "%ddp", mStyleConfig.ButtonsOffset.y );
+		case PropertyId::WindowButtonsPosition:
+			return mStyleConfig.ButtonsPosition == ButtonsPosition::Start ? "start" : "end";
 		case PropertyId::WindowFlags:
 			return getWindowFlagsString();
 		case PropertyId::WindowTitlebarSize:
@@ -1971,6 +1981,7 @@ std::vector<PropertyId> UIWindow::getPropertiesImplemented() const {
 				   PropertyId::WindowTitle,
 				   PropertyId::WindowOpacity,
 				   PropertyId::WindowButtonsOffset,
+				   PropertyId::WindowButtonsPosition,
 				   PropertyId::WindowFlags,
 				   PropertyId::WindowTitlebarSize,
 				   PropertyId::WindowTitlebarCompact,
@@ -2003,6 +2014,12 @@ bool UIWindow::applyProperty( const StyleSheetProperty& attribute ) {
 			break;
 		case PropertyId::WindowButtonsOffset:
 			mStyleConfig.ButtonsOffset = attribute.asDpDimensionVector2i( this );
+			fixChildrenSize();
+			break;
+		case PropertyId::WindowButtonsPosition:
+			mStyleConfig.ButtonsPosition = String::iequals( attribute.value(), "start" )
+											   ? ButtonsPosition::Start
+											   : ButtonsPosition::End;
 			fixChildrenSize();
 			break;
 		case PropertyId::WindowFlags: {

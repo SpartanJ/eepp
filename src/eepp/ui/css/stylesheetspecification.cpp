@@ -491,6 +491,8 @@ void StyleSheetSpecification::registerDefaultProperties() {
 		.setType( PropertyType::NumberFloat );
 	registerProperty( PropertyId::WindowButtonsOffset, "window-buttons-offset", "" )
 		.setType( PropertyType::NumberLength );
+	registerProperty( PropertyId::WindowButtonsPosition, "window-buttons-position", "end" )
+		.setType( PropertyType::String );
 	registerProperty( PropertyId::WindowFlags, "window-flags", "" )
 		.addAlias( "winflags" )
 		.setType( PropertyType::String );
