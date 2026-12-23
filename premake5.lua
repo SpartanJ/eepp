@@ -954,12 +954,7 @@ function set_apple_config()
 				local sdl3lib = popen("pkg-config --variable=libdir sdl3"):gsub("\n", "")
 				if sdl3lib ~= "" then
 					libdirs { sdl3lib }
-					-- Some sdl3.pc files (Homebrew's) already emit this rpath in --libs, which is
-					-- linked too; adding it again makes ld warn about a duplicate -rpath.
-					local sdl3libs = popen("pkg-config --libs sdl3")
-					if not sdl3libs:find( "-rpath," .. sdl3lib, 1, true ) then
-						linkoptions { '-Wl,-rpath,"' .. sdl3lib .. '"' }
-					end
+					linkoptions { '-Wl,-rpath,"' .. sdl3lib .. '"' }
 				end
 			end
 		end
@@ -2888,7 +2883,9 @@ workspace "eepp"
 			defines { "EE_SDL_VERSION_3" }
 			if not is_xcode() and not _OPTIONS["use-frameworks"] then
 				buildoptions { ( popen("pkg-config --cflags sdl3"):gsub("\n", "") ) }
-				linkoptions { ( popen("pkg-config --libs sdl3"):gsub("\n", "") ) }
+				-- Only -L and -l: the macOS configuration already adds the rpath of SDL3, and
+				-- some sdl3.pc files (Homebrew's) repeat it in --libs, which makes ld warn.
+				linkoptions { ( popen("pkg-config --libs-only-L --libs-only-l sdl3"):gsub("\n", "") ) }
 			else
 				links { get_backend_link_name( "SDL3" ) }
 			end
