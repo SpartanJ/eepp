@@ -161,7 +161,8 @@ void UIMarkdownView::loadFromFile( const std::string& path ) {
 				if ( success ) {
 					view->loadDocument( data, std::move( filePath ) );
 					// Document observers may close the view or replace its content again.
-					if ( locked->owner != view || locked->generation != generation + 1 )
+					if ( locked->owner != view || locked->generation != generation + 1 ||
+						 view->isClosing() )
 						return;
 				}
 				NavigationEvent event(

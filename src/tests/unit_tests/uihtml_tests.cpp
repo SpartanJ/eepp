@@ -3709,11 +3709,11 @@ UTEST( UIHTML, MarkdownPendingFileLoadsRespectReplacementAndDestruction ) {
 	markdown->getTextSelectionController()->selectAll();
 	EXPECT_STRINGEQ( markdown->getTextSelectionController()->getSelectionString(),
 					 String( "observer replacement" ) );
-	// A document observer may destroy the view before the navigation-completion event.
+	// A document observer may close the view before the navigation-completion event.
 	auto* closing = UIMarkdownView::New();
 	closing->setParent( scene->getRoot() );
 	closing->on( Event::OnDocumentChanged,
-				 []( const Event* event ) { eeDelete( event->getNode() ); } );
+				 []( const Event* event ) { event->getNode()->close(); } );
 	closing->on( Event::OnNavigationCompleted, [&]( const Event* ) { ++completed; } );
 	finished = false;
 	closing->loadFromFile( path );
