@@ -7033,7 +7033,21 @@ UTEST( eterm_session, event_notifier_announces_each_undrained_queue_once ) {
 	auto first = waitForSnapshot( session, []( const TerminalSnapshot& ) { return true; } );
 	ASSERT_TRUE( first != nullptr );
 	std::atomic<int> notified{ 0 };
-	session->drainEvents();
+	// A snapshot is published before its SnapshotReady is queued: drain until that event arrives,
+	// or it can land after the drain and leave the queue announced but never drained.
+	const auto drainThrough = [&]( Uint64 generation ) {
+		const auto deadline = MonotonicClock::now() + Seconds( 1 );
+		while ( MonotonicClock::now() < deadline ) {
+			for ( const auto& event : session->drainEvents() ) {
+				if ( event.type == TerminalSession::EventType::SnapshotReady &&
+					 event.generation >= generation )
+					return true;
+			}
+			Sys::sleep( Milliseconds( 1 ) );
+		}
+		return false;
+	};
+	ASSERT_TRUE( drainThrough( first->generation ) );
 	session->setEventNotifier( [&] { ++notified; } );
 	const auto waitNotified = [&]( int count ) {
 		const auto deadline = MonotonicClock::now() + Seconds( 1 );
@@ -7055,15 +7069,17 @@ UTEST( eterm_session, event_notifier_announces_each_undrained_queue_once ) {
 
 	// More output while the announced events wait to be drained is not announced again.
 	session->write( "c" );
-	ASSERT_TRUE( waitNewer( second->generation ) != nullptr );
+	auto third = waitNewer( second->generation );
+	ASSERT_TRUE( third != nullptr );
 	Sys::sleep( Milliseconds( 20 ) );
 	EXPECT_EQ( 1, notified.load() );
 
 	// Draining makes the next event announce again.
-	auto third = session->snapshot();
-	session->drainEvents();
+	ASSERT_TRUE( drainThrough( third->generation ) );
+	// Relative: an event queued late into the queue being drained announces once more.
+	const int announced = notified.load();
 	session->write( "d" );
-	EXPECT_EQ( 2, waitNotified( 2 ) );
+	EXPECT_EQ( announced + 1, waitNotified( announced + 1 ) );
 	ASSERT_TRUE( waitNewer( third->generation ) != nullptr );
 
 	session->setEventNotifier( {} );

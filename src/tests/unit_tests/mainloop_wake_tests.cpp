@@ -40,12 +40,20 @@ std::chrono::milliseconds runIdleLoopUntil( UIApplication& app, Done done,
 }
 
 void settle( UIApplication& app ) {
-	// Let window creation events pass, so they cannot stand in for the wake under test.
+	// Let window creation events pass, so they cannot stand in for the wake under test. Then wait
+	// until the loop runs at its normal pace: macOS finalizes the windows of earlier tests on
+	// its own threads, and the first turns of the run loop can block for seconds in a Core
+	// Animation commit that waits for that teardown, which would be measured as a late wake.
 	auto* input = app.getWindow()->getInput();
-	for ( int i = 0; i < 5; ++i ) {
+	const auto deadline = SteadyClock::now() + std::chrono::seconds( 15 );
+	int quickPasses = 0;
+	for ( int pass = 0; quickPasses < 5 && SteadyClock::now() < deadline; ++pass ) {
+		const auto start = SteadyClock::now();
 		input->update();
 		app.getUI()->update( Time::Zero );
 		input->waitEvent( Milliseconds( 10 ) );
+		const bool quick = SteadyClock::now() - start < std::chrono::milliseconds( 100 );
+		quickPasses = pass >= 5 && quick ? quickPasses + 1 : 0;
 	}
 	input->update();
 }
@@ -64,7 +72,7 @@ UTEST( MainLoopWake, workerPostWakesIdleLoop ) {
 	for ( int round = 0; round < 2; ++round ) {
 		std::atomic<bool> ran{ false };
 		std::thread worker( [&] {
-			std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
+			Sys::sleep( Milliseconds( 50 ) );
 			scene->runOnMainThread( [&] { ran = true; } );
 		} );
 		const auto elapsed =
@@ -98,7 +106,7 @@ UTEST( MainLoopWake, burstOfWorkerPostsIsProcessedAndLaterPostsStillWake ) {
 	// The coalesced wake state was reset by the frames that processed the burst.
 	std::atomic<bool> late{ false };
 	std::thread lateWorker( [&] {
-		std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
+		Sys::sleep( Milliseconds( 50 ) );
 		scene->runOnMainThread( [&] { late = true; } );
 	} );
 	elapsed = runIdleLoopUntil( app, [&] { return late.load(); }, std::chrono::seconds( 3 ) );
