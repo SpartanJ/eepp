@@ -3,6 +3,10 @@
 #include <eepp/system/regex.hpp>
 #include <eepp/ui/doc/textdocument.hpp>
 
+#include <atomic>
+#include <string>
+#include <thread>
+
 using namespace EE::System;
 using namespace EE::UI::Doc;
 
@@ -248,4 +252,51 @@ UTEST( RegEx, reusableSubjectPreservesInvalidUtf8AndOnigurumaBehavior ) {
 	ASSERT_TRUE( onig.matches( validSubject, reused, 4998 ) );
 	EXPECT_EQ( reused[0].start, 4998 );
 	EXPECT_EQ( reused[0].end, 5000 );
+}
+
+UTEST( RegEx, threadMatchDataServesPatternsOfAnyCaptureCount ) {
+	// Match data belongs to the thread: a pattern with more captures than it holds grows it, and
+	// a smaller pattern matched after it, or between two matches of it, still reports its own.
+	constexpr int Captures = 40;
+	std::string many;
+	for ( int i = 0; i < Captures; ++i )
+		many += "(a)";
+	const std::string subject( Captures, 'a' );
+	for ( Uint32 engine : { 0u, static_cast<Uint32>( RegEx::Options::UseOniguruma ) } ) {
+		RegEx big( many, RegEx::Options::Utf | engine );
+		RegEx small( "(a)(a)", RegEx::Options::Utf | engine );
+		PatternMatcher::Range matches[Captures + 1];
+		for ( int round = 0; round < 2; ++round ) {
+			ASSERT_TRUE( small.matches( subject, matches ) );
+			EXPECT_EQ( small.getNumMatches(), 3ul );
+			EXPECT_EQ( matches[2].start, 1 );
+			EXPECT_EQ( matches[2].end, 2 );
+			ASSERT_TRUE( big.matches( subject, matches ) );
+			ASSERT_EQ( big.getNumMatches(), static_cast<size_t>( Captures + 1 ) );
+			for ( int i = 1; i <= Captures; ++i ) {
+				EXPECT_EQ( matches[i].start, i - 1 );
+				EXPECT_EQ( matches[i].end, i );
+			}
+		}
+	}
+	RegExCache::destroySingleton();
+}
+
+UTEST( RegEx, threadsMatchConcurrentlyWithTheirOwnMatchData ) {
+	std::atomic<int> failures{ 0 };
+	const auto work = [&]( const char* pattern, const std::string& subject, int start, int end ) {
+		for ( int i = 0; i < 500; ++i ) {
+			RegEx regex( pattern );
+			PatternMatcher::Range matches[4];
+			if ( !regex.matches( subject, matches ) || matches[1].start != start ||
+				 matches[1].end != end )
+				++failures;
+		}
+	};
+	std::thread first( work, "x(\\d+)", std::string( "x12345" ), 1, 6 );
+	std::thread second( work, "([a-z]+)!", std::string( "hello!" ), 0, 5 );
+	first.join();
+	second.join();
+	EXPECT_EQ( failures.load(), 0 );
+	RegExCache::destroySingleton();
 }

@@ -6,6 +6,8 @@
 #include <pcre2.h>
 #include <thirdparty/utf8cpp/utf8.h>
 
+#include <algorithm>
+
 namespace EE { namespace System {
 
 namespace {
@@ -31,6 +33,59 @@ struct CompiledPatternDeleter {
 };
 
 static OnigInitializer globalOnigInitializer;
+
+/** Match data for every RegEx matched on this thread. A match only needs room for the captures of
+ *  its pattern, and its results are copied out before matches() returns, so one block per engine
+ *  serves every pattern. Code that builds a RegEx per call (the syntax tokenizer tries one per
+ *  pattern on each line) therefore matches without allocating, and so do long-lived objects. */
+class ThreadMatchData {
+  public:
+	ThreadMatchData() = default;
+
+	ThreadMatchData( const ThreadMatchData& ) = delete;
+
+	ThreadMatchData& operator=( const ThreadMatchData& ) = delete;
+
+	~ThreadMatchData() {
+		if ( mPcre )
+			pcre2_match_data_free( mPcre );
+		if ( mOnig )
+			onig_region_free( mOnig, 1 );
+	}
+
+	static ThreadMatchData& get() {
+		static thread_local ThreadMatchData data;
+		return data;
+	}
+
+	/** @return A block with room for the captures of @p pattern, grown when a pattern needs more.
+	 * It also keeps the heap frames of interpreted matches between calls. */
+	pcre2_match_data* forPattern( const pcre2_code* pattern ) {
+		Uint32 captures = 0;
+		pcre2_pattern_info( pattern, PCRE2_INFO_CAPTURECOUNT, &captures );
+		const Uint32 pairs = captures + 1;
+		if ( mPcre && pcre2_get_ovector_count( mPcre ) >= pairs )
+			return mPcre;
+		if ( mPcre )
+			pcre2_match_data_free( mPcre );
+		mPcre = pcre2_match_data_create( std::max( pairs, MinPairs ), nullptr );
+		return mPcre;
+	}
+
+	/** @return The region, which onig_search() and onig_match() resize to the pattern. */
+	OnigRegion* region() {
+		if ( !mOnig )
+			mOnig = onig_region_new();
+		return mOnig;
+	}
+
+  private:
+	/** Enough for nearly every pattern, so the block is not grown pattern after pattern. */
+	static constexpr Uint32 MinPairs = 32;
+
+	pcre2_match_data* mPcre{ nullptr };
+	OnigRegion* mOnig{ nullptr };
+};
 
 } // namespace
 
@@ -140,13 +195,6 @@ RegEx::RegEx( std::string_view pattern, Uint32 options, bool useCache ) :
 	}
 }
 
-void RegEx::MatchDataDeleter::operator()( void* matchData ) const {
-	if ( options & Options::UseOniguruma )
-		onig_region_free( static_cast<OnigRegion*>( matchData ), 1 );
-	else
-		pcre2_match_data_free( static_cast<pcre2_match_data*>( matchData ) );
-}
-
 RegEx::~RegEx() = default;
 
 bool RegEx::matches( const MatchSubject& subject, PatternMatcher::Range* matchList,
@@ -185,10 +233,7 @@ bool RegEx::matchesImpl( const char* stringSearch, int stringStartOffset,
 	}
 
 	if ( mOptions & Options::UseOniguruma ) {
-		if ( !mMatchData )
-			mMatchData = std::unique_ptr<void, MatchDataDeleter>( onig_region_new(),
-																  MatchDataDeleter{ mOptions } );
-		OnigRegion* region = static_cast<OnigRegion*>( mMatchData.get() );
+		OnigRegion* region = ThreadMatchData::get().region();
 		if ( !region ) {
 			Log::error( "Onigumura: onig_region_new() failed." );
 			mMatchNum = 0;
@@ -251,13 +296,7 @@ bool RegEx::matchesImpl( const char* stringSearch, int stringStartOffset,
 
 	auto* compiledPattern = static_cast<pcre2_code*>( mCompiledPattern.get() );
 
-	// The ovector size is taken from the compiled pattern, so one match data block serves every
-	// call this object ever makes.
-	if ( !mMatchData )
-		mMatchData = std::unique_ptr<void, MatchDataDeleter>(
-			pcre2_match_data_create_from_pattern( compiledPattern, NULL ),
-			MatchDataDeleter{ mOptions } );
-	pcre2_match_data* match_data = static_cast<pcre2_match_data*>( mMatchData.get() );
+	pcre2_match_data* match_data = ThreadMatchData::get().forPattern( compiledPattern );
 	if ( match_data == nullptr ) {
 		mMatchNum = 0;
 		return false;
