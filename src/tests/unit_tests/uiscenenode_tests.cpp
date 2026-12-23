@@ -2087,6 +2087,28 @@ UTEST( UITextView, ShortenedTextIsAlignedByItsVisibleWidth ) {
 	}
 }
 
+// The overflow text may be any string, decoded from UTF-8 when it is set.
+UTEST( UITextView, ShortenedTextEndsWithTheOverflowText ) {
+	UIApplication app(
+		WindowSettings{ 320, 200, "Text overflow" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* text = UITextView::New();
+	text->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	text->setPixelsSize( 200, 20 );
+	text->setText( String( std::string( 100, 'm' ) ) );
+	const std::pair<std::string_view, String> cases[] = { { "ellipsis", String( u8"\u2026" ) },
+														  { "\xc2\xbb>", String( u8"\u00bb>" ) } };
+	for ( const auto& [overflow, ending] : cases ) {
+		text->setTextOverflow( overflow );
+		const String& shown = text->getTextCache()->getString();
+		ASSERT_GT( shown.size(), ending.size() );
+		EXPECT_TRUE( shown.view().substr( shown.size() - ending.size() ) == ending.view() );
+		EXPECT_LE( text->getTextCache()->getTextWidth(), 200.f );
+	}
+	text->setTextOverflow( "clip" );
+	EXPECT_TRUE( text->getTextCache()->getString() == text->getText() );
+}
+
 // Right-to-left text is drawn in another order than it is stored, but it is shortened at its end.
 UTEST( UITextView, ShortenedRightToLeftTextFits ) {
 	UIApplication app(

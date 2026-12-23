@@ -161,6 +161,7 @@ class EE_API UITextView : public UIWidget {
 	bool mSelecting;
 	bool mUsingCustomStyling{ false };
 	std::string mTextOverflow;
+	String mTextOverflowText; // mTextOverflow decoded once, as text measures and draws it
 	Float mTextOverflowWidth{ 0 };
 	TextTransform::Value mTextTransform{ TextTransform::None };
 

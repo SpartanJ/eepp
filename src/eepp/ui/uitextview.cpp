@@ -1048,8 +1048,8 @@ void UITextView::loadFromXmlNode( const pugi::xml_node& node ) {
 
 void UITextView::updateTextOverflow() {
 	if ( hasTextOverflow() ) {
-		mTextOverflowWidth = Text::getTextWidth( mTextOverflow, mFontStyleConfig, 4, mTextDrawHints,
-												 mTextCache.getDirection() );
+		mTextOverflowWidth = Text::getTextWidth( mTextOverflowText, mFontStyleConfig, 4,
+												 mTextDrawHints, mTextCache.getDirection() );
 
 		Float maxWidth = mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right;
 
@@ -1061,7 +1061,11 @@ void UITextView::updateTextOverflow() {
 			charPos =
 				Text::findLastCharPosWithinLength( mString, maxWidth, mFontStyleConfig, 4, {},
 												   mTextDrawHints, mTextCache.getDirection() );
-			mTextCache.setString( mString.view().substr( 0, charPos ) + mTextOverflow );
+			String text;
+			text.reserve( charPos + mTextOverflowText.size() );
+			text.append( mString, 0, charPos );
+			text += mTextOverflowText;
+			mTextCache.setString( std::move( text ) );
 		} else {
 			if ( mFlags & UI_WORD_WRAP ) {
 				autoWrap();
@@ -1091,6 +1095,7 @@ UITextView* UITextView::setTextOverflow( const std::string_view& textOverflow ) 
 	} else {
 		mTextOverflow = textOverflow;
 	}
+	mTextOverflowText = String::fromUtf8( mTextOverflow );
 
 	updateTextOverflow();
 	alignFix();
