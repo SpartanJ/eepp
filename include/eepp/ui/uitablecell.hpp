@@ -1,6 +1,8 @@
 #ifndef EE_UI_UITABLECELL_HPP
 #define EE_UI_UITABLECELL_HPP
 
+#include <eepp/scene/eventdispatcher.hpp>
+#include <eepp/system/sys.hpp>
 #include <eepp/ui/models/modelindex.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -57,6 +59,28 @@ class EE_API UITableCell : public UIPushButton {
 		mIconSource = source;
 		mIconInstance = instance;
 		return instance;
+	}
+
+	/** Whether the node starts text input when it takes the focus, as table cells and views do.
+	 * The focus moves between them on every selection change (see setFocusOnSelection): text input
+	 * stays active across it, since stopping and starting it again recreates the native text
+	 * field on some platforms. */
+	static bool startsTextInputOnFocus( const Node* node ) {
+		return node && ( node->isType( UI_TYPE_TABLECELL ) ||
+						 ( !Sys::isMobile() && node->isType( UI_TYPE_ABSTRACTTABLEVIEW ) ) );
+	}
+
+	/** Stops text input unless the node taking the focus starts it again. */
+	static void stopTextInputOnFocusLoss( UINode* node ) {
+		auto* dispatcher = node->getEventDispatcher();
+		if ( !dispatcher || !startsTextInputOnFocus( dispatcher->getFocusNode() ) )
+			node->getUISceneNode()->getWindow()->stopTextInput();
+	}
+
+	static void startTextInputOnFocus( UINode* node ) {
+		auto* window = node->getUISceneNode()->getWindow();
+		if ( !window->isTextInputActive() )
+			window->startTextInput();
 	}
 
   protected:
@@ -122,12 +146,12 @@ class EE_API UITableCell : public UIPushButton {
 	}
 
 	Uint32 onFocus( NodeFocusReason reason ) {
-		getUISceneNode()->getWindow()->startTextInput();
+		startTextInputOnFocus( this );
 		return UIPushButton::onFocus( reason );
 	}
 
 	Uint32 onFocusLoss() {
-		getUISceneNode()->getWindow()->stopTextInput();
+		stopTextInputOnFocusLoss( this );
 		return UIPushButton::onFocusLoss();
 	}
 };

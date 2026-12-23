@@ -1152,13 +1152,13 @@ void UIAbstractTableView::updateColumnsWidth() {
 
 Uint32 UIAbstractTableView::onFocus( NodeFocusReason reason ) {
 	if ( !Sys::isMobile() )
-		getUISceneNode()->getWindow()->startTextInput();
+		UITableCell::startTextInputOnFocus( this );
 	return UIAbstractView::onFocus( reason );
 }
 
 Uint32 UIAbstractTableView::onFocusLoss() {
 	if ( !Sys::isMobile() )
-		getUISceneNode()->getWindow()->stopTextInput();
+		UITableCell::stopTextInputOnFocusLoss( this );
 	return UIAbstractView::onFocusLoss();
 }
 

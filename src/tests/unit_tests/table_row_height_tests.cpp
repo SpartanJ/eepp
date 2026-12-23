@@ -971,3 +971,41 @@ UTEST( UITableView, CellClassRulesFollowTheRowSelection ) {
 	EXPECT_STDSTREQ( "00ff00", color( 1 ) );
 	EXPECT_STDSTREQ( "ff0000", color( 2 ) );
 }
+
+// The selected row's cell takes the focus on each selection change: text input stays active while
+// the focus moves inside the table, and stops when it leaves it.
+UTEST( UITableView, TextInputStaysActiveWhileTheFocusMovesBetweenCells ) {
+	UIApplication app(
+		WindowSettings{ 480, 320, "Table text input" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* scene = app.getUI();
+	auto* window = app.getWindow();
+	auto model = ItemVectorListOwnerModel<std::string>::create(
+		2, { { "a", "b" }, { "c", "d" }, { "e", "f" } } );
+	auto* table = UITableView::New();
+	table->setParent( scene->getRoot() );
+	table->setSize( 400, 200 );
+	table->setModel( model );
+	auto* other = UIWidget::New();
+	other->setParent( scene->getRoot() );
+	const auto draw = [&] {
+		scene->update( Milliseconds( 16 ) );
+		window->clear();
+		scene->draw();
+	};
+	draw();
+	table->setFocus();
+	EXPECT_TRUE( window->isTextInputActive() );
+	for ( int row : { 0, 1, 2, 1 } ) {
+		table->setSelection( model->index( row, 0 ) );
+		draw();
+		Node* focus = scene->getEventDispatcher()->getFocusNode();
+		ASSERT_TRUE( focus->isType( UI_TYPE_TABLECELL ) );
+		EXPECT_EQ( row, focus->asType<UITableCell>()->getCurIndex().row() );
+		EXPECT_TRUE( window->isTextInputActive() );
+	}
+	other->setFocus();
+	EXPECT_FALSE( window->isTextInputActive() );
+	table->setFocus();
+	EXPECT_TRUE( window->isTextInputActive() );
+}
