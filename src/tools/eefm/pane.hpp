@@ -40,6 +40,8 @@ struct FileTab {
 	 * then an addition), so it is dropped only after a while without appearing. */
 	Clock selectWhenListedSince;
 
+	~FileTab();
+
 	void selectLater( std::string name ) {
 		selectWhenListed.clear();
 		selectWhenListed.push_back( std::move( name ) );

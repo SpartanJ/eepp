@@ -3,6 +3,15 @@
 
 namespace eefm {
 
+FileTab::~FileTab() {
+	// A listing that completes on another thread can hold the model a little longer than its view.
+	if ( model ) {
+		model->setIconProvider( {} );
+		model->setOnStateChanged( {} );
+		model->setOnRename( {} );
+	}
+}
+
 void FileTab::selectLater( SmallVector<std::string, 1> names ) {
 	std::sort( names.begin(), names.end() );
 	selectWhenListed = std::move( names );

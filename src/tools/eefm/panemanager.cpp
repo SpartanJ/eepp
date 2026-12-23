@@ -256,8 +256,14 @@ void PaneManager::createPane( int index, UIWidget* parent ) {
 		bool moving = it != pane.tabList.end() && !tabEvent->getTab()->isClosing();
 		if ( moving )
 			mMovingTab = std::move( *it );
-		else if ( it != pane.tabList.end() )
+		else if ( it != pane.tabList.end() ) {
 			mRecentClosedTabs.push_back( ( *it )->model->uri() );
+			// The view closes at the end of the frame, and until then its pending updates and
+			// callbacks still use the tab: its listener owns the tab from here.
+			std::shared_ptr<FileTab> closed( std::move( *it ) );
+			auto* view = closed->view;
+			view->on( Event::OnClose, [closed = std::move( closed )]( const Event* ) {} );
+		}
 		if ( it != pane.tabList.end() )
 			pane.tabList.erase( it );
 		positionNewTabButton( pane );
