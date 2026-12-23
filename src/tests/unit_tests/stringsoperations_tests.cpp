@@ -961,3 +961,66 @@ UTEST( String, fixedFloatingPrecisionIsBoundedBeforeConversion ) {
 		2u + 149u,
 		String::fromFloat( std::numeric_limits<float>::denorm_min(), "", "", wrapping ).size() );
 }
+
+UTEST( String, equalsUtf8MatchesTheDecodedString ) {
+	const std::string bom( "\xEF\xBB\xBF" );
+	const std::string longText = std::string( 200, 'a' ) + "\xC3\xB1";
+	const std::string samples[] = { "",
+									"name",
+									"\xC3\xB1"
+									"and\xC3\xBA \xE2\x80\xA6 \xF0\x9F\x98\x80",
+									bom + "after a bom",
+									"bad \xFF"
+									" byte",
+									"truncated \xE2\x80",
+									"\xC0\xAF overlong",
+									longText,
+									longText + "\xFF" };
+	for ( const auto& utf8 : samples ) {
+		const String decoded( utf8 );
+		EXPECT_TRUE( decoded.equalsUtf8( utf8 ) );
+		for ( const auto& other : samples )
+			EXPECT_EQ( decoded.equalsUtf8( other ), decoded == String( other ) );
+	}
+	EXPECT_FALSE( String( "name" ).equalsUtf8( "nam" ) );
+	EXPECT_FALSE( String( "nam" ).equalsUtf8( "name" ) );
+}
+
+// Comparing with UTF-8 means what comparing with the String of that UTF-8 meant, in both orders.
+UTEST( String, comparesWithUtf8AsTheConstructorOfItsTypeDecodesIt ) {
+	const std::string samples[] = { "",
+									"name",
+									"\xC3\xB1"
+									"and \xF0\x9F\x98\x80",
+									"\xEF\xBB\xBF"
+									"bom",
+									"bom",
+									"bad \xFF"
+									" byte" };
+	for ( const auto& a : samples ) {
+		const String text( a );
+		for ( const auto& b : samples ) {
+			const std::string_view view( b );
+			const bool fromString = text == String( b );
+			EXPECT_EQ( text == b, fromString );
+			EXPECT_EQ( b == text, fromString );
+			EXPECT_EQ( text != b, !fromString );
+			EXPECT_EQ( b != text, !fromString );
+			EXPECT_EQ( text == view, text == String( view ) );
+			EXPECT_EQ( view != text, text != String( view ) );
+			EXPECT_EQ( text == b.c_str(), text == String( b.c_str() ) );
+			EXPECT_EQ( b.c_str() != text, text != String( b.c_str() ) );
+		}
+	}
+	// Only a C string keeps the byte order mark.
+	const String bom( "\xEF\xBB\xBF"
+					  "bom" );
+	EXPECT_TRUE( String( std::string( "\xEF\xBB\xBF"
+									  "bom" ) ) == "bom" );
+	EXPECT_FALSE( String( "bom" ) == bom.toUtf8().c_str() );
+	EXPECT_TRUE( String( "bom" ) == std::string( "\xEF\xBB\xBF"
+												 "bom" ) );
+	const char* null = nullptr;
+	EXPECT_TRUE( String() == null );
+	EXPECT_FALSE( String( "a" ) == null );
+}

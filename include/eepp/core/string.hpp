@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <uchar.h>
 #include <vector>
 
@@ -856,6 +857,11 @@ class EE_API String {
 	/** Convert the string to UTF-8, reusing the output buffer capacity. */
 	void toUtf8( std::string& output ) const;
 
+	/** Whether this string equals the UTF-8 string, decoded as String( utf8String ) would decode
+	 *  it, without allocating. skipBom drops a leading byte order mark, as the std::string and
+	 *  std::string_view constructors do; the C string constructor keeps it. */
+	bool equalsUtf8( std::string_view utf8String, bool skipBom = true ) const;
+
 	/** Return the UTF-8 size of a UTF-32 string. Text hints can avoid rescanning known ASCII. */
 	static std::size_t utf8EncodedLength( View string, Uint32 textHints = 0 );
 
@@ -1420,6 +1426,33 @@ class EE_API String {
 ** @return True if both strings are equal
 **/
 EE_API bool operator==( const String& left, const String& right );
+
+/** @relates String
+** @brief Compare with UTF-8 text, decoded as the String constructor of its type decodes it (a
+** std::string or std::string_view drops a leading byte order mark, a C string keeps it), without
+** allocating. Both operand orders and != follow from these. They are templates so that only a
+** String operand selects them: types that merely convert to String, as a string literal does, keep
+** comparing with each other as before.
+**/
+template <typename T>
+	requires std::is_same_v<T, String>
+bool operator==( const T& left, const std::string& right ) {
+	return left.equalsUtf8( right );
+}
+
+/** @relates String */
+template <typename T>
+	requires std::is_same_v<T, String>
+bool operator==( const T& left, std::string_view right ) {
+	return left.equalsUtf8( right );
+}
+
+/** @relates String */
+template <typename T>
+	requires std::is_same_v<T, String>
+bool operator==( const T& left, const char* right ) {
+	return right ? left.equalsUtf8( right, false ) : left.empty();
+}
 
 /** @relates String
 ** @brief Overload of != operator to compare two UTF-32 strings

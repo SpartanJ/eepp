@@ -1675,7 +1675,11 @@ void UIAbstractTableView::updateTableCellData( UITableCell* cell, const ModelInd
 
 	Variant txt( getModel()->data( index, ModelRole::Display ) );
 	if ( txt.isValid() )
-		consumeVariantText( txt, [cell]( const auto& text ) { cell->setText( text ); } );
+		consumeVariantText( txt, [cell]( const auto& text ) {
+			// Cells are updated on every redraw: an unchanged UTF-8 text is not converted.
+			if ( cell->getText() != text )
+				cell->setText( text );
+		} );
 }
 
 void UIAbstractTableView::moveSelection( int steps ) {

@@ -2166,6 +2166,24 @@ String String::fromLatin1( const char* str, const size_t& stringSize ) {
 	return String( utf32 );
 }
 
+bool String::equalsUtf8( std::string_view utf8String, bool skipBom ) const {
+	if ( skipBom && hasUtf8Bom( utf8String ) )
+		utf8String.remove_prefix( 3 );
+	// The fast path of decodeUtf8 only differs from this decoder on invalid input, which it then
+	// decodes with it as well.
+	auto it = utf8String.begin();
+	const auto end = utf8String.end();
+	std::size_t i = 0;
+	while ( it < end ) {
+		Uint32 codepoint;
+		it = Utf8::decode( it, end, codepoint );
+		if ( i == mString.size() || mString[i] != codepoint )
+			return false;
+		++i;
+	}
+	return i == mString.size();
+}
+
 String String::fromUtf8( const std::string& utf8String ) {
 	return String( utf8String );
 }
