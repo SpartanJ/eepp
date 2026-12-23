@@ -196,6 +196,37 @@ UTEST( EventConnection, clearEventListenerInvalidatesConnection ) {
 	EXPECT_FALSE( static_cast<bool>( connection ) );
 }
 
+UTEST( EventConnection, emitterCanBeDestroyedDuringCallback ) {
+	auto emitter = eeNew( EventEmitter, () );
+	int callbackCount = 0;
+	auto connection = emitter->connect( TestEvent, [&]( const Event* ) {
+		++callbackCount;
+		eeDelete( emitter );
+		emitter = nullptr;
+	} );
+
+	emitter->emit( TestEvent );
+
+	EXPECT_EQ( callbackCount, 1 );
+	EXPECT_TRUE( emitter == nullptr );
+	EXPECT_FALSE( static_cast<bool>( connection ) );
+}
+
+UTEST( EventConnection, emitterDestroyedDuringCallbackSkipsLaterListeners ) {
+	auto emitter = eeNew( EventEmitter, () );
+	int laterCallbackCount = 0;
+	emitter->on( TestEvent, [&]( const Event* ) {
+		eeDelete( emitter );
+		emitter = nullptr;
+	} );
+	emitter->on( TestEvent, [&]( const Event* ) { ++laterCallbackCount; } );
+
+	emitter->emit( TestEvent );
+
+	EXPECT_TRUE( emitter == nullptr );
+	EXPECT_EQ( laterCallbackCount, 0 );
+}
+
 UTEST( EventConnection, dispatchesListenersInRegistrationOrder ) {
 	EventEmitter emitter;
 	std::vector<int> order;

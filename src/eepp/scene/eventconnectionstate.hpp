@@ -155,6 +155,8 @@ struct EventConnectionState {
 			markRemoved( pending.listener );
 	}
 
+	bool isDispatching() const { return mDispatchDepth != 0; }
+
   private:
 	struct PendingListener {
 		Uint32 eventType;
@@ -168,8 +170,6 @@ struct EventConnectionState {
 	Uint32 mDispatchDepth{ 0 };
 	/** A listener of mEvents or mPending is marked removed. */
 	bool mHasRemoved{ false };
-
-	bool isDispatching() const { return mDispatchDepth != 0; }
 
 	bool hasDeferredChanges() const { return mHasRemoved || !mPending.empty(); }
 

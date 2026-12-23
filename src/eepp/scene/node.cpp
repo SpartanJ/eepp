@@ -42,6 +42,10 @@ Node::Node() :
 Node::~Node() {
 	Private::OffThreadDrawInvalidations::forget( this );
 
+	// Deleted by one of its own listeners: the rest of that dispatch must not run for it.
+	if ( mEventConnectionState && mEventConnectionState->isDispatching() )
+		mEventConnectionState->clear();
+
 	if ( !SceneManager::instance()->isShuttingDown() && NULL != mSceneNode ) {
 		if ( mSceneNode != this && NULL != mSceneNode->getActionManager() )
 			mSceneNode->getActionManager()->removeAllActionsFromTarget( this );
@@ -1295,9 +1299,11 @@ bool Node::sendEvent( const Event* event ) {
 		Window::Private::IdleDiagnostics::reportOffThreadEvent( typeid( *this ), mId,
 																event->getType() );
 	// The listeners run in place; the scope defers the changes they make to the registry (see
-	// EventConnectionState), so none of them is copied and the dispatch does not allocate. The
-	// node outlives its dispatch: listeners remove it with close(), never by deleting it.
-	EventConnectionState::DispatchScope scope( *mEventConnectionState );
+	// EventConnectionState), so none of them is copied and the dispatch does not allocate. A
+	// listener may delete this node (UIMarkdownView supports it for OnDocumentChanged): keep the
+	// registry alive until the dispatch ends.
+	std::shared_ptr<EventConnectionState> state( mEventConnectionState );
+	EventConnectionState::DispatchScope scope( *state );
 	bool invoked = false;
 	for ( auto& listener : *listeners ) {
 		if ( listener.removed )
