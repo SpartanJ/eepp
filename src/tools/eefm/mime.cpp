@@ -274,8 +274,16 @@ std::string MimeDatabase::description( const std::string& mime, const std::strin
 		if ( !translated.empty() )
 			return translated.toUtf8();
 	}
-	if ( mime == "inode/directory" && translator )
-		return translator->getString( "eefm_folder", "Folder" ).toUtf8();
+	if ( mime == "inode/directory" && translator ) {
+		// Asked for every folder in the list on each redraw: read again only for a new language.
+		thread_local std::string language, folder;
+		std::string current = translator->getCurrentLanguage();
+		if ( folder.empty() || current != language ) {
+			folder = translator->getString( "eefm_folder", "Folder" ).toUtf8();
+			language = std::move( current );
+		}
+		return folder;
+	}
 	{
 		std::lock_guard<std::mutex> lock( mMutex );
 		load();

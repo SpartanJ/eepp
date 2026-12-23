@@ -53,16 +53,43 @@ const char* PaneLayout = R"xml(
 </vbox>
 )xml";
 
+/** The translated templates of the file list's dates and counts. The list formats every visible
+ *  cell on each redraw, so they are read once and again only when the language changes. */
+struct ListTemplates {
+	bool loaded{ false };
+	std::string language;
+	std::string justNow, minutesAgo, timeFormat, todayTime, yesterdayTime, shortDateFormat;
+	std::string itemOne, itemMany;
+};
+
+static const ListTemplates& listTemplates( UISceneNode* ui ) {
+	thread_local ListTemplates templates;
+	std::string language = ui->getTranslator().getCurrentLanguage();
+	if ( templates.loaded && templates.language == language )
+		return templates;
+	templates.justNow = ui->i18n( "eefm_just_now", "Just now" ).toUtf8();
+	templates.minutesAgo = ui->i18n( "eefm_minutes_ago", "%d minute(s) ago" ).toUtf8();
+	templates.timeFormat = ui->i18n( "eefm_time_format", "%H:%M" ).toUtf8();
+	templates.todayTime = ui->i18n( "eefm_today_time", "Today %s" ).toUtf8();
+	templates.yesterdayTime = ui->i18n( "eefm_yesterday_time", "Yesterday %s" ).toUtf8();
+	templates.shortDateFormat = ui->i18n( "eefm_short_date_format", "%d/%m/%y" ).toUtf8();
+	templates.itemOne = ui->i18n( "eefm_item_one", "%llu item" ).toUtf8();
+	templates.itemMany = ui->i18n( "eefm_item_many", "%llu items" ).toUtf8();
+	templates.language = std::move( language );
+	templates.loaded = true;
+	return templates;
+}
+
 /** Dolphin-like dates: "5 minute(s) ago", "Today at 12:02", "29/09/2026 at 12:02". */
 std::string formatTime( UISceneNode* ui, Int64 seconds ) {
+	const auto& templates = listTemplates( ui );
 	std::time_t now = std::time( nullptr );
 	std::time_t when = static_cast<std::time_t>( seconds );
 	Int64 diff = static_cast<Int64>( now ) - seconds;
 	if ( diff >= 0 && diff < 60 )
-		return ui->i18n( "eefm_just_now", "Just now" ).toUtf8();
+		return templates.justNow;
 	if ( diff >= 0 && diff < 3600 )
-		return String::format( ui->i18n( "eefm_minutes_ago", "%d minute(s) ago" ).toUtf8(),
-							   static_cast<int>( diff / 60 ) );
+		return String::format( templates.minutesAgo, static_cast<int>( diff / 60 ) );
 	std::tm local{}, today{};
 #if EE_PLATFORM == EE_PLATFORM_WIN
 	localtime_s( &local, &when );
@@ -72,10 +99,9 @@ std::string formatTime( UISceneNode* ui, Int64 seconds ) {
 	localtime_r( &now, &today );
 #endif
 	char clock[16];
-	std::strftime( clock, sizeof( clock ), ui->i18n( "eefm_time_format", "%H:%M" ).toUtf8().c_str(),
-				   &local );
+	std::strftime( clock, sizeof( clock ), templates.timeFormat.c_str(), &local );
 	if ( local.tm_year == today.tm_year && local.tm_yday == today.tm_yday )
-		return String::format( ui->i18n( "eefm_today_time", "Today %s" ).toUtf8(), clock );
+		return String::format( templates.todayTime, clock );
 	std::time_t yesterday = now - 86400;
 	std::tm yesterdayTm{};
 #if EE_PLATFORM == EE_PLATFORM_WIN
@@ -84,18 +110,16 @@ std::string formatTime( UISceneNode* ui, Int64 seconds ) {
 	localtime_r( &yesterday, &yesterdayTm );
 #endif
 	if ( local.tm_year == yesterdayTm.tm_year && local.tm_yday == yesterdayTm.tm_yday )
-		return String::format( ui->i18n( "eefm_yesterday_time", "Yesterday %s" ).toUtf8(), clock );
+		return String::format( templates.yesterdayTime, clock );
 	// Short, as Dolphin: the year in two digits.
 	char date[32];
-	std::strftime( date, sizeof( date ),
-				   ui->i18n( "eefm_short_date_format", "%d/%m/%y" ).toUtf8().c_str(), &local );
+	std::strftime( date, sizeof( date ), templates.shortDateFormat.c_str(), &local );
 	return std::string( date ) + " " + clock;
 }
 
 std::string itemCount( UISceneNode* ui, Uint64 count ) {
-	return String::format( ( count == 1 ? ui->i18n( "eefm_item_one", "%llu item" )
-										: ui->i18n( "eefm_item_many", "%llu items" ) )
-							   .toUtf8(),
+	const auto& templates = listTemplates( ui );
+	return String::format( count == 1 ? templates.itemOne : templates.itemMany,
 						   static_cast<unsigned long long>( count ) );
 }
 
