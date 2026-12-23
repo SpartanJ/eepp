@@ -407,11 +407,12 @@ Uint32 Node::onMouseWheel( const Vector2f& offset, bool flipped ) {
 	const Vector2i position =
 		getEventDispatcher() ? getEventDispatcher()->getMousePos() : Vector2i::Zero;
 	MouseWheelEvent event( this, position, offset, flipped );
-	sendEvent( &event );
 
-	// A registered listener consumes the wheel event. Overrides can intentionally avoid calling
-	// this implementation to handle the wheel without dispatching the generic event callback.
-	return 1;
+	// A listener that ran consumes the wheel event. One registered during a dispatch still in
+	// progress counts in hasEventsOfType() but does not run yet, so it does not consume it.
+	// Overrides can intentionally avoid calling this implementation to handle the wheel without
+	// dispatching the generic event callback.
+	return sendEvent( &event ) ? 1 : 0;
 }
 
 Uint32 Node::onCalculateDrag( const Vector2f&, const Uint32& ) {
@@ -1254,8 +1255,7 @@ Uint32 Node::onDoubleClick( const std::function<void( const MouseEvent* )>& call
 bool Node::hasEventsOfType( const Uint32& eventType ) const {
 	if ( !mEventConnectionState )
 		return false;
-	const auto event = mEventConnectionState->events.find( eventType );
-	return event != mEventConnectionState->events.end() && !event->second.empty();
+	return mEventConnectionState->hasListeners( eventType );
 }
 
 bool Node::hasEventListener( Uint32 eventType, Uint32 callbackId ) const {
@@ -1264,7 +1264,7 @@ bool Node::hasEventListener( Uint32 eventType, Uint32 callbackId ) const {
 
 void Node::removeEventsOfType( const Uint32& eventType ) {
 	if ( mEventConnectionState )
-		mEventConnectionState->events.erase( eventType );
+		mEventConnectionState->removeAll( eventType );
 }
 
 void Node::removeEventListener( const Uint32& callbackId ) {
@@ -1275,36 +1275,38 @@ void Node::removeEventListener( const Uint32& callbackId ) {
 void Node::removeEventListener( const std::vector<Uint32>& callbacksIds ) {
 	if ( !mEventConnectionState )
 		return;
-	for ( auto& event : mEventConnectionState->events ) {
-		auto& listeners = event.second;
-		for ( auto& cbId : callbacksIds ) {
-			auto listener =
-				std::lower_bound( listeners.begin(), listeners.end(), cbId,
-								  []( const EventConnectionState::EventListener& listener,
-									  Uint32 id ) { return listener.id < id; } );
-			if ( listener != listeners.end() && listener->id == cbId )
-				listeners.erase( listener );
-		}
-	}
+	for ( auto& cbId : callbacksIds )
+		mEventConnectionState->remove( cbId );
 }
 
 void Node::clearEventListener() {
 	if ( mEventConnectionState )
-		mEventConnectionState->events.clear();
+		mEventConnectionState->clear();
 }
 
-void Node::sendEvent( const Event* event ) {
-	if ( mEventConnectionState && 0 != mEventConnectionState->events.count( event->getType() ) ) {
-		// Listeners of a node in a live scene expect the main thread.
-		if ( NULL != mSceneNode && !Window::Engine::isMainThread() )
-			Window::Private::IdleDiagnostics::reportOffThreadEvent( typeid( *this ), mId,
-																	event->getType() );
-		auto listeners = mEventConnectionState->events[event->getType()];
-		for ( const auto& listener : listeners ) {
-			const_cast<Event*>( event )->mCallbackId = listener.id;
-			listener.callback( event );
-		}
+bool Node::sendEvent( const Event* event ) {
+	if ( !mEventConnectionState )
+		return false;
+	auto* listeners = mEventConnectionState->listeners( event->getType() );
+	if ( nullptr == listeners )
+		return false;
+	// Listeners of a node in a live scene expect the main thread.
+	if ( NULL != mSceneNode && !Window::Engine::isMainThread() )
+		Window::Private::IdleDiagnostics::reportOffThreadEvent( typeid( *this ), mId,
+																event->getType() );
+	// The listeners run in place; the scope defers the changes they make to the registry (see
+	// EventConnectionState), so none of them is copied and the dispatch does not allocate. The
+	// node outlives its dispatch: listeners remove it with close(), never by deleting it.
+	EventConnectionState::DispatchScope scope( *mEventConnectionState );
+	bool invoked = false;
+	for ( auto& listener : *listeners ) {
+		if ( listener.removed )
+			continue;
+		invoked = true;
+		const_cast<Event*>( event )->mCallbackId = listener.id;
+		listener.callback( event );
 	}
+	return invoked;
 }
 
 void Node::onParentChange() {

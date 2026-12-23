@@ -834,8 +834,10 @@ class EE_API Node : public Transformable {
 	 * The event is processed synchronously in the calling thread.
 	 *
 	 * @param Event Pointer to the event to send.
+	 * @return Whether a listener ran. A listener registered during a dispatch still in progress
+	 * first runs in the next one.
 	 */
-	void sendEvent( const Event* Event );
+	bool sendEvent( const Event* Event );
 
 	/**
 	 * @brief Sends a mouse event to this node.
