@@ -755,7 +755,7 @@ ToggleSwitch::inactive {
 	border-radius: 9dp;
 	background-image: none;
 	foreground-image: var(--glyph-dot);
-	foreground-size: 10dp 10dp;
+	foreground-size: 12dp 12dp;
 	foreground-position-y: center;
 	transition: background-color 0.083s;
 }
@@ -763,41 +763,41 @@ ToggleSwitch::inactive {
 ToggleSwitch::inactive {
 	border-color: var(--check-border);
 	background-color: var(--control-alt-fill);
-	foreground-position-x: start 4dp;
+	foreground-position-x: start 3dp;
 	foreground-tint: var(--font-hint);
 }
 
 ToggleSwitch::active {
 	border-color: transparent;
 	background-color: var(--primary);
-	foreground-position-x: end 4dp;
+	foreground-position-x: end 3dp;
 	foreground-tint: var(--font-selected-pressed);
 }
 
 ToggleSwitch:hover ToggleSwitch::inactive {
 	background-color: var(--control-alt-fill-hover);
-	foreground-size: 12dp 12dp;
-	foreground-position-x: start 3dp;
+	foreground-size: 14dp 14dp;
+	foreground-position-x: start 2dp;
 }
 
 ToggleSwitch:hover ToggleSwitch::active {
 	background-color: var(--accent-fill-hover);
-	foreground-size: 12dp 12dp;
-	foreground-position-x: end 3dp;
+	foreground-size: 14dp 14dp;
+	foreground-position-x: end 2dp;
 }
 
 ToggleSwitch:pressed ToggleSwitch::inactive {
 	background-color: var(--control-alt-fill-pressed);
 	foreground-image: var(--glyph-pill);
-	foreground-size: 15dp 12dp;
-	foreground-position-x: start 3dp;
+	foreground-size: 17dp 14dp;
+	foreground-position-x: start 2dp;
 }
 
 ToggleSwitch:pressed ToggleSwitch::active {
 	background-color: var(--accent-fill-pressed);
 	foreground-image: var(--glyph-pill);
-	foreground-size: 15dp 12dp;
-	foreground-position-x: end 3dp;
+	foreground-size: 17dp 14dp;
+	foreground-position-x: end 2dp;
 }
 
 ToggleSwitch:focus-visible ToggleSwitch::active,

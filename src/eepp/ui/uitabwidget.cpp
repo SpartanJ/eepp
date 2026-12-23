@@ -126,6 +126,11 @@ UITabWidget::UITabWidget() :
 		->setParent( this )
 		->setPosition( 0, mStyleConfig.TabHeight );
 
+	mTabBar->on( Event::OnPaddingChange, [this]( const Event* ) {
+		if ( isExpandingTabs() )
+			orderTabs();
+	} );
+
 	createTabScroll();
 
 	onSizeChange();
@@ -372,6 +377,8 @@ void UITabWidget::setStyleConfig( const StyleConfig& styleConfig ) {
 	Uint32 tabWidgetHeight = mStyleConfig.TabHeight;
 	mStyleConfig = styleConfig;
 	mStyleConfig.TabHeight = tabWidgetHeight;
+	updateClosableClass();
+	updateTabs();
 	orderTabs();
 }
 
@@ -389,6 +396,8 @@ std::string UITabWidget::getPropertyString( const PropertyDefinition* propertyDe
 			return getMaxTabWidth();
 		case PropertyId::TabClosable:
 			return getTabsClosable() ? "true" : "false";
+		case PropertyId::TabExpand:
+			return getTabsExpand() ? "true" : "false";
 		case PropertyId::TabsEdgesDiffSkin:
 			return getSpecialBorderTabs() ? "true" : "false";
 		case PropertyId::TabSeparation:
@@ -424,6 +433,7 @@ std::vector<PropertyId> UITabWidget::getPropertiesImplemented() const {
 				   PropertyId::MinTabWidth,
 				   PropertyId::MaxTabWidth,
 				   PropertyId::TabClosable,
+				   PropertyId::TabExpand,
 				   PropertyId::TabsEdgesDiffSkin,
 				   PropertyId::TabSeparation,
 				   PropertyId::TabHeight,
@@ -499,6 +509,9 @@ bool UITabWidget::applyProperty( const StyleSheetProperty& attribute ) {
 		case PropertyId::TabClosable:
 			setTabsClosable( attribute.asBool() );
 			break;
+		case PropertyId::TabExpand:
+			setTabsExpand( attribute.asBool() );
+			break;
 		case PropertyId::TabsEdgesDiffSkin:
 			setTabsEdgesDiffSkins( attribute.asBool() );
 			break;
@@ -546,7 +559,10 @@ Float UITabWidget::getTabSeparation() const {
 void UITabWidget::setTabSeparation( const Float& tabSeparation ) {
 	if ( tabSeparation != mStyleConfig.TabSeparation ) {
 		mStyleConfig.TabSeparation = tabSeparation;
-		posTabs();
+		if ( isExpandingTabs() )
+			orderTabs();
+		else
+			posTabs();
 	}
 }
 
@@ -570,6 +586,8 @@ void UITabWidget::setMinTabWidth( const std::string& minTabWidth ) {
 	if ( minTabWidth != mStyleConfig.MinTabWidth ) {
 		mStyleConfig.MinTabWidth = minTabWidth;
 		updateTabs();
+		if ( isExpandingTabs() )
+			orderTabs();
 		invalidateDraw();
 	}
 }
@@ -593,8 +611,21 @@ bool UITabWidget::getTabsClosable() const {
 void UITabWidget::setTabsClosable( bool tabsClosable ) {
 	if ( mStyleConfig.TabsClosable != tabsClosable ) {
 		mStyleConfig.TabsClosable = tabsClosable;
+		updateClosableClass();
 		updateTabs();
 		invalidateDraw();
+	}
+}
+
+bool UITabWidget::getTabsExpand() const {
+	return mStyleConfig.TabsExpand;
+}
+
+void UITabWidget::setTabsExpand( bool expand ) {
+	if ( mStyleConfig.TabsExpand != expand ) {
+		mStyleConfig.TabsExpand = expand;
+		updateTabs();
+		orderTabs();
 	}
 }
 
@@ -689,7 +720,7 @@ void UITabWidget::posTabRows() {
 			tab->setPixelsSize( viewportSize.getWidth(), rowHeight );
 		if ( !tab->isDragging() )
 			tab->setPixelsPosition( 0, y );
-		y += rowHeight + mStyleConfig.TabSeparation;
+		y += rowHeight + getTabSeparationPixels();
 	}
 	mPositioningTabs = false;
 
@@ -712,11 +743,16 @@ void UITabWidget::posTabs() {
 
 	if ( !mTabs.empty() ) {
 		for ( Uint32 i = 0; i < mTabs.size(); i++ ) {
-			tabsWidth += mTabs[i]->getPixelsSize().getWidth() + mStyleConfig.TabSeparation;
+			tabsWidth += mTabs[i]->getPixelsSize().getWidth() + getTabSeparationPixels();
 		}
 
-		tabsWidth -= mStyleConfig.TabSeparation;
+		tabsWidth -= getTabSeparationPixels();
 	}
+
+	const bool expand = isExpandingTabs();
+	const Rectf& barPadding = mTabBar->getPixelsPadding();
+	if ( expand )
+		tabsWidth += barPadding.Left + barPadding.Right;
 
 	// Tab 0 sits at the inline-start edge. In RTL the strip is laid out as its LTR mirror image:
 	// offsets are computed with the mirrored alignment and every tab is reflected inside the
@@ -727,6 +763,12 @@ void UITabWidget::posTabs() {
 	Uint32 halign = Font::getHorizontalAlign( mFlags );
 	if ( rtl )
 		halign = mirrorHorizontalAlignFlags( halign );
+
+	// Tabs that fill the bar have no alignment: they start after its padding.
+	if ( expand ) {
+		halign = UI_HALIGN_LEFT;
+		x = rtl ? barPadding.Right : barPadding.Left;
+	}
 
 	switch ( halign ) {
 		case UI_HALIGN_LEFT:
@@ -765,7 +807,7 @@ void UITabWidget::posTabs() {
 			}
 		}
 
-		x += mTabs[i]->getPixelsSize().getWidth() + mStyleConfig.TabSeparation;
+		x += mTabs[i]->getPixelsSize().getWidth() + getTabSeparationPixels();
 
 		if ( mStyleConfig.TabHeight != 0 && mTabs[i]->getPixelsSize().getHeight() == 0 ) {
 			( mTabs[i] )->setPixelsHeight( PixelDensity::dpToPx( mStyleConfig.TabHeight ) );
@@ -798,6 +840,8 @@ void UITabWidget::orderTabs() {
 		tab->setVerticalRow( isTabBarVertical() );
 
 	applyThemeToTabs();
+
+	updateExpandedTabs();
 
 	setContainerSize();
 
@@ -1350,6 +1394,7 @@ Uint32 UITabWidget::getTabSelectedIndex() const {
 }
 
 void UITabWidget::onSizeChange() {
+	updateExpandedTabs();
 	setContainerSize();
 	posTabs();
 
@@ -1406,6 +1451,7 @@ void UITabWidget::onClassChange() {
 	// Replacing the widget classes must not lose the ones that theme the tab position.
 	addClass( tabPositionClass( mTabPosition ) );
 	addClass( tabOrientationClass( mTabPosition ) );
+	updateClosableClass();
 
 	UIWidget::onClassChange();
 }
@@ -1579,22 +1625,69 @@ Float UITabWidget::getTabsExtent() const {
 		// Summed rather than read from the last tab, which can be the one being dragged.
 		Float extent = 0;
 		for ( const UITab* tab : mTabs )
-			extent += tab->getPixelsSize().getHeight() + mStyleConfig.TabSeparation;
+			extent += tab->getPixelsSize().getHeight() + getTabSeparationPixels();
 		return mTabBar->getPixelsPadding().Top + mTabBar->getPixelsPadding().Bottom +
-			   ( mTabs.empty() ? 0 : extent - mStyleConfig.TabSeparation );
+			   ( mTabs.empty() ? 0 : extent - getTabSeparationPixels() );
 	}
 
 	// Rightmost edge of the tab strip content. In LTR it is the end of the last tab; in RTL the
 	// last tab is the leftmost one, so take the rightmost tab edge instead.
+	const Float endPadding = isExpandingTabs() ? mTabBar->getPixelsPadding().Right : 0.f;
 	if ( !isRTL() ) {
-		return mTabs.empty()
-				   ? 0
-				   : mTabs.back()->getPixelsPosition().x + mTabs.back()->getPixelsSize().getWidth();
+		return mTabs.empty() ? 0
+							 : mTabs.back()->getPixelsPosition().x +
+								   mTabs.back()->getPixelsSize().getWidth() + endPadding;
 	}
 	Float extent = 0;
 	for ( const UITab* tab : mTabs )
 		extent = eemax( extent, tab->getPixelsPosition().x + tab->getPixelsSize().getWidth() );
-	return extent;
+	return mTabs.empty() ? 0 : extent + endPadding;
+}
+
+void UITabWidget::updateClosableClass() {
+	if ( mStyleConfig.TabsClosable )
+		addClass( "tabs-closable" );
+	else
+		removeClass( "tabs-closable" );
+}
+
+Float UITabWidget::getTabSeparationPixels() const {
+	const Float separation = PixelDensity::dpToPx( mStyleConfig.TabSeparation );
+	return isExpandingTabs() ? std::floor( separation ) : separation;
+}
+
+Float UITabWidget::getExpandedTabWidth( const UITab* tab ) const {
+	const auto it = std::find( mTabs.begin(), mTabs.end(), tab );
+	if ( it == mTabs.end() )
+		return tab->getPixelsSize().getWidth();
+	const Int32 count = mTabs.size();
+	const Rectf& barPadding = mTabBar->getPixelsPadding();
+	const Int32 available =
+		eemax<Int32>( 0, mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right - barPadding.Left -
+							 barPadding.Right - getTabSeparationPixels() * ( count - 1 ) );
+	// The first tabs take the pixels left over by the division, so the tabs reach the end.
+	const Int32 share =
+		available / count + ( std::distance( mTabs.begin(), it ) < available % count ? 1 : 0 );
+	return eemax<Float>( share, std::ceil( PixelDensity::dpToPx( tab->getMinSize().getWidth() ) ) );
+}
+
+void UITabWidget::updateExpandedTabs() {
+	if ( !isExpandingTabs() )
+		return;
+	if ( mPositioningTabs ) {
+		mExpandedTabsChanged = true;
+		return;
+	}
+	mPositioningTabs = true;
+	// A listener of the size of a tab can add or remove tabs, which changes the share of them all.
+	do {
+		mExpandedTabsChanged = false;
+		for ( size_t i = 0; i < mTabs.size() && !mExpandedTabsChanged; ++i )
+			mTabs[i]->onAutoSize();
+	} while ( mExpandedTabsChanged );
+	mPositioningTabs = false;
+	// The width of the tab bar follows from where the tabs end.
+	posTabs();
 }
 
 void UITabWidget::onDirectionChanged() {
@@ -1627,19 +1720,19 @@ void UITabWidget::updateScrollBar() {
 		return;
 	}
 
-	mTabScroll->setPixelsWidth( getPixelsSize().getWidth() );
+	const Float visibleWidth = eemax( 0.f, mSize.getWidth() - mPaddingPx.Left - mPaddingPx.Right );
+	mTabScroll->setPixelsWidth( visibleWidth );
 	mTabScroll->setPixelsPosition(
-		{ -mTabBar->getPixelsPosition().x,
+		{ mPaddingPx.Left - mTabBar->getPixelsPosition().x,
 		  mTabBar->getPixelsSize().getHeight() - mTabScroll->getPixelsSize().getHeight() } );
 
 	Float totalSize = getTabsExtent();
-	mTabScroll->setVisible( totalSize > getPixelsSize().getWidth() );
+	mTabScroll->setVisible( totalSize > visibleWidth );
 
 	if ( mTabScroll->isVisible() ) {
-		mTabScroll->setMaxValue( totalSize - mSize.getWidth() );
+		mTabScroll->setMaxValue( totalSize - visibleWidth );
 		mTabScroll->setClickStep( eefloor( mTabScroll->getMaxValue() * 0.2f ) );
-		mTabScroll->setPageStep( ( totalSize - mSize.getWidth() ) *
-								 ( mSize.getWidth() / totalSize ) );
+		mTabScroll->setPageStep( ( totalSize - visibleWidth ) * ( visibleWidth / totalSize ) );
 	}
 }
 
@@ -1678,7 +1771,7 @@ void UITabWidget::updateScroll( bool updateFocus ) {
 
 	mTabBar->setPixelsPosition( mPaddingPx.Left - mTabScroll->getValue(),
 								mTabBar->getPixelsPosition().y );
-	mTabScroll->setPixelsPosition( -mTabBar->getPixelsPosition().x,
+	mTabScroll->setPixelsPosition( mPaddingPx.Left - mTabBar->getPixelsPosition().x,
 								   mTabScroll->getPixelsPosition().y );
 
 	if ( updateFocus && mTabSelected ) {

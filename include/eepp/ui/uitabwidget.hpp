@@ -86,6 +86,7 @@ class EE_API UITabWidget : public UIWidget {
 		bool TabsEdgesDiffSkins = false; //! Indicates if the edge tabs ( the left and right
 										 //! border tab ) are different from the central tabs.
 		bool TabCloseButtonVisible = true;
+		bool TabsExpand = false; //! Indicates if the tabs divide the width of the tab bar evenly.
 	};
 
 	typedef std::function<bool( UITab*, FocusTabBehavior )> TabTryCloseCallback;
@@ -159,7 +160,16 @@ class EE_API UITabWidget : public UIWidget {
 
 	bool getTabsClosable() const;
 
+	/** The widget holds the class tabs-closable while its tabs can be closed, for themes to tell
+	 * the tabs of documents from those of a dialog. */
 	void setTabsClosable( bool tabsClosable );
+
+	bool getTabsExpand() const;
+
+	/** Divides the width of a Top/Bottom tab bar evenly between its tabs, instead of making each as
+	 * wide as its text. Tabs keep at least the minimum tab width, and ignore the maximum one. The
+	 * horizontal padding of the tab bar is left free, for widgets placed next to the tabs. */
+	void setTabsExpand( bool expand );
 
 	bool getTabCloseButtonVisible() const;
 
@@ -309,6 +319,8 @@ class EE_API UITabWidget : public UIWidget {
 	bool mEnableTabSwitcher{ false };
 	bool mTabSwitcherRunning{ false };
 	bool mPositioningTabs{ false };
+	/** The shares of the tab bar changed while the tabs were taking them. */
+	bool mExpandedTabsChanged{ false };
 	bool mDensityDefaultDragResistance{ true };
 	TabPosition mTabPosition{ TabPosition::Top };
 	static constexpr Float DefaultTabDragResistance = 64.f;
@@ -383,6 +395,19 @@ class EE_API UITabWidget : public UIWidget {
 	void orderTabs();
 
 	void updateTabs();
+
+	void updateClosableClass();
+
+	bool isExpandingTabs() const { return mStyleConfig.TabsExpand && !isTabBarVertical(); }
+
+	/** @return The separation in pixels between tabs, whole when the tabs divide the tab bar. */
+	Float getTabSeparationPixels() const;
+
+	/** @return The width in pixels of a tab when the tabs divide the tab bar. */
+	Float getExpandedTabWidth( const UITab* tab ) const;
+
+	/** Gives the tabs their share of the tab bar, after its width or their number changes. */
+	void updateExpandedTabs();
 
 	void applyThemeToTabs();
 

@@ -301,9 +301,10 @@ void PaneManager::createPane( int index, UIWidget* parent ) {
 		}
 		positionNewTabButton( pane );
 	} );
-	p.tabs->getTabBar()->on( Event::OnSizeChange, [this, index]( const Event* ) {
-		positionNewTabButton( this->pane( index ) );
-	} );
+	for ( auto event : { Event::OnSizeChange, Event::OnDirectionChange } ) {
+		p.tabs->getTabBar()->on(
+			event, [this, index]( const Event* ) { positionNewTabButton( this->pane( index ) ); } );
+	}
 	// Dolphin opens a tab with a double click on the empty tab bar.
 	p.tabs->getTabBar()->on( Event::MouseDoubleClick, [this, index]( const Event* ) {
 		Pane& pane = this->pane( index );
@@ -494,16 +495,21 @@ void PaneManager::positionNewTabButton( Pane& target ) {
 	// Deferred: tabs are laid out after the event that triggered this.
 	target.newTabButton->runOnMainThread( [this, index = target.index] {
 		Pane& p = pane( index );
-		Float x = 0;
+		// After the last tab, which is the leftmost one in RTL.
+		const bool rtl = p.tabs->isRTL();
+		const Float gap = PixelDensity::dpToPx( 2 );
+		Float x = rtl ? p.tabs->getTabBar()->getPixelsSize().getWidth() : 0;
 		for ( Uint32 i = 0; i < p.tabs->getTabCount(); ++i ) {
-			UITab* tab = p.tabs->getTab( i );
-			x = std::max( x, tab->getPixelsPosition().x + tab->getPixelsSize().getWidth() );
+			const UITab* tab = p.tabs->getTab( i );
+			const Float left = tab->getPixelsPosition().x;
+			x = rtl ? std::min( x, left ) : std::max( x, left + tab->getPixelsSize().getWidth() );
 		}
+		x = rtl ? std::floor( x - gap - p.newTabButton->getPixelsSize().getWidth() )
+				: std::ceil( x + gap );
 		Float barHeight = p.tabs->getTabBar()->getPixelsSize().getHeight();
 		Float height = p.newTabButton->getPixelsSize().getHeight();
 		p.newTabButton->setPixelsPosition(
-			std::ceil( x + PixelDensity::dpToPx( 2 ) ),
-			std::floor( std::max( 0.f, ( barHeight - height ) * 0.5f ) ) );
+			x, std::floor( std::max( 0.f, ( barHeight - height ) * 0.5f ) ) );
 		p.newTabButton->toFront();
 	} );
 }

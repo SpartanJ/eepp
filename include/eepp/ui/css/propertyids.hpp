@@ -115,6 +115,7 @@ enum class PropertyId : Uint16 {
 	MinTabWidth,
 	MaxTabWidth,
 	TabClosable,
+	TabExpand,
 	TabsEdgesDiffSkin,
 	TabSeparation,
 	TabHeight,

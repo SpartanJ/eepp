@@ -2745,6 +2745,19 @@ Sets the initial width of a `left` or `right` tab bar, which the user can resize
 
 ---
 
+### tab-expand
+
+Divides the width of a `top` or `bottom` tab bar evenly between its tabs, instead of making each tab
+as wide as its text. Tabs are never narrower than `min-tab-width`, and `max-tab-width` is ignored. The
+horizontal padding of `TabWidget::TabBar` is left free around the tabs. A theme can expand only the
+tabs of documents with the class `tabs-closable`, which the widget holds while its tabs can be closed.
+
+* Applicable to: EE::UI::UITabWidget (TabWidget)
+* Data Type: [boolean](#boolean-data-type)
+* Default value: `false`
+
+---
+
 ### tab-separation
 
 Sets the tabs separation/distance between each other. Negative values are accepted.

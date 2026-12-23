@@ -792,8 +792,8 @@ ToggleSwitch::inactive {
 	background-color: var(--mark-back);
 	background-image: none;
 	foreground-image: rectangle(solid, var(--mark-border));
-	foreground-size: 7dp 7dp;
-	foreground-position-x: start 3dp;
+	foreground-size: 9dp 9dp;
+	foreground-position-x: start 2dp;
 	foreground-position-y: center;
 }
 
@@ -801,7 +801,7 @@ ToggleSwitch::active {
 	border-color: var(--primary);
 	background-color: var(--primary);
 	foreground-image: rectangle(solid, var(--font-on-accent));
-	foreground-position-x: end 3dp;
+	foreground-position-x: end 2dp;
 }
 
 ToggleSwitch:hover ToggleSwitch::inactive {

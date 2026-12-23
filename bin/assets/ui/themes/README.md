@@ -69,6 +69,7 @@ its surfaces are opaque, the glyphs are drawn for this theme, and no Apple font,
 is included: text uses the system font on macOS and the font of the application elsewhere. It
 styles three optional classes: `primary` on a `PushButton` for the default button of a dialog,
 `segmented` on a container of `SelectButton`s for a segmented control, and `search` on a `TextInput`
-for a search field. Focus rings straddle the edge of their control instead of surrounding it,
-because layouts clip what their children draw outside. To change the accent, override the variables
-of the "Accent" and "Selected rows" groups in both schemes.
+for a search field. Tabs that can be closed look like those of a Finder window and divide the whole
+bar; the others are the segments of a tab view. Focus rings straddle the edge of their control
+instead of surrounding it, because layouts clip what their children draw outside. To change the
+accent, override the variables of the "Accent" and "Selected rows" groups in both schemes.

@@ -321,6 +321,7 @@ void StyleSheetSpecification::registerDefaultProperties() {
 	registerProperty( PropertyId::MaxTabWidth, "max-tab-width", "" )
 		.setType( PropertyType::NumberLength );
 	registerProperty( PropertyId::TabClosable, "tab-closable", "" ).setType( PropertyType::Bool );
+	registerProperty( PropertyId::TabExpand, "tab-expand", "" ).setType( PropertyType::Bool );
 	registerProperty( PropertyId::TabCloseButtonVisible, "tab-close-button-visible", "" )
 		.setType( PropertyType::Bool );
 	registerProperty( PropertyId::TabsEdgesDiffSkin, "tabs-edges-diff-skin", "" )

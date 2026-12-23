@@ -865,6 +865,196 @@ UTEST( UITabWidget, VerticalRowsIgnoreHorizontalWidthLimits ) {
 	EXPECT_NEAR( tabs->getTab( 0 )->getPixelsSize().getWidth(), 300.f, 0.01f );
 }
 
+// Expanded tabs divide the bar in whole pixels, follow its width, and scroll once they are at their
+// minimum width.
+UTEST( UITabWidget, ExpandedTabsFillTheTabBar ) {
+	TabPositionTest test( 3 );
+	auto* tabs = test.tabs;
+	const auto left = [tabs]( Uint32 i ) { return tabs->getTab( i )->getPixelsPosition().x; };
+	const auto width = [tabs]( Uint32 i ) { return tabs->getTab( i )->getPixelsSize().getWidth(); };
+	const Float natural = width( 0 );
+	ASSERT_TRUE( natural < 200.f );
+
+	tabs->setTabsExpand( true );
+	EXPECT_EQ( width( 0 ), 267.f );
+	EXPECT_EQ( width( 1 ), 267.f );
+	EXPECT_EQ( width( 2 ), 266.f );
+	EXPECT_EQ( left( 0 ), 0.f );
+	EXPECT_EQ( left( 1 ), 267.f );
+	EXPECT_EQ( left( 2 ), 534.f );
+	EXPECT_FALSE( tabs->getTabScroll()->isVisible() );
+
+	// The maximum width doesn't leave a gap, and the bar's padding is kept free.
+	tabs->setMaxTabWidth( "100dp" );
+	EXPECT_EQ( width( 0 ), 267.f );
+	tabs->getTabBar()->setPadding( Rectf( 20, 0, 30, 0 ) );
+	EXPECT_EQ( left( 0 ), 20.f );
+	EXPECT_EQ( width( 0 ), 250.f );
+	EXPECT_EQ( left( 2 ) + width( 2 ), 770.f );
+	tabs->getTabBar()->setPadding( Rectf( 0, 0, 0, 0 ) );
+
+	// A smaller and a larger widget, and other numbers of tabs.
+	tabs->setPixelsSize( 300, 600 );
+	EXPECT_EQ( width( 0 ), 100.f );
+	EXPECT_EQ( tabs->getTabBar()->getPixelsSize().getWidth(), 300.f );
+	EXPECT_FALSE( tabs->getTabScroll()->isVisible() );
+	tabs->setPixelsSize( 800, 600 );
+	tabs->removeTab( (Uint32)2 );
+	EXPECT_EQ( width( 0 ), 400.f );
+	EXPECT_EQ( left( 1 ), 400.f );
+	tabs->add( "Tab 2", UIWidget::New() );
+	EXPECT_EQ( width( 2 ), 266.f );
+
+	tabs->setMinTabWidth( "120dp" );
+	tabs->setPixelsSize( 300, 600 );
+	EXPECT_EQ( width( 0 ), 120.f );
+	EXPECT_TRUE( tabs->getTabScroll()->isVisible() );
+	tabs->setPixelsSize( 800, 600 );
+	EXPECT_FALSE( tabs->getTabScroll()->isVisible() );
+
+	// Side tabs are rows as before, and the natural widths return.
+	tabs->setTabPosition( UITabWidget::TabPosition::Left );
+	EXPECT_NEAR( width( 0 ), 200.f, 0.01f );
+	tabs->setTabPosition( UITabWidget::TabPosition::Top );
+	EXPECT_EQ( width( 0 ), 267.f );
+	tabs->setMinTabWidth( "32dp" );
+	tabs->setMaxTabWidth( "300dp" );
+	tabs->setTabsExpand( false );
+	EXPECT_NEAR( width( 0 ), natural, 0.01f );
+}
+
+// The close button stays at the end of an expanded tab, with the text centered in the tab, or
+// before the button when it is long.
+UTEST( UITabWidget, ExpandedTabCentersItsTextAndEndsWithItsCloseButton ) {
+	TabPositionTest test( 2 );
+	auto* tabs = test.tabs;
+	test.app.getUI()->setStyleSheet( "TabWidget { tab-expand: true; tab-closable: true; } "
+									 "Tab { padding: 0 6px 0 6px; } "
+									 "Tab::close { width: 14px; height: 14px; }" );
+	test.tick();
+	ASSERT_TRUE( tabs->getTabsExpand() );
+	UITab* tab = tabs->getTab( 0 );
+	UIWidget* close = tab->getCloseButton();
+	const UITextView* text = tab->getTextView();
+	ASSERT_EQ( tab->getPixelsSize().getWidth(), 400.f );
+	EXPECT_EQ( close->getPixelsPosition().x + close->getPixelsSize().getWidth(), 394.f );
+	EXPECT_NEAR( text->getPixelsPosition().x + text->getPixelsSize().getWidth() * 0.5f, 200.f,
+				 1.f );
+
+	tab->setText( String( std::string( 90, 'm' ) ) );
+	test.tick();
+	EXPECT_EQ( tab->getPixelsSize().getWidth(), 400.f );
+	EXPECT_EQ( close->getPixelsPosition().x + close->getPixelsSize().getWidth(), 394.f );
+	EXPECT_TRUE( text->getPixelsPosition().x >= 6.f );
+	EXPECT_TRUE( text->getPixelsPosition().x + text->getPixelsSize().getWidth() <=
+				 close->getPixelsPosition().x + 0.5f );
+
+	tabs->setDirection( UIDirection::RightToLeft );
+	tab->setText( "Tab" );
+	test.tick();
+	EXPECT_EQ( tab->getPixelsPosition().x, 400.f );
+	EXPECT_EQ( close->getPixelsPosition().x, 6.f );
+	EXPECT_NEAR( text->getPixelsPosition().x + text->getPixelsSize().getWidth() * 0.5f, 200.f,
+				 1.f );
+}
+
+// Closing a tab from a listener of another one's size happens while the tabs take their new widths.
+UTEST( UITabWidget, ExpandedTabsFollowChangesMadeWhileTheyResize ) {
+	TabPositionTest test( 3 );
+	auto* tabs = test.tabs;
+	tabs->setTabsExpand( true );
+	bool closed = false;
+	tabs->getTab( 0 )->on( Event::OnSizeChange, [&closed, tabs]( const Event* ) {
+		if ( !closed ) {
+			closed = true;
+			tabs->removeTab( (Uint32)1 );
+		}
+	} );
+	tabs->setPixelsSize( 500, 600 );
+	ASSERT_TRUE( closed );
+	ASSERT_EQ( tabs->getTabCount(), 2u );
+	for ( Uint32 i = 0; i < 2; ++i ) {
+		EXPECT_EQ( tabs->getTab( i )->getPixelsSize().getWidth(), 250.f );
+		EXPECT_EQ( tabs->getTab( i )->getPixelsPosition().x, 250.f * i );
+	}
+	EXPECT_EQ( tabs->getTabBar()->getPixelsSize().getWidth(), 500.f );
+}
+
+UTEST( UITabWidget, ExpandedTabsFollowSeparationAndMinimumWidth ) {
+	TabPositionTest test( 3 );
+	auto* tabs = test.tabs;
+	const auto width = [tabs]( Uint32 i ) { return tabs->getTab( i )->getPixelsSize().getWidth(); };
+	tabs->setTabsExpand( true );
+	tabs->setPixelsSize( 300, 600 );
+	ASSERT_EQ( width( 0 ), 100.f );
+
+	tabs->setTabSeparation( 10 );
+	EXPECT_EQ( width( 0 ), 94.f );
+	EXPECT_EQ( width( 2 ), 93.f );
+	EXPECT_EQ( tabs->getTab( 2 )->getPixelsPosition().x + width( 2 ), 300.f );
+	EXPECT_EQ( tabs->getTabBar()->getPixelsSize().getWidth(), 300.f );
+	EXPECT_FALSE( tabs->getTabScroll()->isVisible() );
+
+	tabs->setMinTabWidth( "120dp" );
+	EXPECT_EQ( tabs->getTab( 2 )->getPixelsPosition().x, 260.f );
+	EXPECT_EQ( tabs->getTabBar()->getPixelsSize().getWidth(), 380.f );
+	EXPECT_TRUE( tabs->getTabScroll()->isVisible() );
+	tabs->setMinTabWidth( "32dp" );
+	EXPECT_EQ( width( 0 ), 94.f );
+	EXPECT_EQ( tabs->getTabBar()->getPixelsSize().getWidth(), 300.f );
+	EXPECT_FALSE( tabs->getTabScroll()->isVisible() );
+}
+
+// The separation is in dp, and expanded tabs separate by whole pixels so that they reach the end.
+UTEST( UITabWidget, TabSeparationFollowsTheDensityAndLeavesNoGap ) {
+	TabPositionTest test( 12 );
+	auto* tabs = test.tabs;
+	const auto left = [tabs]( Uint32 i ) { return tabs->getTab( i )->getPixelsPosition().x; };
+	const auto right = [tabs, &left]( Uint32 i ) {
+		return left( i ) + tabs->getTab( i )->getPixelsSize().getWidth();
+	};
+	tabs->setTabsExpand( true );
+	for ( Float separation : { 1.5f, 0.5f, 2.f, -1.f, -1.5f } ) {
+		tabs->setTabSeparation( separation );
+		EXPECT_EQ( left( 0 ), 0.f );
+		EXPECT_EQ( right( 11 ), 800.f );
+		EXPECT_EQ( left( 1 ) - right( 0 ), std::floor( separation ) );
+		EXPECT_EQ( tabs->getTabBar()->getPixelsSize().getWidth(), 800.f );
+	}
+
+	tabs->setTabSeparation( 4 );
+	for ( bool expand : { true, false } ) {
+		tabs->setTabsExpand( expand );
+		for ( Float density : { 1.f, 2.f } ) {
+			test.app.getUI()->setPixelDensity( density );
+			test.tick();
+			EXPECT_NEAR( left( 1 ) - right( 0 ), 4.f * density, 1.f );
+		}
+	}
+}
+
+// The padding of the widget narrows the visible part of the tab bar.
+UTEST( UITabWidget, TabScrollCoversTheSpaceInsideThePadding ) {
+	TabPositionTest test( 3 );
+	auto* tabs = test.tabs;
+	tabs->setTabsExpand( true );
+	tabs->setMinTabWidth( "103dp" );
+	tabs->setPadding( Rectf( 40, 0, 0, 0 ) );
+	tabs->setPixelsSize( 330, 600 );
+	auto* scroll = tabs->getTabScroll();
+	ASSERT_TRUE( scroll->isVisible() );
+	EXPECT_EQ( scroll->getPixelsSize().getWidth(), 290.f );
+	EXPECT_EQ( scroll->getMaxValue(), 19.f );
+	EXPECT_EQ( scroll->getPixelsPosition().x, 0.f );
+
+	scroll->setValue( scroll->getMaxValue() );
+	const UITab* last = tabs->getTab( 2 );
+	EXPECT_EQ( tabs->getTabBar()->getPixelsPosition().x + last->getPixelsPosition().x +
+				   last->getPixelsSize().getWidth(),
+			   330.f );
+	EXPECT_EQ( tabs->getTabBar()->getPixelsPosition().x + scroll->getPixelsPosition().x, 40.f );
+}
+
 UTEST( UITabWidget, VerticalOverflowScrollsSelectedRowIntoView ) {
 	TabPositionTest test( 40, { 800, 240 } );
 	auto* tabs = test.tabs;

@@ -42,7 +42,7 @@
 	   stand-ins of the sidebar and menu materials. */
 	--back: #323232;
 	--list-back: #1e1e1e;
-	--list-back-alt: #292929;
+	--list-back-alt: #272727; /* as far from the other rows as in Finder */
 	--list-border: #474747;
 	--sidebar-back: #2b2b2b;
 	--menu-back: #323232;
@@ -148,6 +148,13 @@
 	--tab-close-hover: #ffffffd8;
 	--tab-font-active: #ffffffd8;
 	--tab-font-inactive: #ffffffd8;
+	--window-tab-back: #1e1e1e; /* tabs of windows, from Finder */
+	--window-tab-hover: #181818;
+	--window-tab-selected: #323232;
+	--window-tab-line: #505050;
+	--window-tab-edge: #000000; /* above and below the tabs that are not selected */
+	--window-tab-font: #ffffff8c;
+	--focused-tab-border-width: 0dp; /* applications mark the tab of the active pane with it */
 	--icon: #ffffffb3;
 	--icon-active: #ffffff;
 	--icon-back-hover: #4b4b4b;
@@ -1352,6 +1359,45 @@ Tab::close:pressed {
 	background-color: var(--subtle-fill-pressed);
 }
 
+/* Tabs that can be closed are those of a window, as in Finder: rectangles that divide the whole bar,
+   split by lines, the selected one in the color of the toolbar above. */
+
+TabWidget.tabs-closable.tabs-horizontal {
+	tab-expand: true;
+	tab-height: 28dp;
+	min-tab-width: 100dp;
+}
+
+TabWidget.tabs-closable.tabs-horizontal > TabWidget::TabBar {
+	background-color: var(--window-tab-back);
+	border-radius: 0dp;
+}
+
+TabWidget.tabs-closable.tabs-horizontal > TabWidget::TabBar > Tab {
+	height: 28dp;
+	border-type: inside;
+	border-width: 1dprd 0dp 1dprd 0dp;
+	border-color: var(--window-tab-edge);
+	border-radius: 0dp;
+	foreground-image: rectangle(solid, var(--window-tab-line));
+	foreground-size: 1dp 100%;
+	foreground-position-x: end 0dp;
+	foreground-position-y: center;
+	color: var(--window-tab-font);
+}
+
+TabWidget.tabs-closable.tabs-horizontal > TabWidget::TabBar > Tab:hover {
+	background-color: var(--window-tab-hover);
+}
+
+TabWidget.tabs-closable.tabs-horizontal > TabWidget::TabBar > Tab:selected,
+TabWidget.tabs-closable.tabs-horizontal > TabWidget::TabBar > Tab:selected:hover {
+	background-color: var(--window-tab-selected);
+	border-color: transparent;
+	foreground-image: rectangle(solid, var(--window-tab-line));
+	color: var(--tab-font-active);
+}
+
 /* Side tab bars: a sidebar with inset rounded rows, the selected one filled. */
 
 TabWidget.tabs-vertical {
@@ -2212,6 +2258,12 @@ DateTimePicker::time-up:hover, DateTimePicker::time-down:hover {
 	--tab-close-hover: #000000d8;
 	--tab-font-active: #000000d8;
 	--tab-font-inactive: #000000d8;
+	--window-tab-back: #dcdcdc;
+	--window-tab-hover: #d2d2d2;
+	--window-tab-selected: #ececec;
+	--window-tab-line: #c6c6c6;
+	--window-tab-edge: #c6c6c6;
+	--window-tab-font: #0000007f;
 	--icon: #0000009e;
 	--icon-active: #000000d8;
 	--icon-back-hover: #d4d4d4;

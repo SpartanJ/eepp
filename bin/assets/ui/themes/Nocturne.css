@@ -617,14 +617,14 @@ ToggleSwitch::inactive {
 	border-width: 1dp;
 	border-radius: 8dp;
 	foreground-image: url("data:image/svg,<svg viewBox='0 0 12 12'><circle cx='6' cy='6' r='6' fill='white'/></svg>");
-	foreground-size: 10dp 10dp;
+	foreground-size: 12dp 12dp;
 	foreground-position-y: center;
 	transition: all 0.15s;
 }
 
 ToggleSwitch::inactive {
 	border-color: var(--check-border);
-	foreground-position-x: start 3dp;
+	foreground-position-x: start 2dp;
 	foreground-tint: var(--check-border);
 }
 
@@ -635,7 +635,7 @@ ToggleSwitch:hover ToggleSwitch::inactive {
 ToggleSwitch::active {
 	border-color: var(--primary);
 	background-color: var(--primary);
-	foreground-position-x: end 3dp;
+	foreground-position-x: end 2dp;
 	foreground-tint: var(--font-selected-pressed);
 }
 

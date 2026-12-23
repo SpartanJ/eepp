@@ -1,3 +1,4 @@
+#include <array>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -295,9 +296,15 @@ void UITab::onAutoSize() {
 		textMargin.Left + textMargin.Right +
 		eemax( getSkinSize().getWidth(), padding.Left + padding.Right );
 
+	const bool expanded = isExpanded();
+	const Float expandedWidth = expanded ? tTabW->getExpandedTabWidth( this ) : 0.f;
+
 	if ( tTabW && mTextBox->isVisible() ) {
 		// An old cap can leave the text box narrow after its surroundings have resized.
-		if ( mMaxWidthEq.empty() ) {
+		if ( expanded ) {
+			const Float textLimit = eemax( 0.f, PixelDensity::pxToDp( expandedWidth ) - nonTextW );
+			mTextBox->setMaxWidthEq( String::fromFloat( textLimit, "dp" ) );
+		} else if ( mMaxWidthEq.empty() ) {
 			mTextBox->setMaxWidthEq( "" );
 		} else {
 			const Float textLimit = eemax( 0.f, getMaxSize().getWidth() - nonTextW );
@@ -305,25 +312,80 @@ void UITab::onAutoSize() {
 		}
 	}
 
-	Float w = ( mTextBox->isVisible() ? mTextBox->getSize().getWidth() : 0.f ) + nonTextW;
-	if ( NULL != tTabW ) {
-		if ( !mMinWidthEq.empty() )
-			w = eemax( w, getMinSize().getWidth() );
-		if ( !mMaxWidthEq.empty() )
-			w = eemin( w, getMaxSize().getWidth() );
-	}
+	if ( expanded ) {
+		if ( mSize.getWidth() != expandedWidth )
+			setInternalPixelsWidth( expandedWidth );
+		updateLayout();
+	} else {
+		Float w = ( mTextBox->isVisible() ? mTextBox->getSize().getWidth() : 0.f ) + nonTextW;
+		if ( NULL != tTabW ) {
+			if ( !mMinWidthEq.empty() )
+				w = eemax( w, getMinSize().getWidth() );
+			if ( !mMaxWidthEq.empty() )
+				w = eemin( w, getMaxSize().getWidth() );
+		}
 
-	setInternalWidth( w );
+		setInternalWidth( w );
 
-	if ( getSize().getWidth() != w ) {
-		if ( tTabW && !tTabW->mPositioningTabs )
-			tTabW->orderTabs();
+		if ( getSize().getWidth() != w ) {
+			if ( tTabW && !tTabW->mPositioningTabs )
+				tTabW->orderTabs();
+		}
 	}
 
 	const auto& textPadding = mTextBox->getPixelsPadding();
 	if ( mTextBox->getTextWidth() >
 		 mTextBox->getPixelsSize().getWidth() - textPadding.Left - textPadding.Right ) {
 		mTextBox->setHorizontalAlignment( UIHorizontalAlignment::Start );
+	}
+}
+
+bool UITab::isExpanded() const {
+	const UITabWidget* tabWidget = getTabWidget();
+	return tabWidget && tabWidget->isExpandingTabs();
+}
+
+void UITab::onLayoutUpdate() {
+	if ( !isExpanded() )
+		return;
+
+	const bool rtl = isRTL();
+	const Rectf padding( calculatePadding() );
+	Float start = padding.Left;
+	Float end = mSize.getWidth() - padding.Right;
+
+	if ( mCloseButton && mCloseButton->isVisible() ) {
+		const Rectf& margin = getInnerWidgetPixelsMargin( mCloseButton );
+		const Float width = mCloseButton->getPixelsSize().getWidth();
+		const Float x = rtl ? start + margin.Left : end - margin.Right - width;
+		mCloseButton->setPixelsPosition( x, mCloseButton->getPixelsPosition().y );
+		if ( rtl )
+			start = x + width + margin.Right;
+		else
+			end = x - margin.Left;
+	}
+
+	// The icon and the text keep the distance between them.
+	const std::array<UIWidget*, 2> content{ mIcon, mTextBox };
+	Float left = mSize.getWidth();
+	Float right = 0;
+	for ( const UIWidget* widget : content ) {
+		if ( !widget || !widget->isVisible() )
+			continue;
+		const Rectf& margin = getInnerWidgetPixelsMargin( widget );
+		const Float x = widget->getPixelsPosition().x;
+		left = eemin( left, x - margin.Left );
+		right = eemax( right, x + widget->getPixelsSize().getWidth() + margin.Right );
+	}
+	if ( right <= left )
+		return;
+	const Float width = right - left;
+	const Float centered = ( mSize.getWidth() - width ) * 0.5f;
+	const Float offset = eefloor( eemax( start, eemin( centered, end - width ) ) ) - left;
+	for ( UIWidget* widget : content ) {
+		if ( widget && widget->isVisible() )
+			widget->setPixelsPosition( widget->getPixelsPosition().x + offset,
+									   widget->getPixelsPosition().y );
 	}
 }
 
@@ -500,7 +562,7 @@ void UITab::updateTab() {
 
 	if ( NULL != tTabW ) {
 		setMinWidthEq( mVerticalRow ? std::string() : tTabW->getMinTabWidth() );
-		setMaxWidthEq( mVerticalRow ? std::string() : tTabW->getMaxTabWidth() );
+		setMaxWidthEq( mVerticalRow || isExpanded() ? std::string() : tTabW->getMaxTabWidth() );
 		// Clearing the equation doesn't clear the minimum size that it resolved to.
 		if ( mVerticalRow )
 			setMinWidth( 0 );

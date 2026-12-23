@@ -82,6 +82,11 @@ class EE_API UITab : public UISelectButton {
 
 	virtual void onAutoSize();
 
+	/** An expanded tab has its close button at its end, and its text centered in the whole tab. */
+	virtual void onLayoutUpdate();
+
+	bool isExpanded() const;
+
 	virtual void onParentChange();
 
 	virtual void onSizeChange();

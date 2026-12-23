@@ -1012,14 +1012,14 @@ ToggleSwitch::inactive {
 	border-color: var(--field-frame);
 	background-color: var(--field-back);
 	foreground-image: rectangle(solid, var(--field-frame));
-	foreground-size: 8dp 8dp;
-	foreground-position-x: start 3dp;
+	foreground-size: 10dp 10dp;
+	foreground-position-x: start 2dp;
 	foreground-position-y: center;
 }
 
 ToggleSwitch::active {
 	foreground-image: rectangle(solid, var(--check-mark));
-	foreground-position-x: end 3dp;
+	foreground-position-x: end 2dp;
 }
 
 ToggleSwitch:hover ToggleSwitch::active,

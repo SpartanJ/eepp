@@ -38,8 +38,17 @@ namespace {
 const char* Layout = R"xml(
 <style>
 <![CDATA[
+/* These buttons are flat: they have no raised face to cast the shadow that a theme gives to others. */
+PushButton.tool, SelectButton.tool,
+.location_frame PushButton,
+.pane_filter_bar PushButton, .pane_filter_bar SelectButton,
+.filter_mode,
+.new_tab {
+	shadow-color: transparent;
+}
 /* The inactive pane's view is the theme's list background a little darker, by
-   --pane-inactive-dim; a theme can set its own color with --pane-inactive-back. */
+   --pane-inactive-dim; a theme can set its own colors with --pane-inactive-back
+   and, for the alternate rows, --pane-inactive-back-alt. */
 :root {
 	--pane-inactive-dim: 10%;
 }
@@ -326,6 +335,10 @@ PushButton.place_eject {
 	background-color: transparent;
 	border-color: transparent;
 }
+/* Room for the new tab button, when the theme expands the tabs to fill the bar. */
+.pane_tabs > TabWidget::TabBar {
+	padding-inline-end: 30dp;
+}
 .new_tab {
 	background-color: transparent;
 	border-color: transparent;
@@ -416,7 +429,7 @@ tableview::row:nth-child(even) {
 	background-color: var(--pane-inactive-back, color-mix(in srgb, var(--list-back), black var(--pane-inactive-dim)));
 }
 .pane:not(.active) tableview::row:nth-child(even) {
-	background-color: var(--list-back-alt);
+	background-color: var(--pane-inactive-back-alt, color-mix(in srgb, var(--list-back-alt), black var(--pane-inactive-dim)));
 }
 /* Hover and selection are soft tints of the accent with an outline, as Dolphin. */
 tableview::row:hover,
