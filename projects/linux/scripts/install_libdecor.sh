@@ -10,12 +10,17 @@ if apt-cache show libdecor-0-dev >/dev/null 2>&1; then
     exit 0
 fi
 version=0.2.5
-archive="libdecor-$version.tar.gz"
+# The commit of the tag. GitLab generates /-/archive/ tarballs on demand and their bytes change,
+# so a checksum of one breaks without any change to the source; the commit does not.
+commit=149c6f0b05663aaa69fdf7f94be2483776d1a311
 sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y meson ninja-build libcairo2-dev libpango1.0-dev
-wget --timeout=60 --tries=2 -O "$archive" \
-    "https://gitlab.freedesktop.org/libdecor/libdecor/-/archive/$version/$archive"
-echo "39c109a9a7eae943ba34d18a282c447d5729f9c486c8bc05ea305e4acd341522  $archive" | sha256sum -c -
-tar -xzf "$archive"
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$version" \
+    https://gitlab.freedesktop.org/libdecor/libdecor.git "libdecor-$version"
+actual=$(git -C "libdecor-$version" rev-parse HEAD)
+if [ "$actual" != "$commit" ]; then
+    echo "libdecor $version is commit $actual, expected $commit" >&2
+    exit 1
+fi
 meson setup "libdecor-$version/build" "libdecor-$version" --prefix=/usr/local \
     -Ddemo=false -Dgtk=disabled
 ninja -C "libdecor-$version/build"
