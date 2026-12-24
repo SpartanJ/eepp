@@ -1,6 +1,17 @@
 #include <args/args.hxx>
-#include <eepp/ee.hpp>
+#include <cmath>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/core/uri.hpp>
+#include <eepp/network/http.hpp>
+#include <eepp/system/clock.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/time.hpp>
 #include <iostream>
+
+using namespace EE;
+using namespace EE::Network;
+using namespace EE::System;
 
 // Prints the response headers
 void printResponseHeaders( Http::Response& response ) {

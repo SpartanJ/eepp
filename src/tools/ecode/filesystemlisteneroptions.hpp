@@ -1,8 +1,11 @@
 #ifndef ECODE_FILESYSTEMLISTENEROPTIONS_HPP
 #define ECODE_FILESYSTEMLISTENEROPTIONS_HPP
 
-#include <eepp/core.hpp>
+#include <algorithm>
+#include <eepp/config.hpp>
 #include <eepp/ui/models/filesystemmodel.hpp>
+#include <string>
+#include <vector>
 
 namespace ecode {
 

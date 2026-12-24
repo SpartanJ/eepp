@@ -1,4 +1,23 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/observablevalue.hpp>
+#include <eepp/core/observablevector.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/ui/databinding/uiproperty.hpp>
+#include <eepp/ui/databinding/uivaluebinding.hpp>
+#include <eepp/ui/models/modelrole.hpp>
+#include <eepp/ui/models/observablelistmodel.hpp>
+#include <eepp/ui/models/variant.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uilistview.hpp>
+#include <eepp/ui/uimessagebox.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uiwidget.hpp>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::UI;
 
 struct Person {
 	std::uint64_t id;

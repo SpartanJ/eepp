@@ -2,6 +2,7 @@
 #include "customwidgets.hpp"
 #include "ecode.hpp"
 #include "version.hpp"
+#include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/window/window.hpp>
 

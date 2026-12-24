@@ -7,12 +7,14 @@
 #include "trash.hpp"
 #include <algorithm>
 #include <charconv>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uiimage.hpp>
 #include <eepp/ui/uiloader.hpp>
 #include <eepp/ui/uitabwidget.hpp>
 #include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uiwindow.hpp>
 #include <eepp/vfs/path.hpp>
 
 namespace eefm {

@@ -1,4 +1,28 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/graphics/blendmode.hpp>
+#include <eepp/graphics/primitives.hpp>
+#include <eepp/graphics/sprite.hpp>
+#include <eepp/graphics/texture.hpp>
+#include <eepp/graphics/textureatlasloader.hpp>
+#include <eepp/graphics/texturefactory.hpp>
+#include <eepp/math/ease.hpp>
+#include <eepp/math/interpolation1d.hpp>
+#include <eepp/math/rect.hpp>
+#include <eepp/math/size.hpp>
+#include <eepp/math/vector2.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/sys.hpp>
+#include <eepp/system/time.hpp>
+#include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/window.hpp>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Math;
+using namespace EE::System;
+using namespace EE::Window;
 
 EE_MAIN_FUNC int main( int, char*[] ) {
 	// Create a new window

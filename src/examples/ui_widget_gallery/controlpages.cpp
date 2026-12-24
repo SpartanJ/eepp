@@ -1,5 +1,32 @@
 #include "controlpages.hpp"
 #include "gallery.hpp"
+#include <eepp/graphics/textureatlasloader.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/system/time.hpp>
+#include <eepp/ui/models/itemlistmodel.hpp>
+#include <eepp/ui/uicalendar.hpp>
+#include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uicombobox.hpp>
+#include <eepp/ui/uidatetimeedit.hpp>
+#include <eepp/ui/uidropdownlist.hpp>
+#include <eepp/ui/uidropdownmodellist.hpp>
+#include <eepp/ui/uiloader.hpp>
+#include <eepp/ui/uiprogressbar.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uiradiobutton.hpp>
+#include <eepp/ui/uiscrollbar.hpp>
+#include <eepp/ui/uiselectbutton.hpp>
+#include <eepp/ui/uislider.hpp>
+#include <eepp/ui/uispinbox.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uitoggleswitch.hpp>
+#include <eepp/ui/uiwidget.hpp>
+
+using namespace EE::Graphics;
+using namespace EE::Scene;
+using namespace EE::System;
 
 namespace {
 

@@ -1,4 +1,13 @@
-#include <eepp/ee.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/ui/models/stringmapmodel.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uitreeview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::UI;
 
 EE_MAIN_FUNC int main( int, char** ) {
 	UIApplication app( { 800, 600, "eepp - StringMapModel Example" } );

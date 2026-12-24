@@ -1,4 +1,5 @@
 #include "panemanager.hpp"
+#include "config.hpp"
 #include "eefm.hpp"
 #include "fileoperations.hpp"
 #include "location.hpp"
@@ -11,6 +12,8 @@
 #include <cerrno>
 #include <cmath>
 #include <ctime>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/window/input.hpp>
 
 namespace eefm {
 

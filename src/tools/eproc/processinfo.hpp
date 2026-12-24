@@ -1,7 +1,7 @@
 #ifndef EPROC_PROCESS_INFO_HPP
 #define EPROC_PROCESS_INFO_HPP
 
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/graphics/drawable.hpp>
 #include <eepp/system/metrics/processinfo.hpp>
 #include <string>

@@ -6,8 +6,15 @@
 #include "protocol.hpp"
 #include <atomic>
 #include <eepp/config.hpp>
-#include <eepp/core.hpp>
+#include <eepp/core/containers.hpp>
 #include <eepp/system/mutex.hpp>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 using namespace EE;
 using namespace EE::System;

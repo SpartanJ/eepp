@@ -7,8 +7,14 @@
 #include <args/args.hxx>
 #include <atomic>
 #include <eepp/core/small_vector.hpp>
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/font.hpp>
+#include <eepp/math/size.hpp>
+#include <eepp/scene/eventconnection.hpp>
+#include <eepp/system/clock.hpp>
 #include <eepp/ui/iconmanager.hpp>
+#include <eepp/ui/keyboardshortcut.hpp>
+#include <eepp/ui/splitdirection.hpp>
 #include <eepp/ui/tools/keybindingsconfig.hpp>
 #include <eepp/ui/tools/uisettingspanel.hpp>
 #include <eepp/ui/tools/uitabwidgetsplitter.hpp>
@@ -16,20 +22,42 @@
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uimessagebox.hpp>
+#include <eepp/window/window.hpp>
 #include <efsw/efsw.hpp>
+#include <eterm/terminal/terminalcolorscheme.hpp>
 #include <eterm/ui/programstatusui.hpp>
 #include <eterm/ui/uiterminal.hpp>
 
+namespace EE::Graphics {
+
+class FontTrueType;
+
+} // namespace EE::Graphics
+
+namespace EE::UI {
+
+class UICodeEditor;
+class UIIcon;
+class UIMenuBar;
+class UINodeLink;
+class UISceneNode;
+class UITab;
+class UIWidget;
+class UIWindow;
+
+} // namespace EE::UI
+
 using namespace EE;
 using namespace EE::Graphics;
+using namespace EE::Math;
 using namespace EE::Scene;
 using namespace EE::System;
 using namespace EE::UI;
 using namespace EE::UI::Tools;
 using namespace EE::Window;
+using namespace eterm;
 using namespace eterm::Terminal;
 using namespace eterm::UI;
-using namespace eterm;
 
 namespace eterm {
 

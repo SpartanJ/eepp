@@ -5,10 +5,46 @@
 #include "plugins/pluginmanager.hpp"
 #include "projectdirectorytree.hpp"
 #include "widgetcommandexecuter.hpp"
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/scene/mainthreadlifetime.hpp>
+#include <eepp/system/mutex.hpp>
+#include <eepp/ui/models/itemlistmodel.hpp>
+#include <eepp/ui/models/model.hpp>
 #include <tuple>
 #include <unordered_map>
+
+namespace EE::UI {
+
+class UICodeEditor;
+class UISceneNode;
+class UITableView;
+class UITextInput;
+
+} // namespace EE::UI
+
+namespace EE::UI::Abstract {
+
+class ModelEvent;
+
+} // namespace EE::UI::Abstract
+
+namespace EE::UI::Models {
+
+class Variant;
+
+} // namespace EE::UI::Models
+
+namespace EE::UI::Tools {
+
+class UICodeEditorSplitter;
+
+} // namespace EE::UI::Tools
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 namespace ecode {
 

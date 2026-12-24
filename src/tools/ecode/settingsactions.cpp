@@ -1,6 +1,10 @@
 #include "settingsactions.hpp"
 #include "ecode.hpp"
 #include "version.hpp"
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uifiledialog.hpp>
+#include <eepp/ui/uitreeview.hpp>
 
 namespace ecode {
 

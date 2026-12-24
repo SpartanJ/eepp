@@ -1,7 +1,10 @@
 #pragma once
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/graphics/image.hpp>
+#include <string>
+#include <vector>
 
 class App;
 namespace EE { namespace UI {

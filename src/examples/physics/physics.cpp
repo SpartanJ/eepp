@@ -1,6 +1,18 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/math/easing.hpp>
+#include <eepp/math/math.hpp>
+#include <eepp/math/vector2.hpp>
 #include <eepp/physics/physics.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/window.hpp>
+
+using namespace EE;
+using namespace EE::Math;
 using namespace EE::Physics;
+using namespace EE::System;
+using namespace EE::Window;
 
 /**
 The physics module is a OOP wrapper for Chipmunk Physics.

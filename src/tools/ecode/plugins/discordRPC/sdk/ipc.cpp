@@ -5,6 +5,7 @@
 
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/log.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 
 #include <nlohmann/json.hpp>

@@ -2,8 +2,10 @@
 #include "eterm.hpp"
 #include "settingspanel.hpp"
 
+#include <eepp/graphics/fontfamily.hpp>
 #include <eepp/ui/tools/uifontpickerdialog.hpp>
 #include <eepp/ui/tools/uisettingspanel.hpp>
+#include <eepp/ui/uithememanager.hpp>
 
 namespace eterm {
 

@@ -7,6 +7,7 @@
 #include "../../settingspage.hpp"
 #include "../../widgetcommandexecuter.hpp"
 
+#include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/scopedop.hpp>
 

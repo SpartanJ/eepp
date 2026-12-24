@@ -1,5 +1,25 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/core/uri.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/keyevent.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/time.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uihelper.hpp>
+#include <eepp/ui/uilinearlayout.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uitextselectioncontroller.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/inputevent.hpp>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
+using namespace EE::Window;
 
 class SelectionDocument : public UILinearLayout {
   public:

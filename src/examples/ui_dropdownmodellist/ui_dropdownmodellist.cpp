@@ -1,7 +1,14 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/system/log.hpp>
 #include <eepp/ui/models/itemlistmodel.hpp>
+#include <eepp/ui/models/modelindex.hpp>
+#include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uidropdownmodellist.hpp>
 
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::System;
 using namespace EE::UI;
 using namespace EE::UI::Models;
 

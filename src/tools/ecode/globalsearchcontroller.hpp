@@ -4,8 +4,41 @@
 #include "appconfig.hpp"
 #include "plugins/pluginmanager.hpp"
 #include "projectsearch.hpp"
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/scene/mainthreadlifetime.hpp>
+#include <eepp/ui/doc/textdocument.hpp>
+
+namespace EE::UI {
+
+class UIDropDownList;
+class UILayout;
+class UISceneNode;
+class UITextInput;
+
+} // namespace EE::UI
+
+namespace EE::UI::Doc {
+
+class SyntaxColorScheme;
+
+} // namespace EE::UI::Doc
+
+namespace EE::UI::Models {
+
+class Variant;
+
+} // namespace EE::UI::Models
+
+namespace EE::UI::Tools {
+
+class UICodeEditorSplitter;
+
+} // namespace EE::UI::Tools
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 namespace ecode {
 

@@ -1,4 +1,21 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/batchrenderer.hpp>
+#include <eepp/math/size.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+#include <eepp/ui/uiwidgetcreator.hpp>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Math;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
 
 class UISineWaveWidget : public UIWidget {
   public:

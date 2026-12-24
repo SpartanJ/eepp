@@ -1,5 +1,7 @@
 #include "consolecommands.hpp"
 #include "eeiv.hpp"
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/uiconsole.hpp>
 
 static std::string createSavePath( const std::string& oriPath, Uint32 width, Uint32 height,
 								   Image::SaveType saveType ) {

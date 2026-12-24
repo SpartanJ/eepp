@@ -1,4 +1,21 @@
-#include <eepp/ee.hpp>
+#include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/resourcescope.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/system/log.hpp>
+#include <eepp/system/sys.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/ui/iconmanager.hpp>
+#include <eepp/ui/tools/uifontpickerdialog.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiiconthememanager.hpp>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 EE_MAIN_FUNC int main( int, char** ) {
 	UIApplication app( { 1280, 720, "eepp - UIFontPickerDialog Example" } );

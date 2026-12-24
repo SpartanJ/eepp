@@ -1,4 +1,5 @@
 #include "settingsactions.hpp"
+#include "config.hpp"
 #include "eefm.hpp"
 #include "panemanager.hpp"
 #include "placescontroller.hpp"
@@ -6,9 +7,13 @@
 #include "terminalpanel.hpp"
 #include "thumbnails.hpp"
 
+#include <eepp/graphics/renderer/renderer.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/ui/tools/fileassociationssettings.hpp>
 #include <eepp/ui/tools/uifontpickerdialog.hpp>
 #include <eepp/ui/tools/uisettingspanel.hpp>
+#include <eepp/ui/uimessagebox.hpp>
+#include <eepp/ui/uithememanager.hpp>
 #include <eterm/ui/terminalsettings.hpp>
 #include <eterm/ui/uiterminal.hpp>
 

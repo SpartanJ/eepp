@@ -1,5 +1,8 @@
 #include "uidownloadwindow.hpp"
 #include "ecode.hpp"
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/uiprogressbar.hpp>
+#include <eepp/ui/uiwidgetcreator.hpp>
 
 namespace ecode {
 

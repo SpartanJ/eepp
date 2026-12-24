@@ -4,8 +4,15 @@
 #include "../pluginmanager.hpp"
 #include "lspclientserver.hpp"
 #include "lspdefinition.hpp"
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/core/uri.hpp>
+#include <functional>
+#include <map>
+#include <memory>
 #include <set>
+#include <string>
+#include <vector>
 
 using namespace EE;
 

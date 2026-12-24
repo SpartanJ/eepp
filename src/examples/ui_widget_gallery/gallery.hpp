@@ -1,7 +1,29 @@
 #ifndef EE_EXAMPLES_UI_WIDGET_GALLERY_GALLERY_HPP
 #define EE_EXAMPLES_UI_WIDGET_GALLERY_GALLERY_HPP
 
-#include <eepp/ee.hpp>
+#include <eepp/core/containers.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
+#include <eepp/ui/models/stringmapmodel.hpp>
+
+namespace EE {
+
+class String;
+
+} // namespace EE
+
+namespace EE::UI {
+
+class UIApplication;
+class UIListBox;
+class UISceneNode;
+class UIStackWidget;
+class UITreeView;
+class UIWidget;
+
+} // namespace EE::UI
+
+using namespace EE;
+using namespace EE::UI;
 
 class Gallery;
 

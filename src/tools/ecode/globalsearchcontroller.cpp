@@ -1,6 +1,11 @@
 #include "globalsearchcontroller.hpp"
 #include "ecode.hpp"
 #include "uitreeviewglobalsearch.hpp"
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/scopedop.hpp>
+#include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uidropdownlist.hpp>
+#include <eepp/ui/uiloader.hpp>
 
 namespace ecode {
 static int LOCATEBAR_MAX_VISIBLE_ITEMS = 18;

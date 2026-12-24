@@ -1,6 +1,20 @@
 #include "toolpages.hpp"
 #include "gallery.hpp"
+#include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
+#include <eepp/ui/tools/uiaudioplayer.hpp>
+#include <eepp/ui/tools/uicolorpicker.hpp>
+#include <eepp/ui/tools/uidiffview.hpp>
+#include <eepp/ui/tools/uifontpickerdialog.hpp>
+#include <eepp/ui/tools/uiimageviewer.hpp>
 #include <eepp/ui/tools/uimergeview.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiconsole.hpp>
+#include <eepp/ui/uifiledialog.hpp>
+#include <eepp/ui/uimessagebox.hpp>
+#include <eepp/ui/uitextedit.hpp>
+
+using namespace EE::UI::Tools;
 
 namespace {
 

@@ -1,6 +1,7 @@
 #include "terminalmanager.hpp"
 #include "ecode.hpp"
 #include <eepp/system/filesystem.hpp>
+#include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
 
 #if EE_PLATFORM != EE_PLATFORM_WIN

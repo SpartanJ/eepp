@@ -1,7 +1,23 @@
 #include <cmath>
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/linestyle.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/system/time.hpp>
+#include <eepp/ui/charts/chartaxis.hpp>
+#include <eepp/ui/charts/uichart.hpp>
+#include <eepp/ui/charts/xydatasource.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/window/window.hpp>
 
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
 using namespace EE::UI::Charts;
+using namespace EE::Window;
 
 namespace {
 

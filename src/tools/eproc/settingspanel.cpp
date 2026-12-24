@@ -5,6 +5,7 @@
 #include <eepp/ui/tools/fileassociationssettings.hpp>
 #include <eepp/ui/tools/uisettingspanel.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uiwindow.hpp>
 
 #include <algorithm>

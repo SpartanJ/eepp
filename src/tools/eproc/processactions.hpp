@@ -1,7 +1,7 @@
 #ifndef EPROC_PROCESS_ACTIONS_HPP
 #define EPROC_PROCESS_ACTIONS_HPP
 
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
 
 namespace eproc {
 

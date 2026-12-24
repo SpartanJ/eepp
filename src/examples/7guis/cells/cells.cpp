@@ -1,5 +1,19 @@
 #include "spreadsheet.hpp"
-#include <eepp/ee.hpp>
+#include <eepp/graphics/pixeldensity.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/ui/abstract/uiabstracttableview.hpp>
+#include <eepp/ui/abstract/uiabstractview.hpp>
+#include <eepp/ui/models/model.hpp>
+#include <eepp/ui/models/modeleditingdelegate.hpp>
+#include <eepp/ui/models/modelindex.hpp>
+#include <eepp/ui/models/modelrole.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uitableview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+
+using namespace EE::Graphics;
+using namespace EE::Scene;
+using namespace EE::UI;
 
 // Reference https://eugenkiss.github.io/7guis/tasks/#cells
 EE_MAIN_FUNC int main( int, char** ) {

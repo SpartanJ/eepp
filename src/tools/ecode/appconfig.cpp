@@ -4,12 +4,16 @@
 #include "plugins/pluginmanager.hpp"
 #include "uimarkdownpreview.hpp"
 #include "version.hpp"
+#include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/network/uri.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/iostreamfile.hpp>
+#include <eepp/system/iostreamstring.hpp>
 #include <eepp/system/md5.hpp>
 #include <eepp/system/sha256.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 #include <eepp/ui/tools/uiaudioplayer.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
 #include <eepp/ui/uinodelink.hpp>

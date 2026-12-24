@@ -6,6 +6,8 @@
 #include "uitreeviewfs.hpp"
 
 #include <algorithm>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 
 namespace ecode {
 

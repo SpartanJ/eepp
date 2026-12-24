@@ -11,12 +11,18 @@
 #endif
 #include <array>
 #include <atomic>
-#include <eepp/ee.hpp>
+#include <eepp/core/containers.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/font.hpp>
+#include <eepp/scene/eventconnection.hpp>
 #include <eepp/system/clock.hpp>
 #include <eepp/system/lock.hpp>
 #include <eepp/system/metrics/processcollector.hpp>
+#include <eepp/system/metrics/processinfo.hpp>
 #include <eepp/system/mutex.hpp>
 #include <eepp/system/threadpool.hpp>
+#include <eepp/ui/charts/xydatasource.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
 #if EE_PLATFORM == EE_PLATFORM_WIN
 #include <eepp/scene/mainthreadexecutor.hpp>
 #include <eepp/ui/uisystemicontheme.hpp>
@@ -39,11 +45,45 @@
 #include <eepp/ui/uitreeview.hpp>
 #include <memory>
 
+namespace EE::Scene {
+
+class Node;
+
+} // namespace EE::Scene
+
+namespace EE::UI {
+
+class UITableCell;
+class UIWidget;
+class UIWindow;
+
+} // namespace EE::UI
+
+namespace EE::UI::Abstract {
+
+class UIAbstractTableView;
+
+} // namespace EE::UI::Abstract
+
+namespace EE::UI::Models {
+
+class ModelIndex;
+
+} // namespace EE::UI::Models
+
+namespace EE::Window {
+
+class Window;
+
+} // namespace EE::Window
+
 using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Scene;
 using namespace EE::System;
 using namespace EE::UI;
-using namespace EE::UI::Models;
 using namespace EE::UI::Charts;
+using namespace EE::UI::Models;
 
 namespace eproc {
 

@@ -1,6 +1,30 @@
 #include "native_drag_and_drop.hpp"
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/globalbatchrenderer.hpp>
+#include <eepp/graphics/image.hpp>
+#include <eepp/math/vector2.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/scenemanager.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+#include <eepp/window/draganddrop.hpp>
+#include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/inputevent.hpp>
+#include <eepp/window/window.hpp>
 #include <iostream>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Math;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::Window;
 
 namespace {
 struct DragUi {

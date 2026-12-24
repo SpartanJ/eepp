@@ -1,5 +1,17 @@
 #include "showcasepages.hpp"
 #include "gallery.hpp"
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/ui/models/itemlistmodel.hpp>
+#include <eepp/ui/uiprogressbar.hpp>
+#include <eepp/ui/uislider.hpp>
+#include <eepp/ui/uitableview.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uitreeview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+#include <eepp/ui/uiwindow.hpp>
+
+using namespace EE::Scene;
 
 namespace {
 

@@ -3,6 +3,7 @@
 #include "settingsactions.hpp"
 #include <eepp/graphics/fontfamily.hpp>
 #include <eepp/scene/scenemanager.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/ui/tools/uifontpickerdialog.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
 #include <eterm/ui/uiterminal.hpp>

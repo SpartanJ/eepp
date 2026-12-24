@@ -1,5 +1,22 @@
 #include "containerpages.hpp"
 #include "gallery.hpp"
+#include <eepp/graphics/pixeldensity.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/ui/uimenubar.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uistackwidget.hpp>
+#include <eepp/ui/uitabwidget.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uiviewpager.hpp>
+#include <eepp/ui/uiwidget.hpp>
+#include <eepp/ui/uiwindow.hpp>
+#include <eepp/window/keycodes.hpp>
+
+using namespace EE::Graphics;
+using namespace EE::Scene;
+using namespace EE::Window;
 
 namespace {
 

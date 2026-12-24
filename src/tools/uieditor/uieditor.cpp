@@ -1,5 +1,19 @@
 #include "uieditor.hpp"
 #include <args/args.hxx>
+#include <eepp/graphics/textureatlasloader.hpp>
+#include <eepp/scene/scenemanager.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiconsole.hpp>
+#include <eepp/ui/uiiconthememanager.hpp>
+#include <eepp/ui/uimenubar.hpp>
+#include <eepp/ui/uimenucheckbox.hpp>
+#include <eepp/ui/uimenuitem.hpp>
+#include <eepp/ui/uimenusubmenu.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uithememanager.hpp>
+#include <eepp/ui/uiwidgetcreator.hpp>
+#include <eepp/window/runtime.hpp>
 #define PUGIXML_HEADER_ONLY
 #include <array>
 #include <iostream>
@@ -1361,6 +1375,7 @@ void App::onCodeEditorFocusChange( UICodeEditor* editor ) {
 
 } // namespace uieditor
 
+using namespace EE::Window;
 using namespace uieditor;
 
 EE_MAIN_FUNC int main( int argc, char* argv[] ) {

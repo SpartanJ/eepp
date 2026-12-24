@@ -1,7 +1,30 @@
 #include "datapages.hpp"
 #include "gallery.hpp"
 #include <cmath>
+#include <eepp/graphics/pixeldensity.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/ui/abstract/uiabstractview.hpp>
+#include <eepp/ui/charts/uichart.hpp>
+#include <eepp/ui/charts/xydatasource.hpp>
+#include <eepp/ui/models/filesystemmodel.hpp>
+#include <eepp/ui/models/itemlistmodel.hpp>
+#include <eepp/ui/models/observablelistmodel.hpp>
+#include <eepp/ui/models/sortingproxymodel.hpp>
+#include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uilistview.hpp>
+#include <eepp/ui/uiprogressbar.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitableview.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uitreeview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+#include <eepp/ui/uiwidgettable.hpp>
+#include <eepp/ui/uiwidgettablerow.hpp>
 
+using namespace EE::Graphics;
+using namespace EE::Scene;
 using namespace EE::UI::Charts;
 
 namespace {

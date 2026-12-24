@@ -8,6 +8,7 @@
 
 #include <eepp/audio/music.hpp>
 #include <eepp/audio/soundfilefactory.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/ui/doc/languagessyntaxhighlighting.hpp>
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 #include <eepp/ui/tools/uiaudioplayer.hpp>

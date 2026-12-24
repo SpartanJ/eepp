@@ -1,9 +1,28 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/debug.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/image.hpp>
+#include <eepp/scene/event.hpp>
 #include <eepp/scene/mainthreadexecutor.hpp>
+#include <eepp/system/color.hpp>
 #include <eepp/systray.hpp>
 #include <eepp/systray/uitraypresenter.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uidropdownlist.hpp>
+#include <eepp/ui/uilistbox.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/window.hpp>
 
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Scene;
+using namespace EE::System;
 using namespace EE::System::SystemTray;
+using namespace EE::UI;
+using namespace EE::Window;
 
 namespace {
 

@@ -10,7 +10,9 @@
 #include "settingspage.hpp"
 #include "statusbuildoutputcontroller.hpp"
 #include "uitreeviewfs.hpp"
+#include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 #include <eepp/ui/tools/fileassociationssettings.hpp>
 #include <eepp/ui/tools/keybindingsconfig.hpp>
 #include <eepp/ui/tools/uikeybindingseditor.hpp>

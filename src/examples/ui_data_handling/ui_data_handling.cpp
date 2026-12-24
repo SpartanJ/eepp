@@ -1,4 +1,26 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/computedvalue.hpp>
+#include <eepp/core/observablevalue.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/ui/css/propertydefinition.hpp>
+#include <eepp/ui/databinding/uibindinggroup.hpp>
+#include <eepp/ui/databinding/uicommand.hpp>
+#include <eepp/ui/databinding/uivaluebinding.hpp>
+#include <eepp/ui/databinding/uivalueconverter.hpp>
+#include <eepp/ui/databinding/uivaluevalidation.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+#include <eepp/window/keycodes.hpp>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::UI;
+using namespace EE::Window;
 
 // A settings form is a useful fit for the data-handling helpers: several independently validated
 // fields share dirty/reset/save behavior, and Save is reachable from both a button and a shortcut.

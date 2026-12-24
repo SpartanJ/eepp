@@ -1,6 +1,15 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uifiledialog.hpp>
 #include <eepp/ui/uimessagebox.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
 
 EE_MAIN_FUNC int main( int, char** ) {
 	UIApplication app( { 640, 480, "eepp - UIApplication Multi-window" } );

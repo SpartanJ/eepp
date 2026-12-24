@@ -25,17 +25,31 @@
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
+#include <eepp/audio/soundfilefactory.hpp>
 #include <eepp/core/uri.hpp>
 #include <eepp/graphics/fontfamily.hpp>
+#include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/system/iostreammemory.hpp>
 #include <eepp/system/locale.hpp>
 #include <eepp/system/logfilefamily.hpp>
+#include <eepp/system/md5.hpp>
+#include <eepp/system/packregistry.hpp>
+#include <eepp/ui/css/stylesheetparser.hpp>
 #include <eepp/ui/doc/languagessyntaxhighlighting.hpp>
 #include <eepp/ui/iconmanager.hpp>
 #include <eepp/ui/tools/keybindingsconfig.hpp>
 #include <eepp/ui/tools/uiaudioplayer.hpp>
 #include <eepp/ui/tools/uidiffview.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiconsole.hpp>
+#include <eepp/ui/uifiledialog.hpp>
+#include <eepp/ui/uimenubar.hpp>
+#include <eepp/ui/uithememanager.hpp>
+#include <eepp/ui/uiwidgetcreator.hpp>
+#include <eepp/window/clipboard.hpp>
+#include <eepp/window/cursormanager.hpp>
+#include <eepp/window/input.hpp>
 #include <filesystem>
 #include <iostream>
 
@@ -58,6 +72,7 @@ extern "C" {
 }
 #endif
 
+using namespace EE::Audio;
 using namespace std::literals;
 
 namespace fs = std::filesystem;

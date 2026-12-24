@@ -2,7 +2,27 @@
 #define ECODE_DOCSEARCHCONTROLLER_HPP
 
 #include "appconfig.hpp"
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/ui/doc/textdocument.hpp>
+#include <eepp/ui/doc/textrange.hpp>
+
+namespace EE::UI {
+
+class UICheckBox;
+class UICodeEditor;
+class UITextInput;
+
+} // namespace EE::UI
+
+namespace EE::UI::Tools {
+
+class UICodeEditorSplitter;
+
+} // namespace EE::UI::Tools
+
+using namespace EE;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 namespace ecode {
 

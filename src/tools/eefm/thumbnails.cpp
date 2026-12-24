@@ -1,4 +1,5 @@
 #include "thumbnails.hpp"
+#include "config.hpp"
 #include "eefm.hpp"
 #include "pane.hpp"
 #include <eepp/graphics/texturedrawable.hpp>

@@ -2,7 +2,32 @@
 #define SETTINGSMENU_HPP
 
 #include "ecode.hpp"
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/drawable.hpp>
+#include <eepp/system/fileinfo.hpp>
+#include <eterm/ui/uiterminal.hpp>
+
+namespace EE::UI {
+
+class UIMenu;
+class UIMenuBar;
+class UIPopUpMenu;
+class UISceneNode;
+class UIWidget;
+
+} // namespace EE::UI
+
+namespace EE::UI::Tools {
+
+class UICodeEditorSplitter;
+
+} // namespace EE::UI::Tools
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 namespace ecode {
 

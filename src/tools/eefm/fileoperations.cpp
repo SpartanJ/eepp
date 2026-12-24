@@ -1,7 +1,9 @@
 #include "fileoperations.hpp"
 #include "arkdrop.hpp"
 #include "bulkrenamedialog.hpp"
+#include "config.hpp"
 #include "desktopintegration.hpp"
+#include "dialogs.hpp"
 #include "eefm.hpp"
 #include "location.hpp"
 #include "mime.hpp"
@@ -13,9 +15,15 @@
 #include "trash.hpp"
 #include <atomic>
 #include <eepp/system/applications.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/system/sha1.hpp>
+#include <eepp/ui/uimessagebox.hpp>
+#include <eepp/ui/uisplitter.hpp>
 #include <eepp/ui/uitextedit.hpp>
+#include <eepp/ui/uiwindow.hpp>
 #include <eepp/vfs/path.hpp>
+#include <eepp/window/clipboard.hpp>
+#include <eepp/window/input.hpp>
 #include <utility>
 
 namespace eefm {

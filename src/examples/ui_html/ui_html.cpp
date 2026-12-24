@@ -1,11 +1,59 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/core/uri.hpp>
+#include <eepp/graphics/drawable.hpp>
+#include <eepp/graphics/font.hpp>
+#include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/resourcescope.hpp>
+#include <eepp/graphics/text.hpp>
 #include <eepp/graphics/texturedrawable.hpp>
+#include <eepp/math/vector2.hpp>
+#include <eepp/network/cookiemanager.hpp>
+#include <eepp/network/http.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/scene/node.hpp>
+#include <eepp/scene/scenemanager.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/log.hpp>
+#include <eepp/system/sys.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
+#include <eepp/ui/css/stylesheetparser.hpp>
+#include <eepp/ui/iconmanager.hpp>
+#include <eepp/ui/tools/uitabwidgetsplitter.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uihelper.hpp>
+#include <eepp/ui/uiiconthememanager.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitab.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uitextspan.hpp>
+#include <eepp/ui/uithememanager.hpp>
+#include <eepp/ui/uiwebview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+#include <eepp/ui/webresourcecache.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/inputevent.hpp>
+#include <eepp/window/runtime.hpp>
+#include <eepp/window/window.hpp>
 
 #include <args/args.hxx>
 #include <iostream>
 #include <unordered_map>
 
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Math;
+using namespace EE::Network;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
 using namespace EE::UI::Tools;
+using namespace EE::Window;
 
 static std::string normalizeBrowserAddress( std::string address ) {
 	String::trimInPlace( address );

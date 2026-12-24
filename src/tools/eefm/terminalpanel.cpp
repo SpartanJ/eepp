@@ -1,4 +1,6 @@
 #include "terminalpanel.hpp"
+#include "config.hpp"
+#include "dialogs.hpp"
 #include "eefm.hpp"
 #include "panemanager.hpp"
 

@@ -1,22 +1,36 @@
 #ifndef EEFM_EEFM_HPP
 #define EEFM_EEFM_HPP
 
-#include "config.hpp"
-#include "dialogs.hpp"
-#include "fileview.hpp"
-#include "places.hpp"
-#include "sshprompts.hpp"
-
-#include <eepp/ee.hpp>
+#include <eepp/graphics/drawable.hpp>
 #include <eepp/scene/mainthreadexecutor.hpp>
-#include <eepp/system/applications.hpp>
 #include <eepp/system/ipc.hpp>
-#include <eepp/ui/uisystemicontheme.hpp>
-#include <eepp/vfs.hpp>
-#include <eepp/vfs/ui/vfsdirectorymodel.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/ui/keyboardshortcut.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/vfs/transfer.hpp>
+#include <eepp/vfs/virtualfilesystem.hpp>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <string>
 #include <unordered_map>
+#include <vector>
+
+namespace EE::System {
+
+struct Application;
+
+} // namespace EE::System
+
+namespace EE::UI {
+
+class UIIcon;
+class UIImage;
+class UIMessageBox;
+class UIPushButton;
+class UISplitter;
+class UISystemIconTheme;
+
+} // namespace EE::UI
 
 namespace eefm {
 
@@ -25,13 +39,9 @@ using EE::System::Application;
 using namespace EE;
 using namespace EE::Scene;
 using namespace EE::UI;
-using namespace EE::UI::Models;
 using namespace EE::Window;
-using EE::System::Clock;
-using EE::System::FileSystem;
 using EE::System::Milliseconds;
 using EE::System::Seconds;
-using EE::System::Sys;
 using EE::System::ThreadPool;
 // Declared inside the namespace so they win over names other headers inject globally.
 using EE::VFS::CopyOptions;
@@ -44,16 +54,12 @@ using EE::VFS::Transfer;
 using EE::VFS::TransferProgress;
 using EE::VFS::TransferProgressSubscription;
 using EE::VFS::TransferResult;
-using EE::VFS::VFSDirectoryModel;
 using EE::VFS::VFSError;
 using EE::VFS::VFSErrorCode;
 using EE::VFS::VFSFileInfo;
 using EE::VFS::VFSResult;
 using EE::VFS::VirtualFileSystem;
 using EE::VFS::WatchStatus;
-#ifdef EE_VFS_SFTP
-using EE::VFS::SFTPProvider;
-#endif
 
 class FileOperations;
 class PaneManager;
@@ -61,7 +67,10 @@ class PlacesController;
 class SettingsActions;
 class TerminalPanel;
 class PreviewPanel;
+class SSHPrompts;
 class Thumbnails;
+struct AppConfig;
+struct Place;
 
 /** @brief eefm: the window, its layout and the services the parts of the file manager share.
  *

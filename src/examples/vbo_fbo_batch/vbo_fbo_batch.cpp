@@ -1,4 +1,21 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/graphics/batchrenderer.hpp>
+#include <eepp/graphics/framebuffer.hpp>
+#include <eepp/graphics/vertexbuffer.hpp>
+#include <eepp/graphics/vertexbufferhelper.hpp>
+#include <eepp/math/polygon2.hpp>
+#include <eepp/math/quad2.hpp>
+#include <eepp/math/vector2.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/window.hpp>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Math;
+using namespace EE::System;
+using namespace EE::Window;
 
 EE_MAIN_FUNC int main( int, char*[] ) {
 	// Create a new window

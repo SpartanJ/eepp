@@ -1,5 +1,8 @@
 #include "docsearchcontroller.hpp"
 #include "ecode.hpp"
+#include <eepp/system/scopedop.hpp>
+#include <eepp/ui/uicheckbox.hpp>
+#include <eepp/window/clipboard.hpp>
 
 namespace ecode {
 

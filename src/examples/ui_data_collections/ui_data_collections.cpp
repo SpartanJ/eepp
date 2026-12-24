@@ -1,6 +1,12 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/observablevector.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/ui/models/observablelistmodel.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uilistview.hpp>
+#include <eepp/ui/uitextinput.hpp>
 
 using namespace EE;
+using namespace EE::Scene;
 using namespace EE::UI;
 using namespace EE::UI::Models;
 

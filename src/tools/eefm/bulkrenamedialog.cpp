@@ -1,4 +1,5 @@
 #include "bulkrenamedialog.hpp"
+#include "config.hpp"
 #include "eefm.hpp"
 #include "mime.hpp"
 #include "pane.hpp"
@@ -8,6 +9,7 @@
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uispinbox.hpp>
 #include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uiwindow.hpp>
 #include <eepp/vfs/path.hpp>
 
 namespace eefm {

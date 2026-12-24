@@ -7,12 +7,18 @@
 #include "settingspanel.hpp"
 
 #include <args/args.hxx>
+#include <eepp/graphics/fonttruetype.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/ui/tools/uifontpickerdialog.hpp>
 #include <eepp/ui/tools/uisettingspanel.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
 #include <eepp/ui/uimenu.hpp>
 #include <eepp/ui/uimenuitem.hpp>
+#include <eepp/ui/uistyle.hpp>
+#include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uiwidgetcreator.hpp>
+#include <eepp/window/clipboard.hpp>
+#include <eepp/window/input.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -30,6 +36,7 @@
 
 namespace eproc {
 
+using namespace EE::UI::Tools;
 using namespace ProcessTableState;
 
 namespace {

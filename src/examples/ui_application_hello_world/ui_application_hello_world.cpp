@@ -1,4 +1,12 @@
-#include <eepp/ee.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 EE_MAIN_FUNC int main( int, char** ) {
 	UIApplication app( { 1024, 768, "eepp - UIApplication Hello World" } );

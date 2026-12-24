@@ -1,6 +1,27 @@
 #include "gallery.hpp"
 #include <algorithm>
 #include <array>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/scene/node.hpp>
+#include <eepp/ui/css/stylesheetparser.hpp>
+#include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uicodeeditor.hpp>
+#include <eepp/ui/uidropdownlist.hpp>
+#include <eepp/ui/uilistbox.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uistackwidget.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uitheme.hpp>
+#include <eepp/ui/uitreeview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+
+using namespace EE::Scene;
+using namespace EE::UI::Tools;
 
 namespace {
 

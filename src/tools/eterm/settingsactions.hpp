@@ -1,9 +1,22 @@
 #pragma once
 
-#include <eepp/ee.hpp>
+#include <eepp/config.hpp>
 #include <string>
 
+namespace EE::Graphics {
+
+class Font;
+
+} // namespace EE::Graphics
+
+namespace EE::UI {
+
+class UIWindow;
+
+} // namespace EE::UI
+
 using namespace EE;
+using namespace EE::Graphics;
 using namespace EE::UI;
 
 namespace eterm {

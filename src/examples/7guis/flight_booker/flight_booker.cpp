@@ -1,6 +1,25 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/computedvalue.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/ui/css/propertydefinition.hpp>
+#include <eepp/ui/databinding/uibindinggroup.hpp>
+#include <eepp/ui/databinding/uiproperty.hpp>
+#include <eepp/ui/databinding/uivaluebinding.hpp>
+#include <eepp/ui/databinding/uivalueconverter.hpp>
+#include <eepp/ui/databinding/uivaluevalidation.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uidropdownlist.hpp>
+#include <eepp/ui/uimessagebox.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uiwidget.hpp>
 #include <iomanip>
 #include <sstream>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::UI;
 
 // Reference https://eugenkiss.github.io/7guis/tasks/#flight
 EE_MAIN_FUNC int main( int, char** ) {

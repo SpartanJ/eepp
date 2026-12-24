@@ -1,8 +1,16 @@
 #ifndef SETTINGSACTIONS_HPP
 #define SETTINGSACTIONS_HPP
 
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/network/http.hpp>
 #include <eepp/scene/mainthreadlifetime.hpp>
+#include <eepp/ui/css/stylesheetlength.hpp>
+
+using namespace EE;
+using namespace EE::Network;
+using namespace EE::Scene;
+using namespace EE::UI;
+using namespace EE::UI::CSS;
 
 namespace ecode {
 

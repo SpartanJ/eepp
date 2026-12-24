@@ -1,5 +1,7 @@
 #include "contentpages.hpp"
 #include "gallery.hpp"
+#include <eepp/ui/uimarkdownview.hpp>
+#include <eepp/ui/uiwidget.hpp>
 
 namespace {
 

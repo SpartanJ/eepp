@@ -1,4 +1,22 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/fontbmfont.hpp>
+#include <eepp/graphics/fontsprite.hpp>
+#include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/text.hpp>
+#include <eepp/math/vector2.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/sys.hpp>
+#include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/window.hpp>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Math;
+using namespace EE::System;
+using namespace EE::Window;
 
 EE_MAIN_FUNC int main( int, char*[] ) {
 	// Create a new window

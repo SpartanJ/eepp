@@ -2,7 +2,7 @@
 #define EPROC_WINDOW_ICON_HPP
 
 #include <cstddef>
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
 #include <vector>
 
 using namespace EE;

@@ -1,11 +1,37 @@
-#include <eepp/ee.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/mouseevent.hpp>
+#include <eepp/system/clock.hpp>
+#include <eepp/system/sys.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/system/time.hpp>
+#include <eepp/ui/accessibility/accessibility.hpp>
 #include <eepp/ui/accessibility/accessibilitymanager.hpp>
+#include <eepp/ui/models/itemlistmodel.hpp>
 #include <eepp/ui/models/stringmapmodel.hpp>
 #include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uicombobox.hpp>
+#include <eepp/ui/uihelper.hpp>
+#include <eepp/ui/uilistview.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitableview.hpp>
+#include <eepp/ui/uitextedit.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uitextspan.hpp>
+#include <eepp/ui/uitextview.hpp>
 #include <eepp/ui/uitreeview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+#include <eepp/window/window.hpp>
 
 #include <cstdlib>
 #include <iostream>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::Window;
 
 EE_MAIN_FUNC int main( int argc, char** argv ) {
 	bool multiWindow = false;

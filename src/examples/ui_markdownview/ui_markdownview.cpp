@@ -1,7 +1,23 @@
-#include <eepp/ee.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/system/sys.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uimarkdownview.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/inputevent.hpp>
+#include <eepp/window/window.hpp>
 
 #include <args/args.hxx>
 #include <iostream>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
+using namespace EE::Window;
 
 EE_MAIN_FUNC int main( int argc, char* argv[] ) {
 	UIApplication app( { 1280, 720, "eepp - UIMarkdownView Example" }, {},

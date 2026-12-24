@@ -1,15 +1,54 @@
 #pragma once
 
-#include <eepp/ee.hpp>
+#include <eepp/graphics/font.hpp>
+#include <eepp/graphics/renderer/rendererhelper.hpp>
+#include <eepp/graphics/texture.hpp>
+#include <eepp/scene/actions/fade.hpp>
+#include <eepp/system/inifile.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
+#include <eepp/ui/keyboardshortcut.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uitheme.hpp>
+#include <eepp/window/window.hpp>
 
 #include "consolecommands.hpp"
 #include "uiwelcomescreen.hpp"
 
+namespace EE::Graphics {
+
+class Sprite;
+
+} // namespace EE::Graphics
+
+namespace EE::System {
+
+class Color;
+
+} // namespace EE::System
+
+namespace EE::UI {
+
+class UIConsole;
+class UITextView;
+class UIWidget;
+class UIWindow;
+
+} // namespace EE::UI
+
+namespace EE::UI::Tools {
+
+class UIImageViewer;
+
+} // namespace EE::UI::Tools
+
 using namespace EE;
 using namespace EE::Graphics;
+using namespace EE::Scene;
 using namespace EE::System;
 using namespace EE::UI;
 using namespace EE::UI::Tools;
+using namespace EE::Window;
 
 class App {
   public:

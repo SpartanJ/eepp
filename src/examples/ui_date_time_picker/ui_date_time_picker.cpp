@@ -1,4 +1,18 @@
-#include <eepp/ee.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/scene/eventconnection.hpp>
+#include <eepp/system/datetimeformat.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uidatetimeedit.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitextview.hpp>
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 EE_MAIN_FUNC int main( int argc, char** argv ) {
 	UIApplication app( { 1020, 720, "eepp - Date and Time Pickers" } );

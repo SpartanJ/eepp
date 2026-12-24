@@ -1,5 +1,9 @@
 #include "settingsmenu.hpp"
 #include "uitreeviewfs.hpp"
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
+#include <eepp/ui/uimenubar.hpp>
+#include <eepp/ui/uiradiobutton.hpp>
 
 namespace ecode {
 

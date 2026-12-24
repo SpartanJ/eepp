@@ -14,10 +14,14 @@
 #include "models/variablesmodel.hpp"
 #include "statusdebuggercontroller.hpp"
 #include <eepp/graphics/primitives.hpp>
+#include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/md5.hpp>
 #include <eepp/system/scopedop.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
+#include <eepp/ui/uifiledialog.hpp>
 #include <eepp/ui/uitooltip.hpp>
+#include <eepp/window/input.hpp>
 
 using namespace EE::UI;
 using namespace EE::UI::Doc;

@@ -1,7 +1,21 @@
 #ifndef ECODE_WIDGETCOMMANDEXECUTER_HPP
 #define ECODE_WIDGETCOMMANDEXECUTER_HPP
 
-#include <eepp/ee.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/ui/uihelper.hpp>
+#include <eepp/ui/uilinearlayout.hpp>
+#include <eepp/ui/uirelativelayout.hpp>
+#include <eepp/ui/widgetcommandexecuter.hpp>
+
+namespace EE::Scene {
+
+class KeyEvent;
+
+} // namespace EE::Scene
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::UI;
 
 namespace ecode {
 

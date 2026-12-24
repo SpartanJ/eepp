@@ -2,7 +2,23 @@
 #include "../appprofileoptions.hpp"
 #include "quakeinstance.hpp"
 #include "quakewindow.hpp"
+#include <eepp/graphics/fontfamily.hpp>
+#include <eepp/scene/scenemanager.hpp>
+#include <eepp/system/fileinfo.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/system/scopedop.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/ui/uicodeeditor.hpp>
+#include <eepp/ui/uiiconthememanager.hpp>
+#include <eepp/ui/uimenubar.hpp>
+#include <eepp/ui/uimenuitem.hpp>
+#include <eepp/ui/uinodelink.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uithememanager.hpp>
+#include <eepp/window/cursormanager.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/runtime.hpp>
 #include <iostream>
 #include <nlohmann/json.hpp>
 

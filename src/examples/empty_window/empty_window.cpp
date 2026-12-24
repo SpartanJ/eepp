@@ -1,4 +1,14 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/graphics/primitives.hpp>
+#include <eepp/system/color.hpp>
+#include <eepp/window/engine.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/window.hpp>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::System;
+using namespace EE::Window;
 
 // EE_MAIN_FUNC is needed by some platforms to be able to find the real application main
 EE_MAIN_FUNC int main( int, char*[] ) {

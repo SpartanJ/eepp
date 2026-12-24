@@ -5,6 +5,11 @@
 #include "gallery.hpp"
 #include "showcasepages.hpp"
 #include "toolpages.hpp"
+#include <eepp/system/sys.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/ui/uiapplication.hpp>
+
+using namespace EE::System;
 
 // A tour of the eepp widgets. Every page shows a live demo and the XML layout that builds it.
 // F11 opens the widget inspector.

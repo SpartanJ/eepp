@@ -9,16 +9,20 @@
 #include <eepp/system/luapattern.hpp>
 #include <eepp/system/scopedop.hpp>
 #include <eepp/system/uuid.hpp>
+#include <eepp/ui/abstract/uiabstractview.hpp>
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
+#include <eepp/ui/uiplacementutils.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/window/clipboard.hpp>
 
 #include <algorithm>
 #include <array>
 #include <ctime>
 #include <nlohmann/json.hpp>
 #include <string_view>
+
 using namespace EE::Graphics;
 using namespace EE::System;
 using json = nlohmann::json;

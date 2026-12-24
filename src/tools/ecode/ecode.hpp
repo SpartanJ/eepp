@@ -18,23 +18,95 @@
 #include "terminalmanager.hpp"
 #include "uistatusbar.hpp"
 #include "universallocator.hpp"
-#include <eepp/ee.hpp>
+#include <array>
+#include <eepp/core/string.hpp>
+#include <eepp/graphics/drawable.hpp>
+#include <eepp/graphics/font.hpp>
+#include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/math/size.hpp>
 #include <eepp/scene/mainthreadlifetime.hpp>
+#include <eepp/system/clock.hpp>
+#include <eepp/system/ipc.hpp>
+#include <eepp/system/log.hpp>
+#include <eepp/system/mutex.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/system/time.hpp>
+#include <eepp/ui/colorschemepreferences.hpp>
+#include <eepp/ui/doc/syntaxcolorscheme.hpp>
+#include <eepp/ui/doc/textposition.hpp>
+#include <eepp/ui/doc/textrange.hpp>
+#include <eepp/ui/keyboardshortcut.hpp>
+#include <eepp/ui/models/filesystemmodel.hpp>
+#include <eepp/ui/splitdirection.hpp>
 #include <eepp/ui/tools/keybindingsconfig.hpp>
+#include <eepp/ui/tools/uicodeeditorsplitter.hpp>
+#include <eepp/ui/uimessagebox.hpp>
 #include <eepp/ui/uinodelink.hpp>
+#include <eepp/ui/uitheme.hpp>
+#include <eepp/window/idlewaiter.hpp>
+#include <eepp/window/keycodes.hpp>
 #include <efsw/efsw.hpp>
 #include <eterm/ui/uiterminal.hpp>
-#include <array>
 #include <stack>
 
-using namespace eterm::UI;
-using namespace EE::UI::Tools;
+namespace EE::Scene {
+
+class KeyEvent;
+class Node;
+
+} // namespace EE::Scene
 
 namespace EE::System {
 
+class FileInfo;
 class LogFileFamily;
 
 } // namespace EE::System
+
+namespace EE::UI {
+
+class UICodeEditor;
+class UIConsole;
+class UIFileDialog;
+class UILayout;
+class UILinearLayout;
+class UIMenuBar;
+class UISceneNode;
+class UISplitter;
+class UITab;
+class UITextView;
+class UIWidget;
+class UIWindow;
+
+} // namespace EE::UI
+
+namespace EE::UI::Doc {
+
+class TextDocument;
+
+} // namespace EE::UI::Doc
+
+namespace EE::UI::Tools {
+
+class UIDiffView;
+
+} // namespace EE::UI::Tools
+
+namespace EE::Window {
+
+class Window;
+
+} // namespace EE::Window
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Math;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
+using namespace EE::Window;
+using namespace eterm::UI;
 
 namespace ecode {
 
@@ -823,7 +895,6 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	std::string mProfilePath;
 
 	void sortSidePanel();
-
 
 	void saveAllProcess();
 

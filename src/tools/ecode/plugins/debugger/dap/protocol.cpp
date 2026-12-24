@@ -1,8 +1,14 @@
 #include "protocol.hpp"
 #include "messages.hpp"
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/system/fileinfo.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 using namespace EE;
 using namespace EE::System;

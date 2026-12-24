@@ -1,4 +1,11 @@
-#include <eepp/ee.hpp>
+#include <eepp/ui/databinding/uiproperty.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+
+using namespace EE;
+using namespace EE::UI;
 
 // Reference https://eugenkiss.github.io/7guis/tasks#counter
 EE_MAIN_FUNC int main( int, char** ) {

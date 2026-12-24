@@ -1,8 +1,13 @@
 #include "placescontroller.hpp"
+#include "config.hpp"
+#include "dialogs.hpp"
 #include "eefm.hpp"
 #include "fileoperations.hpp"
 #include "location.hpp"
 #include "panemanager.hpp"
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/uicombobox.hpp>
+#include <eepp/ui/uiwindow.hpp>
 #include <eepp/vfs/providers/mtpprovider.hpp>
 
 namespace eefm {

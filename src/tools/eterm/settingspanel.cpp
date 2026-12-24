@@ -2,12 +2,14 @@
 #include "eterm.hpp"
 #include "quakewindow.hpp"
 
+#include <eepp/system/filesystem.hpp>
 #include <eepp/ui/tools/fileassociationssettings.hpp>
 #include <eepp/ui/tools/uisettingspanel.hpp>
 #include <eepp/ui/uimessagebox.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uiwindow.hpp>
 #include <eterm/ui/terminalsettings.hpp>
 

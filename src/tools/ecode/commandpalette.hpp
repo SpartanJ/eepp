@@ -1,11 +1,15 @@
 #ifndef ECODE_COMMANDPALETTE_HPP
 #define ECODE_COMMANDPALETTE_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/system/mutex.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/ui/keyboardshortcut.hpp>
 #include <eepp/ui/models/itemlistmodel.hpp>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
 
 using namespace EE;
 using namespace EE::UI;

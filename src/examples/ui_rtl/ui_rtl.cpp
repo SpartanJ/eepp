@@ -1,4 +1,24 @@
-#include <eepp/ee.hpp>
+#include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/resourcescope.hpp>
+#include <eepp/graphics/text.hpp>
+#include <eepp/scene/event.hpp>
+#include <eepp/system/filesystem.hpp>
+#include <eepp/ui/tools/uiwidgetinspector.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uidirection.hpp>
+#include <eepp/ui/uimenubar.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitabwidget.hpp>
+#include <eepp/ui/uitextview.hpp>
+
+using namespace EE;
+using namespace EE::Graphics;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 // Demonstrates UI direction: the same layout authored with logical properties (start/end,
 // margin-inline-*, padding-inline-*) works in both left-to-right and right-to-left. Press the

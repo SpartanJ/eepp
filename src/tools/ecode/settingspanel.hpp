@@ -1,10 +1,24 @@
 #ifndef ECODE_SETTINGSPANEL_HPP
 #define ECODE_SETTINGSPANEL_HPP
 
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/scene/eventconnection.hpp>
 #include <eepp/scene/mainthreadlifetime.hpp>
+#include <eepp/ui/tools/uisettingspanel.hpp>
 #include <memory>
 #include <vector>
+
+namespace EE::UI {
+
+class UIWidget;
+class UIWindow;
+
+} // namespace EE::UI
+
+using namespace EE;
+using namespace EE::Scene;
+using namespace EE::UI;
+using namespace EE::UI::Tools;
 
 namespace ecode {
 

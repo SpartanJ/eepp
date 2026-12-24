@@ -6,6 +6,7 @@
 #include <eepp/ui/tools/keybindingsconfig.hpp>
 #include <eepp/ui/tools/uikeybindingseditor.hpp>
 #include <eepp/ui/uicodeeditor.hpp>
+#include <eepp/window/input.hpp>
 
 namespace eterm {
 

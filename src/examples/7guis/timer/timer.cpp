@@ -1,4 +1,17 @@
-#include <eepp/ee.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/system/clock.hpp>
+#include <eepp/system/time.hpp>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiprogressbar.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uislider.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uiwidget.hpp>
+
+using namespace EE;
+using namespace EE::System;
+using namespace EE::UI;
 
 // Reference https://eugenkiss.github.io/7guis/tasks#timer
 EE_MAIN_FUNC int main( int, char** ) {
