@@ -196,6 +196,39 @@ function is_clang()
 	return os.istarget("bsd") or os.istarget("macosx") or os.istarget("ios")
 end
 
+-- Release debug symbols only carry functions, line tables and inlining (-g1), which is what
+-- backtraces and profilers need: -g also describes every type and local variable, which adds
+-- over a third to the GCC compile time. Changing how premake translates symbols "On", instead of
+-- adding -g1 as a build option, is required because the last -g flag wins and the generators
+-- don't agree on their order, and because without symbols "On" premake strips the binaries.
+function set_release_debug_symbols_level()
+	for _, name in ipairs( { "gcc", "clang", "emcc" } ) do
+		local shared = premake.tools[name] and premake.tools[name].shared
+		local symbols = shared and shared.symbols
+		if symbols then
+			shared.symbols = function( cfg, mappings )
+				if cfg.buildcfg and cfg.buildcfg:startswith( "release" ) then
+					return { On = "-g1", FastLink = "-g1", Full = "-g" }
+				end
+				return type( symbols ) == "function" and symbols( cfg, mappings ) or symbols
+			end
+		end
+	end
+end
+
+set_release_debug_symbols_level()
+
+-- premake has no optimize value for -O1: "Debug" is -Og, which nothing here uses. Adding -O1 as a
+-- build option isn't enough, because the last -O flag wins and the generators don't agree on their
+-- order.
+function set_debug_optimization_level()
+	for _, name in ipairs( { "gcc", "clang" } ) do
+		premake.tools[name].shared.optimize.Debug = "-O1"
+	end
+end
+
+set_debug_optimization_level()
+
 function set_kind()
 	if os.istarget("macosx") then
 		kind("ConsoleApp")
@@ -2321,6 +2354,11 @@ workspace "eepp"
 		end
 		build_base_cpp_configuration( "languages-syntax-highlighting" )
 		target_dir_lib("")
+		-- Each definition is registered at most once, by code that is slow to optimize and gains
+		-- nothing from it. The library must be linked after the objects that use the same inline
+		-- functions, otherwise the linker could keep these unoptimized copies.
+		filter { "configurations:release*", "action:not vs*", "system:not emscripten" }
+			optimize "Off"
 		filter "action:not vs*"
 			buildoptions { "-Wall" }
 		filter { "action:export-compile-commands", "system:macosx" }
@@ -2947,6 +2985,11 @@ workspace "eepp"
 		incdirs { "src/modules/system-metrics/src" }
 
 		build_link_configuration( "eepp-unit_tests", true )
+		-- The tests are a fifth of the compile time and their own speed doesn't matter: what they
+		-- measure and exercise is eepp, which keeps its release optimization.
+		filter { "configurations:release*", "action:not vs*", "system:not emscripten" }
+			optimize "Debug"
+		filter {}
 
 	if os.istarget("windows") then
 		project "eepp-windows-accessibility-tests"

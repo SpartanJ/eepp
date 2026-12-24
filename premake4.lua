@@ -416,6 +416,19 @@ function is_xcode()
 	return ( string.starts(_ACTION,"xcode") )
 end
 
+-- Release debug symbols only carry functions, line tables and inlining (-g1), which is what
+-- backtraces and profilers need: -g also describes every type and local variable, which adds
+-- over a third to the GCC compile time. The Symbols flag is still required, since premake strips
+-- the binaries without it, and build options are emitted after its -g, so -g1 wins.
+function set_release_debug_symbols()
+	if _OPTIONS["with-debug-symbols"] then
+		flags { "Symbols" }
+		if not is_vs() then
+			buildoptions { "-g1" }
+		end
+	end
+end
+
 function set_kind()
 	if os.is_real("macosx") then
 		kind("ConsoleApp")
@@ -476,9 +489,7 @@ function build_base_configuration( package_name )
 	configuration "release"
 		defines { "NDEBUG" }
 		flags { "OptimizeSpeed" }
-		if _OPTIONS["with-debug-symbols"] then
-			flags { "Symbols" }
-		end
+		set_release_debug_symbols()
 		if not is_vs() then
 			buildoptions{ "-Wall", "-std=gnu99" }
 		end
@@ -525,9 +536,7 @@ function build_base_cpp_configuration( package_name, uses_shared_eepp )
 	configuration "release"
 		defines { "NDEBUG" }
 		flags { "OptimizeSpeed" }
-		if _OPTIONS["with-debug-symbols"] then
-			flags { "Symbols" }
-		end
+		set_release_debug_symbols()
 		if not is_vs() then
 			buildoptions{ "-Wall" }
 		end
@@ -764,9 +773,7 @@ function build_link_configuration( package_name, use_ee_icon, use_sdl_main )
 	configuration "release"
 		defines { "NDEBUG" }
 		flags { "OptimizeSpeed" }
-		if _OPTIONS["with-debug-symbols"] then
-			flags { "Symbols" }
-		end
+		set_release_debug_symbols()
 
 		if not is_vs() and not os.is_real("emscripten") then
 			buildoptions { "-fno-strict-aliasing" }
@@ -2375,6 +2382,13 @@ solution "eepp"
 			buildoptions{ "/std:c++20" }
 		end
 		build_base_cpp_configuration( "languages-syntax-highlighting" )
+		-- Each definition is registered at most once, by code that is slow to optimize and gains
+		-- nothing from it. The library must be linked after the objects that use the same inline
+		-- functions, otherwise the linker could keep these unoptimized copies.
+		configuration "release"
+			if not is_vs() and not os.is_real("emscripten") then
+				buildoptions { "-O0" }
+			end
 
 	if os.is_real("macosx") then
 	project "eepp-macos-helper-static"
@@ -2994,6 +3008,13 @@ solution "eepp"
 		includedirs { "src/modules/system-metrics/src" }
 
 		build_link_configuration( "eepp-unit_tests", true )
+		-- The tests are a fifth of the compile time and their own speed doesn't matter: what they
+		-- measure and exercise is eepp, which keeps its release optimization.
+		configuration "release"
+			if not is_vs() and not os.is_real("emscripten") then
+				buildoptions { "-O1" }
+			end
+		configuration {}
 
 	if os.is("windows") then
 		project "eepp-windows-accessibility-tests"
