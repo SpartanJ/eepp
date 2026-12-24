@@ -1,5 +1,6 @@
 #include "terminalmanager.hpp"
 #include "ecode.hpp"
+#include "keybindingscontroller.hpp"
 #include <eepp/system/filesystem.hpp>
 #include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
@@ -634,8 +635,8 @@ UITerminal* TerminalManager::createNewTerminal(
 
 void TerminalManager::setKeybindings( UITerminal* term ) {
 	term->getKeyBindings().reset();
-	term->addKeyBinds( mApp->getRealLocalKeybindings() );
-	term->addKeyBinds( mApp->getRealSplitterKeybindings() );
+	term->addKeyBinds( mApp->getKeybindingsController()->getRealLocalKeybindings() );
+	term->addKeyBinds( mApp->getKeybindingsController()->getRealSplitterKeybindings() );
 	// Remove the keybinds that are problematic for a terminal
 	static constexpr std::string_view excluded[] = { "open-file",
 													 "download-file-web",
@@ -664,12 +665,12 @@ void TerminalManager::setKeybindings( UITerminal* term ) {
 	}
 	// Terminal bindings must be installed last so they can intentionally reuse shortcuts removed
 	// from the editor/global context (for example mod+shift+f).
-	term->addKeyBinds( mApp->getRealTerminalKeybindings() );
+	term->addKeyBinds( mApp->getKeybindingsController()->getRealTerminalKeybindings() );
 	if ( auto* controller = mApp->getStatusTerminalController(); controller ) {
 		if ( auto* tabs = controller->getTabWidget(); tabs && tabs->inParentTreeOf( term ) )
 			term->getKeyBindings().addKeybindsStringUnordered( mApp->getStatusBarKeybindings() );
 	}
-	const auto& section = mApp->getTerminalKeybindings();
+	const auto& section = mApp->getKeybindingsController()->getTerminalKeybindings();
 	// Rebuild both lookups after removing every inherited alias of a terminal-owned command.
 	// Merely removing the Main shortcut leaves alternatives and stale context-menu labels.
 	auto inherited = term->getKeyBindings().getShortcutMap();

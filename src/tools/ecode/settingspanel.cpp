@@ -3,6 +3,7 @@
 #include "docsearchcontroller.hpp"
 #include "ecode.hpp"
 #include "globalsearchcontroller.hpp"
+#include "keybindingscontroller.hpp"
 #include "keybindingshelper.hpp"
 #include "plugins/plugin.hpp"
 #include "plugins/pluginmanager.hpp"
@@ -229,7 +230,7 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 			const auto* input = app->getWindow()->getInput();
 			return UIKeybindingsEditor::NewForFile(
 				parent,
-				{ .path = app->mKeybindingsPath,
+				{ .path = app->getKeybindingsController()->getPath(),
 				  .contexts = KeybindingsHelper::contexts(),
 				  .catalog =
 					  [app]( KeybindingsConfig::Catalog& catalog ) {
@@ -238,13 +239,17 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 						  auto docCommands = editor ? editor->getDocument().getCommandList()
 													: TextDocument::getDefaultCommandList();
 						  commands.insert( commands.end(), docCommands.begin(), docCommands.end() );
-						  catalog.add( "editor", app->getDefaultKeybindings(), commands );
+						  catalog.add( "editor",
+									   app->getKeybindingsController()->getDefaultKeybindings(),
+									   commands );
 						  catalog.add( "global_search",
-									   app->getDefaultSearchKeybindings( "global_search" ),
-									   app->mGlobalSearchController->getCommandList() );
+									   app->getKeybindingsController()->getDefaultSearchKeybindings(
+										   "global_search" ),
+									   app->getGlobalSearchController()->getCommandList() );
 						  catalog.add( "document_search",
-									   app->getDefaultSearchKeybindings( "document_search" ),
-									   app->mDocSearchController->getCommandList() );
+									   app->getKeybindingsController()->getDefaultSearchKeybindings(
+										   "document_search" ),
+									   app->getDocSearchController()->getCommandList() );
 						  std::vector<std::string> terminalCommands;
 						  app->getTerminalManager()->forEachTerminal( [&]( UITerminal* terminal ) {
 							  if ( terminalCommands.empty() )
@@ -256,13 +261,15 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 					  },
 				  .apply =
 					  [app] {
-						  return app->reloadKeybindings() ? String()
-														  : String( app->mKeybindingsError );
+						  return app->getKeybindingsController()->reload()
+									 ? String()
+									 : String( app->getKeybindingsController()->getError() );
 					  },
 				  // New core assignments must not be shadowed by plugin or widget bindings.
 				  .validate = [app, input]( const KeybindingsConfigData& proposal ) -> String {
 					  KeyBindings previous( input );
-					  previous.addKeybindsStringUnordered( app->mKeybindings );
+					  previous.addKeybindsStringUnordered(
+						  app->getKeybindingsController()->getEditorKeybindings() );
 					  const auto next = proposal.shortcuts( input, "editor" );
 					  std::string owner;
 					  auto check = [&]( const KeyBindings& bindings ) {
@@ -284,7 +291,7 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 				  .manualEdit =
 					  [app, window] {
 						  window->closeWindow();
-						  app->loadFileFromPath( app->mKeybindingsPath );
+						  app->loadFileFromPath( app->getKeybindingsController()->getPath() );
 					  },
 				  .note = app->i18n( "keybindings_clarification",
 									 "More keybindings can be set for each active plugin at the "

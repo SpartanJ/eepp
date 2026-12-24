@@ -38,7 +38,6 @@
 #include <eepp/ui/keyboardshortcut.hpp>
 #include <eepp/ui/models/filesystemmodel.hpp>
 #include <eepp/ui/splitdirection.hpp>
-#include <eepp/ui/tools/keybindingsconfig.hpp>
 #include <eepp/ui/tools/uicodeeditorsplitter.hpp>
 #include <eepp/ui/uimessagebox.hpp>
 #include <eepp/ui/uinodelink.hpp>
@@ -115,6 +114,7 @@ class LinterPlugin;
 class FormatterPlugin;
 class DateTimeController;
 class FontPickerController;
+class KeybindingsController;
 class SettingsMenu;
 class SettingsPanel;
 class UITreeViewFS;
@@ -123,7 +123,12 @@ class UIRightPanel;
 
 class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
   public:
+	/** The running application, null until create() returns and once its destruction starts. */
 	static App* instance();
+
+	static App* create( size_t jobs, const std::vector<std::string>& args );
+
+	static void destroy();
 
 	explicit App( const size_t& jobs = 0, const std::vector<std::string>& args = {} );
 
@@ -267,16 +272,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	DrawablePtr findIcon( const std::string& name, const size_t iconSize ) override;
 
-	const KeyBindings::ShortcutMap& getRealDefaultKeybindings();
+	KeybindingsController* getKeybindingsController() const { return mKeybindingsController.get(); }
 
-	KeyBindings::ShortcutMap getDefaultKeybindings();
-
-	KeyBindings::ShortcutMap getLocalKeybindings();
-
-	std::map<std::string, std::string> getMigrateKeybindings();
-
-	std::unordered_map<std::string, std::string>
-	getDefaultSearchKeybindings( const std::string& context );
+	DocSearchController* getDocSearchController() const { return mDocSearchController.get(); }
 
 	void switchSidePanel();
 
@@ -320,222 +318,12 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	SettingsMenu* getSettingsMenu() const { return mSettings.get(); }
 
-	template <typename T> void registerUnlockedCommands( T& t ) {
-		t.setCommand( "keybindings", [this] { openSettings( "general.keybindings" ); } );
-		t.setCommand( "keybindings-file", [this] { loadFileFromPath( mKeybindingsPath ); } );
-		t.setCommand( "close-folder", [this] { closeFolder(); } );
-		t.setCommand( "debug-draw-boxes-toggle", [this] { debugDrawBoxesToggle(); } );
-		t.setCommand( "debug-draw-highlight-toggle", [this] { debugDrawHighlightToggle(); } );
-		t.setCommand( "debug-draw-debug-data", [this] { debugDrawData(); } );
-		t.setCommand( "debug-widget-tree-view", [this] { createWidgetInspector(); } );
-		t.setCommand( "menu-toggle", [this] { toggleSettingsMenu(); } );
-		t.setCommand( "open-settings", [this] { openSettings(); } );
-		t.setCommand( "open-document-settings", [this] { openSettings( "editor.document" ); } );
-		t.setCommand( "open-terminal-settings", [this] { openSettings( "terminal.*" ); } );
-		t.setCommand( "open-project-settings", [this] { openProjectSettings(); } );
-		t.setCommand( "switch-side-panel", [this] { switchSidePanel(); } );
-		t.setCommand( "download-file-web", [this] { downloadFileWebDialog(); } );
-		t.setCommand( "move-panel-left", [this] { panelPosition( PanelPosition::Left ); } );
-		t.setCommand( "move-panel-right", [this] { panelPosition( PanelPosition::Right ); } );
-		t.setCommand( "create-new-terminal",
-					  [this] { mTerminalManager->createTerminalInSplitter(); } );
-		t.setCommand( "terminal-split-right",
-					  [this] { mTerminalManager->createTerminalSplit( SplitDirection::Right ); } );
-		t.setCommand( "terminal-split-bottom",
-					  [this] { mTerminalManager->createTerminalSplit( SplitDirection::Bottom ); } );
-		t.setCommand( "terminal-split-left",
-					  [this] { mTerminalManager->createTerminalSplit( SplitDirection::Left ); } );
-		t.setCommand( "terminal-split-top",
-					  [this] { mTerminalManager->createTerminalSplit( SplitDirection::Top ); } );
-		t.setCommand( "reopen-closed-tab", [this] { reopenClosedTab(); } );
-		t.setCommand( "plugin-manager-open", [this] { createPluginManagerUI(); } );
-		t.setCommand( "close-app", [this] { closeApp(); } );
-		t.setCommand( "fullscreen-toggle", [this]() { fullscreenToggle(); } );
-		t.setCommand( "open-file", [this] { openFileDialog(); } );
-		t.setCommand( "open-folder", [this] { openFolderDialog(); } );
-		t.setCommand( "new-folder-in-project", [this] { newFolderInProject(); } );
-		t.setCommand( "new-folder-in-current-directory", [this] { newFolderInCurrentDirectory(); } );
-		t.setCommand( "console-toggle", [this] { consoleToggle(); } );
-		t.setCommand( "find-replace", [this] { showFindView(); } );
-		t.setCommand( "open-global-search", [this] { showGlobalSearch( false ); } );
-		t.setCommand( "toggle-status-global-search-bar",
-					  [this] { mGlobalSearchController->toggleGlobalSearchBar(); } );
-		t.setCommand( "toggle-status-build-output",
-					  [this] { mStatusBuildOutputController->toggle(); } );
-		t.setCommand( "toggle-status-app-output",
-					  [this] { mStatusAppOutputController->toggle(); } );
-		t.setCommand( "toggle-status-terminal", [this] { mStatusTerminalController->toggle(); } );
-		t.setCommand( "open-locatebar", [this] { mUniversalLocator->showLocateBar(); } );
-		t.setCommand( "open-locatebar-glob-search",
-					  [this] { mUniversalLocator->showLocateBar( true ); } );
-		t.setCommand( "toggle-status-locate-bar",
-					  [this] { mUniversalLocator->toggleLocateBar(); } );
-		t.setCommand( "open-command-palette", [this] { mUniversalLocator->showCommandPalette(); } );
-		t.setCommand( "show-open-documents", [this] { mUniversalLocator->showOpenDocuments(); } );
-		t.setCommand( "project-build-start", [this] {
-			if ( mProjectBuildManager && mStatusBuildOutputController ) {
-				if ( mProjectBuildManager->isBuilding() ) {
-					mProjectBuildManager->cancelBuild();
-				}
-				mProjectBuildManager->buildCurrentConfig( mStatusBuildOutputController.get() );
-			}
-		} );
-		t.setCommand( "project-build-start-cancel", [this] {
-			if ( mProjectBuildManager && mStatusBuildOutputController ) {
-				if ( mProjectBuildManager->isBuilding() ) {
-					mProjectBuildManager->cancelBuild();
-				} else {
-					mProjectBuildManager->buildCurrentConfig( mStatusBuildOutputController.get() );
-				}
-			}
-		} );
-		t.setCommand( "project-build-cancel", [this] {
-			if ( mProjectBuildManager && mProjectBuildManager->isBuilding() ) {
-				mProjectBuildManager->cancelBuild();
-			}
-		} );
-		t.setCommand( "project-build-clean", [this] {
-			if ( mProjectBuildManager && mStatusBuildOutputController )
-				mProjectBuildManager->cleanCurrentConfig( mStatusBuildOutputController.get() );
-		} );
-		t.setCommand( "project-run-executable", [this] {
-			if ( mProjectBuildManager && mStatusAppOutputController )
-				mProjectBuildManager->runCurrentConfig( mStatusAppOutputController.get(), false );
-		} );
-		t.setCommand( "project-build-and-run", [this] {
-			if ( mProjectBuildManager && mStatusAppOutputController )
-				mProjectBuildManager->runCurrentConfig( mStatusAppOutputController.get(), true,
-														mStatusBuildOutputController.get() );
-		} );
-		t.setCommand( "project-stop-executable", [this] {
-			if ( mProjectBuildManager && mProjectBuildManager->isRunningApp() )
-				mProjectBuildManager->cancelRun();
-		} );
-		t.setCommand( "show-folder-treeview-tab", [this] { showFolderTreeViewTab(); } );
-		t.setCommand( "show-build-tab", [this] { showBuildTab(); } );
-		t.setCommand( "open-workspace-symbol-search",
-					  [this] { mUniversalLocator->showWorkspaceSymbol(); } );
-		t.setCommand( "open-document-symbol-search",
-					  [this] { mUniversalLocator->showDocumentSymbol(); } );
-		t.setCommand( "check-for-updates", [this] { mSettingsActions->checkForUpdates(); } );
-		t.setCommand( "about-ecode", [this] { mSettingsActions->aboutEcode(); } );
-		t.setCommand( "offline-manual", [this] { openOfflineManual(); } );
-		t.setCommand( "ecode-source", [this] { mSettingsActions->ecodeSource(); } );
-		t.setCommand( "take-screenshot", [this] { takeScreenshot(); } );
-		t.setCommand( "show-side-panel", [this] { switchSidePanel(); } );
-		t.setCommand( "toggle-status-bar", [this] { switchStatusBar(); } );
-		t.setCommand( "toggle-menu-bar", [this] { switchMenuBar(); } );
-		t.setCommand( "zen-mode", [this] { setZenMode( !mZenMode ); } );
-		t.setCommand( "sans-serif-font",
-					  [this] { openFontDialog( mConfig.ui.sansSerifFont, false ); } );
-		t.setCommand( "editor-font", [this] { openFontDialog( mConfig.ui.monospaceFont, true ); } );
-		t.setCommand( "terminal-font",
-					  [this] { openFontDialog( mConfig.ui.terminalFont, true, true ); } );
-		t.setCommand( "fallback-font", [this] {
-			openFontDialog(
-				mConfig.ui.fallbackFont, false, false,
-				[this] {
-					UIMessageBox::New( UIMessageBox::OK,
-									   i18n( "new_fallback_font_requires_restart",
-											 "New fallback font has been set. Application must be "
-											 "restarted in order to see the changes." ) )
-						->showWhenReady();
-				},
-				false );
-		} );
-		t.setCommand( "tree-view-configure-ignore-files",
-					  [this] { treeViewConfigureIgnoreFiles(); } );
-		t.setCommand( "check-languages-health", [this] { checkLanguagesHealth(); } );
-		t.setCommand( "configure-terminal-shell", [this] { openSettings( "terminal.behavior" ); } );
-		t.setCommand( "configure-terminal-scrollback", [this] {
-			if ( mTerminalManager )
-				mTerminalManager->configureTerminalScrollback();
-		} );
-		t.setCommand( "configure-terminal-working-dir",
-					  [this] { openSettings( "terminal.behavior" ); } );
-		t.setCommand( "check-for-updates", [this] { mSettingsActions->checkForUpdates( false ); } );
-		t.setCommand( "create-new-window", [this] { openInNewWindow(); } );
-		t.setCommand( "create-new-welcome-tab", [this] { createWelcomeTab(); } );
-
-		mSplitter->registerSplitterCommands( t );
-
-		// Overwrite it
-		t.setCommand( "create-new", [this] { getSplitter()->createEditorInNewTab(); } );
-
-		t.setCommand( "next-tab", [this] {
-			UITabWidget* tabWidget =
-				getSplitter()->tabWidgetFromWidget( getSplitter()->getCurWidget() );
-			if ( tabWidget ) {
-				tabWidget->setTabJumpMode( mConfig.editor.tabJumpMode );
-				tabWidget->setEnableTabSwitcher( mConfig.editor.tabSwitcher );
-				std::vector<Keycode> triggerCodes;
-				auto kb = getKeybind( "next-tab" );
-				if ( !kb.empty() ) {
-					auto shortcut =
-						KeyBindings::toShortcut( mWindow->getInput(), getKeybind( "next-tab" ) );
-					if ( !shortcut.empty() ) {
-						if ( shortcut.mod & KeyMod::getDefaultModifier() ) {
-							triggerCodes =
-								KeyMod::getKeyCodesFromModifier( KeyMod::getDefaultModifier() );
-						}
-					}
-				}
-				tabWidget->focusNextTab( triggerCodes );
-			}
-		} );
-
-		t.setCommand( "previous-tab", [this] {
-			UITabWidget* tabWidget =
-				getSplitter()->tabWidgetFromWidget( getSplitter()->getCurWidget() );
-			if ( tabWidget ) {
-				tabWidget->setTabJumpMode( mConfig.editor.tabJumpMode );
-				tabWidget->setEnableTabSwitcher( mConfig.editor.tabSwitcher );
-				std::vector<Keycode> triggerCodes;
-				auto kb = getKeybind( "next-tab" );
-				if ( !kb.empty() ) {
-					auto shortcut =
-						KeyBindings::toShortcut( mWindow->getInput(), getKeybind( "next-tab" ) );
-					if ( !shortcut.empty() ) {
-						if ( shortcut.mod & KeyMod::getDefaultModifier() ) {
-							triggerCodes =
-								KeyMod::getKeyCodesFromModifier( KeyMod::getDefaultModifier() );
-						}
-					}
-				}
-				tabWidget->focusPreviousTab( triggerCodes );
-			}
-		} );
-
-		t.setCommand( "reset-global-file-associations", [this] {
-			mConfig.languagesExtensions.priorities.clear();
-			saveConfig();
-			mNotificationCenter->addNotification(
-				i18n( "global_file_associations_has_been_reset",
-					  "Global file associations has been reset" ) );
-		} );
-
-		t.setCommand( "reset-project-file-associations", [this] {
-			if ( !mCurrentProject.empty() && mCurrentProject != getPlaygroundPath() ) {
-				mProjectDocConfig.languagesExtensions.priorities.clear();
-				saveProject();
-				mNotificationCenter->addNotification(
-					i18n( "project_file_associations_has_been_reset",
-						  "Project file associations has been reset" ) );
-			} else {
-				mNotificationCenter->addNotification(
-					i18n( "no_project_loaded", "No project loaded" ) );
-			}
-		} );
-
-		t.setCommand( "maximize-tab-widget", [this] { maximizeTabWidget(); } );
-
-		t.setCommand( "restore-maximized-tab-widget", [this] { restoreMaximizedTabWidget(); } );
-
-		t.setCommand( "reset-panel-layout", [this] {
-			resetPanelsPartitions();
-			mNotificationCenter->addNotification(
-				i18n( "panels_partitions_has_been_reset", "Panels partitions has been reset" ) );
-		} );
+	/** Register on `target` every command that works outside of a document. */
+	template <typename T> void registerUnlockedCommands( T& target ) {
+		registerUnlockedCommandsOn(
+			{ [&target]( const std::string& name, const std::function<void()>& command ) {
+				target.setCommand( name, command );
+			} } );
 	}
 
 	void resetPanelsPartitions();
@@ -709,14 +497,6 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void saveSidePanelTabsOrder() override;
 
-	const KeyBindings::ShortcutMap& getRealLocalKeybindings() const;
-
-	const KeyBindings::ShortcutMap& getRealSplitterKeybindings() const;
-
-	const KeyBindings::ShortcutMap& getRealTerminalKeybindings() const;
-
-	const KeybindingsConfig::Section& getTerminalKeybindings() const;
-
 	const std::string& getFileToOpen() const;
 
 	void saveProject( bool onlyIfNeeded = false, bool sessionSnapshotEnabled = true );
@@ -741,9 +521,7 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void loadFolder( std::string path, bool forceNewWindow = false ) override;
 
-	const std::unordered_map<std::string, std::string>& getStatusBarKeybindings() const override {
-		return mStatusBarKeybindings;
-	}
+	const std::unordered_map<std::string, std::string>& getStatusBarKeybindings() const override;
 
 	void updateLanguageExtensionsPriorities();
 
@@ -763,6 +541,16 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	friend class FontPickerController;
 
 	friend class SettingsPanel;
+
+	/** Receives each command and its function. */
+	struct CommandRegistrar {
+		std::function<void( const std::string& name, const std::function<void()>& command )>
+			setCommand;
+	};
+
+	static App* sInstance;
+	/** Started with the process, to report how long the startup takes. */
+	static Clock sClock;
 
 	std::vector<std::string> mArgs;
 	EE::Window::Window* mWindow{ nullptr };
@@ -791,23 +579,10 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	UITabWidget* mSidePanel{ nullptr };
 	UICodeEditorSplitter* mSplitter{ nullptr };
 	std::string mInitColorScheme;
-	std::unordered_map<std::string, std::string> mKeybindings;
-	std::unordered_map<std::string, std::string> mKeybindingsInvert;
-	std::unordered_map<std::string, std::string> mGlobalSearchKeybindings;
-	std::unordered_map<std::string, std::string> mDocumentSearchKeybindings;
-	std::unordered_map<std::string, std::string> mStatusBarKeybindings;
-	KeyBindings::ShortcutMap mRealLocalKeybindings;
-	KeyBindings::ShortcutMap mRealSplitterKeybindings;
-	KeyBindings::ShortcutMap mRealTerminalKeybindings;
-	KeybindingsConfig::Section mTerminalKeybindings;
-	KeyBindings::ShortcutMap mRealDefaultKeybindings;
-	std::unordered_map<std::string, std::string> mMousebindings;
-	std::unordered_map<std::string, std::string> mMousebindingsInvert;
+	std::unique_ptr<KeybindingsController> mKeybindingsController;
 	std::string mConfigPath;
 	std::string mPluginsPath;
 	std::string mColorSchemesPath;
-	std::string mKeybindingsPath;
-	std::string mKeybindingsError;
 	std::string mResPath;
 	std::string mLanguagesPath;
 	/** Where UI themes are searched, in order: the user's themes, then the bundled ones. */
@@ -839,6 +614,8 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	bool mClosing{ false };
 	bool mHiddenOnClose{ false };
 	bool mDestroyingApp{ false };
+	bool mFirstFrame{ true };
+	bool mFirstUpdate{ true };
 	Time mFrameTime{ Time::Zero };
 	bool mIncognito{ false };
 	Clock mLastRender;
@@ -894,6 +671,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	bool mTerminalModeSidePanelWasVisible{ false };
 	std::string mProfilePath;
 
+	/** Its lambdas are compiled only here, instead of once per type the commands are set on. */
+	void registerUnlockedCommandsOn( const CommandRegistrar& registrar );
+
 	void sortSidePanel();
 
 	void saveAllProcess();
@@ -943,10 +723,6 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	void restoreClosedDocumentState( UICodeEditor* editor, const std::string& path );
 
 	void saveDoc();
-
-	bool loadKeybindings( bool defaultsOnly = false );
-
-	bool reloadKeybindings();
 
 	void onDocumentStateChanged( UICodeEditor*, TextDocument& ) override;
 
