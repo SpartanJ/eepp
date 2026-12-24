@@ -45,8 +45,11 @@ void UIRelativeLayout::updateLayout() {
 
 		// The axes matching the parent are its to size, in pixels; another keeps its size and
 		// unit.
-		if ( const Uint8 matchedAxes = getMatchParentAxes() )
+		if ( const Uint8 matchedAxes = getMatchParentAxes() ) {
+			const Sizef previous( mSize );
 			setInternalPixelsSize( getSizeFromLayoutPolicy(), matchedAxes );
+			reportOwnSizeChange( previous );
+		}
 
 		Node* child = mChild;
 

@@ -151,7 +151,8 @@ class EE_API UINodeDrawable : public Drawable {
 		bool mColorWasSet{ false };
 		// The drawable reference names no SVG source to rasterize again.
 		bool mVectorRasterUnavailable{ false };
-		Float mRemoteDrawableDensity{ 0.f };
+		// The density a remote image or a gradient was made for, 0 for any other drawable.
+		Float mDrawableDensity{ 0.f };
 		DrawablePtr mDrawable;
 		std::string mDrawableRef;
 		Sizef mDrawableRefSize;
@@ -174,7 +175,7 @@ class EE_API UINodeDrawable : public Drawable {
 
 		void updateVectorRaster();
 
-		bool needsRemoteDrawableRefresh() const;
+		bool needsDensityRefresh() const;
 
 		DrawablePtr createDrawable( const std::string& value, const Sizef& size );
 

@@ -1,6 +1,7 @@
 #include "gradientstopplacement.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 #include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/math/math.hpp>
@@ -25,6 +26,9 @@ DrawablePtr RadialGradientDrawable::clone() const {
 	instance->mShape = mShape;
 	instance->mExtent = mExtent;
 	instance->mCenter = mCenter;
+	instance->mCenterOffset = mCenterOffset;
+	instance->mRadii = mRadii;
+	instance->mRadiiOffset = mRadiiOffset;
 	instance->mSize = mSize;
 	instance->mColor = mColor;
 	instance->mPosition = mPosition;
@@ -45,26 +49,6 @@ void RadialGradientDrawable::draw() {
 
 void RadialGradientDrawable::draw( const Vector2f& position ) {
 	draw( position, mSize );
-}
-
-static Float computeRadius( Float cx, Float cy, Float w, Float h,
-							RadialGradientDrawable::Extent extent ) {
-	Float dTL = std::sqrt( cx * cx + cy * cy );
-	Float dTR = std::sqrt( ( w - cx ) * ( w - cx ) + cy * cy );
-	Float dBL = std::sqrt( cx * cx + ( h - cy ) * ( h - cy ) );
-	Float dBR = std::sqrt( ( w - cx ) * ( w - cx ) + ( h - cy ) * ( h - cy ) );
-
-	switch ( extent ) {
-		case RadialGradientDrawable::CLOSEST_SIDE:
-			return eemin( eemin( cx, w - cx ), eemin( cy, h - cy ) );
-		case RadialGradientDrawable::FARTHEST_SIDE:
-			return eemax( eemax( cx, w - cx ), eemax( cy, h - cy ) );
-		case RadialGradientDrawable::CLOSEST_CORNER:
-			return eemin( eemin( dTL, dTR ), eemin( dBL, dBR ) );
-		case RadialGradientDrawable::FARTHEST_CORNER:
-		default:
-			return eemax( eemax( dTL, dTR ), eemax( dBL, dBR ) );
-	}
 }
 
 namespace {
@@ -119,29 +103,36 @@ void RadialGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 
 	const Float w = size.getWidth();
 	const Float h = size.getHeight();
-	const Float cx = mCenter.x * w;
-	const Float cy = mCenter.y * h;
+	const Float cx = mCenter.x * w + mCenterOffset.x;
+	const Float cy = mCenter.y * h + mCenterOffset.y;
 
-	// The ending shape's radii. A circle's are its radius; an ellipse's follow its box: by side,
-	// each axis on its own; by corner, through that corner with the proportions of the sides.
-	Float rx = computeRadius( cx, cy, w, h, mExtent );
-	Float ry = rx;
-	if ( mShape == ELLIPSE ) {
+	// The ending shape's radii: its own, or reaching what the extent names. The distances to the
+	// nearest or farthest side on each axis, which are to the nearest or farthest corner too,
+	// also from a center outside the box.
+	Float rx;
+	Float ry;
+	if ( mExtent == EXPLICIT_RADII ) {
+		rx = eemax( 0.f, mRadii.x * w + mRadiiOffset.x );
+		ry = mShape == CIRCLE ? rx : eemax( 0.f, mRadii.y * h + mRadiiOffset.y );
+	} else {
 		const bool closest = mExtent == CLOSEST_SIDE || mExtent == CLOSEST_CORNER;
-		const Float sx = closest ? eemin( cx, w - cx ) : eemax( cx, w - cx );
-		const Float sy = closest ? eemin( cy, h - cy ) : eemax( cy, h - cy );
-		if ( mExtent == CLOSEST_SIDE || mExtent == FARTHEST_SIDE ) {
-			rx = sx;
-			ry = sy;
-		} else if ( sx > 0.f && sy > 0.f ) {
-			// The corner the extent names, then the ellipse of the sides' ratio through it.
-			const Float dx = closest ? eemin( cx, w - cx ) : eemax( cx, w - cx );
-			const Float dy = closest ? eemin( cy, h - cy ) : eemax( cy, h - cy );
-			const Float ratio = sy / sx;
-			rx = std::sqrt( dx * dx + ( dy * dy ) / ( ratio * ratio ) );
-			ry = rx * ratio;
-		} else {
-			rx = ry = 0.f;
+		const bool side = mExtent == CLOSEST_SIDE || mExtent == FARTHEST_SIDE;
+		const Float left = std::abs( cx );
+		const Float right = std::abs( w - cx );
+		const Float top = std::abs( cy );
+		const Float bottom = std::abs( h - cy );
+		rx = closest ? eemin( left, right ) : eemax( left, right );
+		ry = closest ? eemin( top, bottom ) : eemax( top, bottom );
+		if ( mShape == CIRCLE ) {
+			if ( side )
+				rx = closest ? eemin( rx, ry ) : eemax( rx, ry );
+			else
+				rx = std::sqrt( rx * rx + ry * ry );
+			ry = rx;
+		} else if ( !side ) {
+			// The ellipse through the corner, with the proportions of the one by side.
+			rx *= std::numbers::sqrt2_v<Float>;
+			ry *= std::numbers::sqrt2_v<Float>;
 		}
 	}
 
@@ -167,17 +158,8 @@ void RadialGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 		return;
 	}
 
-	// Normalize all stops to [0,1] along the gradient ray, the horizontal radius.
-	std::vector<ColorStop> stops;
-	stops.reserve( mColorStops.size() );
-	for ( const auto& s : mColorStops ) {
-		// One placed when drawn keeps its fraction of the way between its neighbours.
-		stops.push_back( ColorStop( s.positioned ? s.getNormalized( rx ) : s.value, s.color,
-									CSS::StyleSheetLength::Percentage ) );
-		stops.back().positioned = s.positioned;
-	}
-	// As CSS orders them: clamped, then the ones left for now placed between their neighbours.
-	GradientStopPlacement::orderStops( stops );
+	// The stops along the gradient ray, the horizontal radius.
+	const auto stops = GradientStopPlacement::resolveStops( mColorStops, rx );
 
 	// How far along the ray the farthest corner of the box is: everything to it is painted.
 	Float cover = 0.f;
@@ -336,8 +318,27 @@ const Vector2f& RadialGradientDrawable::getCenter() const {
 	return mCenter;
 }
 
-void RadialGradientDrawable::setCenter( const Vector2f& centerNormalized ) {
+const Vector2f& RadialGradientDrawable::getCenterOffset() const {
+	return mCenterOffset;
+}
+
+void RadialGradientDrawable::setCenter( const Vector2f& centerNormalized, const Vector2f& offset ) {
 	mCenter = centerNormalized;
+	mCenterOffset = offset;
+}
+
+const Vector2f& RadialGradientDrawable::getRadii() const {
+	return mRadii;
+}
+
+const Vector2f& RadialGradientDrawable::getRadiiOffset() const {
+	return mRadiiOffset;
+}
+
+void RadialGradientDrawable::setRadii( const Vector2f& radiiNormalized, const Vector2f& offset ) {
+	mExtent = EXPLICIT_RADII;
+	mRadii = radiiNormalized;
+	mRadiiOffset = offset;
 }
 
 void RadialGradientDrawable::setSize( const Sizef& size ) {

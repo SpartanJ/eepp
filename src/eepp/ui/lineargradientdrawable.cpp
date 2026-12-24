@@ -117,17 +117,8 @@ void LinearGradientDrawable::draw( const Vector2f& position, const Sizef& size )
 
 	Float txLen = tMax - tMin;
 
-	// Normalize all stops to [0,1] using the gradient-line pixel length
-	SmallVector<ColorStop, 4> stops;
-	stops.reserve( mColorStops.size() );
-	for ( const auto& s : mColorStops ) {
-		// One placed when drawn keeps its fraction of the way between its neighbours.
-		stops.push_back( ColorStop( s.positioned ? s.getNormalized( txLen ) : s.value, s.color,
-									CSS::StyleSheetLength::Percentage ) );
-		stops.back().positioned = s.positioned;
-	}
-	// As CSS orders them: clamped, then the ones left for now placed between their neighbours.
-	GradientStopPlacement::orderStops( stops );
+	// The stops along the gradient line.
+	auto stops = GradientStopPlacement::resolveStops( mColorStops, txLen );
 
 	BatchRenderer* sBR = GlobalBatchRenderer::instance();
 	sBR->setTexture( NULL );

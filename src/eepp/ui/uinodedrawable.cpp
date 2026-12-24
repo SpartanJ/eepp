@@ -198,7 +198,7 @@ void UINodeDrawable::setDrawable( int index, DrawablePtr drawable ) {
 
 void UINodeDrawable::setDrawable( int index, const std::string& drawable ) {
 	auto* layer = getLayer( index );
-	if ( drawable != layer->getDrawableRef() || layer->needsRemoteDrawableRefresh() ) {
+	if ( drawable != layer->getDrawableRef() || layer->needsDensityRefresh() ) {
 		layer->setDrawable( drawable );
 		invalidateOwner();
 	}
@@ -481,16 +481,24 @@ bool drawsWithinItsBox( Drawable* drawable ) {
 	}
 }
 
+/** The function a drawable reference calls, empty for one without a function. */
+std::string_view drawableRefFunction( std::string_view drawableRef ) {
+	const size_t paren = drawableRef.find( '(' );
+	return paren == std::string_view::npos ? std::string_view{}
+										   : String::trim( drawableRef.substr( 0, paren ) );
+}
+
+bool isGradientRef( std::string_view drawableRef ) {
+	const std::string_view name = drawableRefFunction( drawableRef );
+	return name == "linear-gradient" || name == "repeating-linear-gradient" ||
+		   name == "radial-gradient" || name == "repeating-radial-gradient";
+}
+
 /** Gradients and url() images are built the same at any size: the layer draws them at its size.
  * Shapes, icons and glyphs resolve lengths against it; references without a function (paths,
  * resource names) are rebuilt too, as before. */
 bool drawableRefDependsOnSize( std::string_view drawableRef ) {
-	const size_t paren = drawableRef.find( '(' );
-	if ( paren == std::string_view::npos )
-		return true;
-	const std::string_view name = String::trim( drawableRef.substr( 0, paren ) );
-	return name != "linear-gradient" && name != "repeating-linear-gradient" &&
-		   name != "radial-gradient" && name != "repeating-radial-gradient" && name != "url";
+	return !isGradientRef( drawableRef ) && drawableRefFunction( drawableRef ) != "url";
 }
 
 } // namespace
@@ -887,7 +895,7 @@ void UINodeDrawable::LayerDrawable::setDrawable( DrawablePtr drawable ) {
 
 	mDrawable = std::move( drawable );
 	mDrawableRef = "";
-	mRemoteDrawableDensity = 0.f;
+	mDrawableDensity = 0.f;
 	// A pending raster of the previous source must not land on the new drawable.
 	mVectorRaster.reset();
 	mVectorRasterUnavailable = false;
@@ -923,6 +931,10 @@ void UINodeDrawable::LayerDrawable::setDrawable( const std::string& drawableRef 
 	if ( !loadRemoteDrawable( drawableRef ) ) {
 		DrawablePtr drawable = createDrawable( drawableRef, mSize );
 		setDrawable( std::move( drawable ) );
+		// A gradient keeps its lengths in pixels, resolved at this density.
+		UINode* owner = mContainer->getOwner();
+		if ( isGradientRef( drawableRef ) && owner && owner->getUISceneNode() )
+			mDrawableDensity = owner->getUISceneNode()->getPixelDensity();
 	} else {
 		invalidate();
 	}
@@ -962,7 +974,7 @@ bool UINodeDrawable::LayerDrawable::loadRemoteDrawable( const std::string& value
 		return false;
 
 	const Float density = scene->getPixelDensity();
-	if ( value == mDrawableRef && mDrawable && density == mRemoteDrawableDensity )
+	if ( value == mDrawableRef && mDrawable && density == mDrawableDensity )
 		return true;
 
 	std::string url = uri.toString();
@@ -989,16 +1001,16 @@ bool UINodeDrawable::LayerDrawable::loadRemoteDrawable( const std::string& value
 			setDrawable( std::move( texture ) );
 	}
 
-	mRemoteDrawableDensity = density;
+	mDrawableDensity = density;
 	return true;
 }
 
-bool UINodeDrawable::LayerDrawable::needsRemoteDrawableRefresh() const {
-	if ( mRemoteDrawableDensity == 0.f )
+bool UINodeDrawable::LayerDrawable::needsDensityRefresh() const {
+	if ( mDrawableDensity == 0.f )
 		return false;
 	auto* owner = mContainer->getOwner();
 	auto* scene = owner ? owner->getUISceneNode() : nullptr;
-	return scene && scene->getPixelDensity() != mRemoteDrawableDensity;
+	return scene && scene->getPixelDensity() != mDrawableDensity;
 }
 
 DrawablePtr UINodeDrawable::LayerDrawable::createDrawable( const std::string& value,
@@ -1348,7 +1360,7 @@ void UINodeDrawable::LayerDrawable::update() {
 	// resets the member it would otherwise be reading.
 	if ( !mDrawableRef.empty() &&
 		 ( ( mDrawableRefSize != mSize && drawableRefDependsOnSize( mDrawableRef ) ) ||
-		   needsRemoteDrawableRefresh() ) ) {
+		   needsDensityRefresh() ) ) {
 		const std::string drawableRef = mDrawableRef;
 		setDrawable( drawableRef );
 	}

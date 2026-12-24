@@ -4376,6 +4376,14 @@ Float UIWidget::getMatchParentHeight() const {
 	return eemax( 0.f, height );
 }
 
+void UIWidget::reportOwnSizeChange( const Sizef& previous ) {
+	const Vector2f change(
+		getLayoutWidthPolicy() == SizePolicy::WrapContent ? 0.f : mSize.x - previous.x,
+		getLayoutHeightPolicy() == SizePolicy::WrapContent ? 0.f : mSize.y - previous.y );
+	if ( change != Vector2f::Zero )
+		sendParentSizeChange( PixelDensity::pxToDp( change ) );
+}
+
 Uint8 UIWidget::getMatchParentAxes() const {
 	return ( getLayoutWidthPolicy() == SizePolicy::MatchParent ? PhysicalWidth : 0 ) |
 		   ( getLayoutHeightPolicy() == SizePolicy::MatchParent ? PhysicalHeight : 0 );

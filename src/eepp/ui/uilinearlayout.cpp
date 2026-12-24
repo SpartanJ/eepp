@@ -321,8 +321,11 @@ void UILinearLayout::packHorizontal() {
 			size.setHeight( h );
 	}
 
-	if ( matchedAxes )
+	if ( matchedAxes ) {
+		const Sizef previous( mSize );
 		setInternalPixelsSize( size, matchedAxes );
+		reportOwnSizeChange( previous );
+	}
 
 	applyHeightPolicyOnChildren();
 

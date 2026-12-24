@@ -1655,6 +1655,13 @@ class EE_API UIWidget : public UINode {
 	 * PhysicalWidth and PhysicalHeight flags. */
 	Uint8 getMatchParentAxes() const;
 
+	/** Tells the children that ask for it (see enableReportSizeChangeToChildren()) of a size the
+	 * widget gave itself from its layout policies, as the public size setters do. A layout calls
+	 * it after setting that size and before placing its children. An axis wrapping its content is
+	 * left out: its size comes from the children, which are being laid out.
+	 * @param previous The size in pixels before the change. */
+	void reportOwnSizeChange( const Sizef& previous );
+
 	// Keep byte-sized members first so they can reuse UINode's tail padding.
 	mutable bool mIntrinsicWidthsDirty{ true };
 	Uint8 mCursor{ static_cast<Uint8>( Cursor::Arrow ) };

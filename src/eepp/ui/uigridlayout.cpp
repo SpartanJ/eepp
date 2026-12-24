@@ -149,11 +149,15 @@ void UIGridLayout::updateLayout() {
 		setInternalPosition( Vector2f( mLayoutMargin.Left, mLayoutMargin.Top ) );
 	}
 
+	const Sizef previous( mSize );
+
 	if ( getLayoutWidthPolicy() == SizePolicy::MatchParent )
 		setInternalPixelsWidth( getMatchParentWidth() );
 
 	if ( getLayoutHeightPolicy() == SizePolicy::MatchParent )
 		setInternalPixelsHeight( getMatchParentHeight() );
+
+	reportOwnSizeChange( previous );
 
 	Node* ChildLoop = mChild;
 

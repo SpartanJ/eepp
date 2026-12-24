@@ -34,6 +34,23 @@ widget->runOnMainThread( [widget, text] { widget->setText( text ); } );
 widget->ensureMainThread( [widget] { widget->invalidateDraw(); } );
 ```
 
+## Keep widgets in their native window
+
+A widget stays in the native window it was created in. Do not reparent it into a scene of another
+window: its input, pixel density and other window resources belong to the first one. Debug builds
+assert on it; release builds do not check. To show the same content in another window, create new
+widgets there and share the data behind them (a document, a model).
+
+Moving a widget within its scene, or between scenes of the same window, is supported.
+
+```cpp
+// With the other window's scene: new widgets, the same data.
+auto context = otherScene->makeCurrent();
+UITableView* view = UITableView::New();
+view->setParent( otherScene->getRoot() );
+view->setModel( model );
+```
+
 ## Size and place widgets through the public API
 
 In application code, size and place widgets with the public setters (`setSize()`,

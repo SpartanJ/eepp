@@ -22,6 +22,9 @@ class EE_API LinearGradientDrawable : public Graphics::Drawable {
 		 * gradient's start and end. The parser leaves so a stop written without a position
 		 * between stops in two units, as green in "red 20px, green, blue 50%", at 0.5. */
 		bool positioned{ true };
+		/** true for a CSS transition hint: not a color, but where the colors of the stops around
+		 * it are mixed in half. The color is not used. */
+		bool hint{ false };
 
 		ColorStop() : color( Color::White ) {}
 		ColorStop( Float val, const Color& col,

@@ -38,6 +38,7 @@
 #include <eepp/ui/uiconsole.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uiflowlayout.hpp>
+#include <eepp/ui/uigridlayout.hpp>
 #include <eepp/ui/uihtmlimage.hpp>
 #include <eepp/ui/uihtmltextinput.hpp>
 #include <eepp/ui/uihtmlwidget.hpp>
@@ -59,6 +60,7 @@
 #include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uiselectbutton.hpp>
 #include <eepp/ui/uispinbox.hpp>
+#include <eepp/ui/uisplitter.hpp>
 #include <eepp/ui/uisprite.hpp>
 #include <eepp/ui/uistackwidget.hpp>
 #include <eepp/ui/uisvg.hpp>
@@ -2446,6 +2448,74 @@ UTEST( UISceneDensity, OneAxisResizeReachesTheChildrenOfAPendingLayout ) {
 	outer->getSize();
 	EXPECT_EQ( 300.f, inner->getPixelsSize().getWidth() );
 	EXPECT_TRUE( parentSizeChanges > 0 );
+}
+
+// A layout that takes its parent's size in its own pass tells its children, whichever comes first:
+// that pass, run by reading its size, or a resize from outside, which then finds it done.
+UTEST( UISceneDensity, OwnSizeOfAMatchParentLayoutReachesItsChildren ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	const auto check = [&]( UILayout* layout, const char* name ) {
+		auto* host = UIWidget::New();
+		host->setParent( scene->getRoot() );
+		host->setSize( 200, 100 );
+		layout->setParent( host );
+		layout->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+		layout->enableReportSizeChangeToChildren();
+		auto* child = UIWidget::New();
+		child->setParent( layout );
+		scene->update( Milliseconds( 16 ) );
+		ASSERT_EQ_MSG( 200.f, layout->getPixelsSize().getWidth(), name );
+		int changes = 0;
+		Float reportedWidth = 0;
+		child->on( Event::OnParentSizeChange, [&]( const Event* ) {
+			++changes;
+			reportedWidth = layout->getPixelsSize().getWidth();
+		} );
+		host->setSize( 300, 100 );
+		layout->setLayoutDirty();
+		EXPECT_EQ_MSG( 300.f, layout->getSize().getWidth(), name );
+		EXPECT_EQ_MSG( 1, changes, name );
+		EXPECT_EQ_MSG( 300.f, reportedWidth, name );
+		layout->setSize( 300, 100 );
+		scene->update( Milliseconds( 16 ) );
+		EXPECT_EQ_MSG( 1, changes, name );
+		host->close();
+		scene->update( Milliseconds( 16 ) );
+	};
+	check( UIRelativeLayout::New(), "relative" );
+	check( UILinearLayout::NewVertical(), "vertical" );
+	check( UILinearLayout::NewHorizontal(), "horizontal" );
+	check( UIFlowLayout::New(), "flow" );
+	check( UIGridLayout::New(), "grid" );
+	check( UISplitter::New(), "splitter" );
+}
+
+// A scroll view matching a parent that is not a layout sizes itself: its children are told too.
+UTEST( UISceneDensity, OwnSizeOfAMatchParentScrollViewReachesItsChildren ) {
+	DensityApplication fixture;
+	auto* scene = fixture.app.getUI();
+	scene->setPixelDensity( 1.f );
+	auto context = scene->makeCurrent();
+	auto* host = UIWidget::New();
+	host->setParent( scene->getRoot() );
+	host->setSize( 200, 100 );
+	auto* view = UIScrollView::New();
+	view->setParent( host );
+	view->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
+	host->setSize( 220, 100 );
+	scene->update( Milliseconds( 16 ) );
+	scene->update( Milliseconds( 16 ) );
+	ASSERT_EQ( 220.f, view->getPixelsSize().getWidth() );
+	int changes = 0;
+	view->getContainer()->on( Event::OnParentSizeChange, [&]( const Event* ) { ++changes; } );
+	host->setSize( 300, 100 );
+	scene->update( Milliseconds( 16 ) );
+	scene->update( Milliseconds( 16 ) );
+	EXPECT_EQ( 300.f, view->getPixelsSize().getWidth() );
+	EXPECT_EQ( 1, changes );
 }
 
 // A window grown to its minimum keeps the unit its size was given in.

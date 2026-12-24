@@ -218,8 +218,11 @@ void UIFlowLayout::updateLayout() {
 		sizedAxes |= PhysicalWidth;
 	}
 
-	if ( sizedAxes )
+	if ( sizedAxes ) {
+		const Sizef previous( mSize );
 		setInternalPixelsSize( size, sizedAxes );
+		reportOwnSizeChange( previous );
+	}
 
 	applySizePolicyOnChildren();
 

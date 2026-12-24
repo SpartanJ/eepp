@@ -100,27 +100,15 @@ UTEST( DrawableImageParser, ColorHint ) {
 	auto* grad = static_cast<LinearGradientDrawable*>( drawable.get() );
 	const auto& stops = grad->getColorStops();
 
-	/* Hint expands to 16 sampled sub-stops + 2 color stops = 18 total
-	 * (stop 0 + 15 internal samples + stop 1 = 17, but setColorStops may
-	 * re-clamp, so we just check the boundaries and the hint position). */
-	ASSERT_GE( stops.size(), (size_t)17 );
-	EXPECT_EQ( stops[0].value, 0.f );
-	EXPECT_TRUE( stops[0].color == Color::fromString( "red" ) );
-	EXPECT_EQ( stops[stops.size() - 1].value, 100.f );
-	EXPECT_TRUE( stops[stops.size() - 1].color == Color::fromString( "blue" ) );
-
-	/* At the hint position 25%, t = 0.25^0.5 = 0.5, so the color should
-	 * be ~50% red, 50% blue (rgb ~127, 0, 127). */
-	bool foundMidpoint = false;
-	for ( const auto& s : stops ) {
-		if ( std::abs( s.value - 25.f ) < 2.f ) {
-			EXPECT_GT( s.color.r, (Uint8)100 );
-			EXPECT_GT( s.color.b, (Uint8)100 );
-			foundMidpoint = true;
-			break;
-		}
-	}
-	EXPECT_TRUE( foundMidpoint );
+	// The hint is kept with its position: its curve is drawn once the gradient's length is known.
+	ASSERT_EQ( (size_t)3, stops.size() );
+	EXPECT_EQ( 0.f, stops[0].value );
+	EXPECT_TRUE( stops[0].color == Color::Red );
+	EXPECT_FALSE( stops[0].hint );
+	EXPECT_TRUE( stops[1].hint );
+	EXPECT_EQ( 25.f, stops[1].value );
+	EXPECT_EQ( 100.f, stops[2].value );
+	EXPECT_TRUE( stops[2].color == Color::Blue );
 }
 
 UTEST( DrawableImageParser, StopsWithoutPositions ) {
@@ -384,11 +372,13 @@ UTEST( DrawableImageParser, UnpositionedStopsKeepTheirPlace ) {
 		EXPECT_EQ( RadialGradientDrawable::ELLIPSE,
 				   static_cast<RadialGradientDrawable*>( plain.get() )->getShape() );
 	}
-	// A hint's samples between two stops in pixels are in pixels too.
+	// A hint can be a length too.
 	{
 		DrawablePtr hintedPx = parser.createDrawable(
 			"linear-gradient(to right, red 20px, 30px, blue 80px)", Sizef( 100, 100 ), nullptr );
 		ASSERT_TRUE( hintedPx != NULL );
+		ASSERT_EQ( (size_t)3,
+				   static_cast<LinearGradientDrawable*>( hintedPx.get() )->getColorStops().size() );
 		for ( const auto& stop :
 			  static_cast<LinearGradientDrawable*>( hintedPx.get() )->getColorStops() )
 			EXPECT_EQ( StyleSheetLength::Px, stop.unit );
@@ -431,6 +421,96 @@ UTEST( DrawableImageParser, UnpositionedStopsKeepTheirPlace ) {
 	const auto& radialStops = static_cast<RadialGradientDrawable*>( radial.get() )->getColorStops();
 	ASSERT_EQ( (size_t)2, radialStops.size() );
 	EXPECT_NEAR( 100.f, radialStops[1].value, 0.01f );
+}
+
+// The first parameter of a radial gradient: its shape, its size and its center, in any valid order.
+UTEST( DrawableImageParser, RadialGradientShapeSizeAndPosition ) {
+	using Radial = RadialGradientDrawable;
+	DrawableImageParser parser;
+	const auto parse = [&]( const std::string& shape ) {
+		return parser.createDrawable( "radial-gradient(" + shape + ", red, blue)",
+									  Sizef( 100, 100 ), nullptr );
+	};
+	struct Case {
+		const char* css;
+		Radial::ShapeType shape;
+		Radial::Extent extent;
+		Vector2f center;
+		Vector2f centerOffset;
+		Vector2f radii;
+		Vector2f radiiOffset;
+	};
+	const Vector2f mid( 0.5f, 0.5f );
+	const Vector2f zero( 0.f, 0.f );
+	const Case cases[] = {
+		{ "closest-side", Radial::ELLIPSE, Radial::CLOSEST_SIDE, mid, zero, zero, zero },
+		{ "circle farthest-side", Radial::CIRCLE, Radial::FARTHEST_SIDE, mid, zero, zero, zero },
+		{ "Closest-Corner CIRCLE", Radial::CIRCLE, Radial::CLOSEST_CORNER, mid, zero, zero, zero },
+		{ "at top", Radial::ELLIPSE, Radial::FARTHEST_CORNER, { 0.5f, 0.f }, zero, zero, zero },
+		{ "at 20px",
+		  Radial::ELLIPSE,
+		  Radial::FARTHEST_CORNER,
+		  { 0.f, 0.5f },
+		  { 20, 0 },
+		  zero,
+		  zero },
+		{ "circle at bottom left",
+		  Radial::CIRCLE,
+		  Radial::FARTHEST_CORNER,
+		  { 0.f, 1.f },
+		  zero,
+		  zero,
+		  zero },
+		{ "circle at 25% 10px",
+		  Radial::CIRCLE,
+		  Radial::FARTHEST_CORNER,
+		  { 0.25f, 0.f },
+		  { 0, 10 },
+		  zero,
+		  zero },
+		{ "at bottom 10px right 20%",
+		  Radial::ELLIPSE,
+		  Radial::FARTHEST_CORNER,
+		  { 0.8f, 1.f },
+		  { 0, -10 },
+		  zero,
+		  zero },
+		{ "30px", Radial::CIRCLE, Radial::EXPLICIT_RADII, mid, zero, zero, { 30, 30 } },
+		{ "30px circle at left",
+		  Radial::CIRCLE,
+		  Radial::EXPLICIT_RADII,
+		  { 0.f, 0.5f },
+		  zero,
+		  zero,
+		  { 30, 30 } },
+		{ "ellipse 50% 20px",
+		  Radial::ELLIPSE,
+		  Radial::EXPLICIT_RADII,
+		  mid,
+		  zero,
+		  { 0.5f, 0.f },
+		  { 0, 20 } },
+	};
+	for ( const auto& c : cases ) {
+		DrawablePtr drawable = parse( c.css );
+		ASSERT_TRUE_MSG( drawable != NULL, c.css );
+		auto* gradient = static_cast<Radial*>( drawable.get() );
+		EXPECT_EQ_MSG( (int)c.shape, (int)gradient->getShape(), c.css );
+		EXPECT_EQ_MSG( (int)c.extent, (int)gradient->getExtent(), c.css );
+		EXPECT_EQ_MSG( (size_t)2, gradient->getColorStops().size(), c.css );
+		const auto near = []( const Vector2f& a, const Vector2f& b ) {
+			return std::abs( a.x - b.x ) < 0.001f && std::abs( a.y - b.y ) < 0.001f;
+		};
+		EXPECT_TRUE_MSG( near( c.center, gradient->getCenter() ), c.css );
+		EXPECT_TRUE_MSG( near( c.centerOffset, gradient->getCenterOffset() ), c.css );
+		EXPECT_TRUE_MSG( near( c.radii, gradient->getRadii() ), c.css );
+		EXPECT_TRUE_MSG( near( c.radiiOffset, gradient->getRadiiOffset() ), c.css );
+	}
+	// What CSS does not accept makes the whole gradient invalid.
+	for ( const char* css : { "circle 50%", "ellipse 30px", "circle 30px 20px", "circle ellipse",
+							  "-30px", "closest-side 30px", "10px circle 20px", "circle at",
+							  "at left right", "at top 20px", "at left 10px top", "circle red" } )
+		EXPECT_TRUE_MSG( parse( css ) == NULL, css );
 }
 
 // rectangle()'s last parameter is the radius of its corners.

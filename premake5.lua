@@ -2896,8 +2896,15 @@ workspace "eepp"
 		if vfs_sftp_enabled() then
 			incdirs { "src/thirdparty/libssh2/include" }
 		end
-		-- Exercise the actual libpng decoder, including its platform SIMD paths.
-		links { "libpng-static", "zlib-static" }
+		-- Exercise the actual libpng decoder, including its platform SIMD paths. A library eepp
+		-- exports isn't linked again: AddressSanitizer reports its duplicated globals. macOS
+		-- exports libpng and zlib, ELF systems zlib, and eepp.dll neither.
+		if not os.istarget("macosx") then
+			links { "libpng-static" }
+		end
+		if os.istarget("windows") then
+			links { "zlib-static" }
+		end
 		language "C++"
 		filter "system:linux"
 			files { "src/tools/eefm/devicemonitor_linux.cpp" }

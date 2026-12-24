@@ -27,9 +27,8 @@ Debug builds on macOS don't use AddressSanitizer unless `--address-sanitizer` is
 only supported in debug builds. Instrumented objects stay in `obj/<os>/asan/`, so switching only
 recompiles what changed and doesn't need a clean. On macOS the scripts also relink: they remove the
 shared debug libraries and binaries when the flavour changes, so a debug target that isn't rebuilt
-after a switch is missing rather than stale. Run the tests with
-`ASAN_OPTIONS=detect_odr_violation=0`, because libpng is linked into both the test binary and the
-shared library.
+after a switch is missing rather than stale. Keep `detect_odr_violation` enabled: a report means a
+library that eepp already exports was linked into the binary again.
 
 If `make_no_fw.sh` fails, retry once with `projects/macos/make.sh`, preserving the exact same
 arguments. Do not add sanitizer, linker, framework, generator, architecture, or parallelism flags

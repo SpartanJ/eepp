@@ -149,8 +149,11 @@ bool UILayout::setMatchParentIfNeededVerticalGrowth() {
 		}
 	}
 
-	if ( matchedAxes )
+	if ( matchedAxes ) {
+		const Sizef previous( mSize );
 		setInternalPixelsSize( size, matchedAxes );
+		reportOwnSizeChange( previous );
+	}
 
 	return sizeChanged;
 }

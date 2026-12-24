@@ -3764,7 +3764,7 @@ pixel-grid(#f3f3f3 #e0e0e0, #cfcfcf #9d9d9d);
 drawable_resource_name; /** same as doing: @drawable/drawable_resource_name */
 linear-gradient(from_color, to_color);
 linear-gradient(direction, from_color, to_color); /** valid directions are (without quotes): "to bottom", "to left", "to right", "to top". */
-radial-gradient(shape, color_stops); /** shape (optional) is "circle" or "ellipse" (the default), sized to the farthest corner and centered. Extent keywords, "at <position>" and explicit sizes are not supported yet. repeating-radial-gradient takes the same parameters. */
+radial-gradient(shape size at position, color_stops); /** the first parameter is optional, and so is each of its parts. See radial-gradient() below. */
 circle(radius, color, type); /** type (optional) can be (without quotes): "fill" or "solid" (filled), or "line" (lined). */
 rectangle(type, color, rotation, radius); /** type (optional) can be (without quotes): "fill" or "solid" (filled), or "line" (lined). rotation (optional) is a number in degrees: "0º" (without quotes). radius (optional), must be the last parameter. */
 triangle(type, color, "point_1.x point1.y, point_2.x point2.y, point_3.x point3.y", lineWidth) /** type can be (without quotes): "fill" or "solid" (filled), or "line" (lined). lineWidth (optional, default 1dp): the length or width of the lines when type is "fill"- */
@@ -3772,6 +3772,31 @@ poly(type, color, "point_1.x point1.y, point_2.x point2.y, ...", lineWidth) /** 
 icon(name, size) /** icons usually come from font glyphs, size is the font glyph size. For example: icon("quit", 24dp) */
 glyph(font_family, font_size, codepoint) /** codepoint can be an integer value, an hex value (hex values start with 0x), or a 1 codepoint string representing glyph character. For example: glyph("monospace", 24dp, "@") */
 ```
+
+#### `radial-gradient()`
+
+`radial-gradient()` and `repeating-radial-gradient()` take an optional first parameter that describes
+the gradient's ending shape, followed by the color stops:
+
+```css
+background-image: radial-gradient(red, blue);
+background-image: radial-gradient(circle closest-side, red, blue);
+background-image: radial-gradient(20dp at 25% 10dp, red, blue);
+background-image: radial-gradient(ellipse 50% 20dp at right 10dp bottom 5dp, red, blue);
+```
+
+- **Shape:** `circle` or `ellipse`. The default is `ellipse`, or `circle` when the size is one length.
+- **Size:** `closest-side`, `farthest-side`, `closest-corner` or `farthest-corner` (the default);
+  one length for a circle's radius; or two lengths or percentages for an ellipse's horizontal and
+  vertical radii.
+- **Position:** `at` followed by one, two or four values, as `at top`, `at 25% 10dp` or
+  `at right 10dp bottom 5dp`. The default is the center.
+
+Percentages in `min()`, `max()` and `clamp()` are not supported in the size and position; use them
+in `calc()`. An invalid first parameter, as `circle 50%`, makes the whole gradient invalid.
+
+In any gradient, a percentage or length alone between two color stops is a transition hint: the
+point where the two colors are mixed in half, as `linear-gradient(red, 20dp, blue)`.
 
 #### `pixel-grid()`
 

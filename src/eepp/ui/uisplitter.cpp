@@ -421,7 +421,9 @@ void UISplitter::updateLayout() {
 		}
 
 		if ( sizeChanged ) {
+			const Sizef previous( mSize );
 			setInternalSize( size );
+			reportOwnSizeChange( previous );
 		}
 	}
 

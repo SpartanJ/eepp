@@ -8,6 +8,7 @@
 #include <eepp/graphics/vertexbuffer.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/ui/css/drawableimageparser.hpp>
 #include <eepp/ui/lineargradientdrawable.hpp>
 #include <eepp/ui/radialgradientdrawable.hpp>
 #include <eepp/ui/uiapplication.hpp>
@@ -825,6 +826,108 @@ UTEST( AntialiasedShapes, repeatingRadialGradientWithoutLengthFillsWithItsAverag
 		EXPECT_NEAR( 127.f, (Float)pixel.r, 3.f );
 		EXPECT_NEAR( 127.f, (Float)pixel.b, 3.f );
 	}
+}
+
+// A gradient's colors mix in half at a hint, in any units: the curve is shaped when drawn. In a
+// box 100px wide, between 20px and 100% with the hint at 30px, and at 90%.
+UTEST( AntialiasedShapes, gradientHintIsTheMiddleOfItsTransition ) {
+	Image image = renderPrimitives( [&]( Primitives& ) {
+		CSS::DrawableImageParser parser;
+		const char* gradients[] = { "linear-gradient(to right, red 20px, 30px, blue 100%)",
+									"linear-gradient(to right, red 20px, 90%, blue 100%)",
+									"linear-gradient(to right, red 20px, 20px, blue 100%)" };
+		Float y = 0;
+		for ( const char* css : gradients ) {
+			DrawablePtr gradient = parser.createDrawable( css, Sizef( 100, 20 ), nullptr );
+			ASSERT_TRUE( gradient != NULL );
+			gradient->draw( Vector2f( 10, y ), Sizef( 100, 20 ) );
+			y += 20;
+		}
+	} );
+	for ( const auto& at : { Vector2i( 40, 10 ), Vector2i( 100, 30 ) } ) {
+		const Color pixel = image.getPixel( at.x, at.y );
+		EXPECT_NEAR( 127.f, (Float)pixel.r, 12.f );
+		EXPECT_NEAR( 127.f, (Float)pixel.b, 12.f );
+	}
+	// Far from the hint the transition is nearly over, or has hardly started.
+	EXPECT_GT( (Float)image.getPixel( 90, 10 ).b, 215.f );
+	EXPECT_GT( (Float)image.getPixel( 70, 30 ).r, 230.f );
+	// On a stop, a hard edge.
+	EXPECT_GT( (Float)image.getPixel( 28, 50 ).r, 240.f );
+	EXPECT_GT( (Float)image.getPixel( 32, 50 ).b, 240.f );
+}
+
+// A radial gradient of its own size and center: red to its edge, blue past it.
+UTEST( AntialiasedShapes, radialGradientSizeAndPosition ) {
+	const auto isRed = []( const Color& c ) { return c.r > 240 && c.b < 15; };
+	const auto isBlue = []( const Color& c ) { return c.b > 240 && c.r < 15; };
+	struct Case {
+		const char* shape;
+		// The center, inside the 100×60 box or not, and the radii.
+		Vector2f center;
+		Vector2f radii;
+	};
+	const Case cases[] = {
+		{ "20px at 30px 25px", { 30, 25 }, { 20, 20 } },
+		{ "ellipse 30% 10px at right 40px bottom 50%", { 60, 30 }, { 30, 10 } },
+		{ "circle closest-side at 30px 40px", { 30, 40 }, { 20, 20 } },
+		{ "circle farthest-side at 30px 40px", { 30, 40 }, { 70, 70 } },
+		{ "closest-side at 30px 40px", { 30, 40 }, { 30, 20 } },
+		{ "circle closest-corner at 30px 40px", { 30, 40 }, { 36.06f, 36.06f } },
+		{ "closest-corner at 20px 15px", { 20, 15 }, { 28.28f, 21.21f } },
+		{ "circle closest-side at -20px 30px", { -20, 30 }, { 20, 20 } },
+		{ "circle farthest-side at -20px 30px", { -20, 30 }, { 120, 120 } },
+	};
+	for ( const auto& c : cases ) {
+		Image image = renderPrimitives( [&]( Primitives& ) {
+			CSS::DrawableImageParser parser;
+			DrawablePtr gradient = parser.createDrawable( std::string( "radial-gradient(" ) +
+															  c.shape + ", red 100%, blue 100%)",
+														  Sizef( 100, 60 ), nullptr );
+			ASSERT_TRUE_MSG( gradient != NULL, c.shape );
+			gradient->draw( Vector2f( 10, 10 ), Sizef( 100, 60 ) );
+		} );
+		int wrong = 0;
+		for ( int y = 0; y < 60; ++y ) {
+			for ( int x = 0; x < 100; ++x ) {
+				const Vector2f d( x + 0.5f - c.center.x, y + 0.5f - c.center.y );
+				const Float t = std::sqrt( d.x * d.x / ( c.radii.x * c.radii.x ) +
+										   d.y * d.y / ( c.radii.y * c.radii.y ) );
+				const Color pixel = image.getPixel( x + 10, y + 10 );
+				// Away from the edge, which is antialiased and drawn as a polygon.
+				if ( t < 0.9f )
+					wrong += !isRed( pixel );
+				else if ( t > 1.1f )
+					wrong += !isBlue( pixel );
+			}
+		}
+		EXPECT_EQ_MSG( 0, wrong, c.shape );
+	}
+}
+
+// Lengths in dp follow the pixel density, also when it changes.
+UTEST( AntialiasedShapes, gradientLengthsFollowThePixelDensity ) {
+	UIApplication app(
+		WindowSettings{ 120, 80, "Antialiased Shapes Test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	UISceneNode* ui = app.getUI();
+	auto* widget = ui->loadLayoutFromString(
+						 R"xml(<Widget layout_width="100px" layout_height="60px"
+				style="background-image: radial-gradient(10dp at 20dp 15dp, red 5dp, blue);" />)xml" )
+					   ->asType<UIWidget>();
+	const auto check = [&]( Float density ) {
+		ui->update( Milliseconds( 16 ) );
+		const DrawablePtr drawable = widget->getBackground()->getLayer( 0 )->getDrawable();
+		ASSERT_TRUE( drawable != NULL );
+		auto* gradient = static_cast<RadialGradientDrawable*>( drawable.get() );
+		EXPECT_EQ( 10.f * density, gradient->getRadiiOffset().x );
+		EXPECT_EQ( 20.f * density, gradient->getCenterOffset().x );
+		EXPECT_EQ( 15.f * density, gradient->getCenterOffset().y );
+		EXPECT_EQ( 5.f * density, gradient->getColorStops()[0].value );
+	};
+	check( 1.f );
+	ui->setPixelDensity( 2.f );
+	check( 2.f );
 }
 
 // A repeating gradient repeats all over its box, however many repeats that takes.

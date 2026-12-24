@@ -2,8 +2,6 @@
 #define EE_UI_RADIALGRADIENTDRAWABLE_HPP
 
 #include <eepp/graphics/drawable.hpp>
-#include <eepp/system/color.hpp>
-#include <eepp/ui/css/stylesheetlength.hpp>
 #include <eepp/ui/lineargradientdrawable.hpp>
 #include <vector>
 
@@ -14,32 +12,11 @@ class EE_API RadialGradientDrawable : public Graphics::Drawable {
 	using Length = CSS::StyleSheetLength;
 	using GradientUnit = CSS::StyleSheetLength::Unit;
 
-	struct ColorStop {
-		Color color;
-		Float value{ 0 };
-		GradientUnit unit{ CSS::StyleSheetLength::Percentage };
-		/** false for a stop placed when drawn, once the gradient's length is known: value is
-		 * then its fraction (0 to 1) of the way between the positioned stops around it, or the
-		 * gradient's start and end. The parser leaves so a stop written without a position
-		 * between stops in two units, as green in "red 20px, green, blue 50%", at 0.5. */
-		bool positioned{ true };
-
-		ColorStop() : color( Color::White ) {}
-		ColorStop( Float val, const Color& col,
-				   GradientUnit u = CSS::StyleSheetLength::Percentage ) :
-			color( col ), value( val ), unit( u ) {}
-
-		Float getNormalized( Float gradientRayLength ) const {
-			if ( unit == CSS::StyleSheetLength::Percentage )
-				return eemax( 0.f, value ) / 100.f;
-			if ( gradientRayLength > 0.0001f )
-				return eemax( 0.f, value ) / gradientRayLength;
-			return 0.f;
-		}
-	};
+	using ColorStop = LinearGradientDrawable::ColorStop;
 
 	enum ShapeType { CIRCLE, ELLIPSE };
-	enum Extent { CLOSEST_SIDE, FARTHEST_SIDE, CLOSEST_CORNER, FARTHEST_CORNER };
+	/** What the ending shape reaches; EXPLICIT_RADII for one with its own size, see setRadii(). */
+	enum Extent { CLOSEST_SIDE, FARTHEST_SIDE, CLOSEST_CORNER, FARTHEST_CORNER, EXPLICIT_RADII };
 
 	static RadialGradientDrawable* New();
 	static RadialGradientDrawable* NewRepeating();
@@ -75,7 +52,18 @@ class EE_API RadialGradientDrawable : public Graphics::Drawable {
 
 	const Vector2f& getCenter() const;
 
-	void setCenter( const Vector2f& centerNormalized );
+	const Vector2f& getCenterOffset() const;
+
+	/** Sets the center: a fraction of the box on each axis, plus an offset in pixels. */
+	void setCenter( const Vector2f& centerNormalized, const Vector2f& offset = Vector2f::Zero );
+
+	const Vector2f& getRadii() const;
+
+	const Vector2f& getRadiiOffset() const;
+
+	/** Gives the ending shape its own size, instead of an extent: each radius a fraction of the
+	 * box on its axis, plus pixels. A circle uses the horizontal one. */
+	void setRadii( const Vector2f& radiiNormalized, const Vector2f& offset );
 
 	void setSize( const Sizef& size );
 
@@ -86,6 +74,9 @@ class EE_API RadialGradientDrawable : public Graphics::Drawable {
 	ShapeType mShape{ CIRCLE };
 	Extent mExtent{ FARTHEST_CORNER };
 	Vector2f mCenter{ 0.5f, 0.5f };
+	Vector2f mCenterOffset;
+	Vector2f mRadii;
+	Vector2f mRadiiOffset;
 	Sizef mSize;
 };
 
