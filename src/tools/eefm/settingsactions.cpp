@@ -271,6 +271,24 @@ void SettingsActions::showSettings() {
 					 "Scan local selections before permanent deletion to show a total. Large "
 					 "selections may take longer to start." ) },
 		&mApp.config().files.countBeforeDelete, [this]( bool ) { savePreferences(); } );
+	panel->addFloat(
+		{ "updateInterval", "files.behavior",
+		  mUI->i18n( "eefm_update_interval", "Update Interval (ms)" ),
+		  mUI->i18n( "eefm_update_interval_desc",
+					 "Minimum time between updates of file sizes and operation progress. Longer "
+					 "intervals are easier to read; 0 shows every change immediately." ) },
+		0, FilesConfig::MaxUpdateIntervalMs, 50,
+		[this] { return mApp.config().files.updateIntervalMs; },
+		[this]( double value ) {
+			mApp.config().files.updateIntervalMs = static_cast<Uint32>( value );
+			for ( auto& pane : mApp.panes().all() ) {
+				if ( !pane )
+					continue;
+				for ( auto& tab : pane->tabList )
+					tab->model->setUpdateInterval( mApp.config().files.updateInterval() );
+			}
+			savePreferences();
+		} );
 	panel->addBool( { "smoothScroll", "files.behavior",
 					  mUI->i18n( "eefm_smooth_scroll", "Smooth Scrolling" ),
 					  mUI->i18n( "eefm_smooth_scroll_desc",

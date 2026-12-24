@@ -974,7 +974,7 @@ bool FileSystem::fileExists( const std::string& Filepath ) {
 #endif
 }
 
-std::string FileSystem::sizeToString( const Int64& Size ) {
+std::string FileSystem::sizeToString( const Int64& Size, bool fixedDecimals ) {
 	double mem = static_cast<double>( Size );
 	std::string size;
 	Uint8 c = 0;
@@ -1004,7 +1004,7 @@ std::string FileSystem::sizeToString( const Int64& Size ) {
 			size = "WTF";
 	}
 
-	if ( mem == (Int64)mem )
+	if ( mem == (Int64)mem && ( c == 0 || !fixedDecimals ) )
 		return String::format( "%lld %s", (Int64)mem, size.c_str() );
 	return String::format( "%4.2f %s", mem, size.c_str() );
 }

@@ -19,6 +19,23 @@ namespace {
 // Bound sorting work in one UI dispatch even when a provider streams millions of entries.
 constexpr size_t MaxCoalescedEntries = 32 * 1024;
 
+/** Time between reads of the growing files when Config::updateInterval is zero. */
+const Time DefaultGrowthInterval = Milliseconds( 200 );
+
+/** Files followed at the same time, which bounds the stats done without events. */
+constexpr size_t MaxGrowingFiles = 64;
+
+/** Files modified this recently (in seconds) when listed may still be growing. */
+constexpr Int64 RecentlyModified = 10;
+
+/** A file read again without events. Waits are in timer intervals, and double each time the size
+ * did not change. */
+struct GrowingFile {
+	static constexpr Uint8 MaxWait = 64;
+	Uint8 wait{ 1 };
+	Uint8 remaining{ 1 };
+};
+
 std::string_view extensionOf( const VFSFileInfo& info ) {
 	if ( info.isDirectory() )
 		return {};
@@ -73,8 +90,15 @@ struct VFSDirectoryModel::Session {
 	std::vector<VFSFileInfo> pendingEntries;
 	MonotonicClock::TimePoint lastMerge;
 	UnorderedMap<std::string, Uint64> pendingStats;
+	/** Entries that changed again within Config::updateInterval: read when it ends. */
+	UnorderedSet<std::string> deferredUpdates;
+	UnorderedMap<std::string, GrowingFile> growingFiles;
 	Uint64 nextStat{ 0 };
 	Uint64 generation{ 0 };
+	/** The watch status of the last batch notified. */
+	WatchStatus notifiedStatus{ WatchStatus::Active };
+	/** The timer is running: with an update interval, changes of listed entries are deferred. */
+	bool updateWindowOpen{ false };
 	/** A listing or re-list is running: watch events are buffered. */
 	bool listing{ true };
 	/** Too many buffered events (or a rescan request) while listing: re-list afterwards. */
@@ -330,6 +354,7 @@ void VFSDirectoryModel::finishListing( Uint64 generation ) {
 		rescan();
 		return;
 	}
+	followRecentFiles();
 	if ( !buffered.empty() )
 		applyEvents( std::move( buffered ) );
 }
@@ -339,7 +364,11 @@ void VFSDirectoryModel::finishListing( Uint64 generation ) {
 // ---------------------------------------------------------------------------------------------
 
 void VFSDirectoryModel::onWatchEvents( Uint64, WatchEventBatch&& batch ) {
-	notifyChanged(); // The batch carries the current watch status.
+	// Entries notify their own changes. This one is only for the watch status in the batch.
+	if ( batch.events.empty() || batch.status != mSession->notifiedStatus ) {
+		mSession->notifiedStatus = batch.status;
+		notifyChanged();
+	}
 	if ( batch.events.empty() )
 		return;
 	if ( mSession->listing ) {
@@ -376,14 +405,14 @@ void VFSDirectoryModel::applyEvents( std::vector<WatchEvent>&& events ) {
 				return;
 			case WatchEventType::Removed:
 				if ( isChild( event.relativePath ) ) {
-					mSession->pendingStats.erase( event.relativePath );
+					dropPendingUpdates( event.relativePath );
 					removeByName( event.relativePath );
 					seen.erase( event.relativePath );
 				}
 				break;
 			case WatchEventType::Moved:
 				if ( isChild( event.oldRelativePath ) ) {
-					mSession->pendingStats.erase( event.oldRelativePath );
+					dropPendingUpdates( event.oldRelativePath );
 					removeByName( event.oldRelativePath );
 					seen.erase( event.oldRelativePath );
 				}
@@ -395,9 +424,117 @@ void VFSDirectoryModel::applyEvents( std::vector<WatchEvent>&& events ) {
 				break;
 		}
 	}
-	for ( const auto& name : toStat ) {
-		if ( seen.erase( name ) )
+	// The event type depends on the platform (a file still being written can be reported as added),
+	// so whether to wait depends on what the model already shows, never on the type.
+	auto isKnown = [this]( const std::string& name ) {
+		return mSession->pendingStats.contains( name ) ||
+			   std::any_of( mEntries.begin(), mEntries.end(),
+							[&name]( const VFSFileInfo& info ) { return info.name == name; } );
+	};
+	const bool defer = limitsUpdates() && mSession->updateWindowOpen;
+	bool updated = false;
+	for ( auto& name : toStat ) {
+		if ( !seen.erase( name ) )
+			continue;
+		if ( defer && ( mSession->deferredUpdates.contains( name ) || isKnown( name ) ) ) {
+			mSession->deferredUpdates.insert( std::move( name ) );
+		} else {
 			statAndUpsert( name );
+			updated = true;
+		}
+	}
+	if ( updated && limitsUpdates() )
+		openUpdateWindow();
+}
+
+void VFSDirectoryModel::dropPendingUpdates( const std::string& entryName ) {
+	mSession->pendingStats.erase( entryName );
+	mSession->deferredUpdates.erase( entryName );
+	mSession->growingFiles.erase( entryName );
+}
+
+bool VFSDirectoryModel::followsGrowingFiles() const {
+	return mConfig.runAfter && mSession->watch.isValid() &&
+		   !mSession->watch.reportsOpenFileWrites();
+}
+
+void VFSDirectoryModel::followRecentFiles() {
+	if ( !followsGrowingFiles() )
+		return;
+	const Int64 now = Sys::getUnixTimestamp();
+	auto& growing = mSession->growingFiles;
+	for ( const auto& info : mEntries ) {
+		if ( growing.size() >= MaxGrowingFiles )
+			break;
+		if ( info.type == FileType::Regular &&
+			 std::abs( now - info.modifiedTime().value_or( 0 ) ) <= RecentlyModified )
+			growing.try_emplace( info.name );
+	}
+	if ( !growing.empty() )
+		openUpdateWindow();
+}
+
+void VFSDirectoryModel::followGrowth( const VFSFileInfo& info ) {
+	if ( !followsGrowingFiles() || info.type != FileType::Regular )
+		return;
+	auto& growing = mSession->growingFiles;
+	auto entry = std::find_if( mEntries.begin(), mEntries.end(),
+							   [&info]( const VFSFileInfo& e ) { return e.name == info.name; } );
+	auto it = growing.find( info.name );
+	if ( entry == mEntries.end() || entry->size() != info.size() ) {
+		if ( it != growing.end() )
+			it->second = {};
+		else if ( growing.size() < MaxGrowingFiles )
+			growing.try_emplace( info.name );
+	} else if ( it != growing.end() && it->second.remaining == 0 ) {
+		// It may only be stalled: ask less often before giving up. Reads caused by events do not
+		// count: on Windows a stat can report the size it just read as a modification.
+		if ( it->second.wait >= GrowingFile::MaxWait ) {
+			growing.erase( it );
+		} else {
+			it->second.wait *= 2;
+			it->second.remaining = it->second.wait;
+		}
+	}
+	if ( !growing.empty() )
+		openUpdateWindow();
+}
+
+void VFSDirectoryModel::openUpdateWindow() {
+	if ( mSession->updateWindowOpen || !mConfig.runAfter )
+		return;
+	mSession->updateWindowOpen = true;
+	std::weak_ptr<VFSDirectoryModel> weak = weak_from_this();
+	const Time interval = limitsUpdates() ? mConfig.updateInterval : DefaultGrowthInterval;
+	mConfig.runAfter( interval, [weak, generation = mGeneration] {
+		auto self = weak.lock();
+		if ( self && self->mGeneration == generation )
+			self->applyDeferredUpdates();
+	} );
+}
+
+void VFSDirectoryModel::applyDeferredUpdates() {
+	mSession->updateWindowOpen = false;
+	for ( auto& [name, file] : mSession->growingFiles ) {
+		// Zero while its stat is in flight: followGrowth() sets the next wait.
+		if ( file.remaining > 0 && --file.remaining == 0 )
+			mSession->deferredUpdates.insert( name );
+	}
+	if ( mSession->deferredUpdates.empty() && mSession->growingFiles.empty() )
+		return;
+	openUpdateWindow();
+	const Uint64 generation = mGeneration;
+	auto names = std::move( mSession->deferredUpdates );
+	mSession->deferredUpdates = {};
+	for ( const auto& name : names ) {
+		// A new stat supersedes the one in flight. When stats take longer than the interval,
+		// wait for the current one: otherwise none would ever be applied.
+		if ( mSession->pendingStats.contains( name ) )
+			mSession->deferredUpdates.insert( name );
+		else
+			statAndUpsert( name );
+		if ( mGeneration != generation )
+			return;
 	}
 }
 
@@ -420,9 +557,13 @@ void VFSDirectoryModel::statAndUpsert( const std::string& name ) {
 				return;
 			pending.erase( it );
 			if ( info ) {
+				self->followGrowth( info.value() );
 				self->upsert( std::move( info ).value() );
 			} else if ( info.error().is( VFSErrorCode::NotFound ) ) {
+				self->dropPendingUpdates( name );
 				self->removeByName( name );
+			} else {
+				self->mSession->growingFiles.erase( name );
 			}
 		} );
 }
@@ -437,6 +578,9 @@ void VFSDirectoryModel::rescan() {
 	}
 	mSession->listing = true;
 	mSession->pendingStats.clear();
+	// The new listing reads them.
+	mSession->deferredUpdates.clear();
+	mSession->growingFiles.clear();
 	Uint64 generation = mGeneration;
 	DirectoryOpenOptions options;
 	options.metadata = mConfig.metadata;

@@ -68,8 +68,10 @@ class WatchSubscriptionState : public WatchSink {
 
 	using Delivery = CoalescedDelivery<WatchDeliveryPolicy>;
 
-	explicit WatchSubscriptionState( URI root ) :
-		mRoot( std::move( root ) ), mDelivery( std::make_shared<Delivery>() ) {}
+	WatchSubscriptionState( URI root, bool reportsOpenFileWrites ) :
+		mRoot( std::move( root ) ),
+		mDelivery( std::make_shared<Delivery>() ),
+		mReportsOpenFileWrites( reportsOpenFileWrites ) {}
 
 	void push( WatchEvent&& event ) override {
 		mDelivery->update( [&]( WatchDeliveryPolicy::Payload& payload ) {
@@ -109,6 +111,8 @@ class WatchSubscriptionState : public WatchSink {
 
 	const URI& root() const override { return mRoot; }
 
+	bool reportsOpenFileWrites() const { return mReportsOpenFileWrites; }
+
 	WatchStatus status() const {
 		return mDelivery->inspect(
 			[]( const WatchDeliveryPolicy::Payload& payload ) { return payload.status; } );
@@ -143,6 +147,7 @@ class WatchSubscriptionState : public WatchSink {
 
 	URI mRoot;
 	std::shared_ptr<Delivery> mDelivery;
+	const bool mReportsOpenFileWrites;
 };
 
 } // namespace detail
@@ -187,6 +192,10 @@ const URI& WatchHandle::root() const {
 	return mState ? mState->root() : empty;
 }
 
+bool WatchHandle::reportsOpenFileWrites() const {
+	return mState && mState->reportsOpenFileWrites();
+}
+
 WatchManager::WatchManager() = default;
 
 WatchManager::~WatchManager() = default;
@@ -222,7 +231,8 @@ VFSTask<WatchHandle> WatchManager::watch( const URI& root, const WatchOptions& o
 		return readyError<WatchHandle>( VFSErrorCode::Unsupported, root,
 										"No watch backend for this scheme" );
 	}
-	auto state = std::make_shared<detail::WatchSubscriptionState>( root );
+	auto state =
+		std::make_shared<detail::WatchSubscriptionState>( root, backend->reportsOpenFileWrites() );
 	return backend->watch( root, options, state )
 		.then( [state]( VFSResult<std::unique_ptr<WatchRegistration>>&& result )
 				   -> VFSResult<WatchHandle> {

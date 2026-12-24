@@ -25,6 +25,7 @@ using namespace EE::VFS;
 namespace {
 
 const auto RemovalProgressAction = String::hash( "eefm-removal-progress" );
+const auto TransferProgressAction = String::hash( "eefm-transfer-progress" );
 
 } // namespace
 
@@ -58,6 +59,10 @@ void FileOperations::cancelOperations() {
 	if ( mRunningRemovals > 0 ) {
 		mUI->removeActionsByTag( RemovalProgressAction );
 		mRunningRemovals = 0;
+	}
+	if ( mProgressUpdateQueued ) {
+		mUI->removeActionsByTag( TransferProgressAction );
+		mProgressUpdateQueued = false;
 	}
 	if ( auto popup = mOperationsPopup.lock() )
 		popup->close();
@@ -1371,7 +1376,7 @@ void FileOperations::trackTransfer( Transfer transfer, URI destination,
 			auto it = mOperations.find( id );
 			if ( it != mOperations.end() ) {
 				it->second.progress = progress;
-				updateOperations();
+				queueProgressUpdate();
 			}
 		},
 		&mApp.executor() );
@@ -1440,6 +1445,23 @@ void FileOperations::finishOperation( Uint64 id ) {
 	if ( auto popup = mOperationsPopup.lock() )
 		popup->remove( id );
 	updateOperations();
+}
+
+void FileOperations::queueProgressUpdate() {
+	const Time interval = mApp.config().files.updateInterval();
+	if ( interval == Time::Zero ) {
+		updateOperations();
+		return;
+	}
+	if ( mProgressUpdateQueued )
+		return;
+	mProgressUpdateQueued = true;
+	mUI->setTimeout(
+		[this] {
+			mProgressUpdateQueued = false;
+			updateOperations();
+		},
+		interval, TransferProgressAction );
 }
 
 void FileOperations::updateOperations() {
@@ -1620,7 +1642,10 @@ void FileOperations::startRemoval( std::vector<URI> selection, int paneIndex ) {
 										   paneIndex } )
 			.first->second;
 	if ( mRunningRemovals++ == 0 ) {
-		mUI->setInterval( [this] { updateRemovalProgress(); }, Milliseconds( 200 ),
+		// Removals are polled, so they need an interval even when updates are not limited.
+		const Time interval = mApp.config().files.updateInterval();
+		mUI->setInterval( [this] { updateRemovalProgress(); },
+						  interval == Time::Zero ? Milliseconds( 200 ) : interval,
 						  RemovalProgressAction );
 	}
 	// Consume the selection from the back while keeping its original order.

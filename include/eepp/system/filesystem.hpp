@@ -194,9 +194,11 @@ class EE_API FileSystem {
 	static std::string getCanonicalPath( const std::string& path );
 
 	/** Convert a size represented in bytes, to a string converted in byes/kb/mb/tb.
-	 * For example 10485760 -> "10.0 MB"
+	 * For example 10485760 -> "10 MiB"
+	 * @param fixedDecimals Keep the decimals of whole numbers ("10.00 MiB"), so the text of a size
+	 * that changes does not keep changing its width. Sizes in bytes never have decimals.
 	 */
-	static std::string sizeToString( const Int64& Size );
+	static std::string sizeToString( const Int64& Size, bool fixedDecimals = false );
 
 	/** Change the process current working directory */
 	static bool changeWorkingDirectory( const std::string& path );

@@ -1,5 +1,6 @@
 #include "config.hpp"
 
+#include <algorithm>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/window/platformhelper.hpp>
 
@@ -38,6 +39,9 @@ void AppConfig::load() {
 		mIni.getValueB( "files", "count_folder_items", files.countFolderItems );
 	files.countBeforeDelete =
 		mIni.getValueB( "files", "count_before_delete", files.countBeforeDelete );
+	files.updateIntervalMs =
+		std::min<Uint32>( mIni.getValueU( "files", "update_interval_ms", files.updateIntervalMs ),
+						  FilesConfig::MaxUpdateIntervalMs );
 	files.thumbnails = mIni.getValueB( "files", "thumbnails", files.thumbnails );
 	files.cacheThumbnails = mIni.getValueB( "files", "cache_thumbnails", files.cacheThumbnails );
 	files.remoteThumbnails = mIni.getValueB( "files", "remote_thumbnails", files.remoteThumbnails );
@@ -95,6 +99,7 @@ bool AppConfig::save() {
 	mIni.setValueB( "files", "single_click", files.singleClick );
 	mIni.setValueB( "files", "count_folder_items", files.countFolderItems );
 	mIni.setValueB( "files", "count_before_delete", files.countBeforeDelete );
+	mIni.setValueU( "files", "update_interval_ms", files.updateIntervalMs );
 	mIni.setValueB( "files", "system_icons", files.systemIcons );
 	mIni.setValueB( "files", "thumbnails", files.thumbnails );
 	mIni.setValueB( "files", "cache_thumbnails", files.cacheThumbnails );

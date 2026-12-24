@@ -32,6 +32,9 @@ std::vector<std::string> modelNames( const VFSDirectoryModel& model ) {
 class ControlledWatchBackend : public WatchBackend {
   public:
 	std::shared_ptr<WatchSink> sink;
+	bool reportsOpenWrites{ true };
+
+	bool reportsOpenFileWrites() const override { return reportsOpenWrites; }
 
 	VFSTask<std::unique_ptr<WatchRegistration>>
 	watch( const URI&, const WatchOptions&, std::shared_ptr<WatchSink> target ) override {
@@ -64,6 +67,71 @@ class MetadataListingProvider : public MemoryProvider {
 		return readyValue<DirectoryHandle>(
 			uri, std::make_shared<EE::VFS::detail::VectorDirectoryImpl>( entries ) );
 	}
+};
+
+/** A model of a folder with one file, whose events, stats and timers are run by the test. */
+struct UpdateIntervalTest {
+	VirtualFileSystem vfs;
+	std::shared_ptr<DelayedStatProvider> mem{ std::make_shared<DelayedStatProvider>() };
+	std::shared_ptr<ControlledWatchBackend> watch{ std::make_shared<ControlledWatchBackend>() };
+	TestLoop loop;
+	std::vector<SmallFunction<48>> timers;
+	std::shared_ptr<VFSDirectoryModel> model;
+
+	bool open( bool reportsOpenWrites ) {
+		watch->reportsOpenWrites = reportsOpenWrites;
+		mem->putFile( URI( "mem://watch/dir/file" ), "" );
+		vfs.registerProvider( mem );
+		vfs.watchManager().registerBackend( "mem", watch );
+		VFSDirectoryModel::Config config;
+		config.vfs = &vfs;
+		config.updateInterval = Milliseconds( 200 );
+		config.runAfter = [this]( const Time&, auto function ) {
+			timers.push_back( std::move( function ) );
+		};
+		model = VFSDirectoryModel::New( loop, config );
+		model->setURI( URI( "mem://watch/dir" ) );
+		return loop.runUntil(
+			[this] { return model->loadState() == VFSDirectoryModel::LoadState::Ready; } );
+	}
+
+	void send( WatchEventType type ) {
+		watch->send( type );
+		loop.drain();
+	}
+
+	void elapse() {
+		auto due = std::move( timers );
+		timers.clear();
+		for ( auto& timer : due )
+			timer();
+		loop.drain();
+	}
+
+	size_t stats() const { return mem->pending.size(); }
+
+	void resolve( size_t stat, Uint64 size ) {
+		VFSFileInfo info;
+		info.name = "file";
+		info.type = FileType::Regular;
+		info.setSize( size );
+		mem->pending[stat]( Ok( info ) );
+		loop.drain();
+	}
+
+	/** Runs intervals, answering each stat with the same size, until the timer stops. */
+	size_t settle( Uint64 size ) {
+		size_t intervals = 0;
+		for ( ; !timers.empty() && intervals < 1000; ++intervals ) {
+			const auto before = stats();
+			elapse();
+			if ( stats() > before )
+				resolve( before, size );
+		}
+		return intervals;
+	}
+
+	Uint64 size() const { return model->entry( *model->rowOf( "file" ) ).size().value_or( 0 ); }
 };
 
 } // namespace
@@ -485,6 +553,144 @@ UTEST( VFSDirectoryModel, watchStatsCannotResurrectDeletedEntriesOrReorderUpdate
 	model.reset();
 	mem->pending.back()( Ok( info ) );
 	loop.drain(); // A queued completion must be harmless after model destruction.
+}
+
+UTEST( VFSDirectoryModel, updateIntervalCoalescesChangesOfListedEntries ) {
+	UpdateIntervalTest test;
+	ASSERT_TRUE( test.open( true ) );
+	EXPECT_TRUE( test.timers.empty() );
+
+	// The first change is immediate; the following ones wait, whatever their type.
+	test.send( WatchEventType::Modified );
+	ASSERT_EQ( 1u, test.stats() );
+	ASSERT_EQ( 1u, test.timers.size() );
+	test.resolve( 0, 10 );
+	EXPECT_EQ( 10u, test.size() );
+	test.send( WatchEventType::Modified );
+	test.send( WatchEventType::Added );
+	EXPECT_EQ( 1u, test.stats() );
+	test.elapse();
+	ASSERT_EQ( 2u, test.stats() );
+
+	// A stat slower than the interval is not superseded, and the change is not lost.
+	test.send( WatchEventType::Modified );
+	test.elapse();
+	EXPECT_EQ( 2u, test.stats() );
+	test.resolve( 1, 20 );
+	EXPECT_EQ( 20u, test.size() );
+	test.elapse();
+	ASSERT_EQ( 3u, test.stats() );
+	test.resolve( 2, 30 );
+	EXPECT_EQ( 30u, test.size() );
+
+	// Removing drops the deferred change, and a new entry does not wait.
+	test.send( WatchEventType::Modified );
+	test.send( WatchEventType::Removed );
+	EXPECT_FALSE( test.model->rowOf( "file" ) );
+	test.send( WatchEventType::Added );
+	ASSERT_EQ( 4u, test.stats() );
+	test.resolve( 3, 40 );
+	EXPECT_EQ( 40u, test.size() );
+
+	// Only events cause reads: the timer stops once there are none.
+	test.elapse();
+	EXPECT_TRUE( test.timers.empty() );
+	EXPECT_EQ( 4u, test.stats() );
+
+	// Without an interval no change waits, and no timer runs.
+	test.model->setUpdateInterval( Time::Zero );
+	test.send( WatchEventType::Modified );
+	test.send( WatchEventType::Modified );
+	EXPECT_EQ( 6u, test.stats() );
+	EXPECT_TRUE( test.timers.empty() );
+	test.resolve( 5, 50 );
+	EXPECT_EQ( 50u, test.size() );
+
+	// The timer can outlive the model.
+	test.model->setUpdateInterval( Milliseconds( 200 ) );
+	test.send( WatchEventType::Modified );
+	ASSERT_EQ( 1u, test.timers.size() );
+	test.model.reset();
+	test.elapse();
+}
+
+UTEST( VFSDirectoryModel, followsGrowingFilesTheWatchDoesNotReport ) {
+	UpdateIntervalTest test;
+	ASSERT_TRUE( test.open( false ) );
+
+	// The listed file was just written, so it is followed without waiting for an event.
+	ASSERT_EQ( 1u, test.timers.size() );
+	test.elapse();
+	ASSERT_EQ( 1u, test.stats() );
+	test.resolve( 0, 10 );
+	EXPECT_EQ( 10u, test.size() );
+	test.elapse();
+	ASSERT_EQ( 2u, test.stats() );
+	test.resolve( 1, 20 );
+	EXPECT_EQ( 20u, test.size() );
+
+	// It is read less often once it stops growing, then not at all.
+	EXPECT_EQ( 1u + 2 + 4 + 8 + 16 + 32 + 64 + 1, test.settle( 20 ) );
+	EXPECT_EQ( 9u, test.stats() );
+
+	// Without an interval events do not wait, even while the timer follows a growing file.
+	test.model->setUpdateInterval( Time::Zero );
+	test.send( WatchEventType::Modified );
+	test.resolve( 9, 30 );
+	EXPECT_EQ( 1u, test.timers.size() );
+	test.send( WatchEventType::Modified );
+	ASSERT_EQ( 11u, test.stats() );
+	test.resolve( 10, 40 );
+	EXPECT_EQ( 40u, test.size() );
+
+	// An event that brings the same size does not slow the timer down.
+	test.send( WatchEventType::Modified );
+	test.resolve( 11, 40 );
+	test.elapse();
+	ASSERT_EQ( 13u, test.stats() );
+	test.resolve( 12, 40 );
+	test.settle( 40 );
+	EXPECT_TRUE( test.timers.empty() );
+}
+
+UTEST( VFSDirectoryModel, showsTheSizeOfAFileThatGrowsWhileOpen ) {
+	TempDir tmp;
+	VirtualFileSystem vfs;
+	TestLoop loop;
+	std::vector<std::pair<MonotonicClock::TimePoint, SmallFunction<48>>> timers;
+	VFSDirectoryModel::Config config;
+	config.vfs = &vfs;
+	config.updateInterval = Milliseconds( 20 );
+	config.runAfter = [&timers]( const Time& delay, auto function ) {
+		timers.emplace_back( MonotonicClock::now() + delay, std::move( function ) );
+	};
+	auto model = VFSDirectoryModel::New( loop, config );
+	model->setURI( tmp.uri() );
+	ASSERT_TRUE( loop.runUntil(
+		[&] { return model->loadState() == VFSDirectoryModel::LoadState::Ready; } ) );
+	auto shows = [&]( Uint64 size ) {
+		return loop.runUntil( [&] {
+			auto pending = std::move( timers );
+			timers.clear();
+			for ( auto& timer : pending ) {
+				if ( timer.first <= MonotonicClock::now() )
+					timer.second();
+				else
+					timers.push_back( std::move( timer ) );
+			}
+			auto row = model->rowOf( "growing" );
+			return row && model->entry( *row ).size().value_or( 0 ) == size;
+		} );
+	};
+	// Not every platform reports these writes before the file is closed.
+	IOStreamFile file( tmp.path + "growing", "wb" );
+	ASSERT_TRUE( file.isOpen() );
+	const std::string chunk( 5000, 'x' );
+	for ( Uint64 i = 1; i <= 5; ++i ) {
+		file.write( chunk.data(), chunk.size() );
+		file.flush();
+		EXPECT_TRUE( shows( i * chunk.size() ) );
+	}
 }
 
 UTEST( MainThreadExecutor, runsDeferredOnSceneUpdate ) {

@@ -117,6 +117,9 @@ class EE_VFS_API WatchBackend {
 	 * started afterwards cannot miss changes). */
 	virtual VFSTask<std::unique_ptr<WatchRegistration>>
 	watch( const URI& root, const WatchOptions& options, std::shared_ptr<WatchSink> sink ) = 0;
+
+	/** @return False when writes to a file may only be reported once it is closed. */
+	virtual bool reportsOpenFileWrites() const { return true; }
 };
 
 /** @brief RAII handle of a logical watch.
@@ -155,6 +158,9 @@ class EE_VFS_API WatchHandle {
 	WatchStatus status() const;
 
 	const URI& root() const;
+
+	/** See WatchBackend::reportsOpenFileWrites(). */
+	bool reportsOpenFileWrites() const;
 
 	bool isValid() const noexcept { return nullptr != mState; }
 

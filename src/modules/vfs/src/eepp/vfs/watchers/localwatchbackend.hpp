@@ -40,6 +40,12 @@ class EE_VFS_API LocalWatchBackend : public WatchBackend {
 	VFSTask<std::unique_ptr<WatchRegistration>> watch( const URI& root, const WatchOptions& options,
 													   std::shared_ptr<WatchSink> sink ) override;
 
+	/** False on macOS and Windows. FSEvents reports the writes to a file when it is closed, and
+	 * ReadDirectoryChangesW when it is closed or flushed. inotify and kqueue report each write. */
+	bool reportsOpenFileWrites() const override {
+		return EE_PLATFORM != EE_PLATFORM_MACOS && EE_PLATFORM != EE_PLATFORM_WIN;
+	}
+
   private:
 	std::shared_ptr<System::ThreadPool> mPool;
 	std::shared_ptr<WatchBackend> mNetworkBackend;

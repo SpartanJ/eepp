@@ -43,6 +43,10 @@ struct FilesConfig {
 	/** Show how many items local folders have in the Size column. */
 	bool countFolderItems{ true };
 	bool countBeforeDelete{ false };
+	static constexpr Uint32 MaxUpdateIntervalMs = 2000;
+	/** Time between updates of the sizes and progress shown: numbers that change more often are
+	 * hard to read. 0 shows every change as it arrives. */
+	Uint32 updateIntervalMs{ 200 };
 	/** Icons from the desktop icon theme (Linux, BSD) or the shell (Windows, macOS). */
 	bool systemIcons{ true };
 	bool smoothScroll{ false };
@@ -51,6 +55,8 @@ struct FilesConfig {
 	bool remoteThumbnails{ false };
 	ImageThumbnailer::CacheFormat thumbnailCacheFormat{ ImageThumbnailer::CacheFormat::QOI };
 	EE::VFS::BatchRenamePattern::Mode renameMode{ EE::VFS::BatchRenamePattern::Mode::Enumerate };
+
+	Time updateInterval() const { return Milliseconds( updateIntervalMs ); }
 };
 
 struct TerminalConfig : eterm::UI::TerminalPreferences {

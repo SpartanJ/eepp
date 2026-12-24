@@ -3,6 +3,7 @@
 
 #include <deque>
 #include <eepp/core/executor.hpp>
+#include <eepp/core/small_function.hpp>
 #include <eepp/system/regex.hpp>
 #include <eepp/ui/models/model.hpp>
 #include <eepp/ui/models/variant.hpp>
@@ -85,6 +86,16 @@ class EE_VFS_API VFSDirectoryModel : public Model,
 		bool countDirectoryItems{ false };
 		/** Order digit runs in names by value (file2 before file10). */
 		bool naturalSort{ false };
+		/** Minimum time between updates of the listed entries that keep changing, such as a file
+		 * being downloaded. New, removed and renamed entries show immediately. Zero applies every
+		 * change as it arrives. Requires runAfter. */
+		Time updateInterval{ Time::Zero };
+		/** Runs a function on the UI thread after a delay (e.g. with Node::setTimeout()). The
+		 * function can safely run after the model is destroyed.
+		 *
+		 * It also lets the model keep reading the files that grow when the watch does not report
+		 * them (see WatchBackend::reportsOpenFileWrites()). */
+		std::function<void( const Time& delay, SmallFunction<48> function )> runAfter;
 	};
 
 	using IconProvider = std::function<Variant( const VFSFileInfo& )>;
@@ -155,6 +166,9 @@ class EE_VFS_API VFSDirectoryModel : public Model,
 	void setCountDirectoryItems( bool count );
 
 	bool countDirectoryItems() const { return mConfig.countDirectoryItems; }
+
+	/** Changes Config::updateInterval. An interval already running is not affected. */
+	void setUpdateInterval( const Time& interval ) { mConfig.updateInterval = interval; }
 
 	/** @return The number of visible entries of the directory in row, once counted (requires
 	 * Config::countDirectoryItems). */
@@ -246,6 +260,29 @@ class EE_VFS_API VFSDirectoryModel : public Model,
 	void applyEvents( std::vector<WatchEvent>&& events );
 
 	void statAndUpsert( const std::string& name );
+
+	bool limitsUpdates() const {
+		return mConfig.updateInterval > Time::Zero && mConfig.runAfter != nullptr;
+	}
+
+	/** The watch does not report the writes to open files: growing files are read on a timer. */
+	bool followsGrowingFiles() const;
+
+	/** Drops the pending stat, deferred update and growth tracking of an entry that is gone.
+	 * @param entryName File name of the entry in this directory (VFSFileInfo::name). */
+	void dropPendingUpdates( const std::string& entryName );
+
+	/** Follows the files that were being written when they were listed. */
+	void followRecentFiles();
+
+	/** Decides, from a stat not applied yet, whether to read the file again without an event. */
+	void followGrowth( const VFSFileInfo& info );
+
+	/** Starts the timer that ends in applyDeferredUpdates(), if it is not running. */
+	void openUpdateWindow();
+
+	/** Updates the entries that changed during the interval that just ended. */
+	void applyDeferredUpdates();
 
 	void upsert( VFSFileInfo&& info );
 

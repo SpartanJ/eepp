@@ -251,6 +251,10 @@ class FileOperations {
 
 	void updateOperations();
 
+	/** Shows new transfer progress after the update interval, together with what arrives meanwhile.
+	 */
+	void queueProgressUpdate();
+
 	void reportError( const String& action, const VFSError& error );
 
 	/** Runs a desktop trash job on the local I/O pool and reports its result on the UI thread. */
@@ -272,6 +276,7 @@ class FileOperations {
 	std::vector<URI> mClipboard;
 	std::string mClipboardText;
 	bool mClipboardCut{ false };
+	bool mProgressUpdateQueued{ false };
 	/** UI-thread count for work without a row in the operations popup. */
 	Uint32 mPendingOperations{ 0 };
 	Uint32 mRunningRemovals{ 0 };

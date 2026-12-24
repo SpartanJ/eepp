@@ -553,6 +553,10 @@ FileTab* PaneManager::openTab( Pane& pane, const URI& uri, bool select ) {
 	config.naturalSort = true;
 	config.vfs = mApp.vfs();
 	config.showHidden = mApp.showHidden();
+	config.updateInterval = mApp.config().files.updateInterval();
+	config.runAfter = [ui = mUI]( const Time& delay, auto function ) {
+		ui->setTimeout( std::move( function ), delay );
+	};
 	raw->model = std::make_shared<FileDirectoryModel>( mApp.executor(), config, *mUI );
 	raw->model->setIconProvider( [this, raw]( const VFSFileInfo& info ) -> Variant {
 		if ( auto thumbnail = mApp.thumbnails().icon( raw, info ) )
@@ -971,14 +975,14 @@ void PaneManager::updateStatus( Pane& pane ) {
 								   describe( selectedFolders, selectedFiles ) );
 			if ( selectedFiles ) {
 				text += " (";
-				text += FileSystem::sizeToString( static_cast<Int64>( selectedBytes ) );
+				text += FileSystem::sizeToString( static_cast<Int64>( selectedBytes ), true );
 				text += ')';
 			}
 		} else {
 			text = describe( folders, files );
 			if ( files ) {
 				text += " (";
-				text += FileSystem::sizeToString( static_cast<Int64>( bytes ) );
+				text += FileSystem::sizeToString( static_cast<Int64>( bytes ), true );
 				text += ')';
 			}
 		}

@@ -96,8 +96,8 @@ String OperationsPopup::progressText( UISceneNode& scene, const TransferProgress
 		if ( !text.empty() )
 			text += " · ";
 		text += String::format( scene.i18n( "eefm_operation_bytes", "%s of %s" ).toUtf8(),
-								FileSystem::sizeToString( progress.bytesDone ),
-								FileSystem::sizeToString( *progress.bytesTotal ) );
+								FileSystem::sizeToString( progress.bytesDone, true ),
+								FileSystem::sizeToString( *progress.bytesTotal, true ) );
 	}
 	return text;
 }

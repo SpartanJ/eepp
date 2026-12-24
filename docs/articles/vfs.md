@@ -519,6 +519,24 @@ sort direction. The natural comparator does not allocate or overflow on long dig
 Fast listings coalesce subsequent batches before merging them into the sorted rows; slow listings
 publish new rows at the next batch after 50 ms, and the last batch always flushes pending entries.
 
+A file being written can change many times per second. Set `Config::updateInterval` to limit how
+often listed entries update, and `Config::runAfter` to provide the UI-thread timer it needs:
+
+```cpp
+config.updateInterval = Milliseconds( 200 );
+config.runAfter = [node]( const Time& delay, auto function ) {
+    node->setTimeout( std::move( function ), delay );
+};
+```
+
+The first change shows immediately and the last one is always applied. New, removed and renamed
+entries do not wait. The default interval is zero, which applies every change as it arrives.
+
+Updates follow the events of the watch. The exception is a watch whose
+`WatchHandle::reportsOpenFileWrites()` is false: local folders on macOS and Windows, where
+writes may only be reported when the file is closed. There, if `runAfter` is set, the model also reads growing files on
+a timer, less and less often once their size stops changing, and then stops.
+
 Columns are Name, Size, Modified, Type, Permissions, Owner, Group, Created, Accessed, File Extension,
 Link Destination, Path and Folder Name; cells carry a per-column CSS class (`vfs_size`, ...).
 Unknown timestamps and unavailable link targets display as empty cells. File Extension preserves
