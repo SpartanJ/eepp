@@ -1,3 +1,4 @@
+#include <eepp/core/debug.hpp>
 #include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/scene/scenenode.hpp>
 #include <eepp/window/engine.hpp>

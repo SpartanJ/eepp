@@ -1,3 +1,4 @@
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/scene/actions/enable.hpp>
 #include <eepp/scene/node.hpp>
 

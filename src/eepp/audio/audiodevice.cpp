@@ -2,10 +2,12 @@
 #include <eepp/audio/alresource.hpp>
 #include <eepp/audio/audiodevice.hpp>
 #include <eepp/audio/listener.hpp>
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/system/clock.hpp>
 #include <eepp/system/log.hpp>
 #include <memory>
+#include <string>
 
 namespace {
 ALCdevice* audioDevice = NULL;

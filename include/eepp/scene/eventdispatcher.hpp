@@ -1,11 +1,14 @@
 #ifndef EE_EVENTDISPATCHER_HPP
 #define EE_EVENTDISPATCHER_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/math/vector2.hpp>
 #include <eepp/scene/nodefocusreason.hpp>
 #include <eepp/system/time.hpp>
 #include <eepp/window/keycodes.hpp>
+#include <functional>
+#include <map>
 #include <vector>
 
 using namespace EE::System;

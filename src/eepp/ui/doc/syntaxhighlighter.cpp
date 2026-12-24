@@ -1,4 +1,5 @@
 #include <eepp/system/log.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 #include <eepp/ui/doc/syntaxhighlighter.hpp>
 #include <eepp/ui/doc/syntaxtokenizer.hpp>

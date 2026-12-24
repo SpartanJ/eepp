@@ -1,6 +1,11 @@
-#include <eepp/core.hpp>
+#include <algorithm>
+#include <eepp/config.hpp>
+#include <eepp/core/debug.hpp>
 #include <eepp/ui/abstract/uiabstractview.hpp>
 #include <eepp/ui/models/modelselection.hpp>
+#include <functional>
+#include <utility>
+#include <vector>
 
 namespace EE { namespace UI { namespace Models {
 

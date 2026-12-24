@@ -1,8 +1,8 @@
 #ifndef EE_SYSTEM_TIME_HPP
 #define EE_SYSTEM_TIME_HPP
 
-#include <chrono>
 #include <eepp/config.hpp>
+#include <eepp/core/chrono.hpp>
 #include <string>
 
 namespace EE { namespace System {

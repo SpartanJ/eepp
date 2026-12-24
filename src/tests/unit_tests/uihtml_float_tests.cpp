@@ -3,6 +3,7 @@
 #include <eepp/graphics/fonttruetype.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
 #include <eepp/ui/uihtmlwidget.hpp>

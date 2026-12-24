@@ -1,4 +1,5 @@
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/debug.hpp>
 #include <eepp/system/platform/posix/threadimpl.hpp>
 #include <eepp/system/thread.hpp>
 #include <iostream>

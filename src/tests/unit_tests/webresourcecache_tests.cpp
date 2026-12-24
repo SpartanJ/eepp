@@ -1,6 +1,7 @@
 #include "httpserver.hpp"
 #include "utest.hpp"
 
+#include <eepp/system/threadpool.hpp>
 #include <eepp/system/time.hpp>
 #include <eepp/ui/webresourcecache.hpp>
 

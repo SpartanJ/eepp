@@ -1,5 +1,8 @@
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/graphics/statelistdrawable.hpp>
+#include <string>
+#include <utility>
 
 namespace EE { namespace Graphics {
 

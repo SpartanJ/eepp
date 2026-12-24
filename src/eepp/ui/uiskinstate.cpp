@@ -1,3 +1,4 @@
+#include <eepp/core/debug.hpp>
 #include <eepp/ui/uiskin.hpp>
 #include <eepp/ui/uiskinstate.hpp>
 

@@ -2,7 +2,8 @@
 #define EE_UI_MODEL_VARIANT_HPP
 
 #include <cstring>
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/graphics/drawable.hpp>
 #include <eepp/graphics/drawableresource.hpp>
 #include <eepp/math/rect.hpp>

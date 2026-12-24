@@ -1,5 +1,7 @@
+#include <cstdio>
+#include <cstring>
 #include <eepp/audio/mp3info.hpp>
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 
 namespace EE { namespace Audio {
 

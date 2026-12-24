@@ -1,7 +1,8 @@
 #ifndef EE_UI_UIMODELCREATOR_HPP
 #define EE_UI_UIMODELCREATOR_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/containers.hpp>
 #include <functional>
 #include <memory>
 #include <string>

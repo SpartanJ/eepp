@@ -1,7 +1,8 @@
 #ifndef EE_UI_CSS_STYLESHEETSPECIFICATION_HPP
 #define EE_UI_CSS_STYLESHEETSPECIFICATION_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/containers.hpp>
 #include <eepp/system/functionstring.hpp>
 #include <eepp/system/singleton.hpp>
 #include <eepp/ui/css/drawableimageparser.hpp>
@@ -9,6 +10,9 @@
 #include <eepp/ui/css/propertyidset.hpp>
 #include <eepp/ui/css/shorthanddefinition.hpp>
 #include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace EE { namespace UI {
 class UIWidget;

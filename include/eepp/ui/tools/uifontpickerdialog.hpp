@@ -2,6 +2,7 @@
 #define EE_UI_TOOLS_UIFONTPICKERDIALOG_HPP
 
 #include <atomic>
+#include <eepp/graphics/fonttruetype.hpp>
 #include <eepp/graphics/systemfontresolver.hpp>
 #include <eepp/system/color.hpp>
 #include <eepp/ui/keyboardshortcut.hpp>

@@ -1,8 +1,10 @@
 #ifndef EE_UI_CSS_MEDIAQUERY_HPP
 #define EE_UI_CSS_MEDIAQUERY_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace EE { namespace UI { namespace CSS {
 

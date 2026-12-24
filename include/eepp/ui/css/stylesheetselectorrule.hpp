@@ -1,9 +1,13 @@
 ﻿#ifndef STYLESHEETSELECTORRULE_HPP
 #define STYLESHEETSELECTORRULE_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <stdint.h>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace EE { namespace UI {
 class UIWidget;

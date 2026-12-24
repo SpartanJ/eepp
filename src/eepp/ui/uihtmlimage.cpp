@@ -1,6 +1,7 @@
 #include "vectorraster.hpp"
 #include <eepp/ui/accessibility/accessibilitywidgetresolver.hpp>
 #include <eepp/ui/uihtmlimage.hpp>
+#include <eepp/ui/webresourcecache.hpp>
 #define PUGIXML_HEADER_ONLY
 #include <eepp/graphics/pixeldensity.hpp>
 #include <eepp/graphics/sprite.hpp>

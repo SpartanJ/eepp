@@ -1,7 +1,12 @@
 #include "vectorraster.hpp"
+#include <algorithm>
 #include <array>
 #include <cctype>
-#include <eepp/core/core.hpp>
+#include <cmath>
+#include <eepp/config.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/core/string.hpp>
+#include <eepp/core/uri.hpp>
 #include <eepp/graphics/arcdrawable.hpp>
 #include <eepp/graphics/drawableresource.hpp>
 #include <eepp/graphics/framebuffer.hpp>
@@ -26,6 +31,11 @@
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <eepp/ui/webresourcecache.hpp>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
 using namespace EE::Math::easing;
 
 namespace EE { namespace UI {

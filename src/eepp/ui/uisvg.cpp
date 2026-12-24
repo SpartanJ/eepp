@@ -1,3 +1,4 @@
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/uisvg.hpp>
 
 #define PUGIXML_HEADER_ONLY

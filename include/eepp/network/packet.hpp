@@ -1,7 +1,8 @@
 #ifndef EE_NETWORKCPACKET_HPP
 #define EE_NETWORKCPACKET_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
 #include <string>
 #include <vector>
 

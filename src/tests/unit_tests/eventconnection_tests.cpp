@@ -1,4 +1,5 @@
 #include "utest.h"
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/scene/node.hpp>
 
 #include <array>

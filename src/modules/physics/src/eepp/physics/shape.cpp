@@ -1,3 +1,4 @@
+#include <eepp/core/debug.hpp>
 #include <eepp/physics/physicsmanager.hpp>
 #include <eepp/physics/shape.hpp>
 #include <eepp/physics/shapecircle.hpp>

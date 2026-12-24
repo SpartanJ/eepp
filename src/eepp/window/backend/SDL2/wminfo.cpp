@@ -1,3 +1,4 @@
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/window/backend/SDL2/wminfo.hpp>
 
 #ifdef EE_BACKEND_SDL2

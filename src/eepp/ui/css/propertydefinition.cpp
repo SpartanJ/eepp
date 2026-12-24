@@ -1,6 +1,9 @@
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/css/propertyspecification.hpp>
+#include <string>
+#include <string_view>
 
 namespace EE { namespace UI { namespace CSS {
 

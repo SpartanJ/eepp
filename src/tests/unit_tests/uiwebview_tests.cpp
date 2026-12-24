@@ -14,6 +14,7 @@
 #include <eepp/graphics/image.hpp>
 #include <eepp/graphics/resourcescope.hpp>
 #include <eepp/graphics/texturedrawable.hpp>
+#include <eepp/network/cookiemanager.hpp>
 #include <eepp/network/http.hpp>
 #include <eepp/network/tcplistener.hpp>
 #include <eepp/network/tcpsocket.hpp>

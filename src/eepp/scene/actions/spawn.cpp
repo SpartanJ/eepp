@@ -1,3 +1,4 @@
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/scene/actions/spawn.hpp>
 
 namespace EE { namespace Scene { namespace Actions {

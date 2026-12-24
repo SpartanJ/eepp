@@ -1,3 +1,4 @@
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/scene/actions/runnable.hpp>
 #include <eepp/system/lock.hpp>
 

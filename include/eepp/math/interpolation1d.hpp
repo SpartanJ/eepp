@@ -1,9 +1,11 @@
 #ifndef EE_MATHCINTERPOLATION_H
 #define EE_MATHCINTERPOLATION_H
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/small_vector.hpp>
 #include <eepp/math/ease.hpp>
 #include <eepp/system/time.hpp>
+#include <functional>
 #include <vector>
 
 using namespace EE::System;

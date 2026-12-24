@@ -1,9 +1,10 @@
 #ifndef EE_GRAPHICS_CLIPPINGMASK_HPP
 #define EE_GRAPHICS_CLIPPINGMASK_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/graphics/drawable.hpp>
 #include <eepp/math/rect.hpp>
+#include <vector>
 
 namespace EE { namespace Graphics {
 

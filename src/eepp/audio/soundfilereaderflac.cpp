@@ -1,6 +1,8 @@
 #include <eepp/audio/soundfilereaderflac.hpp>
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/debug.hpp>
 #include <eepp/system/iostreammemory.hpp>
+#include <string_view>
 
 #define DR_FLAC_IMPLEMENTATION
 #include <dr_libs/dr_flac.h>

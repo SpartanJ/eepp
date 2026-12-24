@@ -1,3 +1,4 @@
+#include <eepp/core/debug.hpp>
 #include <eepp/ui/models/model.hpp>
 #include <eepp/ui/models/modelindex.hpp>
 

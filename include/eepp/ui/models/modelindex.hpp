@@ -2,9 +2,11 @@
 #define EE_UI_MODEL_MODELINDEX_HPP
 
 #include <eepp/config.hpp>
-#include <eepp/core/core.hpp>
+#include <eepp/core/containers.hpp>
 #include <eepp/ui/models/modelrole.hpp>
 #include <eepp/ui/models/variant.hpp>
+#include <functional>
+#include <string>
 
 namespace EE { namespace UI { namespace Models {
 

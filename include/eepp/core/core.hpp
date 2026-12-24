@@ -2,6 +2,7 @@
 #define EE_CORE_CORE_HPP
 
 #include <eepp/core/cancellationtoken.hpp>
+#include <eepp/core/chrono.hpp>
 #include <eepp/core/computedvalue.hpp>
 #include <eepp/core/containers.hpp>
 #include <eepp/core/debug.hpp>

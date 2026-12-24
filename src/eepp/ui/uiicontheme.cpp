@@ -1,5 +1,9 @@
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/ui/uiicontheme.hpp>
+#include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace EE { namespace UI {
 

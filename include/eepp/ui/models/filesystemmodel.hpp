@@ -7,10 +7,13 @@
 
 #include <eepp/core/containers.hpp>
 #include <eepp/system/fileinfo.hpp>
-#include <eepp/system/threadpool.hpp>
 #include <eepp/system/translator.hpp>
 #include <eepp/ui/models/model.hpp>
 #include <eepp/ui/uiicon.hpp>
+
+namespace EE { namespace System {
+class ThreadPool;
+}} // namespace EE::System
 
 namespace EE { namespace UI { namespace Models {
 

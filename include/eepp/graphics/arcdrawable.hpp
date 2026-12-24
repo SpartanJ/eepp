@@ -1,7 +1,7 @@
 #ifndef EE_GRAPHICS_ARCDRAWABLE
 #define EE_GRAPHICS_ARCDRAWABLE
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/graphics/primitivedrawable.hpp>
 
 namespace EE { namespace Graphics {

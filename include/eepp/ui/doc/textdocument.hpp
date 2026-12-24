@@ -10,7 +10,6 @@
 #include <eepp/system/fileinfo.hpp>
 #include <eepp/system/iostreamfile.hpp>
 #include <eepp/system/pack.hpp>
-#include <eepp/system/threadpool.hpp>
 #include <eepp/system/time.hpp>
 #include <eepp/system/uuid.hpp>
 #include <eepp/ui/doc/foldrangeservice.hpp>
@@ -24,6 +23,10 @@
 #include <functional>
 #include <memory>
 #include <vector>
+
+namespace EE { namespace System {
+class ThreadPool;
+}} // namespace EE::System
 
 using namespace EE::System;
 using namespace EE::Network;

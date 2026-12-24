@@ -1,28 +1,28 @@
 #ifndef EE_NETWORKCHTTP_HPP
 #define EE_NETWORKCHTTP_HPP
 
+#include <atomic>
 #include <condition_variable>
 #include <eepp/config.hpp>
 #include <eepp/core/containers.hpp>
 #include <eepp/core/noncopyable.hpp>
 #include <eepp/core/string.hpp>
 #include <eepp/network/ipaddress.hpp>
-#include <eepp/network/tcpsocket.hpp>
 #include <eepp/network/uri.hpp>
-#include <eepp/system/lock.hpp>
 #include <eepp/system/monotonicclock.hpp>
 #include <eepp/system/mutex.hpp>
-#include <eepp/system/thread.hpp>
-#include <eepp/system/threadpool.hpp>
 #include <eepp/system/time.hpp>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace EE { namespace System {
 class IOStream;
+class ThreadPool;
 }} // namespace EE::System
 
 using namespace EE::System;
@@ -780,74 +780,8 @@ class EE_API Http : NonCopyable, public std::enable_shared_from_this<Http> {
   private:
 	Http( std::shared_ptr<ConnectionPool> connections, const URI& host, const URI& proxy );
 
-	class AsyncRequest : public Thread {
-	  public:
-		static std::atomic<Uint64> IdCounter;
-
-		AsyncRequest( Uint64 id, Http* http, const AsyncResponseCallback& cb, Http::Request request,
-					  Time timeout, bool fromLocalPool );
-
-		AsyncRequest( Uint64 id, Http* http, const AsyncResponseCallback& cb, Http::Request request,
-					  IOStream& writeTo, Time timeout, bool fromLocalPool );
-
-		AsyncRequest( Uint64 id, Http* http, const AsyncResponseCallback& cb, Http::Request request,
-					  std::string writePath, Time timeout, bool fromLocalPool );
-
-		~AsyncRequest();
-
-		void run();
-
-		/** Performs the request, using a connection the pool already granted, if any. */
-		void execute( ConnectionLease* granted );
-
-		Uint64 id() const { return mId; }
-
-		void cancel( bool resetCancelCallback = false );
-
-		static AsyncRequest* current();
-
-		bool fromLocalPool() const { return mFromLocalPool; }
-
-	  protected:
-		friend class Http;
-		Uint64 mId{ 0 };
-		Http* mHttp;
-		std::shared_ptr<Http> mOwner;
-		AsyncResponseCallback mCb;
-		Http::Request mRequest;
-		Time mTimeout;
-		bool mStreamed;
-		bool mStreamOwned;
-		bool mFromLocalPool;
-		IOStream* mStream;
-		// The pool generation this request was created under; see cancelAllRequests().
-		Uint64 mGeneration;
-
-		static thread_local AsyncRequest* sCurrent;
-	};
-
-	class SharedRequestOperation : public std::enable_shared_from_this<SharedRequestOperation> {
-	  public:
-		SharedRequestOperation( Http& http, std::shared_ptr<AsyncRequest> request,
-								std::weak_ptr<ThreadPool> threadPool );
-
-		/** An executor that discards this operation without running it returns any granted
-		 * connection to the pool. */
-		~SharedRequestOperation();
-
-		void run();
-
-		/** Waits in the connection pool's queue, then runs on the executor with its connection. */
-		void queue( bool first = false );
-
-	  private:
-		Http& mHttp;
-		std::shared_ptr<Http> mOwner;
-		std::shared_ptr<AsyncRequest> mRequest;
-		// Never owned: an owning reference could make this operation the executor's last owner.
-		std::weak_ptr<ThreadPool> mThreadPool;
-		std::unique_ptr<ConnectionLease> mLease;
-	};
+	class AsyncRequest;
+	class SharedRequestOperation;
 
 	friend class AsyncRequest;
 	std::shared_ptr<ConnectionPool> mConnections;

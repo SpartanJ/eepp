@@ -1,4 +1,5 @@
 #include <atomic>
+#include <eepp/core/debug.hpp>
 #include <eepp/window/backend.hpp>
 #include <eepp/window/engine.hpp>
 #include <eepp/window/idleprivate.hpp>

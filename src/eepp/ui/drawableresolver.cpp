@@ -10,6 +10,8 @@
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/system/md5.hpp>
+#include <eepp/system/threadpool.hpp>
+#include <eepp/ui/webresourcecache.hpp>
 #if EE_PLATFORM == EE_PLATFORM_WIN
 #include <eepp/system/packregistry.hpp>
 #endif

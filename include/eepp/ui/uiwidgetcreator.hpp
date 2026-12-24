@@ -1,9 +1,13 @@
 #ifndef EE_UI_UIWIDGETCREATOR_HPP
 #define EE_UI_UIWIDGETCREATOR_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/ui/css/stylesheet.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace EE { namespace UI {
 

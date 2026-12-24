@@ -3,11 +3,9 @@
 
 #include <eepp/graphics/resourcescope.hpp>
 #include <eepp/graphics/systemfontresolver.hpp>
-#include <eepp/network/cookiemanager.hpp>
 #include <eepp/network/uri.hpp>
 #include <eepp/scene/eventconnection.hpp>
 #include <eepp/scene/scenenode.hpp>
-#include <eepp/system/threadpool.hpp>
 #include <eepp/system/translator.hpp>
 #include <eepp/ui/accessibility/accessibility.hpp>
 #include <eepp/ui/colorschemepreferences.hpp>
@@ -16,12 +14,15 @@
 #include <eepp/ui/keyboardshortcut.hpp>
 #include <eepp/ui/layoutinvalidation.hpp>
 #include <eepp/ui/uidirection.hpp>
-#include <eepp/ui/webresourcecache.hpp>
 #include <eepp/window/engine.hpp>
 
 #include <atomic>
 #include <functional>
 #include <memory>
+
+namespace EE { namespace System {
+class ThreadPool;
+}} // namespace EE::System
 
 using namespace EE::Network;
 
@@ -29,6 +30,10 @@ namespace EE { namespace Graphics {
 class Font;
 using FontPtr = ResourcePtr<Font>;
 }} // namespace EE::Graphics
+
+namespace EE { namespace Network {
+class CookieManager;
+}} // namespace EE::Network
 
 namespace EE { namespace Window {
 class Engine;
@@ -52,6 +57,15 @@ class UILayout;
 class UIIcon;
 class UIRoot;
 class AccessibilityManager;
+class WebResourceCache;
+struct WebResourceRequest;
+struct WebResourceResult;
+
+// Also declared in webresourcecache.hpp, which is not included here to keep HTTP out of every UI
+// file.
+using WebResourceCachePtr = std::shared_ptr<WebResourceCache>;
+using DocumentSessionId = Uint64;
+using CachePartitionId = Uint64;
 
 struct NavigationRequest {
 	enum class Target : Uint8 { Current, NewTab };
@@ -1026,9 +1040,7 @@ class EE_API UISceneNode : public SceneNode {
 	CookieManager& getCookieManager() { return *mCookieManager; }
 
 	/** Share one cookie jar across document scenes. Passing nullptr creates a fresh private jar. */
-	void setCookieManager( std::shared_ptr<CookieManager> manager ) {
-		mCookieManager = manager ? std::move( manager ) : std::make_shared<CookieManager>();
-	}
+	void setCookieManager( std::shared_ptr<CookieManager> manager );
 
 	const WebResourceCachePtr& getWebResourceCache() const { return mWebResourceCache; }
 
@@ -1040,10 +1052,12 @@ class EE_API UISceneNode : public SceneNode {
 
 	Uint64 getDocumentGeneration() const;
 
-	void requestWebResource( WebResourceRequest request, WebResourceCache::Callback callback );
+	void requestWebResource( WebResourceRequest request,
+							 std::function<void( const WebResourceResult& )> callback );
 
-	Graphics::TexturePtr requestWebTexture( WebResourceRequest request,
-											WebResourceCache::Callback callback = {} );
+	Graphics::TexturePtr
+	requestWebTexture( WebResourceRequest request,
+					   std::function<void( const WebResourceResult& )> callback = {} );
 
 	void invalidateAsyncResourceLoads();
 
@@ -1193,7 +1207,7 @@ class EE_API UISceneNode : public SceneNode {
 	std::function<bool( const NavigationRequest& request )> mNavigationInterceptorCb;
 	UnorderedMap<const Node*, std::function<bool( const NavigationRequest& )>>
 		mScopedNavigationInterceptors;
-	std::shared_ptr<CookieManager> mCookieManager{ std::make_shared<CookieManager>() };
+	std::shared_ptr<CookieManager> mCookieManager;
 
 	/**
 	 * @brief Protected constructor.

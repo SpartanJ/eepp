@@ -10,6 +10,7 @@
 #include <eepp/graphics/fonttruetype.hpp>
 #include <eepp/graphics/systemfontresolver.hpp>
 #include <eepp/graphics/text.hpp>
+#include <eepp/network/cookiemanager.hpp>
 #include <eepp/network/http.hpp>
 #include <eepp/network/uri.hpp>
 #include <eepp/scene/scenemanager.hpp>
@@ -22,6 +23,7 @@
 #include <eepp/system/regex.hpp>
 #include <eepp/system/scopedop.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/accessibility/accessibilitymanager.hpp>
 #include <eepp/ui/colorschemepreferences.hpp>
 #include <eepp/ui/css/mediaquery.hpp>
@@ -40,6 +42,7 @@
 #include <eepp/ui/uiwebview.hpp>
 #include <eepp/ui/uiwidgetcreator.hpp>
 #include <eepp/ui/uiwindow.hpp>
+#include <eepp/ui/webresourcecache.hpp>
 #include <eepp/window/engine.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/platformhelper.hpp>
@@ -466,7 +469,8 @@ UISceneNode::UISceneNode( EE::Window::Window* window, bool importDefaultResource
 	mDrawableResolver( *this ),
 	mWebResourceCache( WebResourceCache::New() ),
 	mKeyBindings( mWindow->getInput() ),
-	mThreadPool( std::move( threadPool ) ) {
+	mThreadPool( std::move( threadPool ) ),
+	mCookieManager( std::make_shared<CookieManager>() ) {
 	// Scoped scene lookup must recognize this as a UI scene before creating its root widgets.
 	mNodeFlags |= NODE_FLAG_UISCENENODE | NODE_FLAG_OVER_FIND_ALLOWED;
 	auto context = makeCurrent();
@@ -1239,6 +1243,10 @@ UISceneNode* UISceneNode::setResourceScope( ResourceScopePtr resourceScope ) {
 		mResourceScope->importCatalog( defaultResourceScope().getLocalCatalog() );
 	mUIThemeManager->setResourceScope( mResourceScope );
 	return this;
+}
+
+void UISceneNode::setCookieManager( std::shared_ptr<CookieManager> manager ) {
+	mCookieManager = manager ? std::move( manager ) : std::make_shared<CookieManager>();
 }
 
 UISceneNode* UISceneNode::setWebResourceCache( WebResourceCachePtr cache,

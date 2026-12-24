@@ -1,7 +1,7 @@
 #ifndef EE_SYSTEM_METRICS_PROCESS_NETWORK_MONITOR_MACOS_HPP
 #define EE_SYSTEM_METRICS_PROCESS_NETWORK_MONITOR_MACOS_HPP
 
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/system/monotonicclock.hpp>
 #include <mutex>
 #include <string_view>

@@ -1,3 +1,4 @@
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/scene/actions/scale.hpp>
 #include <eepp/scene/node.hpp>
 

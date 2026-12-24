@@ -1,7 +1,7 @@
 #ifndef EE_UI_BASE
 #define EE_UI_BASE
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 
 #include <eepp/math/ease.hpp>
 #include <eepp/math/interpolation1d.hpp>

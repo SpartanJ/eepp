@@ -6,6 +6,7 @@
 #include <eepp/system/iostreammemory.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/system/scopedop.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
 #include <eepp/ui/uidensityreflow.hpp>
 #include <eepp/ui/uiimage.hpp>

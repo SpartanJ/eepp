@@ -13,9 +13,9 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <eepp/core/chrono.hpp>
 #include <eepp/system/time.hpp>
 #include <functional>
 #include <memory>

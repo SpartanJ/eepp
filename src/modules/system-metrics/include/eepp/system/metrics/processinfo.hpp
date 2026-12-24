@@ -1,7 +1,7 @@
 #ifndef EE_SYSTEM_METRICS_PROCESS_INFO_HPP
 #define EE_SYSTEM_METRICS_PROCESS_INFO_HPP
 
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/core/small_vector.hpp>
 #include <string>
 

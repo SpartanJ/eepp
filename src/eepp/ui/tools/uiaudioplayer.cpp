@@ -1,5 +1,6 @@
 #include <eepp/audio/music.hpp>
 #include <eepp/system/log.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/tools/uiaudioplayer.hpp>
 #include <eepp/ui/uiprogressbar.hpp>
 #include <eepp/ui/uiscenenode.hpp>

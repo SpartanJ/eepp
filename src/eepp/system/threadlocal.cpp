@@ -1,3 +1,4 @@
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/system/platform/platformimpl.hpp>
 #include <eepp/system/threadlocal.hpp>
 

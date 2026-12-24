@@ -1,7 +1,7 @@
 #ifndef EE_MATH_TRANSFORMABLE_HPP
 #define EE_MATH_TRANSFORMABLE_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/math/transform.hpp>
 
 namespace EE { namespace Math {

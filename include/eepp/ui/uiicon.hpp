@@ -1,9 +1,12 @@
 #ifndef EE_UI_UIICON_HPP
 #define EE_UI_UIICON_HPP
 
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/containers.hpp>
 #include <eepp/graphics/drawable.hpp>
 #include <eepp/graphics/texture.hpp>
+#include <memory>
+#include <string>
 
 namespace EE { namespace Graphics {
 class FontTrueType;

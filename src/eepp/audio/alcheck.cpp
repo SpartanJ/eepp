@@ -1,5 +1,5 @@
 #include <eepp/audio/alcheck.hpp>
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/system/log.hpp>
 #include <string>
 

@@ -2,9 +2,11 @@
 #define EE_SCENEACTION_HPP
 
 #include <cstddef>
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/small_vector.hpp>
 #include <eepp/system/time.hpp>
 #include <eepp/system/updateschedule.hpp>
+#include <functional>
 #include <optional>
 using namespace EE::System;
 

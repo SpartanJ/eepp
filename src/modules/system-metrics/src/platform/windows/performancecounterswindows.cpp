@@ -1,4 +1,5 @@
 #include "performancecounterswindows.hpp"
+#include <eepp/core/string.hpp>
 
 #include <algorithm>
 #include <climits>

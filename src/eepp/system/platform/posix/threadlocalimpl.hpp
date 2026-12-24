@@ -1,7 +1,7 @@
 #ifndef EE_SYSTEMCTHREADLOCALIMPLPOSIX_HPP
 #define EE_SYSTEMCTHREADLOCALIMPLPOSIX_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/core/noncopyable.hpp>
 
 #if defined( EE_PLATFORM_POSIX )

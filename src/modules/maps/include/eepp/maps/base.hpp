@@ -1,7 +1,7 @@
 #ifndef EE_MAPS__BASE
 #define EE_MAPS__BASE
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 
 #include <eepp/math/math.hpp>
 #include <eepp/math/rect.hpp>

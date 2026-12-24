@@ -1,9 +1,13 @@
 #include <algorithm>
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/system/color.hpp>
 #include <eepp/ui/css/propertyspecification.hpp>
 #include <eepp/ui/css/shorthanddefinition.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
+#include <string>
+#include <vector>
 
 using namespace EE::System;
 

@@ -11,6 +11,7 @@
 #include <eepp/ui/uiicon.hpp>
 #include <eepp/ui/uiimage.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/webresourcecache.hpp>
 #include <eepp/window/engine.hpp>
 
 namespace EE { namespace UI {

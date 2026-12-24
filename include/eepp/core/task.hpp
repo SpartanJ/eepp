@@ -2,9 +2,9 @@
 #define EE_CORE_TASK_HPP
 
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <eepp/config.hpp>
+#include <eepp/core/chrono.hpp>
 #include <eepp/core/debug.hpp>
 #include <eepp/core/executor.hpp>
 #include <eepp/core/small_unique_function.hpp>

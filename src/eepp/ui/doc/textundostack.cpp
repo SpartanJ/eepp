@@ -1,7 +1,12 @@
-#include <eepp/core/core.hpp>
+#include <cmath>
+#include <eepp/config.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/ui/doc/textdocument.hpp>
 #include <eepp/ui/doc/textundostack.hpp>
+#include <string>
+#include <type_traits>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 

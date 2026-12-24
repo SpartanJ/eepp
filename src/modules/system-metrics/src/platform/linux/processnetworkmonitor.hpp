@@ -1,6 +1,7 @@
 #ifndef EE_SYSTEM_METRICS_PROCESS_NETWORK_MONITOR_HPP
 #define EE_SYSTEM_METRICS_PROCESS_NETWORK_MONITOR_HPP
 
+#include <eepp/core/containers.hpp>
 #include <eepp/system/metrics/processinfo.hpp>
 #include <eepp/system/monotonicclock.hpp>
 

@@ -1,9 +1,12 @@
-#include <eepp/core.hpp>
+#include <cmath>
+#include <eepp/config.hpp>
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/graphics/primitives.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/vertexbuffer.hpp>
 #include <eepp/ui/uiborderdrawable.hpp>
 #include <eepp/ui/uinode.hpp>
+#include <string>
 
 #include <eepp/ui/roundedgeometry.hpp>
 

@@ -1,6 +1,7 @@
 #ifndef EE_SYSTEMCTHREADLOCAL_HPP
 #define EE_SYSTEMCTHREADLOCAL_HPP
 
+#include <cstddef>
 #include <eepp/config.hpp>
 #include <eepp/core/noncopyable.hpp>
 

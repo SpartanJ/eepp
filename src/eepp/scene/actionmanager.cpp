@@ -1,5 +1,7 @@
 #include <algorithm>
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/memorymanager.hpp>
+#include <eepp/core/small_vector.hpp>
 #include <eepp/scene/action.hpp>
 #include <eepp/scene/actionmanager.hpp>
 #include <eepp/scene/node.hpp>
@@ -9,6 +11,8 @@
 #include <eepp/window/engine.hpp>
 #include <eepp/window/input.hpp>
 #include <optional>
+#include <type_traits>
+#include <vector>
 
 #include <eepp/scene/realtimeupdate.hpp>
 

@@ -1,6 +1,12 @@
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/debug.hpp>
+#include <eepp/core/string.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/ui/css/propertyspecification.hpp>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace EE { namespace UI { namespace CSS {
 

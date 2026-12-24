@@ -1,7 +1,7 @@
 #ifndef EE_WINDOWBACKEND_BASE_SDL3_HPP
 #define EE_WINDOWBACKEND_BASE_SDL3_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 
 #ifdef EE_BACKEND_SDL_ACTIVE
 

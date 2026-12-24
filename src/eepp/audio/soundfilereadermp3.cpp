@@ -1,7 +1,10 @@
 #include <eepp/audio/mp3info.hpp>
 #include <eepp/audio/soundfilereadermp3.hpp>
-#include <eepp/core/core.hpp>
+#include <eepp/config.hpp>
+#include <eepp/core/debug.hpp>
+#include <eepp/core/memorymanager.hpp>
 #include <eepp/system/iostreammemory.hpp>
+#include <string_view>
 
 #define DR_MP3_IMPLEMENTATION
 #include <dr_libs/dr_mp3.h>

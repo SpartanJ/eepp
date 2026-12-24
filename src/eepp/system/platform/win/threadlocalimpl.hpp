@@ -1,7 +1,7 @@
 #ifndef EE_SYSTEMCTHREADLOCALIMPLWIN_HPP
 #define EE_SYSTEMCTHREADLOCALIMPLWIN_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/core/noncopyable.hpp>
 
 #if EE_PLATFORM == EE_PLATFORM_WIN

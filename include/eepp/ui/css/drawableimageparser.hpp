@@ -1,12 +1,13 @@
 #ifndef EE_UI_CSS_DRAWABLEIMAGEPARSER_HPP
 #define EE_UI_CSS_DRAWABLEIMAGEPARSER_HPP
 
-#include <eepp/core.hpp>
+#include <eepp/config.hpp>
 #include <eepp/graphics/drawable.hpp>
 #include <eepp/math/size.hpp>
 #include <eepp/system/functionstring.hpp>
 #include <functional>
 #include <map>
+#include <string>
 
 namespace EE { namespace UI {
 class UINode;
