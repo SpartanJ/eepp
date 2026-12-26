@@ -3,6 +3,7 @@
 #include <eepp/thirdparty/chipmunk/chipmunk_unsafe.h>
 
 #ifdef PHYSICS_RENDERER_ENABLED
+#include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/primitives.hpp>
 #include <eepp/graphics/renderer/opengl.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
@@ -80,6 +81,8 @@ void ShapeSegment::draw( Space* space ) {
 	cVect b = tovect( seg->CP_PRIVATE( tb ) );
 
 	if ( seg->CP_PRIVATE( r ) ) {
+		GlobalBatchRenderer::instance()->draw();
+
 		GLi->disable( GL_TEXTURE_2D );
 		GLi->disableClientState( GL_TEXTURE_COORD_ARRAY );
 

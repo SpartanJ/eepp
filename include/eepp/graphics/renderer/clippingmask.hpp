@@ -57,7 +57,9 @@ class EE_API ClippingMask {
   protected:
 	std::vector<Rectf> mScissorsClipped;
 	std::vector<Rectf> mPlanesClipped;
-	bool mPushScissorClip;
+	/** Scissor set in GL, which can be behind the wanted one: see applyScissor(). */
+	Rectf mAppliedScissor;
+	bool mHasAppliedScissor{ false };
 	bool mPushClip;
 
 	std::vector<const Drawable*> mDrawables;
@@ -67,6 +69,17 @@ class EE_API ClippingMask {
 
   private:
 	friend class Renderer;
+	friend class BatchRenderer;
+
+	/** Notes that the wanted scissor changed. With batch merging it is set in GL only when
+	 * something is drawn that needs it. */
+	void scissorChanged();
+
+	/** Sets the wanted scissor in GL. The caller must have drawn the pending batch. */
+	void applyScissor();
+
+	/** @return Whether neither the wanted scissor nor the one set in GL cuts the rectangle. */
+	bool scissorLeavesWhole( const Rectf& rect ) const;
 
 	ClippingMask();
 };

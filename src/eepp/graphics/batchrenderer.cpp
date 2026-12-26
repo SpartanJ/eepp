@@ -1,10 +1,26 @@
+#include <algorithm>
 #include <eepp/graphics/batchrenderer.hpp>
 #include <eepp/graphics/globalbatchrenderer.hpp>
+#include <eepp/graphics/renderer/clippingmask.hpp>
 #include <eepp/graphics/renderer/openglext.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/texture.hpp>
 
 namespace EE { namespace Graphics {
+
+// Sampling the glyph page costs more per pixel than a solid fill. Above this area that outweighs
+// the draw call saved: merging a window background made the frame of an integrated GPU 26% slower.
+static constexpr Float MaxMergedSolidArea = 50000.f;
+
+// Glyph pages start with a white 2x2 square. Its center is white with any texture filter.
+static const Vector2f SolidTexel( 1.f, 1.f );
+
+void BatchRenderer::setMergingEnabled( bool enabled ) {
+	if ( enabled == mMergingEnabled )
+		return;
+	draw();
+	mMergingEnabled = enabled;
+}
 
 BatchRenderer* BatchRenderer::New() {
 	return eeNew( BatchRenderer, () );
@@ -40,13 +56,21 @@ void BatchRenderer::allocVertices( const unsigned int& size ) {
 	mNumVertex = 0;
 }
 
+// The vertices of these primitives connect to the previous ones: queuing two shapes joins them.
+static bool isConnectedPrimitive( PrimitiveType type ) {
+	return type != PRIMITIVE_QUADS && type != PRIMITIVE_TRIANGLES && type != PRIMITIVE_LINES &&
+		   type != PRIMITIVE_POINTS;
+}
+
 void BatchRenderer::drawOpt() {
-	if ( mForceRendering )
+	if ( mForceRendering || isConnectedPrimitive( mCurrentMode ) )
 		flush();
 }
 
 void BatchRenderer::draw() {
 	flush();
+	if ( mScissorPending )
+		GLi->getClippingMask()->applyScissor();
 }
 
 void BatchRenderer::discard() {
@@ -54,23 +78,41 @@ void BatchRenderer::discard() {
 	mTVertex = nullptr;
 	mTexture = nullptr;
 	mTextureOwner.reset();
+	mSolid = true;
+	mSolidArea = 0.f;
 }
 
 void BatchRenderer::setTexture( const Texture* texture, Texture::CoordinateType coordinateType ) {
+	const bool canMerge =
+		mMergingEnabled && mNumVertex != 0 && mCurrentMode == PRIMITIVE_QUADS && !mSubpixelText;
+
+	if ( texture == nullptr && mTexture != nullptr && canMerge &&
+		 mCoordinateType == Texture::CoordinateType::Pixels && mTexture->hasSolidTexels() ) {
+		// Keep the glyph page: addVertices() decides for each quad.
+		mSolid = true;
+		return;
+	}
+
 	if ( mTexture != texture || mCoordinateType != coordinateType ) {
-		flush();
+		// Pending solid quads already have the coordinates of the white texels.
+		const bool solidsJoin = canMerge && mTexture == nullptr && texture != nullptr &&
+								coordinateType == Texture::CoordinateType::Pixels &&
+								texture->hasSolidTexels() && mSolidArea <= MaxMergedSolidArea;
+		if ( !solidsJoin )
+			flush();
 		mTextureOwner.reset();
 		mSubpixelText = false;
 	}
 
 	mTexture = texture;
 	mCoordinateType = coordinateType;
+	mSolid = texture == nullptr;
 }
 
 void BatchRenderer::setTexture( const TexturePtr& texture,
 								Texture::CoordinateType coordinateType ) {
 	setTexture( texture.get(), coordinateType );
-	if ( mTextureOwner != texture )
+	if ( texture && mTextureOwner != texture )
 		mTextureOwner = texture;
 }
 
@@ -88,19 +130,87 @@ void BatchRenderer::setSubpixelText( bool enabled ) {
 	mSubpixelText = enabled;
 }
 
+Rectf BatchRenderer::getAddedBounds( unsigned int added ) const {
+	const VertexData* vertex = &mVertex[mNumVertex];
+	Rectf bounds( vertex->pos.x, vertex->pos.y, vertex->pos.x, vertex->pos.y );
+	for ( unsigned int i = 1; i < added; ++i ) {
+		const Vector2f& pos = vertex[i].pos;
+		bounds.Left = eemin( bounds.Left, pos.x );
+		bounds.Top = eemin( bounds.Top, pos.y );
+		bounds.Right = eemax( bounds.Right, pos.x );
+		bounds.Bottom = eemax( bounds.Bottom, pos.y );
+	}
+	return bounds;
+}
+
+void BatchRenderer::flushBefore( unsigned int added ) {
+	const unsigned int first = mNumVertex;
+	if ( first == 0 )
+		return;
+	const Texture* texture = mTexture;
+	TexturePtr owner = mTextureOwner;
+	flush();
+	mTexture = texture;
+	mTextureOwner = std::move( owner );
+	std::copy( mVertex + first, mVertex + first + added, mVertex );
+}
+
+void BatchRenderer::mergeSolidQuads( unsigned int added ) {
+	const Sizef size = getAddedBounds( added ).getSize();
+	const Float area = size.getWidth() * size.getHeight();
+	if ( mTexture != nullptr && area > MaxMergedSolidArea ) {
+		flushBefore( added );
+		mTexture = nullptr;
+		mTextureOwner.reset();
+	}
+	mSolidArea += area;
+	for ( unsigned int i = mNumVertex; i < mNumVertex + added; ++i )
+		mVertex[i].tex = SolidTexel;
+}
+
+void BatchRenderer::resolveScissor( unsigned int added ) {
+	const bool screenCoordinates = mRotation == 0.f && mScale == 1.f && mPosition == Vector2f::Zero;
+	ClippingMask* clippingMask = GLi->getClippingMask();
+	if ( mCurrentMode == PRIMITIVE_QUADS && screenCoordinates &&
+		 clippingMask->scissorLeavesWhole( getAddedBounds( added ) ) )
+		return;
+	flushBefore( added );
+	clippingMask->applyScissor();
+}
+
 void BatchRenderer::addVertices( const unsigned int& num ) {
+	if ( mScissorPending )
+		resolveScissor( num );
+
+	if ( mSolid && mMergingEnabled && mCurrentMode == PRIMITIVE_QUADS )
+		mergeSolidQuads( num );
+
 	mNumVertex += num;
 
-	if ( ( mNumVertex + num ) >= mVertexSize ) {
-		VertexData* newVertex = eeNewArray( VertexData, mVertexSize * 2 );
+	if ( ( mNumVertex + num ) >= mVertexSize )
+		growVertices( mVertexSize * 2 );
+}
 
-		for ( Uint32 i = 0; i < mVertexSize; i++ )
-			newVertex[i] = mVertex[i];
+void BatchRenderer::growVertices( unsigned int size ) {
+	VertexData* newVertex = eeNewArray( VertexData, size );
+	std::copy_n( mVertex, mNumVertex, newVertex );
+	eeSAFE_DELETE_ARRAY( mVertex );
+	mVertex = newVertex;
+	mVertexSize = size;
+}
 
-		eeSAFE_DELETE_ARRAY( mVertex );
-		mVertex = newVertex;
-		mVertexSize = mVertexSize * 2;
-	}
+VertexData* BatchRenderer::reserveQuadVertices( unsigned int numVertices ) {
+	setDrawMode( PRIMITIVE_QUADS, mForceBlendMode );
+
+	const unsigned int needed = mNumVertex + numVertices;
+	if ( needed >= mVertexSize )
+		growVertices( eemax( mVertexSize * 2, needed + 1 ) );
+
+	return &mVertex[mNumVertex];
+}
+
+void BatchRenderer::commitQuadVertices( unsigned int numVertices ) {
+	addVertices( numVertices );
 }
 
 void BatchRenderer::setDrawMode( const PrimitiveType& Mode, const bool& Force ) {
@@ -121,6 +231,7 @@ void BatchRenderer::flush() {
 
 	Uint32 NumVertex = mNumVertex;
 	mNumVertex = 0;
+	mSolidArea = 0.f;
 
 	bool createMatrix = ( mRotation || mScale != 1.0f || mPosition.x || mPosition.y );
 
@@ -188,6 +299,8 @@ void BatchRenderer::flush() {
 	}
 
 	mTextureOwner.reset();
+	if ( mSolid )
+		mTexture = nullptr;
 }
 
 void BatchRenderer::batchQuad( const Float& x, const Float& y, const Float& width,
@@ -1015,6 +1128,8 @@ void BatchRenderer::batchPolygonByPoint( const Vector2f& Vector ) {
 }
 
 void BatchRenderer::setLineWidth( const Float& lineWidth ) {
+	if ( mCurrentMode != PRIMITIVE_QUADS && lineWidth != GLi->getLineWidth() )
+		flush();
 	GLi->lineWidth( lineWidth );
 }
 
@@ -1029,6 +1144,8 @@ Float BatchRenderer::getLineWidth() {
 }
 
 void BatchRenderer::setPointSize( const Float& pointSize ) {
+	if ( mCurrentMode == PRIMITIVE_POINTS && pointSize != GLi->pointSize() )
+		flush();
 	GLi->pointSize( pointSize );
 }
 

@@ -7,6 +7,7 @@
 #include <eepp/math/polygon2.hpp>
 
 #include <eepp/system/color.hpp>
+#include <optional>
 using namespace EE::System;
 
 namespace EE { namespace Graphics {
@@ -161,11 +162,14 @@ class EE_API Primitives {
 	/** @return The color used to draw the primitives */
 	const Color& getColor();
 
-	/** Forcing the draw, will force the batch renderer to draw the batched vertices immediately (
-	 * active by default ). */
+	/** Forcing the draw, will force the batch renderer to draw the batched vertices immediately.
+	 * Until it is set, it is only active while the global batch has merging disabled ( see
+	 * BatchRenderer::setMergingEnabled ). Force it, or draw the global batch, before changing any
+	 * GL state directly. */
 	void setForceDraw( const bool& force );
 
-	const bool& getForceDraw() const;
+	/** @return Whether the vertices are drawn immediately. */
+	bool getForceDraw() const;
 
 	/** Force to draw the batched vertices. */
 	void drawBatch();
@@ -204,7 +208,8 @@ class EE_API Primitives {
 	PrimitiveFillMode mFillMode;
 	BlendMode mBlendMode;
 	Float mLineWidth;
-	bool mForceDraw;
+	/** Without a value it follows the merging of the global batch. */
+	std::optional<bool> mForceDraw;
 	bool mFillAntialiasing{ false };
 };
 

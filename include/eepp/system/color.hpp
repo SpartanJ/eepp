@@ -96,8 +96,6 @@ template <typename T> class tColor {
 	*/
 	tColor( const tRGB<T>& Col, T a ) : r( Col.r ), g( Col.g ), b( Col.b ), a( a ) {}
 
-	tColor( const tColor<T>& Col ) : Value( Col.Value ) {}
-
 	/** From a 32 bits value with RGBA byte order */
 	template <typename U = T, std::enable_if_t<std::is_same_v<U, Uint8>, int> = 0>
 	tColor( const Uint32& Col ) : Value( BitOp::swapBE32( Col ) ) {}
@@ -165,13 +163,13 @@ class RGB;
 
 class EE_API Color : public tColor<Uint8> {
   public:
-	Color();
-
-	Color( const Color& color );
+	// Copies happen per glyph and per vertex: keep them implicit, so that they compile to a plain
+	// 32-bit move instead of a call to the library.
+	Color() = default;
 
 	Color( const std::string& colorString );
 
-	Color( Uint8 r, Uint8 g, Uint8 b, Uint8 a = 255 );
+	Color( Uint8 r, Uint8 g, Uint8 b, Uint8 a = 255 ) : tColor<Uint8>( r, g, b, a ) {}
 
 	Color( const tRGB<Uint8>& Col );
 
@@ -179,11 +177,9 @@ class EE_API Color : public tColor<Uint8> {
 
 	Color( const tColor<Uint8>& Col, Uint8 a );
 
-	Color( const tColor<Uint8>& Col );
+	Color( const tColor<Uint8>& Col ) : tColor<Uint8>( Col ) {}
 
 	Color( const Uint32& Col );
-
-	Color& operator=( const Color& col );
 
 	Colorf toHsv() const;
 
@@ -205,7 +201,12 @@ class EE_API Color : public tColor<Uint8> {
 
 	std::string toRgbString() const;
 
-	Color& blendAlpha( const Uint8& alpha );
+	/** Scales the alpha channel by another alpha value. */
+	Color& blendAlpha( const Uint8& alpha ) {
+		if ( alpha != 255 )
+			a = static_cast<Uint8>( ( alpha * a ) / 255.f );
+		return *this;
+	}
 
 	static Color fromHsl( const Colorf& hsl );
 
@@ -407,6 +408,8 @@ class EE_API Color : public tColor<Uint8> {
 	template <typename StringType>
 	static bool isColorStringT( StringType str, bool searchColorNames );
 };
+
+static_assert( std::is_trivially_copyable_v<Color> && sizeof( Color ) == sizeof( Uint32 ) );
 
 typedef Color ColorA;
 typedef tColor<Float> ColorAf;

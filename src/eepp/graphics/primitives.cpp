@@ -170,11 +170,7 @@ void transformedCorners( const Rectf& rect, Float angle, const Vector2f& scale,
 } // namespace
 
 Primitives::Primitives() :
-	mFillMode( DRAW_FILL ),
-	mBlendMode( BlendMode::Alpha() ),
-	mLineWidth( 1.f ),
-	mForceDraw( true ) {
-}
+	mFillMode( DRAW_FILL ), mBlendMode( BlendMode::Alpha() ), mLineWidth( 1.f ) {}
 
 Primitives::~Primitives() {}
 
@@ -607,7 +603,7 @@ void Primitives::drawPolygon( const Polygon2f& p ) {
 
 void Primitives::drawBatch() {
 	auto sBR = GlobalBatchRenderer::instance();
-	if ( mForceDraw )
+	if ( getForceDraw() )
 		sBR->draw();
 	else
 		sBR->drawOpt();
@@ -628,8 +624,8 @@ void Primitives::setForceDraw( const bool& force ) {
 		drawBatch();
 }
 
-const bool& Primitives::getForceDraw() const {
-	return mForceDraw;
+bool Primitives::getForceDraw() const {
+	return mForceDraw.value_or( !GlobalBatchRenderer::instance()->isMergingEnabled() );
 }
 
 void Primitives::setColor( const Color& Color ) {

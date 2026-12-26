@@ -477,6 +477,11 @@ class EE_API Text {
 			   const std::vector<Color>& colors, const std::vector<Color>& outlineColors,
 			   const Color& backgroundColor );
 
+	/** Queues the glyphs in the global batch, so that they share draw calls with their neighbors.
+	 * @return False if the text is not suited for it and has to be drawn from its own vertices. */
+	bool drawBatched( const Vector2f& position, const BlendMode& effect,
+					  const std::vector<Color>& colors ) const;
+
 	void onNewString();
 
 	template <typename StringType>

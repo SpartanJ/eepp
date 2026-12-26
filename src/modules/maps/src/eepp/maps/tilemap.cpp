@@ -228,6 +228,7 @@ void TileMap::draw() {
 			Rectf( Vector2f( mScreenPos.x, mScreenPos.y ), Sizef( mViewSize.x, mViewSize.y ) ), 0.f,
 			Vector2f::One );
 		P.setColor( Color( 255, 255, 255, 255 ) );
+		GlobalBatchRenderer::instance()->draw();
 	}
 
 	GLi->pushMatrix();

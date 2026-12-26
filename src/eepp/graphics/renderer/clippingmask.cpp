@@ -12,39 +12,58 @@ namespace EE { namespace Graphics {
 
 void ClippingMask::clipEnable( const Int32& x, const Int32& y, const Int32& Width,
 							   const Int32& Height ) {
-	EE::Window::Window* window = Engine::instance()->getCurrentWindow();
-	GlobalBatchRenderer::instance()->draw();
-
 	Rectf r( x, y, x + Width, y + Height );
 
-	if ( !mScissorsClipped.empty() ) {
-		Rectf r2 = mScissorsClipped.back();
-		r.shrink( r2 );
-	}
+	if ( !mScissorsClipped.empty() )
+		r.shrink( mScissorsClipped.back() );
 
-	GLi->scissor( r.Left, window->getHeight() - r.Bottom, r.getWidth(), r.getHeight() );
-	GLi->enable( GL_SCISSOR_TEST );
-
-	if ( mPushScissorClip ) {
-		mScissorsClipped.push_back( r );
-	}
+	mScissorsClipped.push_back( r );
+	scissorChanged();
 }
 
 void ClippingMask::clipDisable() {
-	GlobalBatchRenderer::instance()->draw();
-
-	if ( !mScissorsClipped.empty() ) { // This should always be true
+	if ( !mScissorsClipped.empty() ) // This should always be true
 		mScissorsClipped.pop_back();
+
+	scissorChanged();
+}
+
+void ClippingMask::scissorChanged() {
+	GlobalBatchRenderer* batch = GlobalBatchRenderer::instance();
+	batch->mScissorPending = true;
+	if ( !batch->isMergingEnabled() )
+		batch->draw();
+}
+
+void ClippingMask::applyScissor() {
+	GlobalBatchRenderer::instance()->mScissorPending = false;
+
+	const bool hasScissor = !mScissorsClipped.empty();
+	if ( hasScissor == mHasAppliedScissor &&
+		 ( !hasScissor || mScissorsClipped.back() == mAppliedScissor ) )
+		return;
+
+	mHasAppliedScissor = hasScissor;
+	if ( !hasScissor ) {
+		GLi->disable( GL_SCISSOR_TEST );
+		return;
 	}
 
-	if ( mScissorsClipped.empty() ) {
-		GLi->disable( GL_SCISSOR_TEST );
-	} else {
-		Rectf R( mScissorsClipped.back() );
-		mPushScissorClip = false;
-		clipEnable( R.Left, R.Top, R.getWidth(), R.getHeight() );
-		mPushScissorClip = true;
-	}
+	mAppliedScissor = mScissorsClipped.back();
+	const EE::Window::Window* window = Engine::instance()->getCurrentWindow();
+	GLi->scissor( mAppliedScissor.Left, window->getHeight() - mAppliedScissor.Bottom,
+				  mAppliedScissor.getWidth(), mAppliedScissor.getHeight() );
+	GLi->enable( GL_SCISSOR_TEST );
+}
+
+static bool containsRect( const Rectf& outer, const Rectf& inner ) {
+	return inner.Left >= outer.Left && inner.Top >= outer.Top && inner.Right <= outer.Right &&
+		   inner.Bottom <= outer.Bottom;
+}
+
+bool ClippingMask::scissorLeavesWhole( const Rectf& rect ) const {
+	return ( mScissorsClipped.empty() || containsRect( mScissorsClipped.back(), rect ) ) &&
+		   ( !mHasAppliedScissor || containsRect( mAppliedScissor, rect ) );
 }
 
 bool ClippingMask::isScissorsClipEnabled() const {
@@ -86,7 +105,7 @@ void ClippingMask::clipPlaneDisable() {
 	}
 }
 
-ClippingMask::ClippingMask() : mPushScissorClip( true ), mPushClip( true ), mMode( Inclusive ) {}
+ClippingMask::ClippingMask() : mPushClip( true ), mMode( Inclusive ) {}
 
 std::size_t ClippingMask::getMaskCount() const {
 	return mDrawables.size();
@@ -136,9 +155,10 @@ void ClippingMask::stencilMaskEnable() {
 }
 
 void ClippingMask::stencilMaskDisable( bool clearMasks ) {
-	GLi->disable( GL_STENCIL_TEST );
-
+	// The pending batch was queued under the mask.
 	GlobalBatchRenderer::instance()->draw();
+
+	GLi->disable( GL_STENCIL_TEST );
 
 	if ( clearMasks )
 		this->clearMasks();
@@ -149,14 +169,13 @@ const std::vector<Rectf>& ClippingMask::getScissorsClipped() const {
 }
 
 void ClippingMask::setScissorsClipped( const std::vector<Rectf>& scissorsClipped ) {
+	GlobalBatchRenderer::instance()->draw();
+
 	mScissorsClipped = scissorsClipped;
 
-	if ( !mScissorsClipped.empty() ) {
-		Rectf r( mScissorsClipped.back() );
-		EE::Window::Window* window = Engine::instance()->getCurrentWindow();
-		GLi->scissor( r.Left, window->getHeight() - r.Bottom, r.getWidth(), r.getHeight() );
-		GLi->enable( GL_SCISSOR_TEST );
-	}
+	// The view may have changed since the scissor was set: set it even if it is the same one.
+	mHasAppliedScissor = mScissorsClipped.empty();
+	applyScissor();
 }
 
 const std::vector<Rectf>& ClippingMask::getPlanesClipped() const {

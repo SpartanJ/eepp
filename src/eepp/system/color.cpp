@@ -439,18 +439,10 @@ Color Color::blend( Color src, Color dst ) {
 				  EE_COLOR_BLEND_FTOU8( blue ), EE_COLOR_BLEND_FTOU8( alpha ) );
 }
 
-Color::Color() : tColor<Uint8>() {}
-
-Color::Color( const Color& c ) {
-	Value = c.Value;
-}
-
 Color::Color( const std::string& colorString ) {
 	Color c( fromString( colorString ) );
 	Value = c.Value;
 }
-
-Color::Color( Uint8 r, Uint8 g, Uint8 b, Uint8 a ) : tColor<Uint8>( r, g, b, a ) {}
 
 Color::Color( const tRGB<Uint8>& Col ) : tColor<Uint8>( Col ) {}
 
@@ -458,14 +450,7 @@ Color::Color( const tRGB<Uint8>& Col, Uint8 a ) : tColor<Uint8>( Col, a ) {}
 
 Color::Color( const tColor<Uint8>& Col, Uint8 a ) : tColor<Uint8>( Col.r, Col.g, Col.b, a ) {}
 
-Color::Color( const tColor<Uint8>& Col ) : tColor<Uint8>( Col.r, Col.g, Col.b, Col.a ) {}
-
 Color::Color( const Uint32& Col ) : tColor<Uint8>( Col ) {}
-
-Color& Color::operator=( const Color& col ) {
-	Value = col.Value;
-	return *this;
-}
 
 Colorf Color::toHsv() const {
 	Colorf hsv;
@@ -632,12 +617,6 @@ std::string Color::toRgbaString() const {
 
 std::string Color::toRgbString() const {
 	return String::format( "rgb(%d, %d, %d)", r, g, b );
-}
-
-Color& Color::blendAlpha( const Uint8& alpha ) {
-	if ( alpha != 255 )
-		this->a = static_cast<Uint8>( ( alpha * this->a ) / 255.f );
-	return *this;
 }
 
 static Float hue2rgb( Float p, Float q, Float t ) {

@@ -182,7 +182,10 @@ void RectangleDrawable::drawRectangle( const Rectf& R, const Color& TopLeft,
 		}
 	}
 
-	sBR->draw();
+	if ( sBR->isMergingEnabled() )
+		sBR->drawOpt();
+	else
+		sBR->draw();
 }
 
 void RectangleDrawable::updateVertex() {

@@ -128,6 +128,8 @@ class EE_API Renderer {
 
 	void lineWidth( float width );
 
+	float getLineWidth() const { return mLineWidth; }
+
 	/** Reapply the line smooth state */
 	void lineSmooth();
 

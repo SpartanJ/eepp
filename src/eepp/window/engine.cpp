@@ -459,6 +459,11 @@ EE::Window::Window* Engine::getCurrentWindow() const {
 
 void Engine::setCurrentWindow( EE::Window::Window* window ) {
 	if ( window != mWindow ) {
+		// The pending batch was queued for the current window.
+		if ( mWindow ) {
+			if ( auto* batch = GlobalBatchRenderer::existsSingleton() )
+				batch->draw();
+		}
 		mWindow = window;
 		if ( mWindow ) {
 			mWindow->setCurrent();
