@@ -60,10 +60,10 @@ void GuiPreferences::load( IniFile& ini, bool newProfile ) {
 	const auto density = ini.getValueF( "appearance", "pixel_density", 0 );
 	if ( density > 0 && density <= 6 )
 		mDensity = static_cast<Float>( density );
-	mScaleMode = newProfile ? Window::Window::getNewProfilePixelDensityMode()
-							: Window::Window::pixelDensityModeFromString(
+	mScaleMode = newProfile ? EE::Window::Window::getNewProfilePixelDensityMode()
+							: EE::Window::Window::pixelDensityModeFromString(
 								  ini.getValue( "appearance", "pixel_density_mode" ) );
-	mDisplayScales = Window::Window::loadDisplayDensityOverrides( ini );
+	mDisplayScales = EE::Window::Window::loadDisplayDensityOverrides( ini );
 	const auto hinting = ini.getValueI( "appearance", "font_hinting", 2 );
 	if ( hinting >= 0 && hinting <= 2 )
 		mHinting = static_cast<FontHinting>( hinting );
@@ -98,8 +98,8 @@ void GuiPreferences::save( IniFile& ini ) const {
 	ini.setValueF( "appearance", "ui_font_size", mFontSize );
 	ini.setValueF( "appearance", "pixel_density", mDensity );
 	ini.setValue( "appearance", "pixel_density_mode",
-				  Window::Window::pixelDensityModeToString( mScaleMode ) );
-	Window::Window::saveDisplayDensityOverrides( ini, mDisplayScales );
+				  EE::Window::Window::pixelDensityModeToString( mScaleMode ) );
+	EE::Window::Window::saveDisplayDensityOverrides( ini, mDisplayScales );
 	ini.setValueI( "appearance", "font_hinting", static_cast<int>( mHinting ) );
 	ini.setValueI( "appearance", "font_antialiasing", static_cast<int>( mAntialiasing ) );
 	ini.setValue( "appearance", "color_scheme", ColorSchemePreferences::toString( mColorScheme ) );

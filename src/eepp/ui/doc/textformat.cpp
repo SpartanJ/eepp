@@ -358,7 +358,7 @@ static Uint32 scanTextFile( TextFileStats& stats, IOStream& ins, const TextEncod
 					if ( prevWasCR ) {
 						stats.numCRLF++;
 					}
-				} else if ( decoded.point == '\t' ) {
+				} else if ( decoded.point == '\t' || decoded.point == '\f' ) {
 					stats.numPlainAscii++;
 					stats.numWhitespace++;
 				} else if ( decoded.point == '\r' ) {

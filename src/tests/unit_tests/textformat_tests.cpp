@@ -70,6 +70,13 @@ UTEST( TextFormat, autodetectTruncatedShiftJISLeadByte ) {
 	EXPECT_EQ( textFormat.encoding, TextFormat::Encoding::Latin1 );
 }
 
+UTEST( TextFormat, autodetectAsciiWithFormFeed ) {
+	const char data[] = "First page\n\f\nSecond page\n";
+	IOStreamMemory stream( data, sizeof( data ) - 1 );
+	auto textFormat = TextFormat::autodetect( stream );
+	EXPECT_EQ( textFormat.encoding, TextFormat::Encoding::UTF8 );
+}
+
 UTEST( TextFormat, autodetectProject ) {
 	std::string projectRoot = Sys::getProcessPath();
 	FileSystem::dirRemoveSlashAtEnd( projectRoot );

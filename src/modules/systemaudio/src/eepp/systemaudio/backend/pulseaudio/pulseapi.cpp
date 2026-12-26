@@ -1,6 +1,7 @@
-#include "pulseapi.hpp"
-
+// PulseAudio includes <sys/param.h>, whose BSD macro collides with Sys::PlatformType::BSD.
 #include <eepp/system/sys.hpp>
+
+#include "pulseapi.hpp"
 
 namespace EE::SystemAudio::Private {
 
