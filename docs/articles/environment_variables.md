@@ -97,7 +97,7 @@ Readers: [UIApplication](../../src/eepp/ui/uiapplication.cpp) and
 
 | Variable | Values and default | Effect and scope |
 | --- | --- | --- |
-| `EEPP_PIXEL_DENSITY` | Positive finite floating-point scale, such as `1`, `1.25`, or `2`. Default: application/display selection. Empty, invalid, zero, negative, and nonfinite values are ignored. | In ecode, eterm, eeiv, eefm, and eproc, this temporarily overrides the saved Manual factor. An explicit `--pixel-density` option takes precedence where supported. In the framework, precedence is `UIApplication::Settings::pixelDensity`, `WindowSettings::PixelDensity`, this variable, then automatic scaling. An application override also applies to its secondary windows. Selecting Auto clears the launch override for the current window on every display. |
+| `EEPP_PIXEL_DENSITY` | Positive finite floating-point scale, such as `1`, `1.25`, or `2`. Default: application/display selection. Empty, invalid, zero, negative, and nonfinite values are ignored. | In ecode, eterm, eeiv, eefm, eproc, and eemix, this temporarily overrides the saved Manual factor. An explicit `--pixel-density` option takes precedence where supported. In the framework, precedence is `UIApplication::Settings::pixelDensity`, `WindowSettings::PixelDensity`, this variable, then automatic scaling. An application override also applies to its secondary windows. Selecting Auto clears the launch override for the current window on every display. |
 | `EEPP_PIXEL_DENSITY_MODE` | `best-fit` (default), `display-scale`, or `physical-ppi`. | Selects the automatic density source for windows whose `WindowSettings::DensityMode` is `Default`. `best-fit` estimates an appropriate scale on macOS and X11 and follows the native scale on other platforms. `display-scale` respects desktop UI scaling. `physical-ppi` uses `max(1, physical monitor PPI / reference PPI)`, with a default reference of 96. Missing physical measurements fall back to desktop scale. Headless density defaults to 1. In terminal mode, all Auto modes use eterm's reported scale when available and fall back to 1. |
 | `EEPP_PIXEL_DENSITY_ROUNDING` | Set to `0` to disable rounding. Default: enabled. | Rounds Display Scale, Physical PPI, and Best Fit estimates to the nearest 0.25, with ties rounded up and a minimum of 0.25. On Emscripten, Best Fit also rounds the browser scale. Best Fit keeps the exact native scale on Windows, Wayland, Android, and iOS. Manual and explicit overrides keep their exact values. |
 | `EEPP_PIXEL_DENSITY_REFERENCE_PPI` | Positive finite reference PPI; default `96`. | Calibrates automatic `physical-ppi` mode. An explicit positive `WindowSettings::PixelDensityReferencePPI` takes precedence. This reference does not alter measured physical PPI, desktop-scale mode, or fixed density overrides. Invalid values use 96. |
@@ -249,7 +249,7 @@ Readers: [terminal diagnostics](../../src/modules/eterm/src/eterm/terminal/termi
 
 ## Application profile directories
 
-The app uses `--profile <path>` first, then its environment variable from the table. If neither
+Each app in the table uses `--profile <path>` first, then its environment variable. If neither
 specifies a directory, `-p`, `--portable`, or a `portable_mode.txt` file beside the executable
 selects the portable directory. Otherwise, the app uses the platform's usual configuration
 directory.
@@ -261,6 +261,9 @@ directory.
 | eefm | `EEFM_CONFIG_PATH` | `config/eefm/` |
 | eproc | `EPROC_CONFIG_PATH` | `config/eproc/` |
 | eeiv | `EEIV_CONFIG_PATH` | `config/eeiv/` |
+
+On Linux and FreeBSD, eemix stores its settings in `$XDG_CONFIG_HOME/eemix/eemix.ini` or
+`~/.config/eemix/eemix.ini` when `XDG_CONFIG_HOME` is unset.
 
 Applications can use [`EE::System::AppProfile`](../../include/eepp/system/appprofile.hpp) to
 resolve a custom directory and create it before loading settings.

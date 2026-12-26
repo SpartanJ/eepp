@@ -4,6 +4,7 @@ Each platform has one application packager. Pass the Premake target name as the 
 
 ```sh
 projects/linux/build.app.sh eterm
+projects/linux/build.app.sh eemix
 projects/macos/build.app.sh eeiv --dmg
 projects/mingw32/build.app.sh eproc --arch x86_64
 projects/freebsd/build.app.sh eefm
@@ -16,13 +17,17 @@ On Windows with MSVC:
 projects/windows/build.app.ps1 -App eterm -Arch x64
 ```
 
-The registered applications are `ecode`, `eterm`, `eeiv`, `eproc` and `eefm`. Outputs go to
+The registered applications are `ecode`, `eterm`, `eeiv`, `eproc`, `eefm`, and `eemix`. Outputs go to
 `projects/<platform>/<app>/`. Linux produces an AppImage and a tar.gz, FreeBSD and Haiku produce
 a tar.gz, Windows produces a zip, and macOS produces an app bundle with an optional DMG. The
 MinGW platform directory is `mingw32`, while its archives use the name `windows`.
 The existing `projects/<platform>/ecode/` entry points forward to these packagers.
 Application packages default to SDL3. The ecode and SDK workflows use the upstream SDL3
 release pinned in `premake5.lua`. The SDK README includes the platform build steps.
+
+On Linux and FreeBSD, eemix loads the system's `libpulse.so.0` at runtime and needs a running
+PulseAudio server or PipeWire's PulseAudio service. See the [eemix README](../../src/tools/eemix/README.md)
+for runtime package names.
 
 Linux cross builds require `CC` and `CXX` to select the target toolchain, along with its
 `STRIP` tool. The packager locates SDL using the target compiler's library search paths;

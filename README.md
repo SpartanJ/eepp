@@ -108,6 +108,7 @@ but today they primarily provide the portable foundation for eepp applications.
 | **System / Core** | Threads, clocks, resources, localization, virtual filesystems, Unicode strings and core utilities. |
 | **Network** | HTTP/HTTPS, asynchronous requests, TCP/UDP, FTP/FTPS, proxies, redirects, compression and resume support. |
 | **Audio** | OpenAL/mojoAL-based audio with OGG, WAV, MP3 and FLAC support. |
+| **[SystemAudio](src/modules/systemaudio/README.md)** | System-wide audio device and stream discovery, volume and mute control, routing and peak meters. |
 | **Terminal / eterm** | Reusable terminal emulator module and GUI terminal widget, used by applications such as ecode and the eterm terminal application. |
 | **Scene** | Node hierarchy, events, messages and programmable actions. |
 | **Physics / Maps** | Optional Chipmunk2D wrapper and tiled-map support inherited from eepp's game-framework origins. |
@@ -123,6 +124,9 @@ settings UI, dialogs and application chrome are all built on the eepp GUI.
 ### First-party applications in this repository
 
 * **[eproc](src/tools/eproc/)** - system monitor built with the eepp application and UI stack.
+* **[eemix](src/tools/eemix/README.md)** - desktop audio mixer for Linux and FreeBSD with device
+  and per-application volume controls, stream routing, and a system tray popup. It works with
+  PulseAudio and PipeWire's PulseAudio service.
 * **[eterm](src/tools/eterm/)** - terminal emulator demonstrating tabs, splits, settings UI and
   the reusable `eterm` terminal module.
 * **[eefm](src/tools/eefm/)** - dual panel file manager inspired in Dolphin and classical dual panel
@@ -626,8 +630,8 @@ application integration.
 * Keep expanding and refining the GUI widget set, layouts, CSS support and theming system.
 * Improve the HTML/CSS compatibility layer and rich-document components.
 * Improve GUI documentation, examples and developer tooling.
-* Continue using ecode, eproc, eterm, eeiv and other first-party applications to drive and validate
-  framework development.
+* Continue using ecode and the [first-party applications](#first-party-applications-in-this-repository)
+  to drive and validate framework development.
 * Continue modernizing the codebase where it improves maintainability without unnecessary churn.
 * Evaluate scripting support after the core APIs are sufficiently stable.
 * Keep legacy game-oriented modules available where useful, while focusing new development effort

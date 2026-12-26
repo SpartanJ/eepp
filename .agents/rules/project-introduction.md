@@ -1,7 +1,7 @@
 # Project Architecture: eepp & ecode
 
 This repository contains the core framework (`eepp`) and several applications and tools built on
-top of it, including `ecode`, `eterm`, `eeiv`, `eefm`, and `eproc`.
+top of it, including `ecode`, `eterm`, `eeiv`, `eefm`, `eproc`, and `eemix`.
 
 ## 1. eepp (Core Framework)
 
@@ -45,6 +45,13 @@ is the shared backend contract, with one concrete collector per platform and the
 monitoring code under `platform/<os>/`. Collection runs off the UI thread; `ProcessModel` and
 `ProcessTreeModel` only present the snapshots handed to them. `PerformanceLayout` is the system
 metrics view, and `GuiWindowTracker` answers which processes own a GUI window.
+
+## 7. eemix (Desktop Audio Mixer)
+
+`eemix` lives under `src/tools/eemix/`. It uses the reusable SystemAudio module under
+`src/modules/systemaudio/` for device and stream discovery, volume control, routing, and peak
+meters. The module loads PulseAudio at runtime on Linux and FreeBSD. On other platforms, eemix
+opens an unsupported-platform message.
 
 ## AI Agent Runtime Checks
 
