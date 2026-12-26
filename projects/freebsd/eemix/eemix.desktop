@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=eemix
+GenericName=Sound Mixer
+GenericName[es]=Mezclador de sonido
+Comment=Control audio devices and application volumes
+Comment[es]=Controla dispositivos de sonido y el volumen de las aplicaciones
+Exec=eemix
+Icon=eemix
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=Audio;Volume;Mixer;PulseAudio;PipeWire;
+Actions=Preferences;
+
+[Desktop Action Preferences]
+Name=Preferences
+Name[es]=Preferencias
+Exec=eemix --preferences

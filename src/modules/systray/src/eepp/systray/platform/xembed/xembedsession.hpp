@@ -46,6 +46,8 @@ class XEmbedClient final : public std::enable_shared_from_this<XEmbedClient> {
 		TrayVisual,
 		WmName,
 		Utf8String,
+		WmPid,
+		WmIcon,
 		AtomCount
 	};
 
@@ -115,6 +117,8 @@ class XEmbedClient final : public std::enable_shared_from_this<XEmbedClient> {
 	void button( const xcb_button_release_event_t& event, bool press );
 
 	void setTitle();
+
+	void setWindowIcon();
 
 	void draw();
 

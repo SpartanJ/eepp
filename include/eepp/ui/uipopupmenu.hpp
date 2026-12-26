@@ -33,6 +33,7 @@ class EE_API UIPopUpMenu : public UIMenu {
 
 	void setCloseSubMenusOnClose( bool closeSubMenusOnClose );
 
+	/** Shows the menu at a world-pixel position, fitting it within the visible scene. */
 	void showAtScreenPosition( Vector2f pos );
 
 	void showOverMouseCursor();

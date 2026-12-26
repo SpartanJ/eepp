@@ -189,6 +189,24 @@ def drawn(server, left, right):
     return probe
 
 
+def published_icon(server, app, pixels):
+    pid_atom = server.display.intern_atom("_NET_WM_PID")
+    icon_atom = server.display.intern_atom("_NET_WM_ICON")
+
+    def probe():
+        icons = server.icons()
+        if len(icons) != 1:
+            return False
+        owner = icons[0].get_full_property(pid_atom, Xatom.CARDINAL)
+        icon = icons[0].get_full_property(icon_atom, Xatom.CARDINAL)
+        return (owner is not None and owner.format == 32 and
+                list(owner.value) == [app.process.pid] and
+                icon is not None and icon.format == 32 and
+                list(icon.value) == [2, 1, *pixels])
+
+    return probe
+
+
 def environment(server):
     env = dict(os.environ)
     env["DISPLAY"] = server.name
@@ -205,6 +223,11 @@ def test_drawing(binary, number, depth):
         # Opaque red, then half-transparent blue blended over the tray's green background.
         blended = (0, 127, 128)
         wait(drawn(server, (255, 0, 0), blended), f"Icon pixels at {depth} bits per pixel")
+        wait(published_icon(server, app, [0xffff0000, 0x800000ff]), "PID and straight-alpha icon")
+
+        app.send("icon")
+        wait(drawn(server, blended, (255, 0, 0)), "Updated icon pixels")
+        wait(published_icon(server, app, [0x800000ff, 0xffff0000]), "Updated window icon")
 
         # Another client destroys the icon window: the icon docks a new one.
         old = server.icons()[0].id
@@ -212,7 +235,8 @@ def test_drawing(binary, number, depth):
         server.display.sync()
         wait(lambda: [w for w in server.icons() if w.id != old], "No new icon window")
         app.expect("STATE Registered", "Registered again after the window was destroyed")
-        wait(drawn(server, (255, 0, 0), blended), "Pixels of the new window")
+        wait(drawn(server, blended, (255, 0, 0)), "Pixels of the new window")
+        wait(published_icon(server, app, [0x800000ff, 0xffff0000]), "PID and icon after redocking")
 
         app.send("quit")
         app.expect("EXIT")

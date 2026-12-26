@@ -26,6 +26,13 @@ xkb_keysym_t symbol( Keycode key ) {
 	if ( key >= KEY_F1 && key <= KEY_F12 )
 		return XKB_KEY_F1 + ( key - KEY_F1 );
 	switch ( key ) {
+		case KEY_VOLUMEUP:
+			return XKB_KEY_XF86AudioRaiseVolume;
+		case KEY_VOLUMEDOWN:
+			return XKB_KEY_XF86AudioLowerVolume;
+		case KEY_AUDIOMUTE:
+		case KEY_MUTE:
+			return XKB_KEY_XF86AudioMute;
 		case KEY_UP:
 			return XKB_KEY_Up;
 		case KEY_DOWN:

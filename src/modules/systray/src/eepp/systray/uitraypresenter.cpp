@@ -154,9 +154,12 @@ Popup Presenter::create( Uint32 style ) {
 	auto* app = application();
 	if ( !app )
 		return {};
-	UISceneNode* ui = app->createWindow( WindowSettings(
-		1, 1, mIcon->getId(),
-		WindowStyle::Borderless | WindowStyle::Utility | WindowStyle::Hidden | style ) );
+	WindowSettings settings( 1, 1, mIcon->getId(),
+							 WindowStyle::Borderless | WindowStyle::Utility | WindowStyle::Hidden |
+								 style );
+	if ( const auto* primary = app->getWindow() )
+		settings.Icon = primary->getWindowInfo()->WindowConfig.Icon;
+	UISceneNode* ui = app->createWindow( settings );
 	return ui ? Popup{ ui->getWindow(), ui } : Popup{};
 }
 

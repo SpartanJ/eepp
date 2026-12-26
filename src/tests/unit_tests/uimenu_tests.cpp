@@ -230,6 +230,11 @@ UTEST( UIMenu, SharedPopupPlacementAtSceneEdges ) {
 	UIPopUp::align( anchor, popup );
 	EXPECT_TRUE( popup->getScreenPos() == position );
 
+	anchor->setPixelsPosition( 280, 100 );
+	position = anchor->getScreenPos();
+	UIMenu::findBestMenuPos( position, popup, nullptr, nullptr, anchor );
+	EXPECT_TRUE( position == Vector2f( 220, 120 ) );
+
 	anchor->setPixelsPosition( 100, 220 );
 	position = Vector2f( 100, 220 );
 	UIMenu::findBestMenuPos( position, popup, nullptr, nullptr, anchor );
@@ -323,6 +328,25 @@ UTEST( UIMenu, CursorPopupFitsAfterDeferredStyling ) {
 		EXPECT_TRUE( bounds.contains( popup->getScreenRect() ) );
 		popup->hide();
 	}
+	PixelDensity::setPixelDensity( previousDensity );
+}
+
+UTEST( UIMenu, CursorPopupUsesWorldPositionInTranslatedParent ) {
+	UIApplication app(
+		WindowSettings( 640, 480, "eepp - Translated Popup Test", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	const Float previousDensity = PixelDensity::getPixelDensity();
+	PixelDensity::setPixelDensity( 2.f );
+	auto* container = UIWidget::New();
+	container->setParent( app.getUI()->getRoot() );
+	container->setPosition( 20, 30 );
+	auto* popup = UIPopUpMenu::New();
+	popup->setParent( container );
+	popup->add( "Item" );
+	const Vector2f position( 200, 130 );
+	popup->showAtScreenPosition( position );
+	EXPECT_TRUE( popup->getScreenPos() == position );
 	PixelDensity::setPixelDensity( previousDensity );
 }
 

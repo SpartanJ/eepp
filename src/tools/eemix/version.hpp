@@ -1,0 +1,8 @@
+#ifndef EEMIX_VERSION_HPP
+#define EEMIX_VERSION_HPP
+
+#define EEMIX_MAJOR_VERSION 0
+#define EEMIX_MINOR_VERSION 1
+#define EEMIX_PATCH_LEVEL 0
+
+#endif

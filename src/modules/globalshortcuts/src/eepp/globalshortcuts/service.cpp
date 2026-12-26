@@ -76,11 +76,16 @@ bool normalize( Trigger& trigger ) {
 		if ( trigger.modifiers & group )
 			trigger.modifiers |= group;
 	}
+	if ( trigger.key == KEY_MUTE )
+		trigger.key = KEY_AUDIOMUTE;
 	if ( ( trigger.key >= KEY_A && trigger.key <= KEY_Z ) ||
 		 ( trigger.key >= KEY_0 && trigger.key <= KEY_9 ) ||
 		 ( trigger.key >= KEY_F1 && trigger.key <= KEY_F12 ) )
 		return true;
 	switch ( trigger.key ) {
+		case KEY_VOLUMEUP:
+		case KEY_VOLUMEDOWN:
+		case KEY_AUDIOMUTE:
 		case KEY_UP:
 		case KEY_DOWN:
 		case KEY_LEFT:

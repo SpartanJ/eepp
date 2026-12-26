@@ -29,18 +29,18 @@ Vector2f UIPopUp::findBestPosition( UIWidget* popup, const Vector2f& position, N
 	if ( anchor ) {
 		const Rectf field( anchor->getScreenRect() );
 		// Field popups stay vertically attached even when their left edge must be clamped.
-		const Float x = trySides ? position.x : clampPosition( position, size, bounds ).x;
+		const Float x = clampPosition( position, size, bounds ).x;
 		const Vector2f candidates[] = { { x, field.Bottom },
 										{ x, field.Top - size.getHeight() },
 										{ field.Right, field.Top },
 										{ field.Left - size.getWidth(), field.Top } };
 		for ( size_t i = 0; i < ( trySides ? 4u : 2u ); ++i ) {
 			const Rectf candidate( candidates[i], size );
-			// Dropdowns clamp horizontally independently of the below/above choice. Even a
-			// list wider than the scene must remain below the field when its height fits.
+			// For the vertical choices, horizontal clamping keeps a popup attached to its
+			// trigger at the right edge. Check both axes only when opening beside the trigger.
 			const bool fits =
-				trySides ? bounds.contains( candidate )
-						 : candidate.Top >= bounds.Top && candidate.Bottom <= bounds.Bottom;
+				i >= 2 ? bounds.contains( candidate )
+					   : candidate.Top >= bounds.Top && candidate.Bottom <= bounds.Bottom;
 			if ( fits )
 				return candidates[i];
 		}

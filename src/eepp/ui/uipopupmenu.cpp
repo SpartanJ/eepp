@@ -61,9 +61,13 @@ bool UIPopUpMenu::show() {
 }
 
 void UIPopUpMenu::showAtScreenPosition( Vector2f pos ) {
-	nodeToWorldTranslation( pos );
 	UIMenu::findBestMenuPos( pos, this );
-	setPixelsPosition( pos );
+	if ( auto* parent = getParent() ) {
+		parent->worldToNode( pos );
+		setPosition( pos );
+	} else {
+		setPixelsPosition( pos );
+	}
 	show();
 }
 

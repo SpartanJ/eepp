@@ -58,6 +58,7 @@ newoption { trigger = "without-globalshortcuts-x11", description = "Builds the G
 newoption { trigger = "without-globalshortcuts-wayland", description = "Builds Global Shortcuts without the Wayland portal backend." }
 newoption { trigger = "without-systray-sni", description = "Builds the System Tray module without the StatusNotifierItem backend." }
 newoption { trigger = "without-systray-xembed", description = "Builds the System Tray module without the XEmbed backend." }
+newoption { trigger = "without-systemaudio", description = "Do not build the SystemAudio module or eemix." }
 newoption { trigger = "without-vfs-sftp", description = "Disables sftp:// support in the eepp-vfs module (otherwise the vendored libssh2 is built)." }
 newoption { trigger = "with-lto", description = "Enables Link-Time Optimization for release builds." }
 
@@ -1272,6 +1273,31 @@ local function build_system_metrics_module( shared )
 		end
 end
 
+local systemaudio_enabled = not _OPTIONS["without-systemaudio"]
+local systemaudio_root = "src/modules/systemaudio/"
+local systemaudio_include = systemaudio_root .. "include"
+local systemaudio_src = systemaudio_root .. "src/eepp/systemaudio/"
+
+local function add_systemaudio()
+	incdirs { systemaudio_include }
+	links { "eepp-systemaudio-static" }
+end
+
+local function build_systemaudio_module()
+	project "eepp-systemaudio-static"
+		kind "StaticLib"
+		language "C++"
+		incdirs { "include", systemaudio_include }
+		files { systemaudio_src .. "*.cpp", systemaudio_src .. "backend/*.cpp" }
+		if linux_or_bsd then
+			files { systemaudio_src .. "backend/pulseaudio/*.cpp" }
+			defines { "EE_SYSTEMAUDIO_PULSE" }
+			incdirs { "src/thirdparty/pulseaudio/include" }
+		end
+		build_base_cpp_configuration( "eepp-systemaudio-static" )
+		target_dir_lib("")
+end
+
 local globalshortcuts_x11_packages = "xcb xcb-xkb xkbcommon-x11 xkbcommon"
 
 local function globalshortcuts_backend_available(backend, packages)
@@ -2263,6 +2289,9 @@ workspace "eepp"
 	if not os.istarget("emscripten") then
 		build_vfs_module( true )
 	end
+	if systemaudio_enabled then
+		build_systemaudio_module()
+	end
 	build_system_metrics_module( false )
 	if not os.istarget("emscripten") then
 		build_system_metrics_module( true )
@@ -2821,6 +2850,27 @@ workspace "eepp"
 		filter {}
 		build_link_configuration( "eefm", false )
 
+	if systemaudio_enabled then
+		project "eemix"
+			set_kind()
+			language "C++"
+			files { "src/tools/eemix/*.cpp" }
+			add_systemaudio()
+			eepp_module_systray_add()
+			eepp_module_globalshortcuts_add()
+			build_link_configuration( "eemix", false )
+
+		if linux_or_bsd then
+			project "eepp-systemaudio-integration"
+				kind "ConsoleApp"
+				language "C++"
+				targetdir(build_output .. "bin/unit_tests")
+				files { "src/tests/systemaudio/*.cpp" }
+				add_systemaudio()
+				build_link_configuration( "eepp-systemaudio-integration", true, false )
+		end
+	end
+
 	project "eproc"
 		set_kind()
 		language "C++"
@@ -2896,6 +2946,11 @@ workspace "eepp"
 		kind "ConsoleApp"
 		targetdir(build_output .. "bin/unit_tests")
 		defines { "EE_UNIT_TESTS" }
+		if systemaudio_enabled then
+			add_systemaudio()
+			incdirs { systemaudio_src }
+			files { "src/tests/unit_tests/systemaudio/*.cpp", "src/tools/eemix/mixercontroller.cpp" }
+		end
 		eepp_module_globalshortcuts_add()
 		incdirs { "src/modules/globalshortcuts/src" }
 		files { "src/tests/unit_tests/globalshortcuts/*.cpp" }

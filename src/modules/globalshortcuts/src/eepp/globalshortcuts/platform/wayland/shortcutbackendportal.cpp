@@ -116,6 +116,16 @@ std::string preference( const Trigger& trigger ) {
 		value += std::to_string( key - KEY_F1 + 1 );
 	} else {
 		switch ( key ) {
+			case KEY_VOLUMEUP:
+				value += "XF86AudioRaiseVolume";
+				break;
+			case KEY_VOLUMEDOWN:
+				value += "XF86AudioLowerVolume";
+				break;
+			case KEY_AUDIOMUTE:
+			case KEY_MUTE:
+				value += "XF86AudioMute";
+				break;
 			case KEY_UP:
 				value += "Up";
 				break;

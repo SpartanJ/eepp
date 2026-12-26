@@ -36,6 +36,9 @@ trap 'rm -rf "$ARCHIVE_STAGE" "$EXTRACTED_TOOL"' EXIT
 rm -rf "$STAGING"
 mkdir -p "$STAGING"
 package_copy_assets "$STAGING"
+if [ "$APP" = eemix ]; then
+	cp "$APP_DIR/README.md" "$PACKAGE_ROOT/LICENSE" "$STAGING/"
+fi
 LIB_DEST="$STAGING/libs"
 [ "$PLATFORM" != haiku ] || LIB_DEST="$STAGING/lib"
 mkdir -p "$LIB_DEST"

@@ -49,8 +49,8 @@ struct Error {
 	std::string nativeName{};
 };
 
-/** Logical letter, digit, F1–F12, navigation key, or common editing key. A backend may support
- * a subset. Left and right modifier bits normalize to one group per modifier. */
+/** Logical letter, digit, F1–F12, navigation key, or common editing or volume key. A backend may
+ * support a subset. Left and right modifier bits normalize to one group per modifier. */
 struct Trigger {
 	Window::Keycode key{ Window::KEY_UNKNOWN };
 	Uint32 modifiers{ Window::KEYMOD_NONE };

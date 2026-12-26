@@ -6,10 +6,12 @@
 
 #include "../../trayimage.hpp"
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <eepp/system/sys.hpp>
 #include <fcntl.h>
 #include <poll.h>
 #include <string>
@@ -26,6 +28,7 @@ constexpr Uint32 SystemTrayRequestDock = 0;
 constexpr Uint32 XEmbedEmbeddedNotify = 0;
 constexpr Uint32 XEmbedMapped = 1 << 0;
 constexpr Uint32 XEmbedVersion = 0;
+constexpr Uint32 WindowIconSize = 32;
 
 constexpr TrayCapabilities Capabilities = TrayCapability::Activation |
 										  TrayCapability::SecondaryActivation |
@@ -201,9 +204,12 @@ void XEmbedClient::run() {
 				findManager();
 			if ( next && connected ) {
 				const bool retitle = next->title != mIcon->title;
+				const bool iconChanged = next->images != mIcon->images;
 				mIcon = std::move( next );
 				if ( retitle )
 					setTitle();
+				if ( iconChanged )
+					setWindowIcon();
 				draw();
 			}
 		}
@@ -264,9 +270,11 @@ bool XEmbedClient::connect() {
 
 	// Use the selected screen's tray, not screen 0.
 	const std::string selection = "_NET_SYSTEM_TRAY_S" + std::to_string( screenNumber );
-	const char* names[AtomCount] = {
-		selection.c_str(), "_NET_SYSTEM_TRAY_OPCODE", "MANAGER",	  "_XEMBED",
-		"_XEMBED_INFO",	   "_NET_SYSTEM_TRAY_VISUAL", "_NET_WM_NAME", "UTF8_STRING" };
+	const char* names[AtomCount] = { selection.c_str(), "_NET_SYSTEM_TRAY_OPCODE",
+									 "MANAGER",			"_XEMBED",
+									 "_XEMBED_INFO",	"_NET_SYSTEM_TRAY_VISUAL",
+									 "_NET_WM_NAME",	"UTF8_STRING",
+									 "_NET_WM_PID",		"_NET_WM_ICON" };
 	xcb_intern_atom_cookie_t cookies[AtomCount];
 	for ( int i = 0; i < AtomCount; ++i )
 		cookies[i] = xcb_intern_atom( mConnection, 0, std::strlen( names[i] ), names[i] );
@@ -426,7 +434,11 @@ void XEmbedClient::createWindow( xcb_visualid_t visual ) {
 	const std::string windowClass = mIcon->id + '\0' + mIcon->id + '\0';
 	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, XCB_ATOM_WM_CLASS,
 						 XCB_ATOM_STRING, 8, windowClass.size(), windowClass.data() );
+	const Uint32 pid = static_cast<Uint32>( Sys::getProcessID() );
+	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmPid],
+						 XCB_ATOM_CARDINAL, 32, 1, &pid );
 	setTitle();
+	setWindowIcon();
 	mGc = xcb_generate_id( mConnection );
 	xcb_create_gc( mConnection, mGc, mWindow, 0, nullptr );
 }
@@ -454,6 +466,32 @@ void XEmbedClient::setTitle() {
 	const auto& title = mIcon->title.empty() ? mIcon->id : mIcon->title;
 	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmName],
 						 mAtoms[Utf8String], 8, title.size(), title.data() );
+}
+
+void XEmbedClient::setWindowIcon() {
+	if ( !mWindow )
+		return;
+	const auto* image = mIcon->closestImage( WindowIconSize );
+	if ( !image ) {
+		xcb_delete_property( mConnection, mWindow, mAtoms[WmIcon] );
+		return;
+	}
+	// Keep the property small and preserve straight alpha for window icon readers.
+	ImageData fitted;
+	if ( image->width > WindowIconSize || image->height > WindowIconSize ) {
+		fitted = TrayImage::fit( *mIcon, WindowIconSize, WindowIconSize );
+		image = &fitted;
+	}
+	std::array<Uint32, 2 + WindowIconSize * WindowIconSize> data;
+	data[0] = image->width;
+	data[1] = image->height;
+	const auto count = image->width * image->height;
+	const Uint8* rgba = image->rgba.data();
+	for ( Uint32 i = 0; i < count; ++i, rgba += 4 )
+		data[i + 2] = Uint32( rgba[3] ) << 24 | Uint32( rgba[0] ) << 16 | Uint32( rgba[1] ) << 8 |
+					  Uint32( rgba[2] );
+	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmIcon],
+						 XCB_ATOM_CARDINAL, 32, count + 2, data.data() );
 }
 
 void XEmbedClient::handle( const xcb_generic_event_t& event ) {
