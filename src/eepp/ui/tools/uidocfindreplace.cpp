@@ -356,22 +356,12 @@ bool UIDocFindReplace::findPrevText( TextSearchParams& search ) {
 	TextRange found = mDoc->findLast( txt, from, search.caseSensitive, search.wholeWord,
 									  search.type, search.range )
 						  .result;
-	if ( found.isValid() ) {
-		mDoc->setSelection( found );
-		mFindInput->removeClass( "error" );
-		return true;
-	} else {
+	if ( !found.isValid() ) {
 		found = mDoc->findLast( txt, range.end(), search.caseSensitive, search.wholeWord,
 								search.type, range )
 					.result;
-		if ( found.isValid() ) {
-			mDoc->setSelection( found );
-			mFindInput->removeClass( "error" );
-			return true;
-		}
 	}
-	mFindInput->addClass( "error" );
-	return false;
+	return selectMatch( found );
 }
 
 bool UIDocFindReplace::findNextText( TextSearchParams& search ) {
@@ -393,22 +383,29 @@ bool UIDocFindReplace::findNextText( TextSearchParams& search ) {
 
 	TextRange found =
 		mDoc->find( txt, from, search.caseSensitive, search.wholeWord, search.type, range ).result;
-	if ( found.isValid() ) {
-		mDoc->setSelection( found.reversed() );
-		mFindInput->removeClass( "error" );
-		return true;
-	} else {
+	if ( !found.isValid() ) {
 		found = mDoc->find( txt, range.start(), search.caseSensitive, search.wholeWord, search.type,
 							range )
 					.result;
-		if ( found.isValid() ) {
-			mDoc->setSelection( found.reversed() );
-			mFindInput->removeClass( "error" );
-			return true;
-		}
 	}
-	mFindInput->addClass( "error" );
-	return false;
+	return selectMatch( found.reversed() );
+}
+
+bool UIDocFindReplace::selectMatch( const TextRange& match ) {
+	if ( !match.isValid() ) {
+		mFindInput->addClass( "error" );
+		return false;
+	}
+
+	mDoc->setSelection( match );
+	if ( getParent()->isType( UI_TYPE_CODEEDITOR ) ) {
+		auto* editor = getParent()->asType<UICodeEditor>();
+		// Diff editors disable automatic scrolling on cursor changes.
+		if ( &editor->getDocument() == mDoc.get() )
+			editor->scrollToCursor( false );
+	}
+	mFindInput->removeClass( "error" );
+	return true;
 }
 
 int UIDocFindReplace::replaceAll( TextSearchParams& search, const String& replace ) {

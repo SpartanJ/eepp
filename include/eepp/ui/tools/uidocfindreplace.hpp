@@ -90,6 +90,9 @@ class EE_API UIDocFindReplace : public UILinearLayout, public WidgetCommandExecu
 	void refreshHighlight( UICodeEditor* editor );
 
 	bool replaceSelection( TextSearchParams& search, const String& replacement );
+
+  private:
+	bool selectMatch( const TextRange& match );
 };
 
 }}} // namespace EE::UI::Tools

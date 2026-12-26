@@ -166,6 +166,64 @@ diff --git a/second.txt b/second.txt
 	eeDelete( viewer );
 }
 
+UTEST( UIDiffView, SingleFileFindRevealsMatches ) {
+	UIApplication app(
+		WindowSettings{ 800, 300, "eepp - unit tests" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	std::string patch = "diff --git a/file.txt b/file.txt\n"
+						"--- a/file.txt\n+++ b/file.txt\n@@ -0,0 +1,96 @@\n";
+	for ( int line = 0; line < 96; ++line )
+		patch += line == 32 || line == 64 ? "+needle\n" : "+filler\n";
+
+	auto* scene = app.getUI();
+	auto* dispatcher = scene->getEventDispatcher();
+	const auto mod = KeyMod::getDefaultModifier();
+	for ( auto mode : { UIDiffView::ViewMode::Unified, UIDiffView::ViewMode::SideBySide } ) {
+		auto* view = UIDiffView::New();
+		view->setParent( scene->getRoot() );
+		view->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		view->setPixelsSize( 800, 300 );
+		view->setViewMode( mode );
+		view->loadFromPatch( patch );
+		scene->flushDirtyStyleAndLayout();
+
+		auto* editor =
+			mode == UIDiffView::ViewMode::Unified ? view->getEditor() : view->getRightEditor();
+		editor->setFocus();
+		dispatcher->sendKeyDown( KEY_F, SCANCODE_F, 0, mod );
+		scene->update( Time::Zero );
+		scene->update( Seconds( 0.25f ) );
+		auto* bar = editor->getFindReplace();
+		ASSERT_TRUE( bar && bar->isVisible() );
+		auto* input = bar->querySelector<UITextInput>( ".input-find" );
+		ASSERT_TRUE( input );
+
+		const auto expectVisibleMatch = [&]( Int64 line ) {
+			scene->update( Time::Zero );
+			const auto& doc = editor->getDocument();
+			const auto selection = doc.getSelection( true );
+			EXPECT_TRUE( doc.getSelectedText() == "needle" );
+			EXPECT_EQ( line, selection.start().line() );
+			const auto match = editor->getScreenPosition( selection.start() );
+			EXPECT_GE( match.Top, editor->getScreenPos().y );
+			EXPECT_LE( match.Bottom,
+					   editor->getScreenPos().y + editor->getPixelsSize().getHeight() );
+			if ( mode == UIDiffView::ViewMode::SideBySide )
+				EXPECT_EQ( editor->getScroll().y, view->getLeftEditor()->getScroll().y );
+		};
+
+		input->setText( "needle" );
+		expectVisibleMatch( 32 );
+		dispatcher->sendKeyDown( KEY_RETURN, SCANCODE_RETURN, 0, 0 );
+		expectVisibleMatch( 64 );
+		dispatcher->sendKeyDown( KEY_G, SCANCODE_G, 0, mod | KEYMOD_SHIFT );
+		expectVisibleMatch( 32 );
+
+		view->close();
+		scene->update( Time::Zero );
+	}
+}
+
 UTEST( UIDiffView, MultiFileFindNavigatesInDisplayOrder ) {
 	UIApplication app(
 		WindowSettings{ 800, 300, "eepp - unit tests" },
