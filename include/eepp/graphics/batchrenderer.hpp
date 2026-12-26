@@ -35,6 +35,20 @@ class EE_API BatchRenderer {
 	/** Construct with a defined number of vertices preallocated */
 	BatchRenderer( const unsigned int& Prealloc );
 
+	/** Merging lets draws that differ only in kind share a draw call, keeping their order. In any
+	 * batch, small untextured quads join the glyph page of the text around them, sampling its white
+	 * texels, instead of ending the batch.
+	 * The setting of the global batch also decides how the engine draws through it:
+	 * - Rectangles and primitives stay queued instead of being drawn one by one.
+	 * - Short retained texts are queued as quads.
+	 * - A scissor change ends the batch only when the scissor would cut a quad.
+	 * Code that issues its own GL commands must draw the global batch before them.
+	 * Enabled by default. Disabling it in the global batch helps to tell whether a rendering
+	 * problem comes from merging. Changing it draws what this batch has queued. */
+	void setMergingEnabled( bool enabled );
+
+	bool isMergingEnabled() const { return mMergingEnabled; }
+
 	/** Allocate space for vertices */
 	void allocVertices( const unsigned int& size );
 
@@ -105,6 +119,14 @@ class EE_API BatchRenderer {
 	/** Add to the batch a quad ( this will change your batch rendering method to PRIMITIVE_QUADS,
 	 * so if you were using another one will Draw all the batched vertices first ) */
 	void batchQuad( const Rectf& rect );
+
+	/** Makes room for quads built by the caller, which writes numVertices vertices, in the vertex
+	 * layout of Renderer::quadVertex(), and then calls commitQuadVertices(). Set the texture and
+	 * the blend mode first. */
+	VertexData* reserveQuadVertices( unsigned int numVertices );
+
+	/** Queues the vertices written after reserveQuadVertices(). */
+	void commitQuadVertices( unsigned int numVertices );
 
 	/** Add to the batch a quad with the vertex freely seted ( this will change your batch rendering
 	 * method to PRIMITIVE_QUADS, so if you were using another one will Draw all the batched
@@ -343,8 +365,32 @@ class EE_API BatchRenderer {
 	bool mForceRendering{ false };
 	bool mForceBlendMode{ true };
 	bool mSubpixelText{ false };
+	bool mMergingEnabled{ true };
+	/** No texture is selected. mTexture can still hold the glyph page of the pending batch, which
+	 * the solid quads join. */
+	bool mSolid{ true };
+	/** The clipping mask wants another scissor than the one set. Only for the global batch. */
+	bool mScissorPending{ false };
+	/** Pixels covered by the pending solid quads. */
+	Float mSolidArea{ 0.f };
+
+	friend class ClippingMask;
 
 	void flush();
+
+	/** Draws the queued vertices, keeping the added ones written after them for a new batch. */
+	void flushBefore( unsigned int added );
+
+	/** Makes the solid quads written after the queued vertices share the batch, or start one. */
+	void mergeSolidQuads( unsigned int added );
+
+	/** Starts a new batch for the vertices written after the queued ones if the scissor that they
+	 * need would cut them, or the one set does. */
+	void resolveScissor( unsigned int added );
+
+	Rectf getAddedBounds( unsigned int added ) const;
+
+	void growVertices( unsigned int size );
 
 	/** Discard queued vertices and borrowed draw state without issuing graphics commands. */
 	void discard();

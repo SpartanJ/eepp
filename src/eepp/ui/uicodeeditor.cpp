@@ -5696,6 +5696,14 @@ void UICodeEditor::drawMinimap( const Vector2f& start, const DocumentLineRange&,
 								   drawMinimapTextRanges );
 	}
 
+	// Taken once instead of several times per line. They also keep the text of each line alive
+	// while it is read. The highlighter locks its lines before the document: keep that order.
+	// Plugins must not be called while they are held.
+	std::optional<Lock> highlighterLock;
+	std::optional<TextDocument::ScopedReadLock> documentLock;
+	highlighterLock.emplace( mDoc->getHighlighter()->getLinesMutex() );
+	documentLock.emplace( *mDoc );
+
 	for ( Int64 line = minimapStartDocLine; line <= endDocIdx; line++ ) {
 		if ( !mDocView.isLineVisible( line ) )
 			continue;
@@ -5854,6 +5862,9 @@ void UICodeEditor::drawMinimap( const Vector2f& start, const DocumentLineRange&,
 		if ( !wrappedLine )
 			lineY += lineSpacing;
 	}
+
+	documentLock.reset();
+	highlighterLock.reset();
 
 	for ( auto* plugin : mPlugins ) {
 		plugin->minimapDrawAfter( this, docRange, docViewRange, { rect.Left, lineY },

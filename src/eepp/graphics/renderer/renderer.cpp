@@ -1,5 +1,6 @@
 #include <SOIL2/src/SOIL2/SOIL2.h>
 #include <eepp/graphics/blendmode.hpp>
+#include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/renderer/openglext.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/renderer/renderergl.hpp>
@@ -511,7 +512,14 @@ const char* Renderer::getString( unsigned int name ) {
 	return (const char*)glGetString( name );
 }
 
+static void drawPendingBatch() {
+	if ( auto* batch = GlobalBatchRenderer::existsSingleton() )
+		batch->draw();
+}
+
 void Renderer::clear( unsigned int mask ) {
+	// Also sets the pending scissor, which limits the clear.
+	drawPendingBatch();
 	glClear( mask );
 }
 
@@ -690,6 +698,8 @@ bool Renderer::isLineSmooth() {
 }
 
 void Renderer::polygonSmooth( const bool& Enable ) {
+	if ( Enable != isPolygonSmooth() )
+		drawPendingBatch();
 #if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN && defined( GL_POLYGON_SMOOTH ) && \
 	!defined( EE_GLES1 ) && !defined( EE_GLES2 ) && !defined( EE_GLES_BOTH )
 	if ( Enable ) {
@@ -715,6 +725,8 @@ void Renderer::lineSmooth() {
 }
 
 void Renderer::lineSmooth( const bool& Enable ) {
+	if ( Enable != isLineSmooth() )
+		drawPendingBatch();
 #if EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN
 	if ( Enable ) {
 		enable( GL_LINE_SMOOTH );

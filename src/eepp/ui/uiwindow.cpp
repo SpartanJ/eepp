@@ -1681,6 +1681,8 @@ void UIWindow::matrixSet() {
 			}
 
 			if ( Vector2f::Zero != mScreenPos ) {
+				// Binding draws the pending batch, but an up to date buffer is not bound.
+				GlobalBatchRenderer::instance()->draw();
 				GLi->pushMatrix();
 				GLi->translatef( std::trunc( -mScreenPos.x ), std::trunc( -mScreenPos.y ), 0.f );
 			}

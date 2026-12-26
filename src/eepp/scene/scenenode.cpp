@@ -402,6 +402,8 @@ void SceneNode::matrixSet() {
 		}
 
 		if ( 0.f != mScreenPos ) {
+			// Binding draws the pending batch, but an up to date buffer is not bound.
+			GlobalBatchRenderer::instance()->draw();
 			GLi->pushMatrix();
 			GLi->translatef( -mScreenPos.x, -mScreenPos.y, 0.f );
 		}

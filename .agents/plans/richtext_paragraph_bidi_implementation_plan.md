@@ -430,8 +430,8 @@ Related work:
 
 - `html_dynamic_non_atomic_inline_richtext_plan.md`: share the generic inline/source fragment
   model where useful; do not require the entire dynamic-display project before the bidi prototype.
-- `retained_text_small_batch_optimization_plan.md`: relevant if fragmentation exposes draw-call
-  costs, but independently measured and independently deliverable.
+- Batch merging (`BatchRenderer::setMergingEnabled()`) already queues short grayscale texts, which
+  limits the draw-call cost of fragmentation. LCD text still draws each fragment on its own.
 - `docs/articles/ui_rtl.md`: current documented limitation; keep it until verified implementation
   and compatibility coverage justify narrowing or removing it.
 

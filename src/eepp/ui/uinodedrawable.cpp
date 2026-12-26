@@ -10,6 +10,7 @@
 #include <eepp/graphics/arcdrawable.hpp>
 #include <eepp/graphics/drawableresource.hpp>
 #include <eepp/graphics/framebuffer.hpp>
+#include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/image.hpp>
 #include <eepp/graphics/pixeldensity.hpp>
 #include <eepp/graphics/rectangledrawable.hpp>
@@ -550,6 +551,8 @@ bool UINodeDrawable::beginLayerBuffer( const Vector2f& position, const Sizef& si
 	// The scissor box and the clip planes are in the coordinates of the screen, not of the
 	// buffer: suspend them while drawing into it. The composite is clipped by them instead.
 	ClippingMask* clippingMask = GLi->getClippingMask();
+	// Sets any pending scissor first, so that the one restored later is the current one.
+	GlobalBatchRenderer::instance()->draw();
 	mLayerScissorsClipped = clippingMask->isScissorsClipEnabled();
 	if ( mLayerScissorsClipped )
 		GLi->disable( GL_SCISSOR_TEST );

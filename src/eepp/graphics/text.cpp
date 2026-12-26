@@ -1864,6 +1864,34 @@ static void drawTextVertexRanges( const std::vector<GlyphRenderMode>& renderMode
 	}
 }
 
+bool Text::drawBatched( const Vector2f& position, const BlendMode& effect,
+						const std::vector<Color>& colors ) const {
+	// Longer texts cost less drawn from their own vertices than copied to the batch.
+	static constexpr size_t MaxBatchedQuads = 128;
+	const size_t numVertices = mVertices.size();
+	if ( numVertices == 0 || numVertices > MaxBatchedQuads * GLi->quadVertex() ||
+		 colors.size() < numVertices || mContainsSubpixel || !mOutlineVertices.empty() )
+		return false;
+
+	const TexturePtr& texture = mFontStyleConfig.Font->getTexture( mFontStyleConfig.CharacterSize );
+	if ( !texture )
+		return false;
+
+	BatchRenderer* BR = GlobalBatchRenderer::instance();
+	BR->setBlendMode( effect );
+	BR->setTexture( texture, texture->getCoordinateType() );
+	BR->setSubpixelText( false );
+	VertexData* vertex = BR->reserveQuadVertices( numVertices );
+	for ( size_t i = 0; i < numVertices; ++i, ++vertex ) {
+		vertex->pos = mVertices[i].position + position;
+		vertex->tex = mVertices[i].texCoords;
+		vertex->color = colors[i];
+	}
+	BR->commitQuadVertices( numVertices );
+	BR->drawOpt();
+	return true;
+}
+
 Uint32 Text::getTextHints() const {
 	return mTextHints;
 }
@@ -1887,6 +1915,10 @@ void Text::draw( const Float& X, const Float& Y, const Vector2f& scale, const Fl
 	const bool containsSubpixel = mContainsSubpixel;
 	const Float drawX = containsSubpixel && rotation == 0.f && scale == 1.f ? std::trunc( X ) : X;
 	const Float drawY = containsSubpixel && rotation == 0.f && scale == 1.f ? std::trunc( Y ) : Y;
+
+	if ( GlobalBatchRenderer::instance()->isMergingEnabled() && rotation == 0.f && scale == 1.f &&
+		 backgroundColor == Color::Transparent && drawBatched( { drawX, drawY }, effect, colors ) )
+		return;
 
 	GlobalBatchRenderer::instance()->draw();
 

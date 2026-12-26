@@ -2217,7 +2217,7 @@ FontTrueType::Page::Page( const Uint32 fontInternalId, const std::string& pageNa
 	Image image;
 	image.create( 128, 128, 4 );
 
-	// Reserve a 2x2 white square for texturing underlines
+	// Reserve a 2x2 white square for texturing underlines and the solid quads batched with text
 	for ( int x = 0; x < 2; ++x )
 		for ( int y = 0; y < 2; ++y )
 			image.setPixel( x, y, Color( 255, 255, 255, 255 ) );
@@ -2227,6 +2227,7 @@ FontTrueType::Page::Page( const Uint32 fontInternalId, const std::string& pageNa
 		image.getPixelsPtr(), image.getWidth(), image.getHeight(), image.getChannels(), false,
 		Texture::ClampMode::ClampToEdge, false, true );
 	texture->setCoordinateType( Texture::CoordinateType::Pixels );
+	texture->setHasSolidTexels( true );
 	texture->setName( pageName );
 }
 

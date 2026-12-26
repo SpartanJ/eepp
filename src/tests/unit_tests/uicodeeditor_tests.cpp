@@ -16,6 +16,7 @@
 #include <eepp/ui/uitextinput.hpp>
 #include <eepp/window/clipboard.hpp>
 #include <eepp/window/engine.hpp>
+#include <thread>
 
 #include "../../tools/ecode/builddiagnosticlines.hpp"
 #include "../../tools/ecode/keybindingshelper.cpp"
@@ -474,6 +475,105 @@ UTEST( UICodeEditor, MinimapUsesSolidPixelRowsAtFractionalDensity ) {
 			}
 		}
 	}
+}
+
+// The minimap holds the highlighter and document locks while it draws its lines. Workers that take
+// them must not deadlock with it, and plugins must be called without them.
+UTEST( UICodeEditor, MinimapDrawsWhileWorkersUseTheDocument ) {
+	class MinimapEditor : public UICodeEditor {
+	  public:
+		using UICodeEditor::drawMinimap;
+	};
+
+	class LockProbePlugin : public UICodeEditorPlugin {
+	  public:
+		std::string getId() override { return "lockprobe"; }
+		std::string getTitle() override { return "Lock probe"; }
+		std::string getDescription() override { return "Lock probe"; }
+		bool isReady() const override { return true; }
+		void onRegister( UICodeEditor* ) override {}
+		void onUnregister( UICodeEditor* ) override {}
+
+		void minimapDrawBefore( UICodeEditor* editor, const DocumentLineRange&,
+								const DocumentViewLineRange&, const Vector2f&, const Vector2f&,
+								const Float&, const Float&, const DrawTextRangesFn& ) override {
+			probe( editor );
+		}
+
+		void minimapDrawAfter( UICodeEditor* editor, const DocumentLineRange&,
+							   const DocumentViewLineRange&, const Vector2f&, const Vector2f&,
+							   const Float&, const Float&, const DrawTextRangesFn& ) override {
+			probe( editor );
+		}
+
+		void probe( UICodeEditor* editor ) {
+			++calls;
+			auto& mutex = editor->getDocument().getHighlighter()->getLinesMutex();
+			// The mutexes are recursive: only another thread can tell whether they are held.
+			std::thread( [&] {
+				if ( mutex.tryLock() )
+					mutex.unlock();
+				else
+					++held;
+			} ).join();
+		}
+
+		int calls{ 0 };
+		int held{ 0 };
+	};
+
+	UIApplication app( WindowSettings{ 320, 240, "Minimap locks", WindowStyle::Hidden } );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* editor = eeNew( MinimapEditor, () );
+	editor->setParent( app.getUI()->getRoot() );
+	editor->setPixelsSize( { 320, 240 } );
+	editor->showMinimap( true );
+	auto& doc = editor->getDocument();
+	doc.setSyntaxDefinition( SyntaxDefinitionManager::instance()->getByLSPName( "cpp" ) );
+	String text;
+	for ( int i = 0; i < 100; ++i )
+		text.append( "int value = 1; // comment\n" );
+	doc.textInput( text );
+	auto* highlighter = doc.getHighlighter();
+	const auto draw = [&] {
+		editor->drawMinimap( {}, { 0, 100 }, { VisibleIndex{ 0 }, VisibleIndex{ 20 } } );
+	};
+
+	LockProbePlugin plugin;
+	editor->registerPlugin( &plugin );
+	draw();
+	editor->unregisterPlugin( &plugin );
+	EXPECT_EQ( plugin.calls, 2 );
+	EXPECT_EQ( plugin.held, 0 );
+
+	std::atomic<bool> stop{ false };
+	std::atomic<int> merged{ 0 };
+	std::atomic<int> read{ 0 };
+	std::thread highlight( [&] {
+		for ( size_t line = 0; !stop; line = ( line + 1 ) % 100 ) {
+			highlighter->mergeLine( line, highlighter->tokenizeLine( line ) );
+			++merged;
+		}
+	} );
+	std::thread reader( [&] {
+		String buffer;
+		while ( !stop ) {
+			doc.getTextToBuffer( { { 0, 0 }, { 99, 0 } }, buffer );
+			++read;
+		}
+	} );
+	Clock clock;
+	int draws = 0;
+	while ( ( draws < 200 || !merged || !read ) && clock.getElapsedTime() < Seconds( 5 ) ) {
+		draw();
+		++draws;
+	}
+	stop = true;
+	highlight.join();
+	reader.join();
+	EXPECT_GE( draws, 200 );
+	EXPECT_GT( merged.load(), 0 );
+	EXPECT_GT( read.load(), 0 );
 }
 
 static String makeLargeMarkdownDocument() {

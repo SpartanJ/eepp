@@ -350,6 +350,12 @@ class EE_API Texture : public DrawableResource, public Image, private NonCopyabl
 	/** return The reference coordinate type. */
 	const CoordinateType& getCoordinateType() const;
 
+	/** @return Whether the texture starts with a white 2x2 square, as glyph pages do. Solid quads
+	 * can sample it to share a draw call with the texture. */
+	bool hasSolidTexels() const { return mSolidTexels; }
+
+	void setHasSolidTexels( bool hasSolidTexels ) { mSolidTexels = hasSolidTexels; }
+
 	/** Sets the default coordinate type. This value is not forced when binded, but used as a
 	reference for binding in the case of textures with a reference coordinate type. */
 	void setCoordinateType( const CoordinateType& coordinateType );
@@ -396,6 +402,7 @@ class EE_API Texture : public DrawableResource, public Image, private NonCopyabl
 	ClampMode mClampMode;
 	Filter mFilter;
 	CoordinateType mCoordinateType;
+	bool mSolidTexels{ false };
 
 	int mInternalFormat;
 	Float mRasterScale{ 1.f };

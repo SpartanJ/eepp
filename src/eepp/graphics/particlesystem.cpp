@@ -320,6 +320,8 @@ void ParticleSystem::draw() {
 	if ( !mUsed )
 		return;
 
+	GlobalBatchRenderer::instance()->draw();
+
 	BlendMode::setMode( mBlend );
 
 	if ( mPointsSup ) {

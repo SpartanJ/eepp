@@ -558,6 +558,9 @@ void Window::setView( const View& view, bool forceRefresh ) {
 	const View* viewPtr = &view;
 
 	if ( viewPtr != mCurrentView || viewPtr->isDirty() || forceRefresh ) {
+		// The pending batch was queued for the previous view.
+		GlobalBatchRenderer::instance()->draw();
+
 		mCurrentView = viewPtr;
 
 		Rect viewport = getViewport( *mCurrentView );
