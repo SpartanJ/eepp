@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <memory>
+#include <utility>
 
 #ifdef EE_BACKEND_SDL3
 
@@ -14,20 +15,34 @@ ClipboardSDL::PrimarySelectionSupport ClipboardSDL::sPrimarySelectionSupport =
 
 namespace {
 
+/** An offer, owned by SDL from the call that sets it until its cleanup callback. */
 struct ClipboardDataContext {
 	Clipboard::DataCallback callback;
 	Clipboard::CleanupCallback cleanup;
+	/** Set while the offer is being made: whether SDL already deleted it. */
+	bool* deleted{ nullptr };
+
+	/** Ends the offer. SDL can keep a refused one, which then provides no data. */
+	void end() {
+		callback = nullptr;
+		if ( auto function = std::exchange( cleanup, nullptr ) )
+			function();
+	}
 };
 
 const void* SDLCALL clipboardDataCallback( void* userdata, const char* mimeType, size_t* size ) {
 	auto context = static_cast<ClipboardDataContext*>( userdata );
-	return context->callback( mimeType, size );
+	if ( context->callback )
+		return context->callback( mimeType, size );
+	*size = 0;
+	return nullptr;
 }
 
 void SDLCALL clipboardCleanupCallback( void* userdata ) {
 	std::unique_ptr<ClipboardDataContext> context( static_cast<ClipboardDataContext*>( userdata ) );
-	if ( context->cleanup )
-		context->cleanup();
+	if ( context->deleted )
+		*context->deleted = true;
+	context->end();
 }
 
 } // namespace
@@ -90,22 +105,30 @@ String ClipboardSDL::getWideText() {
 
 bool ClipboardSDL::setData( DataCallback callback, CleanupCallback cleanup,
 							const std::vector<std::string>& mimeTypes ) {
-	if ( !callback || mimeTypes.empty() )
+	// SDL only takes the offer, even one it then refuses, with valid arguments and video.
+	if ( !callback || mimeTypes.empty() || !SDL_WasInit( SDL_INIT_VIDEO ) ) {
+		if ( cleanup )
+			cleanup();
 		return false;
+	}
 
 	std::vector<const char*> mimeTypePointers;
 	mimeTypePointers.reserve( mimeTypes.size() );
 	for ( const auto& mimeType : mimeTypes )
 		mimeTypePointers.emplace_back( mimeType.c_str() );
 
-	auto context = std::make_unique<ClipboardDataContext>(
-		ClipboardDataContext{ std::move( callback ), std::move( cleanup ) } );
-	if ( !SDL_SetClipboardData( clipboardDataCallback, clipboardCleanupCallback, context.get(),
-								mimeTypePointers.data(), mimeTypePointers.size() ) )
-		return false;
-
-	context.release();
-	return true;
+	bool deleted = false;
+	auto* context =
+		new ClipboardDataContext{ std::move( callback ), std::move( cleanup ), &deleted };
+	const bool accepted =
+		SDL_SetClipboardData( clipboardDataCallback, clipboardCleanupCallback, context,
+							  mimeTypePointers.data(), mimeTypePointers.size() );
+	if ( !deleted ) {
+		context->deleted = nullptr;
+		if ( !accepted )
+			context->end();
+	}
+	return accepted;
 }
 
 bool ClipboardSDL::clearData() {

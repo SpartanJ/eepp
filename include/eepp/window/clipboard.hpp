@@ -45,7 +45,9 @@ class EE_API Clipboard {
 	 * Offer non-text clipboard data in one or more MIME types. The data callback is invoked lazily
 	 * when the operating system requests a format, and with a null MIME type when the offer is
 	 * cleared or replaced. The returned data must remain valid until the cleanup callback is
-	 * invoked. Only implemented by the SDL3 backend.
+	 * invoked. The SDL3 backend, the only one that implements it, invokes the cleanup callback
+	 * exactly once, also for an offer that fails: before this returns.
+	 * @return Whether the data is offered.
 	 */
 	virtual bool setData( DataCallback callback, CleanupCallback cleanup,
 						  const std::vector<std::string>& mimeTypes ) {
