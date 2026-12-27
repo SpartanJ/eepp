@@ -1730,6 +1730,12 @@ workspace "eepp"
 		toolset "clang"
 	filter {}
 
+	-- Premake names the shared libraries only for Linux. Without a name, the modules look for the
+	-- eepp library at the relative path of the build, from the current directory.
+	filter { "system:bsd or system:haiku", "kind:SharedLib" }
+		linkoptions { "-Wl,-soname=%{cfg.buildtarget.name}" }
+	filter {}
+
 	rtti "On"
 	_OPTIONS["with-backend"] = select_backend()
 	download_and_extract_dependencies()
