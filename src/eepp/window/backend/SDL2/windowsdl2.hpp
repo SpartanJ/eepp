@@ -8,6 +8,7 @@
 
 #include <eepp/window/backend/SDL2/wminfo.hpp>
 #include <eepp/window/window.hpp>
+#include <optional>
 
 #if EE_PLATFORM == EE_PLATFORM_WIN || EE_PLATFORM == EE_PLATFORM_MACOS || \
 	defined( EE_X11_PLATFORM ) || EE_PLATFORM == EE_PLATFORM_IOS ||       \
@@ -164,6 +165,10 @@ class EE_API WindowSDL : public Window {
 #endif
 
 	Vector2i mWinPos;
+	/** Where the window appears when it is shown, if known. */
+	std::optional<Vector2i> mShowPosition;
+
+	void placeBeforeShow();
 
 	void swapBuffers();
 

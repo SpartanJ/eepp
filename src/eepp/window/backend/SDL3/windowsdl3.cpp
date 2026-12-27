@@ -23,8 +23,10 @@
 #include <eepp/window/draganddrop/waylanddraganddrop.hpp>
 #include <eepp/window/draganddrop/x11draganddrop.hpp>
 #include <eepp/window/engine.hpp>
+#include <eepp/window/platform/x11windowplacement.hpp>
 #include <eepp/window/runtime.hpp>
 #include <eepp/window/terminal/terminalruntime.hpp>
+#include <utility>
 
 #if EE_PLATFORM == EE_PLATFORM_MACOS
 #include <eepp/window/platform/macos/windowposition.hpp>
@@ -849,6 +851,8 @@ bool WindowSDL::isMinimized() const {
 }
 
 void WindowSDL::hide() {
+	if ( isVisible() )
+		mShowPosition = getPosition();
 	SDL_HideWindow( mSDLWindow );
 }
 
@@ -879,10 +883,31 @@ void WindowSDL::show() {
 	Window::show();
 	if ( Runtime::forceHiddenWindows() )
 		return;
+	placeBeforeShow();
 	SDL_ShowWindow( mSDLWindow );
 }
 
+void WindowSDL::placeBeforeShow() {
+	const auto position = std::exchange( mShowPosition, std::nullopt );
+#ifdef EE_X11_PLATFORM
+	const auto flags = SDL_GetWindowFlags( mSDLWindow );
+	if ( !position || !( flags & SDL_WINDOW_HIDDEN ) ||
+		 ( flags & ( SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN ) ) || !usesX11DisplayScaling() )
+		return;
+	// SDL moves the window to the position it knows after mapping it.
+	SDL_SetWindowPosition( mSDLWindow, position->x, position->y );
+	const auto props = SDL_GetWindowProperties( mSDLWindow );
+	Private::setX11InitialPosition(
+		SDL_GetPointerProperty( props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr ),
+		static_cast<unsigned long>(
+			SDL_GetNumberProperty( props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0 ) ),
+		*position );
+#endif
+}
+
 void WindowSDL::setPosition( int Left, int Top ) {
+	if ( !isVisible() )
+		mShowPosition = { Left, Top };
 	SDL_SetWindowPosition( mSDLWindow, Left, Top );
 }
 

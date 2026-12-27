@@ -8,6 +8,7 @@
 
 #include <eepp/window/backend/SDL3/wminfo.hpp>
 #include <eepp/window/window.hpp>
+#include <optional>
 
 namespace EE { namespace Window { namespace Backend { namespace SDL3 {
 
@@ -158,6 +159,10 @@ class EE_API WindowSDL : public Window {
 	WMInfo* mWMinfo{ nullptr };
 
 	Vector2i mWinPos;
+	/** Where the window appears when it is shown, if known. */
+	std::optional<Vector2i> mShowPosition;
+
+	void placeBeforeShow();
 
 	void swapBuffers();
 
