@@ -129,14 +129,15 @@ jobs:
         New-ItemProperty -Path $dumpKey -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
         New-ItemProperty -Path $dumpKey -Name DumpCount -PropertyType DWord -Value 2 -Force | Out-Null
     - name: Unit Tests
-      shell: cmd
+      timeout-minutes: 20
+      shell: pwsh
       env:
         GALLIUM_DRIVER: llvmpipe
         SDL_AUDIODRIVER: dummy
         SDL_AUDIO_DRIVER: dummy
         ALSOFT_DRIVERS: "null"
       run: |
-        bin\unit_tests\eepp-unit_tests.exe
+        projects/scripts/ci/run-with-timeout.ps1 -Program bin\unit_tests\eepp-unit_tests.exe -Seconds 900 -DumpDir bin\unit_tests\output
     - name: Windows UI Automation accessibility tests
       shell: cmd
       env:
