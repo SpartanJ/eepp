@@ -247,6 +247,42 @@ UTEST( FontPreferences, updatesExistingAndFutureTextWithoutOverridingStyles ) {
 	EXPECT_EQ( styledSize, styledText->getFontSize() );
 }
 
+UTEST( UISceneNode, hoverEndsWhenThePointerLeavesTheWindow ) {
+	UIApplication app(
+		WindowSettings{ 400, 300, "Hover" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* scene = app.getUI();
+	auto* window = app.getWindow();
+	auto* input = window->getInput();
+	auto* widget = scene->loadLayoutFromString( R"xml(<Widget lw="100dp" lh="100dp" />)xml" );
+	ASSERT_NE( nullptr, widget );
+	scene->flushDirtyStyleAndLayout();
+	const auto send = [&]( InputEvent::EventType type, Vector2i position,
+						   InputEvent::WindowEventType windowEvent = {} ) {
+		InputEvent event( type );
+		event.WinID = window->getWindowID();
+		if ( type == InputEvent::MouseMotion ) {
+			event.motion.x = position.x;
+			event.motion.y = position.y;
+		} else {
+			event.window.type = windowEvent;
+		}
+		input->processEventForWindow( &event );
+		scene->getEventDispatcher()->update( Time::Zero );
+	};
+	send( InputEvent::MouseMotion, { 99, 50 } );
+	EXPECT_TRUE( widget->isMouseOverMeOrChildren() );
+	send( InputEvent::Window, {}, InputEvent::WindowMouseLeave );
+	EXPECT_FALSE( widget->isMouseOverMeOrChildren() );
+	EXPECT_EQ( nullptr, scene->getEventDispatcher()->getMouseOverNode() );
+	// It can come back to where it left.
+	send( InputEvent::Window, {}, InputEvent::WindowMouseEnter );
+	EXPECT_TRUE( widget->isMouseOverMeOrChildren() );
+	send( InputEvent::Window, {}, InputEvent::WindowMouseLeave );
+	send( InputEvent::MouseMotion, { 50, 50 } );
+	EXPECT_TRUE( widget->isMouseOverMeOrChildren() );
+}
+
 UTEST( FontPreferences, renderingPolicyReachesBaseAndSceneFonts ) {
 	UIApplication app(
 		WindowSettings{ 400, 300, "Font Rendering Preferences" },

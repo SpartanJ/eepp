@@ -53,6 +53,10 @@ void EventDispatcher::inputCallback( InputEvent* event ) {
 		case InputEvent::Window: {
 			if ( event->window.type == InputEvent::WindowEventType::WindowKeyboardFocusLost )
 				mWindow->getIME().stop();
+			else if ( event->window.type == InputEvent::WindowEventType::WindowMouseLeave )
+				mMouseLeavePos = mInput->getMousePos();
+			else if ( event->window.type == InputEvent::WindowEventType::WindowMouseEnter )
+				mMouseLeavePos.reset();
 			// A Wayland surface only appears once a frame is committed, and a window shown again
 			// gets no expose event: draw it, even if nothing in the scene changed.
 			if ( ( event->window.type == InputEvent::WindowEventType::WindowShown ||
@@ -98,7 +102,13 @@ void EventDispatcher::update( const Time& time ) {
 	mMousePos = mInput->getMousePosFromView( mWindow->getDefaultView() );
 	mMousePosi = mMousePos.asInt();
 
-	Node* pOver = mSceneNode->overFind( mMousePos );
+	if ( mMouseLeavePos && *mMouseLeavePos != mInput->getMousePos() )
+		mMouseLeavePos.reset();
+
+	// The last position stays inside of the window when the pointer leaves it. A drag keeps its
+	// node.
+	const bool outside = mMouseLeavePos && !mInput->getPressTrigger() && !mNodeDragging;
+	Node* pOver = outside ? nullptr : mSceneNode->overFind( mMousePos );
 
 	if ( pOver != mOverNode ) {
 		Node* oldOverNode = mOverNode;

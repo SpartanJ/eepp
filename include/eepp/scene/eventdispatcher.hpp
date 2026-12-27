@@ -9,6 +9,7 @@
 #include <eepp/window/keycodes.hpp>
 #include <functional>
 #include <map>
+#include <optional>
 #include <vector>
 
 using namespace EE::System;
@@ -150,6 +151,8 @@ class EE_API EventDispatcher {
 	bool mFirstPress{ false };
 	bool mJustPressed{ false };
 	bool mDisableMousePress{ false };
+	/** Where the pointer was when it left the window. Empty while it is inside. */
+	std::optional<Vector2i> mMouseLeavePos;
 	bool mJustDisabledMousePress{ false };
 	bool mJustFinishDragging{ false };
 	bool mKeyboardUsedLast{ false };
