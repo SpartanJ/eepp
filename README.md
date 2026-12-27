@@ -127,6 +127,8 @@ settings UI, dialogs and application chrome are all built on the eepp GUI.
 * **[eemix](src/tools/eemix/README.md)** - desktop audio mixer for Linux and FreeBSD with device
   and per-application volume controls, stream routing, and a system tray popup. It works with
   PulseAudio and PipeWire's PulseAudio service.
+* **[eeclip](src/tools/eeclip/README.md)** - clipboard manager for X11 with a searchable text
+  history, pinned entries, a system tray icon and a global shortcut.
 * **[eterm](src/tools/eterm/)** - terminal emulator demonstrating tabs, splits, settings UI and
   the reusable `eterm` terminal module.
 * **[eefm](src/tools/eefm/)** - dual panel file manager inspired in Dolphin and classical dual panel

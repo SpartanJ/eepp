@@ -59,7 +59,7 @@ newoption { trigger = "without-globalshortcuts-wayland", description = "Builds G
 newoption { trigger = "without-systray-sni", description = "Builds the System Tray module without the StatusNotifierItem backend." }
 newoption { trigger = "without-systray-xembed", description = "Builds the System Tray module without the XEmbed backend." }
 newoption { trigger = "without-systemaudio", description = "Do not build the SystemAudio module or eemix." }
-newoption { trigger = "without-clipboard", description = "Do not build the Clipboard module." }
+newoption { trigger = "without-clipboard", description = "Do not build the Clipboard module or eeclip." }
 newoption { trigger = "without-clipboard-probe", description = "Do not build the clipboard probe and integration test programs." }
 newoption { trigger = "without-vfs-sftp", description = "Disables sftp:// support in the eepp-vfs module (otherwise the vendored libssh2 is built)." }
 newoption { trigger = "with-lto", description = "Enables Link-Time Optimization for release builds." }
@@ -2916,6 +2916,18 @@ workspace "eepp"
 		end
 	end
 
+	if clipboard_enabled and table.contains(backends, "SDL3") then
+		project "eeclip"
+			set_kind()
+			language "C++"
+			files { "src/tools/eeclip/*.cpp", "src/tools/guipreferences.cpp" }
+			incdirs { "src/thirdparty" }
+			eepp_module_clipboard_add()
+			eepp_module_systray_add()
+			eepp_module_globalshortcuts_add()
+			build_link_configuration( "eeclip", false )
+	end
+
 	project "eproc"
 		set_kind()
 		language "C++"
@@ -3002,6 +3014,10 @@ workspace "eepp"
 		eepp_module_systray_add()
 		incdirs { "src/modules/systray/src" }
 		files { "src/tests/unit_tests/systray/*.cpp" }
+		if clipboard_enabled then
+			files { "src/tests/unit_tests/eeclip/*.cpp", "src/tools/eeclip/autostart.cpp", "src/tools/eeclip/history.cpp",
+					"src/tools/eeclip/historymodel.cpp", "src/tools/eeclip/historystore.cpp" }
+		end
 		if os.istarget("windows") then
 			-- Native drag-and-drop regression tests call OLE directly and reference COM GUIDs.
 			links { "ole32", "uuid" }

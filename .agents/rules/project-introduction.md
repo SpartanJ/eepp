@@ -1,7 +1,7 @@
 # Project Architecture: eepp & ecode
 
 This repository contains the core framework (`eepp`) and several applications and tools built on
-top of it, including `ecode`, `eterm`, `eeiv`, `eefm`, `eproc`, and `eemix`.
+top of it, including `ecode`, `eterm`, `eeiv`, `eefm`, `eproc`, `eemix`, and `eeclip`.
 
 ## 1. eepp (Core Framework)
 
@@ -52,6 +52,18 @@ metrics view, and `GuiWindowTracker` answers which processes own a GUI window.
 `src/modules/systemaudio/` for device and stream discovery, volume control, routing, and peak
 meters. The module loads PulseAudio at runtime on Linux and FreeBSD. On other platforms, eemix
 opens an unsupported-platform message.
+
+## 8. eeclip (Clipboard Manager)
+
+`eeclip` lives under `src/tools/eeclip/`. `Application` connects the other parts. `HistoryMenu` is
+the popup in the main window, created hidden at startup. `ClipboardMonitor` captures and restores
+text through the `eepp-clipboard` module (`src/modules/clipboard/`) and applies the privacy policy,
+`History` and `HistoryStore` hold and save the entries, and `DesktopControls` owns the tray icon and
+the global shortcut. `Dialog` is a native window that is created hidden, then shown and hidden, as
+the preferences are. The interface settings are `src/tools/guipreferences.hpp`, shared with eemix.
+The module and eeclip support X11 only. They are built by default, eeclip only with SDL3, and
+`--without-clipboard` leaves both out. XCB is loaded at runtime, with its headers in
+`src/thirdparty/xcb/`.
 
 ## AI Agent Runtime Checks
 

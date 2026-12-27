@@ -22,7 +22,7 @@ The runner allocates its own X display with TCP disabled. It prints expected SDL
 
 ## Native observer tests
 
-`--without-clipboard` leaves out the module and every test program.
+`--without-clipboard` leaves out the module, eeclip and every test program.
 
 ```sh
 premake5 --disable-static-build --with-debug-symbols --with-backend=SDL3 ninja
@@ -74,3 +74,13 @@ wait
 ```
 
 Repeat with `--primary` on both fixture commands for PRIMARY. Use WAYLAND_DEBUG=client on the synthetic fixture to confirm the protocol it binds. On the tested KWin virtual output the hidden window needed Mesa software EGL. The video-only mode needed no EGL surface. Clipboard utilities in these instructions are test fixtures.
+
+## eeclip tests
+
+The application test drives [eeclip](../../tools/eeclip/README.md) with keyboard input and independent X11 clients. It uses private displays, a temporary profile and synthetic text. It needs `Xvfb`, `xclip`, `xdotool`, `openbox`, `stalonetray` and `xev`, and the X11 fixture.
+
+```sh
+LD_LIBRARY_PATH=/usr/lib64 python3 -u src/tests/clipboard/run-eeclip.py
+```
+
+It covers capture, deduplication, search, restoration, pinning, the tray menu and its scrolling, the preferences window, the global shortcut, commands from later launches, secret and oversized copies, a stalled owner, persistence, and a second display that shares the profile. Add `--idle-seconds 10` to sample the hidden application. The history has unit tests: `bin/unit_tests/eepp-unit_tests --filter='EEClipHistory.*'`.

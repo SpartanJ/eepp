@@ -1,0 +1,315 @@
+#include "historymenu.hpp"
+#include "placement.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uipushbutton.hpp>
+#include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitablecell.hpp>
+#include <eepp/ui/uitableview.hpp>
+#include <eepp/ui/uitextinput.hpp>
+#include <eepp/ui/uitextview.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/inputevent.hpp>
+#include <eepp/window/window.hpp>
+#include <utility>
+
+namespace EEClip {
+
+using namespace EE::Math;
+using namespace EE::Scene;
+using namespace EE::System;
+using namespace EE::UI;
+using namespace EE::Window;
+
+namespace {
+
+/** A click on the icon takes the focus from the menu before it is reported: within this time, it
+ * closes the menu instead of opening it again. */
+constexpr auto ReopenGuard = std::chrono::milliseconds( 400 );
+
+constexpr int Width = 440;
+constexpr int LargeWidth = 600;
+constexpr unsigned LargeRows = 10;
+constexpr int MinRows = 3;
+
+} // namespace
+
+HistoryMenu::HistoryMenu( UIApplication& app, const History& history, Callbacks callbacks ) :
+	mWindow( *app.getWindow() ),
+	mScene( *app.getUI() ),
+	mHistory( history ),
+	mCallbacks( std::move( callbacks ) ),
+	mModel( std::make_shared<HistoryModel>( history ) ) {
+	mScene.combineStyleSheet( R"css(
+		#eeclip { border: 1dp solid var(--tab-line); padding: 1dp; }
+		.eeclip-bar { padding: 4dp; }
+		#status { font-size: 11dp; padding: 4dp 4dp 0dp 4dp; }
+	)css" );
+	mLayout = mScene.loadLayoutFromString( R"xml(
+		<vbox id="eeclip" lw="mp" lh="mp">
+			<hbox class="eeclip-bar" lw="mp" lh="wc">
+				<TextInput id="search" lw="mp" lh="wc" />
+			</hbox>
+			<TableView id="history" lw="mp" lh="0dp" layout_weight="1" />
+			<TextView id="status" lw="mp" lh="wc" word-wrap="true" visible="false" />
+			<hbox class="eeclip-bar" lw="mp" lh="wc">
+				<PushButton id="pause" lw="0dp" lh="wc" layout_weight="1" />
+				<PushButton id="clear" lw="0dp" lh="wc" layout_weight="1" margin-left="4dp"
+					text="@string(eeclip_clear_button, Clear…)" />
+				<PushButton id="preferences" lw="0dp" lh="wc" layout_weight="1" margin-left="4dp"
+					text="@string(eeclip_preferences, Preferences)" />
+				<PushButton id="quit" lw="0dp" lh="wc" layout_weight="1" margin-left="4dp"
+					text="@string(eeclip_quit, Quit)" />
+			</hbox>
+		</vbox>)xml" );
+	mSearch = mLayout->find<UITextInput>( "search" );
+	mList = mLayout->find<UITableView>( "history" );
+	mStatus = mLayout->find<UITextView>( "status" );
+	mPause = mLayout->find<UIPushButton>( "pause" );
+	mStatus->setAccessibilityLive( AccessibilityLive::Polite );
+	mList->setAccessibilityLabel( mScene.i18n( "eeclip_history", "Clipboard history" ) );
+	mList->setHeadersVisible( false );
+	mList->setAutoColumnsWidth( true );
+	mList->setFitAllColumnsToWidget( true );
+	mList->setMainColumn( HistoryModel::Text );
+	mList->setRowSearchByName( false );
+	mList->setSingleClickNavigation( true );
+	// The keyboard focus stays in the search field, which moves the selection.
+	mList->setFocusOnSelection( false );
+	mList->setSetupCellCb( []( UITableCell* cell ) {
+		cell->setExpandTextView( true );
+		cell->getTextView()->setTextOverflow( "ellipsis" );
+	} );
+	mList->setModel( mModel );
+	setPaused( false );
+
+	mSearch->on( Event::OnTextChanged, [this]( const Event* ) {
+		update();
+		selectRow( 0 );
+	} );
+	mSearch->on( Event::OnPressEnter,
+				 [this]( const Event* ) { copy( selected(), Selection::Clipboard ); } );
+	mList->onModelEvent( [this]( const ModelEvent* event ) {
+		const auto id = mModel->entryId( event->getModelIndex() );
+		if ( event->getModelEventType() == ModelEventType::Open ) {
+			copy( id, Selection::Clipboard );
+		} else if ( event->getModelEventType() == ModelEventType::OpenMenu ) {
+			selectRow( event->getModelIndex().row() );
+			showEntryMenu( id );
+		}
+	} );
+	mLayout->on( Event::KeyDown, [this]( const Event* event ) {
+		keyDown( *static_cast<const KeyEvent*>( event ) );
+	} );
+	mPause->onClick( [this]( const MouseEvent* ) {
+		mCallbacks.togglePaused();
+		mSearch->setFocus();
+	} );
+	const auto action = [this]( const char* id, std::function<void()>& run ) {
+		mLayout->find<UIPushButton>( id )->onClick( [this, &run]( const MouseEvent* ) {
+			if ( close() )
+				run();
+		} );
+	};
+	action( "clear", mCallbacks.clear );
+	action( "preferences", mCallbacks.showPreferences );
+	action( "quit", mCallbacks.quit );
+
+	mWindow.setCloseRequestCallback( [this]( EE::Window::Window* ) {
+		close();
+		return false;
+	} );
+	mInputCallback = mWindow.getInput()->pushCallback( [this]( InputEvent* event ) {
+		if ( event->Type == InputEvent::Window &&
+			 event->window.type == InputEvent::WindowKeyboardFocusLost && close() )
+			mClosedOnFocusLoss = Clock::now();
+	} );
+}
+
+HistoryMenu::~HistoryMenu() {
+	mWindow.getInput()->popCallback( mInputCallback );
+	mWindow.setCloseRequestCallback( {} );
+}
+
+void HistoryMenu::prepare( unsigned rows ) {
+	refresh();
+	resize( usableArea( mWindow.getPosition() ), rows, false );
+}
+
+void HistoryMenu::toggle( Vector2i position, unsigned rows, std::string_view activationToken ) {
+	if ( !close() && Clock::now() - mClosedOnFocusLoss >= ReopenGuard )
+		show( position, rows, activationToken );
+}
+
+void HistoryMenu::show( std::optional<Vector2i> position, unsigned rows,
+						std::string_view activationToken ) {
+	if ( !mOpen ) {
+		mOpen = true;
+		mSearch->setText( "" );
+		refresh();
+		selectRow( 0 );
+		const auto pointer = mWindow.getPosition() + mWindow.getInput()->queryMousePos();
+		const auto area = usableArea( position.value_or( pointer ) );
+		resize( area, rows, !position );
+		const auto place = [this, area, position] {
+			if ( !position ) {
+				centerIn( mWindow, area );
+				return;
+			}
+			// Below the point, or above it when there is no room, and always inside the area.
+			const auto size = mWindow.getSizeInScreenCoordinates();
+			const int x = std::min( position->x, area.Right - size.getWidth() );
+			int y = position->y;
+			if ( y + size.getHeight() > area.Bottom )
+				y = std::min( y, area.Bottom ) - size.getHeight();
+			mWindow.setPosition( std::max( area.Left, x ), std::max( area.Top, y ) );
+		};
+		place();
+		mWindow.show();
+		// Window managers may place a window when it maps.
+		place();
+	}
+	mSearch->setFocus();
+	mWindow.activate( activationToken );
+}
+
+void HistoryMenu::resize( const Rect& area, unsigned rows, bool large ) {
+	const auto scale = mWindow.getScale() > 0 ? mWindow.getScale() : 1.f;
+	if ( large )
+		rows += LargeRows;
+	auto size = toScreen( mWindow, { large ? LargeWidth : Width, Width } );
+	size.x = std::min( size.x, area.getWidth() );
+	mWindow.setSize( size.getWidth(), size.getHeight() );
+	mScene.updateDirtyStyles();
+	mScene.updateDirtyLayouts();
+	const auto rowHeight = std::max( mList->getRowHeight(), 1.f );
+	const auto around = mLayout->getPixelsSize().getHeight() - mList->getPixelsSize().getHeight() +
+						mList->getPixelsPadding().getHeight();
+	// Only whole rows, as many as the display has room for.
+	const auto room =
+		static_cast<size_t>( std::max( 1.f, ( area.getHeight() * scale - around ) / rowHeight ) );
+	const auto shown = std::min(
+		room, std::clamp<size_t>( large ? rows : mHistory.entries().size(), MinRows, rows ) );
+	size.y = std::min( static_cast<int>( std::ceil( ( around + rowHeight * shown ) / scale ) ),
+					   area.getHeight() );
+	mWindow.setSize( size.getWidth(), size.getHeight() );
+}
+
+void HistoryMenu::update() {
+	// show() reads the history when the menu opens.
+	if ( mOpen )
+		refresh();
+}
+
+void HistoryMenu::refresh() {
+	mSearch->setHint( mHistory.entries().empty()
+						  ? mScene.i18n( "eeclip_empty", "The history is empty" )
+						  : mScene.i18n( "eeclip_search", "Type to search" ) );
+	const int row = std::max<Int64>( 0, mList->getSelection().first().row() );
+	// The selection follows its entry once moved from the top. Until then, new copies take it.
+	const auto id = row ? selected() : 0;
+	mList->getSelection().clear();
+	mModel->refresh( mSearch->getText().toUtf8() );
+	const int count = static_cast<int>( mModel->rowCount() );
+	for ( int i = 0; id && i < count; ++i ) {
+		if ( mModel->entryId( mModel->index( i ) ) == id ) {
+			selectRow( i );
+			return;
+		}
+	}
+	selectRow( std::min( row, count - 1 ) );
+}
+
+void HistoryMenu::setPaused( bool paused ) {
+	mPause->setText( paused ? mScene.i18n( "eeclip_resume", "Resume" )
+							: mScene.i18n( "eeclip_pause_button", "Pause" ) );
+}
+
+void HistoryMenu::setStatus( const String& status ) {
+	mStatus->setText( status );
+	mStatus->setVisible( !status.empty() );
+}
+
+bool HistoryMenu::close() {
+	if ( !std::exchange( mOpen, false ) )
+		return false;
+	mWindow.hide();
+	return true;
+}
+
+void HistoryMenu::copy( Uint64 id, Selection selection ) {
+	if ( id && close() )
+		mCallbacks.copy( id, selection );
+}
+
+Uint64 HistoryMenu::selected() const {
+	return mModel->entryId( mList->getSelection().first() );
+}
+
+void HistoryMenu::selectRow( int row ) {
+	if ( row >= 0 && static_cast<size_t>( row ) < mModel->rowCount() )
+		mList->setSelection( mModel->index( row ) );
+}
+
+void HistoryMenu::keyDown( const KeyEvent& event ) {
+	const auto mod = event.getSanitizedMod();
+	switch ( event.getKeyCode() ) {
+		case KEY_UP:
+		case KEY_DOWN:
+		case KEY_PAGEUP:
+		case KEY_PAGEDOWN:
+			if ( !mod && mModel->rowCount() )
+				mList->forceKeyDown( event );
+			break;
+		case KEY_ESCAPE:
+			if ( mSearch->getText().empty() )
+				close();
+			else
+				mSearch->setText( "" );
+			break;
+		case KEY_DELETE:
+			mCallbacks.remove( selected() );
+			break;
+		case KEY_P:
+			if ( mod & KeyMod::getDefaultModifier() )
+				mCallbacks.togglePin( selected() );
+			break;
+		default:
+			break;
+	}
+}
+
+void HistoryMenu::showEntryMenu( Uint64 id ) {
+	const auto* entry = mHistory.find( id );
+	if ( !entry )
+		return;
+	auto* menu = UIPopUpMenu::New();
+	menu->setCloseOnHide( true );
+	menu->add( mScene.i18n( "eeclip_copy", "Copy" ), {}, "Enter" )->setId( "copy" );
+	menu->add( mScene.i18n( "eeclip_copy_primary", "Copy to the Selection (Middle Click)" ) )
+		->setId( "copy-primary" );
+	menu->add( entry->pinned ? mScene.i18n( "eeclip_unpin", "Unpin" )
+							 : mScene.i18n( "eeclip_pin", "Pin" ),
+			   {}, "Ctrl+P" )
+		->setId( "pin" );
+	menu->addSeparator();
+	menu->add( mScene.i18n( "eeclip_remove", "Remove" ), {}, "Shift+Delete" )->setId( "remove" );
+	menu->on( Event::OnItemClicked, [this, id]( const Event* event ) {
+		const auto& action = event->getNode()->getId();
+		if ( action == "copy" )
+			copy( id, Selection::Clipboard );
+		else if ( action == "copy-primary" )
+			copy( id, Selection::Primary );
+		else if ( action == "pin" )
+			mCallbacks.togglePin( id );
+		else if ( action == "remove" )
+			mCallbacks.remove( id );
+	} );
+	menu->on( Event::OnMenuHide, [this]( const Event* ) { mSearch->setFocus(); } );
+	menu->showAtScreenPosition( mScene.getEventDispatcher()->getMousePosf() );
+}
+
+} // namespace EEClip
