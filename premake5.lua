@@ -2817,7 +2817,7 @@ workspace "eepp"
 		project "eemix"
 			set_kind()
 			language "C++"
-			files { "src/tools/eemix/*.cpp" }
+			files { "src/tools/eemix/*.cpp", "src/tools/guipreferences.cpp" }
 			add_systemaudio()
 			eepp_module_systray_add()
 			eepp_module_globalshortcuts_add()

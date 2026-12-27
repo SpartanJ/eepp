@@ -7,6 +7,8 @@
 #include <eepp/math/size.hpp>
 #include <eepp/systray/trayicon.hpp>
 
+class GuiPreferences;
+
 namespace EE::Window {
 class Window;
 class WindowSettings;
@@ -18,8 +20,6 @@ class UIProgressBar;
 } // namespace EE::UI
 
 namespace EEMix {
-
-class GuiPreferences;
 
 struct DesktopSettings {
 	static constexpr int MinPopupWidth = 260;

@@ -1,5 +1,5 @@
+#include "../guipreferences.hpp"
 #include "desktopcontrols.hpp"
-#include "guipreferences.hpp"
 #include "mixerslider.hpp"
 
 #include <algorithm>
@@ -182,21 +182,10 @@ std::unique_ptr<UIApplication> createUI( Preferences& settings, Launch launch, b
 	}
 	app.idle.idleGrace = Milliseconds( 250 );
 	app.idle.maxSleep = std::nullopt;
-	const auto context =
-		supported ? settings.gui.contextSettings() : ContextSettings::desktop2D( false );
-	auto ui = std::make_unique<UIApplication>( window, app, context );
-	if ( !ui->getUI() &&
-		 ( context.VSync || context.Multisamples || context.Version != GLv_default ) ) {
-		ui.reset();
-		settings.gui.useDefaultRenderer();
-		ui = std::make_unique<UIApplication>( window, app, settings.gui.contextSettings() );
-		if ( ui->getUI() ) {
-			Log::warning( "eemix could not start with the selected renderer settings. Restored "
-						  "renderer defaults." );
-			settings.saveGui();
-		}
-	}
-	return ui;
+	return supported
+			   ? settings.gui.createApplication( window, app, [&settings] { settings.saveGui(); } )
+			   : std::make_unique<UIApplication>( window, app,
+												  ContextSettings::desktop2D( false ) );
 }
 
 void loadStrings( Translator& strings ) {
@@ -625,7 +614,7 @@ void Application::showGuiSettings() {
 	auto* panel = UISettingsPanel::New( window->getContainer() );
 	panel->setId( "interface-settings-panel" );
 	panel->setSearchResultsText( mScene.i18n( "search_results", "Search Results" ) );
-	mSettings.gui.addSettings( *panel, mApp, [this] {
+	mSettings.gui.addSettings( *panel, mApp, "eemix", [this] {
 		mDesktop->applyGuiPreferences();
 		mSettings.saveGui();
 	} );

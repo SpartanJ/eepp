@@ -1,5 +1,5 @@
 #include "desktopcontrols.hpp"
-#include "guipreferences.hpp"
+#include "../guipreferences.hpp"
 
 #include <algorithm>
 #include <cmath>

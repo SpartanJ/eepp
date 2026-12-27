@@ -4,6 +4,7 @@
 #include <eepp/graphics/fonttruetype.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/system/inifile.hpp>
+#include <eepp/system/log.hpp>
 #include <eepp/ui/tools/fileassociationssettings.hpp>
 #include <eepp/ui/tools/uifontpickerdialog.hpp>
 #include <eepp/ui/tools/uisettingspanel.hpp>
@@ -17,8 +18,6 @@
 #include <cmath>
 #include <utility>
 
-namespace EEMix {
-
 using namespace EE::Graphics;
 using namespace EE::System;
 using namespace EE::UI;
@@ -29,8 +28,8 @@ namespace {
 
 constexpr auto MonitorRefreshRate = ContextSettings::FrameRateLimitScreenRefreshRate;
 constexpr std::array<Uint32, 5> MultisampleLevels{ 0, 2, 4, 8, 16 };
-constexpr const char* UIFontName = "eemix-ui-font";
-constexpr const char* FallbackFontName = "eemix-fallback-font";
+constexpr const char* UIFontName = "tools-ui-font";
+constexpr const char* FallbackFontName = "tools-fallback-font";
 
 const auto& rendererVersions() {
 	static const auto versions = Renderer::getAvailableGraphicsLibraryVersions();
@@ -121,10 +120,24 @@ ContextSettings GuiPreferences::contextSettings() const {
 	return ContextSettings::desktop2D( mVSync, mFrameRateLimit, mMultisamples, mRenderer );
 }
 
-void GuiPreferences::useDefaultRenderer() {
+std::unique_ptr<UIApplication>
+GuiPreferences::createApplication( const WindowSettings& window,
+								   const UIApplication::Settings& settings,
+								   const std::function<void()>& save ) {
+	auto app = std::make_unique<UIApplication>( window, settings, contextSettings() );
+	if ( app->getUI() || ( !mVSync && !mMultisamples && mRenderer == GLv_default ) )
+		return app;
+	app.reset();
 	mVSync = false;
 	mMultisamples = 0;
 	mRenderer = GLv_default;
+	app = std::make_unique<UIApplication>( window, settings, contextSettings() );
+	if ( app->getUI() ) {
+		Log::warning( "Could not start with the selected renderer settings. Restored renderer "
+					  "defaults." );
+		save();
+	}
+	return app;
 }
 
 Float GuiPreferences::fontSize( UISceneNode& scene ) const {
@@ -133,7 +146,13 @@ Float GuiPreferences::fontSize( UISceneNode& scene ) const {
 			   : scene.getUIThemeManager()->getDefaultFontSize() / scene.getPixelDensity();
 }
 
+void GuiPreferences::applyFontSize( UISceneNode& scene ) const {
+	const auto current = scene.makeCurrent();
+	scene.applyDefaultFont( nullptr, mFontSize * scene.getPixelDensity() );
+}
+
 bool GuiPreferences::applyFont( UISceneNode& scene, const FontChoice& choice, bool fallback ) {
+	const auto current = scene.makeCurrent();
 	auto& scope = *scene.getResourceScope();
 	const auto* name = fallback ? FallbackFontName : UIFontName;
 	auto previous = scope.findFont( name );
@@ -166,7 +185,7 @@ void GuiPreferences::apply( UIApplication& app, const std::string& themesPath ) 
 	app.setUITheme( mTheme );
 	scene.setFontRendering( mHinting, mAntialiasing );
 	if ( mFontSize > 0 )
-		scene.applyDefaultFont( nullptr, fontSize( scene ) * scene.getPixelDensity() );
+		applyFontSize( scene );
 	if ( !mUIFont.path.empty() )
 		applyFont( scene, mUIFont, false );
 	if ( !mFallbackFont.path.empty() )
@@ -201,9 +220,10 @@ void GuiPreferences::applyToSecondary( UISceneNode& scene, UISceneNode& primary 
 		setFallback( scene.getResourceScope()->getFontService(), fallback );
 }
 
-void GuiPreferences::openFontPicker( UISettingsPanel& panel, bool fallback,
+void GuiPreferences::openFontPicker( UISettingsPanel& panel, UISceneNode& appScene, bool fallback,
 									 const std::function<void()>& save ) {
-	auto* scene = panel.getUISceneNode();
+	const auto current = panel.getUISceneNode()->makeCurrent();
+	auto* scene = &appScene;
 	const auto& choice = fallback ? mFallbackFont : mUIFont;
 	const Uint32 flags =
 		UIFontPickerDialog::ShowStyle | ( fallback ? 0 : UIFontPickerDialog::ShowSize );
@@ -239,7 +259,7 @@ void GuiPreferences::openFontPicker( UISettingsPanel& panel, bool fallback,
 			} else {
 				mUIFont = std::move( picked );
 				mFontSize = std::clamp<Float>( selection.size, 6, 72 );
-				scene->applyDefaultFont( nullptr, mFontSize * scene->getPixelDensity() );
+				applyFontSize( *scene );
 				if ( auto* row = panel.find<UIWidget>( "setting_uiFontSize" ) )
 					if ( auto* spin = row->find<UISpinBox>( "setting_control_widget" ) )
 						spin->setValue( mFontSize );
@@ -251,9 +271,10 @@ void GuiPreferences::openFontPicker( UISettingsPanel& panel, bool fallback,
 }
 
 void GuiPreferences::addSettings( UISettingsPanel& panel, UIApplication& app,
+								  const std::string& applicationName,
 								  const std::function<void()>& save ) {
 	auto* scene = app.getUI();
-	FileAssociationsSettings::addLauncherTo( &panel, "eemix" );
+	FileAssociationsSettings::addLauncherTo( &panel, applicationName );
 	panel.addCategory( "appearance.theme", scene->i18n( "appearance", "Appearance" ),
 					   scene->i18n( "theme", "Theme" ) );
 	panel.addUIThemeSettings( "appearance.theme", app, [this, &app, save] {
@@ -269,12 +290,12 @@ void GuiPreferences::addSettings( UISettingsPanel& panel, UIApplication& app,
 		{ "uiFont", "appearance.fonts",
 		  scene->i18n( "ui_font_and_size_ellipsis", "UI Font & Size…" ),
 		  scene->i18n( "ui_font_desc", "Choose the proportional font used by the interface." ) },
-		chooseFont, [this, &panel, save] { openFontPicker( panel, false, save ); } );
+		chooseFont, [this, &panel, scene, save] { openFontPicker( panel, *scene, false, save ); } );
 	panel.addAction(
 		{ "fallbackFont", "appearance.fonts",
 		  scene->i18n( "fallback_font_ellipsis", "Fallback Font…" ),
 		  scene->i18n( "fallback_font_desc", "Choose the font used for missing glyphs." ) },
-		chooseFont, [this, &panel, save] { openFontPicker( panel, true, save ); } );
+		chooseFont, [this, &panel, scene, save] { openFontPicker( panel, *scene, true, save ); } );
 	panel.addFloat(
 		{ "uiFontSize", "appearance.fonts", scene->i18n( "ui_font_size", "UI Font Size" ),
 		  scene->i18n( "ui_font_size_desc", "Set the font size used by the application UI." ) },
@@ -283,7 +304,7 @@ void GuiPreferences::addSettings( UISettingsPanel& panel, UIApplication& app,
 			if ( mFontSize == value )
 				return;
 			mFontSize = static_cast<Float>( value );
-			scene->applyDefaultFont( nullptr, mFontSize * scene->getPixelDensity() );
+			applyFontSize( *scene );
 			save();
 		} );
 	panel.addUIScaleSettings( "appearance.fonts", app.getWindow(), mDensity, mScaleMode, save,
@@ -384,5 +405,3 @@ void GuiPreferences::addRendererSettings( UISettingsPanel& panel, UIApplication&
 			save();
 		} );
 }
-
-} // namespace EEMix
