@@ -59,6 +59,8 @@ newoption { trigger = "without-globalshortcuts-wayland", description = "Builds G
 newoption { trigger = "without-systray-sni", description = "Builds the System Tray module without the StatusNotifierItem backend." }
 newoption { trigger = "without-systray-xembed", description = "Builds the System Tray module without the XEmbed backend." }
 newoption { trigger = "without-systemaudio", description = "Do not build the SystemAudio module or eemix." }
+newoption { trigger = "without-clipboard", description = "Do not build the Clipboard module." }
+newoption { trigger = "without-clipboard-probe", description = "Do not build the clipboard probe and integration test programs." }
 newoption { trigger = "without-vfs-sftp", description = "Disables sftp:// support in the eepp-vfs module (otherwise the vendored libssh2 is built)." }
 newoption { trigger = "with-lto", description = "Enables Link-Time Optimization for release builds." }
 
@@ -1386,6 +1388,56 @@ function build_globalshortcuts_module( shared )
 		end
 end
 
+-- X11 is the only backend.
+local clipboard_enabled = linux_or_bsd and not _OPTIONS["without-clipboard"]
+local clipboard_src = "src/modules/clipboard/src/"
+
+local function clipboard_x11_headers()
+	eepp_module_xcb_headers()
+	incdirs { clipboard_src }
+end
+
+function eepp_module_clipboard_add( shared )
+	incdirs { "src/modules/clipboard/include" }
+	if shared then
+		links { "eepp-clipboard" }
+	else
+		links { "eepp-clipboard-static" }
+		defines { "EE_CLIPBOARD_STATIC" }
+		filter "system:bsd"
+			links { "pthread" }
+		filter {}
+	end
+end
+
+local function build_clipboard_module( shared )
+	local name = shared and "eepp-clipboard" or "eepp-clipboard-static"
+	project(name)
+		kind(shared and "SharedLib" or "StaticLib")
+		language "C++"
+		defines { shared and "EE_CLIPBOARD_EXPORTS" or "EE_CLIPBOARD_STATIC" }
+		incdirs { "include", "src/modules/clipboard/include", "src/thirdparty" }
+		files { clipboard_src .. "**.cpp", "src/modules/clipboard/include/**.hpp" }
+		defines { "EE_CLIPBOARD_X11" }
+		clipboard_x11_headers()
+		build_base_cpp_configuration( name, shared )
+		target_dir_lib("")
+		if shared then
+			links { "eepp-shared" }
+			set_mingw_static_runtime()
+			postsymlinklib_arch( name )
+			filter "system:not windows"
+				buildoptions { "-fvisibility=hidden" }
+			filter "system:linux or system:bsd or system:haiku"
+				linkoptions { "-Wl,-rpath,'$$ORIGIN'" }
+			filter "system:bsd"
+				links { "pthread" }
+			filter "system:macosx"
+				linkoptions { "-Wl,-install_name,@rpath/%{cfg.buildtarget.name}", "-Wl,-rpath,@loader_path" }
+			filter {}
+		end
+end
+
 local systray_sni = linux_or_bsd and not _OPTIONS["without-systray-sni"]
 local systray_xembed = linux_or_bsd and not _OPTIONS["without-systray-xembed"]
 
@@ -2274,6 +2326,36 @@ workspace "eepp"
 				links { "pthread" }
 			filter {}
 			build_link_configuration( "eepp-dbus-tests", false, false )
+	end
+	local clipboard_probe_enabled = clipboard_enabled and
+		not _OPTIONS["without-clipboard-probe"] and table.contains(backends, "SDL3")
+	if clipboard_probe_enabled then
+		project "eepp-clipboard-probe"
+			kind "ConsoleApp"
+			language "C++"
+			files { "src/tests/clipboard/clipboard.cpp", "src/tests/clipboard/payloads.hpp" }
+			build_link_configuration( "eepp-clipboard-probe", false, false )
+			links { get_backend_link_name("SDL3") }
+		project "eepp-clipboard-x11-fixture"
+			kind "ConsoleApp"
+			language "C++"
+			files { "src/tests/clipboard/x11.cpp" }
+			clipboard_x11_headers()
+			build_link_configuration( "eepp-clipboard-x11-fixture", false, false )
+	end
+	if clipboard_enabled then
+		build_clipboard_module( false )
+		build_clipboard_module( true )
+		if clipboard_probe_enabled then
+			project "eepp-clipboard-observer-tests"
+				kind "ConsoleApp"
+				language "C++"
+				files { "src/tests/clipboard/observer.cpp" }
+				eepp_module_clipboard_add( not _OPTIONS["with-static-eepp"] )
+				eepp_module_systray_add( not _OPTIONS["with-static-eepp"] )
+				clipboard_x11_headers()
+				build_link_configuration( "eepp-clipboard-observer-tests", false, false )
+		end
 	end
 	-- The module is shared-only outside emscripten, and the driver needs threads.
 	if not os.istarget("emscripten") then
