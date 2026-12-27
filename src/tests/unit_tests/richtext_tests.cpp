@@ -861,6 +861,70 @@ UTEST( LineWrap, SoftWrapPreventsWordSplitWithOffset ) {
 	Engine::destroySingleton();
 }
 
+UTEST( LineWrap, SpacesHangAtTheEndOfTheLine ) {
+	Engine::instance()->createWindow( WindowSettings( 800, 600, "LineWrap Test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ) );
+	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
+	FontTrueType* font = FontTrueType::New( "NotoSans-Regular" ).get();
+	font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );
+	ASSERT_TRUE( font->loaded() );
+	const auto width = [font]( const String& text ) {
+		return Text::getTextWidth( font, 20, text, 0, 4, 0.f );
+	};
+
+	const auto check = [&] {
+		// The line has room for the word, but not for the space after it.
+		const Float maxWidth = width( "Hello" ) + 1.f;
+		const auto wrap = [&]( const String& text ) {
+			return LineWrap::computeLineBreaksEx( text, font, 20, maxWidth, LineWrapMode::Word );
+		};
+		auto info = wrap( "Hello you" );
+		ASSERT_EQ( info.wraps.size(), (size_t)2 );
+		EXPECT_EQ( info.wraps[1], 6 );
+		ASSERT_EQ( info.wrapsWidth.size(), (size_t)2 );
+		EXPECT_LE( info.wrapsWidth[0], std::ceil( maxWidth ) );
+		EXPECT_EQ( info.wrapsWidth[1], std::ceil( width( "you" ) ) );
+
+		info = wrap( "Hello   you" );
+		ASSERT_EQ( info.wraps.size(), (size_t)2 );
+		EXPECT_EQ( info.wraps[1], 8 );
+
+		info = wrap( "Hello   " );
+		EXPECT_EQ( info.wraps.size(), (size_t)1 );
+		ASSERT_EQ( info.wrapsWidth.size(), (size_t)1 );
+		EXPECT_LE( info.wrapsWidth[0], std::ceil( maxWidth ) );
+
+		info = wrap( "Hello \nyou" );
+		ASSERT_EQ( info.wraps.size(), (size_t)2 );
+		EXPECT_EQ( info.wraps[1], 6 );
+
+		// Without text before them, spaces do not hang.
+		EXPECT_GE( wrap( String( std::string( 60, ' ' ) ) ).wraps.size(), (size_t)2 );
+	};
+	{
+		BoolScopedOp op( Text::TextShaperEnabled, false );
+		check();
+	}
+	{
+		BoolScopedOp op( Text::TextShaperEnabled, true );
+		check();
+	}
+
+	RichText richText;
+	richText.getFontStyleConfig().Font = font;
+	richText.getFontStyleConfig().CharacterSize = 20;
+	richText.setMaxWidth( width( "Hello" ) + 1.f );
+	richText.addSpan( "Hello you" );
+	richText.updateLayout();
+	ASSERT_EQ( richText.getLines().size(), (size_t)2 );
+	EXPECT_LE( richText.getLines()[0].width, width( "Hello" ) + 1.f );
+	ASSERT_EQ( richText.getLines()[1].spans.size(), (size_t)1 );
+	EXPECT_TRUE( richText.getLines()[1].spans[0].text->getString() == String( "you" ) );
+
+	Engine::destroySingleton();
+}
+
 UTEST( RichText, RichTextTest ) {
 	const auto& createRichText = []( Font* font ) -> RichText {
 		RichText richText;

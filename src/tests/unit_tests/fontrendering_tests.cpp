@@ -2128,7 +2128,10 @@ UTEST( FontRendering, LineWrapInfo ) {
 		text.setString( string );
 		text.hardWrapText( width );
 
-		const auto linesWidth = text.getLinesWidth();
+		// The hard wrapped text has no maximum width: its lines count the spaces that hang.
+		auto linesWidth = text.getLinesWidth();
+		for ( auto& lineWidth : linesWidth )
+			lineWidth = eemin( lineWidth, width );
 
 		UTEST_PRINT_STEP( "Text Shaper disabled" );
 		EXPECT_VECTOREQ( linesWidth, lineWrapShaperDisabled.wrapsWidth );

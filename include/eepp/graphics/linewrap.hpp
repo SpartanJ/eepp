@@ -32,6 +32,8 @@ class EE_API LineWrap {
 		return ch == ' ' || ch == '.' || ch == '-' || ch == ',';
 	}
 
+	/** In Word mode the spaces that end a line hang: they stay on the line past the maximum width,
+	 * instead of starting the next line, and the line width does not count what exceeds it. */
 	static LineWrapInfo
 	computeLineBreaks( const String::View& string, Font* font, Uint32 characterSize, Float maxWidth,
 					   LineWrapMode mode, Uint32 fontStyle = 0, Float outlineThickness = 0.f,

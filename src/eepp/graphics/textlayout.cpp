@@ -653,6 +653,13 @@ void TextLayout::wrapLayout( const String::View& string, TextLayout& result,
 	result.size = Sizef::Zero;
 
 	Float yShift = 0.f;
+	const bool canHang = lineWrapMode == LineWrapMode::Word;
+	const auto visibleWidth = [&]( Float width, const ShapedGlyph& last ) {
+		std::size_t end = last.stringIndex;
+		if ( string[end] == '\n' && end > 0 )
+			--end;
+		return canHang && string[end] == ' ' ? eemin( width, wrapWidth ) : width;
+	};
 
 	for ( std::size_t paragraphIdx = 0; paragraphIdx < paragraphCount; paragraphIdx++ ) {
 		ShapedTextParagraph& sp = result.paragraphs[paragraphIdx];
@@ -677,13 +684,17 @@ void TextLayout::wrapLayout( const String::View& string, TextLayout& result,
 				sg.position.y += yShift;
 		}
 
+		// Same rules as LineWrap::computeLineBreaks().
+		bool lineHasText = shapedGlyphCount && sp.shapedGlyphs[0].position.x > 0.f;
+
 		for ( std::size_t idx = 0; idx < shapedGlyphCount; idx++ ) {
 			ShapedGlyph& sg = sp.shapedGlyphs[idx];
 			auto curChar = string[sg.stringIndex];
+			const bool hangs = canHang && ( curChar == '\n' || ( curChar == ' ' && lineHasText ) );
 
 			sg.position += currentOffset;
 
-			if ( sg.position.x + sg.advance.x > wrapWidth ) {
+			if ( sg.position.x + sg.advance.x > wrapWidth && !hangs ) {
 				std::size_t breakIndex = idx;
 				std::size_t breakStringIdx = sg.stringIndex;
 
@@ -703,8 +714,10 @@ void TextLayout::wrapLayout( const String::View& string, TextLayout& result,
 
 				if ( performWordWrap ) {
 					ShapedGlyph& prevBreakGlyph = sp.shapedGlyphs[lastSpace];
-					maxSize.x =
-						std::max( prevBreakGlyph.position.x + prevBreakGlyph.advance.x, maxSize.x );
+					maxSize.x = std::max(
+						visibleWidth( prevBreakGlyph.position.x + prevBreakGlyph.advance.x,
+									  prevBreakGlyph ),
+						maxSize.x );
 				}
 
 				// Break after the last space (start of the current word)
@@ -732,7 +745,10 @@ void TextLayout::wrapLayout( const String::View& string, TextLayout& result,
 				}
 
 				sp.wrapInfo.wraps.push_back( breakStringIdx );
-				sp.wrapInfo.wrapsWidth.push_back( std::ceil( breakPos + kerning ) );
+				const Float lineWidth = breakPos + kerning;
+				sp.wrapInfo.wrapsWidth.push_back( std::ceil(
+					breakIndex > 0 ? visibleWidth( lineWidth, sp.shapedGlyphs[breakIndex - 1] )
+								   : lineWidth ) );
 
 				Vector2f adjustment( sp.wrapInfo.paddingStart - breakGlyph.position.x, vspace );
 				for ( std::size_t k = breakIndex; k <= idx; ++k )
@@ -743,21 +759,30 @@ void TextLayout::wrapLayout( const String::View& string, TextLayout& result,
 				currentOffset += adjustment;
 				lastSpace = std::string::npos;
 				lastSpaceStringIdx = std::string::npos;
+				lineHasText = false;
 			} else if ( LineWrap::isWrapChar( curChar ) ) {
 				lastSpace = idx;
 				lastSpaceStringIdx = sg.stringIndex;
 			}
+
+			lineHasText = lineHasText || curChar != ' ';
 		}
 
 		if ( sp.wrapInfo.wrapsWidth.empty() ) {
-			if ( shapedGlyphCount )
-				maxSize = sp.shapedGlyphs.back().position + sp.shapedGlyphs.back().advance;
+			if ( shapedGlyphCount ) {
+				const auto& last = sp.shapedGlyphs.back();
+				maxSize = last.position + last.advance;
+				maxSize.x = visibleWidth( maxSize.x, last );
+				for ( auto& width : wrapsWidth )
+					width = std::ceil( visibleWidth( width, last ) );
+			}
 
 			// Restore the original wraps which are the paragraph wraps (no wrapping occurred)
 			sp.wrapInfo.wrapsWidth = std::move( wrapsWidth );
 		} else if ( !sp.shapedGlyphs.empty() ) {
+			const auto& last = sp.shapedGlyphs.back();
 			sp.wrapInfo.wrapsWidth.push_back(
-				std::ceil( sp.shapedGlyphs.back().position.x + sp.shapedGlyphs.back().advance.x ) );
+				std::ceil( visibleWidth( last.position.x + last.advance.x, last ) ) );
 		}
 
 		sp.size = maxSize;

@@ -142,13 +142,22 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 	Uint32 prevChar = 0;
 	size_t idx = 0;
 	bool hasWrap = maxWidth > 0 && mode != LineWrapMode::NoWrap;
+	const bool canHang = hasWrap && mode == LineWrapMode::Word;
+	// Spaces hang only after text: a line of only spaces, such as a deep indentation, still wraps.
+	bool lineHasText = initialXOffset > 0.f;
+	const auto visibleWidth = [&]( Float width, size_t end ) {
+		return std::ceil( canHang && end > 0 && string[end - 1] == ' '
+							  ? eemin( width, eemax( maxWidth, 0.f ) )
+							  : width );
+	};
 
 	for ( const auto& curChar : string ) {
 		if ( curChar == '\n' ) {
 			if constexpr ( std::is_same_v<LineWrapType, LineWrapInfoEx> ) {
-				info.wrapsWidth.push_back( std::ceil( xoffset ) );
+				info.wrapsWidth.push_back( visibleWidth( xoffset, idx ) );
 			}
 			xoffset = 0;
+			lineHasText = false;
 			lastSpace = idx;
 			info.wraps.push_back( lastSpace );
 			idx++;
@@ -176,10 +185,12 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 		Float xpos = xoffset + kerning;
 		xoffset = xpos + w;
 
-		if ( hasWrap && xoffset > maxWidth ) {
+		const bool hangs = canHang && curChar == ' ' && lineHasText;
+
+		if ( hasWrap && xoffset > maxWidth && !hangs ) {
 			if ( mode == LineWrapMode::Word && lastSpace != std::string::npos ) {
 				if constexpr ( std::is_same_v<LineWrapType, LineWrapInfoEx> ) {
-					info.wrapsWidth.push_back( std::ceil( lastWordWrapWidth ) );
+					info.wrapsWidth.push_back( visibleWidth( lastWordWrapWidth, lastSpace + 1 ) );
 				}
 
 				info.wraps.push_back( lastSpace + 1 );
@@ -187,8 +198,9 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 				Float startKerning = 0;
 				if ( !( textDrawHints & TextHints::NoKerning ) && !isMonospace &&
 					 lastSpace + 1 < string.size() ) {
-					startKerning = font->getKerning( string[lastSpace], string[lastSpace + 1],
-													characterSize, bold, italic, outlineThickness );
+					startKerning =
+						font->getKerning( string[lastSpace], string[lastSpace + 1], characterSize,
+										  bold, italic, outlineThickness );
 				}
 
 				xoffset = info.paddingStart + ( xoffset - lastWidth - startKerning );
@@ -221,18 +233,20 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 			}
 			lastSpace = std::string::npos;
 			lastWordWrapWidth = 0.f;
+			lineHasText = false;
 		} else if ( isWrapChar( curChar ) ) {
 			lastSpace = idx;
 			lastWidth = xoffset;
 			lastWordWrapWidth = xoffset;
 		}
 
+		lineHasText = lineHasText || curChar != ' ';
 		idx++;
 	}
 
 	if constexpr ( std::is_same_v<LineWrapType, LineWrapInfoEx> ) {
 		if ( !string.empty() && string[string.size() - 1] != '\n' )
-			info.wrapsWidth.push_back( std::ceil( xoffset ) );
+			info.wrapsWidth.push_back( visibleWidth( xoffset, string.size() ) );
 	}
 
 	return info;

@@ -1008,6 +1008,9 @@ class RichTextInlineLayouter {
 					if ( !isNewline ) {
 						appendTextRenderSpan( result.lines.back(), payload, fontStyle, startIdx,
 											  endIdx, curX, curCharIdx, inlineItems );
+						if ( whiteSpaceWrapMode != RichText::WhiteSpaceWrapMode::BreakSpaces )
+							trimHangingSpace( result.lines.back(), lineWrap ? maxLayoutWidth : 0.f,
+											  curX );
 					}
 
 					if ( i == wrapInfo.wraps.size() - 2 && !isNewline ) {
@@ -1269,6 +1272,8 @@ class RichTextInlineLayouter {
 					if ( !isNewline ) {
 						appendTextRenderSpan( result.lines.back(), payload, fontStyle, startIdx,
 											  endIdx, curX, curCharIdx, inlineItems );
+						if ( whiteSpaceWrapMode != RichText::WhiteSpaceWrapMode::BreakSpaces )
+							trimHangingSpace( result.lines.back(), lineWrap ? effW : 0.f, curX );
 					}
 
 					if ( i == wrapInfo.wraps.size() - 2 && !isNewline ) {
@@ -2049,6 +2054,18 @@ class RichTextInlineLayouter {
 
 		curX += spanWidth;
 		line.width += spanWidth;
+	}
+
+	/** Spaces that end a line hang past the wrap width without taking room in the line. */
+	static void trimHangingSpace( RichText::RenderParagraph& line, Float wrapWidth, Float& curX ) {
+		auto& span = line.spans.back();
+		const auto& string = span.text->getString();
+		if ( wrapWidth <= 0.f || curX <= wrapWidth || string.empty() || string.back() != ' ' )
+			return;
+		const Float excess = eemin( curX - wrapWidth, span.size.getWidth() );
+		span.size.setWidth( span.size.getWidth() - excess );
+		line.width -= excess;
+		curX -= excess;
 	}
 
 	static AtomicBlockMetrics getAtomicBlockMetrics( const RichText::RenderSpan& payload ) {
