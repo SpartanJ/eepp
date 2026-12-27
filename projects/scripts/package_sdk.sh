@@ -267,7 +267,7 @@ copy_binary() {
 for entry in "$BIN_SRC"/eepp-*; do
 	[ -e "$entry" ] || continue
 	case "${entry##*/}" in
-		*-debug | *-debug.exe | eepp-native-dnd-tests* | eepp-globalshortcuts-*-tests* | eepp-systray-tests* | eepp-dbus-tests* | *.dll | *.so | *.dylib | *.a | *.data | *.html | *.js | *.wasm)
+		*-debug | *-debug.exe | eepp-native-dnd-tests* | eepp-globalshortcuts-*-tests* | eepp-systray-tests* | eepp-dbus-tests* | eepp-clipboard-* | *.dll | *.so | *.dylib | *.a | *.data | *.html | *.js | *.wasm)
 			continue
 			;;
 	esac

@@ -39,6 +39,8 @@ case "$variant" in
 		tar -xzf projects/haiku/sdk/eepp-sdk-haiku-x86_64-*.tar.gz -C "$sdk_check"
 		for manifest in src/tools/*/assets.list; do
 			app=$(basename "$(dirname "$manifest")")
+			# It only has X11 and Wayland backends.
+			[ "$app" != eeclip ] || continue
 			test -x "$sdk_check/eepp-sdk/bin/$app"
 		done
 		test -f "$sdk_check/eepp-sdk/bin/libSDL3.so.0"
