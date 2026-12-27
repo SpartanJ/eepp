@@ -9,6 +9,7 @@
 #include <eepp/ui/uiicon.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uitextinput.hpp>
 #include <eepp/ui/uitheme.hpp>
 #include <eepp/ui/uithememanager.hpp>
@@ -80,6 +81,15 @@ void UITextInput::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	UITextView::onPixelDensityChange( oldDensity, newDensity );
 	setInternalHintFontSize(
 		resolveFontSize( mHintFontSizeSource, newDensity, getHintFontSize() ) );
+}
+
+void UITextInput::onDefaultFontChange( Font* font, Float size ) {
+	UITextView::onDefaultFontChange( font, size );
+	const UIStyle* style = getUIStyle();
+	if ( !style || !style->hasProperty( PropertyId::HintFontSize ) )
+		setHintFontSize( size );
+	if ( font && ( !style || !style->hasProperty( PropertyId::HintFontFamily ) ) )
+		setHintFont( font );
 }
 
 UITextInput::~UITextInput() {

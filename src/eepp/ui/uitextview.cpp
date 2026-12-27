@@ -67,6 +67,15 @@ void UITextView::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	setInternalFontSize( resolveFontSize( mFontSizeSource, newDensity, getFontSize() ) );
 }
 
+void UITextView::onDefaultFontChange( Font* font, Float size ) {
+	UIWidget::onDefaultFontChange( font, size );
+	const UIStyle* style = getUIStyle();
+	if ( !style || !style->hasProperty( PropertyId::FontSize ) )
+		setFontSize( size );
+	if ( font && ( !style || !style->hasProperty( PropertyId::FontFamily ) ) )
+		setFont( font );
+}
+
 UITextView::~UITextView() {
 	PrimarySelection::cancel( this );
 }

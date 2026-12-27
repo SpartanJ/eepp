@@ -140,6 +140,8 @@ class EE_API UITextInput : public UITextView, public TextDocument::Client {
   protected:
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
+	virtual void onDefaultFontChange( Graphics::Font* font, Float size );
+
 	virtual void onTextHintsChanged();
 	void setInternalHintFontSize( Uint32 characterSize );
 

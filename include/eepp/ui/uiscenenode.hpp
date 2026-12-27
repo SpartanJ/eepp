@@ -542,7 +542,8 @@ class EE_API UISceneNode : public SceneNode {
 	 * @brief Changes the default UI font size (and font) at runtime.
 	 *
 	 * Sets them as the theme manager's and default theme's defaults, which new text uses, and
-	 * updates existing text views whose stylesheet does not set them.
+	 * updates existing widgets whose stylesheet does not set them, through
+	 * UINode::onDefaultFontChange().
 	 *
 	 * @param font The new default font, or null to keep the current one.
 	 * @param size The new default font size, in pixels.

@@ -29,6 +29,7 @@
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiroot.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitextedit.hpp>
 #include <eepp/ui/uitextinput.hpp>
 #include <eepp/ui/uitextview.hpp>
 #include <eepp/ui/uitheme.hpp>
@@ -196,6 +197,9 @@ UTEST( FontPreferences, updatesExistingAndFutureTextWithoutOverridingStyles ) {
 		<vbox>
 			<TextView id="default_text" text="Default font" />
 			<TextView id="styled_text" text="Styled font" />
+			<TextInput id="input" hint="Hint" />
+			<TextInput id="styled_input" hint="Hint" hint-font-size="19dp" />
+			<TextEdit id="edit" hint="Hint" />
 		</vbox>
 	)xml" );
 	ASSERT_NE( nullptr, layout );
@@ -218,6 +222,17 @@ UTEST( FontPreferences, updatesExistingAndFutureTextWithoutOverridingStyles ) {
 	EXPECT_EQ( 18u, defaultText->getFontSize() );
 	EXPECT_EQ( styledFont, styledText->getFont() );
 	EXPECT_EQ( styledSize, styledText->getFontSize() );
+	auto* input = layout->find<UITextInput>( "input" );
+	auto* styledInput = layout->find<UITextInput>( "styled_input" );
+	auto* edit = layout->find<UITextEdit>( "edit" );
+	EXPECT_EQ( font.get(), input->getHintFont() );
+	EXPECT_EQ( 18u, input->getHintFontSize() );
+	EXPECT_EQ( font.get(), edit->getFont() );
+	EXPECT_EQ( 18.f, edit->getFontSize() );
+	EXPECT_EQ( font.get(), edit->getHintFont() );
+	EXPECT_EQ( 18u, edit->getHintFontSize() );
+	EXPECT_EQ( font.get(), styledInput->getHintFont() );
+	EXPECT_EQ( 19u, styledInput->getHintFontSize() );
 	EXPECT_EQ( font.get(), scene->getUIThemeManager()->getDefaultTheme()->getDefaultFont() );
 	EXPECT_EQ( 18.f, scene->getUIThemeManager()->getDefaultTheme()->getDefaultFontSize() );
 

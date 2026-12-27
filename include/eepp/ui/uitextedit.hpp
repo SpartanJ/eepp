@@ -76,6 +76,8 @@ class EE_API UITextEdit : public UICodeEditor {
   protected:
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
+	virtual void onDefaultFontChange( Graphics::Font* font, Float size );
+
 	UITextEdit( const std::string& tag );
 
 	Text mHintCache;

@@ -1688,6 +1688,12 @@ class EE_API UINode : public Node {
 	 */
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
+	/** The default font of the scene changed. Widgets update every font and size of theirs that
+	 * their style does not set.
+	 * @param font The new default font, or null if only the size changed.
+	 * @param size The new default font size, in pixels. */
+	virtual void onDefaultFontChange( Graphics::Font* font, Float size );
+
 	/** Called by the scene after the layout pass of a density change, parents first: repairs the
 	 * geometry that depends on the final size of other nodes, through the normal setters. Fits a
 	 * size in dp into its limits. */

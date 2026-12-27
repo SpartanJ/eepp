@@ -145,6 +145,8 @@ class EE_API UITextView : public UIWidget {
   protected:
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
+	virtual void onDefaultFontChange( Graphics::Font* font, Float size );
+
 	Text mTextCache;
 	String mString;
 	UIFontStyleConfig mFontStyleConfig;

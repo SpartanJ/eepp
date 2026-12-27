@@ -6,6 +6,7 @@
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
+#include <eepp/ui/uistyle.hpp>
 #include <eepp/ui/uitextedit.hpp>
 #include <eepp/ui/uithememanager.hpp>
 
@@ -55,6 +56,19 @@ void UITextEdit::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	UICodeEditor::onPixelDensityChange( oldDensity, newDensity );
 	setInternalHintFontSize(
 		resolveFontSize( mHintFontSizeSource, newDensity, getHintFontSize() ) );
+}
+
+void UITextEdit::onDefaultFontChange( Font* font, Float size ) {
+	UICodeEditor::onDefaultFontChange( font, size );
+	const UIStyle* style = getUIStyle();
+	if ( !style || !style->hasProperty( PropertyId::FontSize ) )
+		setFontSize( size );
+	if ( font && ( !style || !style->hasProperty( PropertyId::FontFamily ) ) )
+		setFont( font );
+	if ( !style || !style->hasProperty( PropertyId::HintFontSize ) )
+		setHintFontSize( size );
+	if ( font && ( !style || !style->hasProperty( PropertyId::HintFontFamily ) ) )
+		setHintFont( font );
 }
 
 UITextEdit::~UITextEdit() {}

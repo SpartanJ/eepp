@@ -29,6 +29,8 @@
 
 namespace EE { namespace UI {
 
+void UINode::onDefaultFontChange( Font*, Float ) {}
+
 void UINode::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	if ( mBackground )
 		mBackground->invalidate();

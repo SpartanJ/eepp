@@ -34,7 +34,6 @@
 #include <eepp/ui/uiroot.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uistyle.hpp>
-#include <eepp/ui/uitextview.hpp>
 #include <eepp/ui/uitheme.hpp>
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uitooltip.hpp>
@@ -1779,14 +1778,8 @@ void UISceneNode::applyDefaultFont( Font* font, Float size ) {
 			theme->setDefaultFont( font );
 	}
 	forEachNode( [font, size]( Node* node ) {
-		if ( !node->isType( UI_TYPE_TEXTVIEW ) )
-			return;
-		UITextView* text = node->asType<UITextView>();
-		const UIStyle* style = text->getUIStyle();
-		if ( !style || !style->hasProperty( PropertyId::FontSize ) )
-			text->setFontSize( size );
-		if ( font && ( !style || !style->hasProperty( PropertyId::FontFamily ) ) )
-			text->setFont( font );
+		if ( node->isUINode() )
+			node->asType<UINode>()->onDefaultFontChange( font, size );
 	} );
 }
 
