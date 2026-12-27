@@ -89,7 +89,7 @@ struct TrustedProgram {
 bool matchesOctoberSessionDirectory( const std::vector<std::string>& argv ) {
 	return argv.size() == 5 && argv[1] == "--session-dir" &&
 		   FileSystem::isAbsoluteLocalPath( argv[2] ) && argv[3] == "--session" &&
-		   UUID::isValidString( argv[4] );
+		   EE::System::UUID::isValidString( argv[4] );
 }
 
 bool matchesDockerAgentResume( const std::vector<std::string>& argv ) {
@@ -132,7 +132,7 @@ std::string trustedDshResume( const std::vector<std::string>& argv ) {
 	if ( prefix != "session-" && prefix != "session_" )
 		return {};
 	const auto digits = id.substr( 8 );
-	if ( !UUID::isValidString( digits ) &&
+	if ( !EE::System::UUID::isValidString( digits ) &&
 		 ( digits.size() != 32 ||
 		   digits.find_first_not_of( "0123456789abcdefABCDEF" ) != std::string::npos ) )
 		return {};
@@ -171,7 +171,7 @@ std::string trustedExecutable( const std::vector<std::string>& arguments ) {
 	const bool standalone = arguments.size() == 4 && arguments.back() == "--no-daemon" &&
 							EE_PLATFORM != EE_PLATFORM_WIN;
 	const bool uuidCommand = ( arguments.size() == 3 || standalone ) && !arguments[1].empty() &&
-							 UUID::isValidString( arguments[2] );
+							 EE::System::UUID::isValidString( arguments[2] );
 	const bool absolute = FileSystem::isAbsoluteLocalPath( command );
 #if EE_PLATFORM == EE_PLATFORM_WIN
 	const auto name = String::toLower( command );
