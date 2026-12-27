@@ -4,6 +4,8 @@
 #include <eepp/core/small_vector.hpp>
 #include <eepp/ui/uilayouter.hpp>
 
+#include <optional>
+
 namespace EE { namespace UI {
 
 class UIHTMLTableRow;
@@ -26,13 +28,20 @@ class EE_API TableLayouter : public UILayouter {
 
 	TableLayout getTableLayout() const;
 
-	void setCellPadding( Float padding );
+	/** Padding of the cells whose padding is not set by the document styles, in pixels. Without a
+	 * value the cells keep their own padding. */
+	void setCellPadding( std::optional<Float> padding );
 
 	Float getCellPadding() const;
 
 	void setCellSpacing( Float spacing );
 
+	/** Sets the space between columns and between rows, in pixels. */
+	void setCellSpacing( Float horizontal, Float vertical );
+
 	Float getCellSpacing() const;
+
+	Float getVerticalCellSpacing() const;
 
 	Float getMinIntrinsicWidth() override;
 
@@ -50,8 +59,9 @@ class EE_API TableLayouter : public UILayouter {
 	UIHTMLTableHead* mHead{ nullptr };
 	UIHTMLTableBody* mBody{ nullptr };
 	UIHTMLTableFooter* mFooter{ nullptr };
-	Float mCellpadding{ 0 };
+	std::optional<Float> mCellpadding;
 	Float mCellspacing{ 0 };
+	Float mVerticalCellSpacing{ 0 };
 };
 
 }} // namespace EE::UI

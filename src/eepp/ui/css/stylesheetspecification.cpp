@@ -687,10 +687,14 @@ void StyleSheetSpecification::registerDefaultProperties() {
 	registerProperty( PropertyId::ColSpan, "colspan", "1" ).setType( PropertyType::NumberInt );
 	registerProperty( PropertyId::TableLayout, "table-layout", "auto" )
 		.setType( PropertyType::String );
-	registerProperty( PropertyId::CellPadding, "cellpadding", "0" )
+	registerProperty( PropertyId::CellPadding, "cellpadding", "" )
 		.setType( PropertyType::NumberLength );
-	registerProperty( PropertyId::CellSpacing, "cellspacing", "0" )
+	registerProperty( PropertyId::CellSpacing, "cellspacing", "" )
 		.setType( PropertyType::NumberLength );
+	registerProperty( PropertyId::BorderSpacing, "border-spacing", "" )
+		.setType( PropertyType::String );
+	registerProperty( PropertyId::BorderCollapse, "border-collapse", "separate" )
+		.setType( PropertyType::String );
 	registerProperty( PropertyId::Size, "size", "20" ).setType( PropertyType::NumberInt );
 	registerProperty( PropertyId::Type, "type", "text" ).setType( PropertyType::String );
 	registerProperty( PropertyId::Rows, "rows", "2" ).setType( PropertyType::NumberInt );

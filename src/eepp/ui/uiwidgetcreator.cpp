@@ -113,6 +113,9 @@ dd { margin-inline-start: 40dp; }
 summary { cursor: pointer; padding-inline-start: 20dp; list-style-type: disclosure-closed; }
 
 form { margin-top: 0em; margin-bottom: 1em; }
+
+table { border-spacing: 2dp; border-collapse: separate; }
+td, th { padding: 1dp; }
 )css";
 }
 

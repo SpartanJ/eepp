@@ -26,7 +26,8 @@ bool UIHTMLTable::isType( const Uint32& type ) const {
 
 std::vector<PropertyId> UIHTMLTable::getPropertiesImplemented() const {
 	auto props = UIHTMLWidget::getPropertiesImplemented();
-	auto local = { PropertyId::CellSpacing, PropertyId::CellPadding, PropertyId::TableLayout };
+	auto local = { PropertyId::CellSpacing, PropertyId::CellPadding, PropertyId::TableLayout,
+				   PropertyId::BorderSpacing, PropertyId::BorderCollapse };
 	props.insert( props.end(), local.begin(), local.end() );
 	return props;
 }
@@ -38,23 +39,21 @@ std::string UIHTMLTable::getPropertyString( const PropertyDefinition* propertyDe
 
 	switch ( propertyDef->getPropertyId() ) {
 		case PropertyId::CellSpacing:
-			if ( const_cast<UIHTMLTable*>( this )->getLayouter() &&
-				 mDisplay == CSSDisplay::Table ) {
-				return String::fromFloat(
-					static_cast<TableLayouter*>( const_cast<UIHTMLTable*>( this )->getLayouter() )
-						->getCellSpacing() );
-			}
-			return "";
+			return mCellSpacingAttribute ? String::fromFloat( *mCellSpacingAttribute, "px" ) : "";
+		case PropertyId::BorderSpacing:
+			return mBorderSpacing;
+		case PropertyId::BorderCollapse:
+			return mBorderCollapse ? "collapse" : "separate";
 		case PropertyId::CellPadding:
-			if ( const_cast<UIHTMLTable*>( this )->getLayouter() &&
-				 mDisplay == CSSDisplay::Table ) {
-				return String::fromFloat(
-					static_cast<TableLayouter*>( const_cast<UIHTMLTable*>( this )->getLayouter() )
-						->getCellPadding() );
-			}
-			return "";
+			return mCellPaddingAttribute ? String::fromFloat( *mCellPaddingAttribute, "px" ) : "";
 		case PropertyId::TableLayout:
-			return mTopEq;
+			return const_cast<UIHTMLTable*>( this )->getLayouter() &&
+						   mDisplay == CSSDisplay::Table &&
+						   static_cast<TableLayouter*>(
+							   const_cast<UIHTMLTable*>( this )->getLayouter() )
+								   ->getTableLayout() == TableLayout::Fixed
+					   ? "fixed"
+					   : "auto";
 		default:
 			return UIHTMLWidget::getPropertyString( propertyDef, propertyIndex );
 	}
@@ -66,17 +65,27 @@ bool UIHTMLTable::applyProperty( const StyleSheetProperty& attribute ) {
 
 	switch ( attribute.getPropertyDefinition()->getPropertyId() ) {
 		case PropertyId::CellSpacing:
-			if ( getLayouter() && mDisplay == CSSDisplay::Table ) {
-				static_cast<TableLayouter*>( getLayouter() )
-					->setCellSpacing( lengthFromValue( attribute ) );
-				invalidateIntrinsicSize();
-				tryUpdateLayout();
-			}
+			mCellSpacingAttribute = attribute.getValue().empty()
+										? std::nullopt
+										: std::optional( lengthFromValue( attribute ) );
+			updateCellSpacing();
+			return true;
+		case PropertyId::BorderSpacing:
+			mBorderSpacing = attribute.getValue();
+			mBorderSpacingIsDefault = attribute.getSpecificity() < 0;
+			updateCellSpacing();
+			return true;
+		case PropertyId::BorderCollapse:
+			mBorderCollapse = String::iequals( attribute.getValue(), "collapse" );
+			updateCellSpacing();
 			return true;
 		case PropertyId::CellPadding:
+			mCellPaddingAttribute = attribute.getValue().empty()
+										? std::nullopt
+										: std::optional( lengthFromValue( attribute ) );
 			if ( getLayouter() && mDisplay == CSSDisplay::Table ) {
 				static_cast<TableLayouter*>( getLayouter() )
-					->setCellPadding( lengthFromValue( attribute ) );
+					->setCellPadding( mCellPaddingAttribute );
 				invalidateIntrinsicSize();
 				tryUpdateLayout();
 			}
@@ -96,6 +105,33 @@ bool UIHTMLTable::applyProperty( const StyleSheetProperty& attribute ) {
 	}
 
 	return UIHTMLWidget::applyProperty( attribute );
+}
+
+void UIHTMLTable::updateCellSpacing() {
+	if ( !getLayouter() || mDisplay != CSSDisplay::Table )
+		return;
+	Float horizontal = 0.f;
+	Float vertical = 0.f;
+	if ( mBorderCollapse ) {
+		// Collapsed borders leave no space between the cells.
+	} else if ( mCellSpacingAttribute && ( mBorderSpacingIsDefault || mBorderSpacing.empty() ) ) {
+		// The attribute overrides the browser defaults, but not the document styles.
+		horizontal = vertical = *mCellSpacingAttribute;
+	} else if ( !mBorderSpacing.empty() ) {
+		const auto values = String::split( mBorderSpacing, " ", "", "(" );
+		if ( !values.empty() )
+			horizontal = vertical =
+				std::max( 0.f, lengthFromValue( values[0], PropertyRelativeTarget::None ) );
+		if ( values.size() > 1 )
+			vertical = std::max( 0.f, lengthFromValue( values[1], PropertyRelativeTarget::None ) );
+	}
+	auto* layouter = static_cast<TableLayouter*>( getLayouter() );
+	if ( layouter->getCellSpacing() == horizontal &&
+		 layouter->getVerticalCellSpacing() == vertical )
+		return;
+	layouter->setCellSpacing( horizontal, vertical );
+	invalidateIntrinsicSize();
+	tryUpdateLayout();
 }
 
 Float UIHTMLTable::cssWidthPropertyToBorderBoxWidth( const StyleSheetProperty& property ) const {

@@ -665,7 +665,8 @@ intrinsic column sizing
 table-layout: auto
 table-layout: fixed
 cell padding
-cell spacing
+border-spacing and cellspacing
+border-collapse (removes the spacing; adjacent borders are not merged)
 colspan
 row/cell sizing
 ```

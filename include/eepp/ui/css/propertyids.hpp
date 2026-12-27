@@ -383,6 +383,8 @@ enum class PropertyId : Uint16 {
 	LayoutToEndOf,
 	MirrorOnRTL,
 	WindowTitlebarCompact,
+	BorderSpacing,
+	BorderCollapse,
 	NumDefinedIds,
 	FirstCustomId = NumDefinedIds,
 	MaxNumIds = 512,

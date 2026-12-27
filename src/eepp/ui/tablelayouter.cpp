@@ -2,6 +2,8 @@
 #include <eepp/ui/uihtmltable.hpp>
 #include <eepp/ui/uistyle.hpp>
 
+#include <algorithm>
+
 namespace EE { namespace UI {
 
 static inline Float sanitizeFloat( Float val ) {
@@ -38,6 +40,21 @@ static Float normalFlowChildrenBottomPx( UIWidget* widget ) {
 	return sanitizeFloat( bottom );
 }
 
+/** The cellpadding attribute overrides the browser defaults, but not the document styles. */
+static void applyCellPadding( UIWidget* cell, Float cellPadding ) {
+	const auto resolve = [&]( PropertyId edge, Float current ) {
+		const auto* property = cell->getBoxEdgeProperty( edge );
+		return property && property->getSpecificity() >= 0 ? current : cellPadding;
+	};
+	const Rectf& current = cell->getPixelsPadding();
+	const Rectf padding( resolve( PropertyId::PaddingLeft, current.Left ),
+						 resolve( PropertyId::PaddingTop, current.Top ),
+						 resolve( PropertyId::PaddingRight, current.Right ),
+						 resolve( PropertyId::PaddingBottom, current.Bottom ) );
+	if ( padding != current )
+		cell->setPaddingPixels( padding );
+}
+
 void TableLayouter::setTableLayout( TableLayout layout ) {
 	if ( layout != mTableLayout ) {
 		mTableLayout = layout;
@@ -48,16 +65,25 @@ TableLayout TableLayouter::getTableLayout() const {
 	return mTableLayout;
 }
 
-void TableLayouter::setCellPadding( Float padding ) {
+void TableLayouter::setCellPadding( std::optional<Float> padding ) {
 	mCellpadding = padding;
 }
 
 Float TableLayouter::getCellPadding() const {
-	return mCellpadding;
+	return mCellpadding.value_or( 0.f );
 }
 
 void TableLayouter::setCellSpacing( Float spacing ) {
-	mCellspacing = spacing;
+	setCellSpacing( spacing, spacing );
+}
+
+void TableLayouter::setCellSpacing( Float horizontal, Float vertical ) {
+	mCellspacing = horizontal;
+	mVerticalCellSpacing = vertical;
+}
+
+Float TableLayouter::getVerticalCellSpacing() const {
+	return mVerticalCellSpacing;
 }
 
 Float TableLayouter::getCellSpacing() const {
@@ -134,9 +160,8 @@ void TableLayouter::computeIntrinsicWidths() {
 				auto* cell = child->asType<UIHTMLTableCell>();
 				mCells.push_back( cell );
 				colCount += cell->getColSpan();
-				if ( mCellpadding > 0 && cell->getPadding() == Rectf::Zero ) {
-					cell->setPadding( { mCellpadding, mCellpadding, mCellpadding, mCellpadding } );
-				}
+				if ( mCellpadding )
+					applyCellPadding( cell, *mCellpadding );
 			}
 		}
 		mRowCellOffsets.push_back( static_cast<Uint32>( mCells.size() ) );
@@ -185,12 +210,13 @@ void TableLayouter::computeIntrinsicWidths() {
 					std::max( cell->getPropertyWidth(),
 							  getRecursiveSpecifiedWidth( getRecursiveSpecifiedWidth, cell ) ) );
 				Uint32 colspan = cell->getColSpan();
+				const Float spannedSpacing = colspan > 1 ? ( colspan - 1 ) * mCellspacing : 0.f;
 
 				if ( colspan > 1 && cellSpecified > 0.f ) {
 					Float curSpec = 0.f;
 					for ( Uint32 j = 0; j < colspan && colIndex + j < maxCols; ++j )
 						curSpec += mColSpecifiedWidths[colIndex + j];
-					Float extraSpec = std::max( 0.f, cellSpecified - curSpec );
+					Float extraSpec = std::max( 0.f, cellSpecified - curSpec - spannedSpacing );
 					if ( extraSpec > 0.f ) {
 						Float add = extraSpec / colspan;
 						for ( Uint32 j = 0; j < colspan && colIndex + j < maxCols; ++j )
@@ -251,13 +277,14 @@ void TableLayouter::computeIntrinsicWidths() {
 				cell->mWidthPolicy = widthPolicy;
 
 				Uint32 colspan = cell->getColSpan();
+				const Float spannedSpacing = colspan > 1 ? ( colspan - 1 ) * mCellspacing : 0.f;
 
 				if ( colspan > 1 ) {
 					// Min excess
 					Float curMin = 0.f;
 					for ( Uint32 j = 0; j < colspan && colIndex + j < maxCols; ++j )
 						curMin += mColMinWidths[colIndex + j];
-					Float extraMin = std::max( 0.f, cellMin - curMin );
+					Float extraMin = std::max( 0.f, cellMin - curMin - spannedSpacing );
 					if ( extraMin > 0.f ) {
 						Float add = extraMin / colspan;
 						for ( Uint32 j = 0; j < colspan && colIndex + j < maxCols; ++j )
@@ -268,7 +295,7 @@ void TableLayouter::computeIntrinsicWidths() {
 					Float curMax = 0.f;
 					for ( Uint32 j = 0; j < colspan && colIndex + j < maxCols; ++j )
 						curMax += mColMaxWidths[colIndex + j];
-					Float extraMax = std::max( 0.f, cellMax - curMax );
+					Float extraMax = std::max( 0.f, cellMax - curMax - spannedSpacing );
 					if ( extraMax > 0.f ) {
 						Float add = extraMax / colspan;
 						for ( Uint32 j = 0; j < colspan && colIndex + j < maxCols; ++j )
@@ -280,7 +307,7 @@ void TableLayouter::computeIntrinsicWidths() {
 						Float curSpec = 0.f;
 						for ( Uint32 j = 0; j < colspan && colIndex + j < maxCols; ++j )
 							curSpec += mColSpecifiedWidths[colIndex + j];
-						Float extraSpec = std::max( 0.f, cellSpecified - curSpec );
+						Float extraSpec = std::max( 0.f, cellSpecified - curSpec - spannedSpacing );
 						if ( extraSpec > 0.f ) {
 							Float add = extraSpec / colspan;
 							for ( Uint32 j = 0; j < colspan && colIndex + j < maxCols; ++j )
@@ -501,10 +528,6 @@ void TableLayouter::updateLayout() {
 	for ( float& w : mColWidths )
 		w = sanitizeFloat( w );
 
-	Float headHeight = 0;
-	Float bodyHeight = 0;
-	Float footerHeight = 0;
-
 	// CSS Tables §3.2: column order follows the table's inline direction, so in RTL the first
 	// column is at the right. Cells are placed left to right and mirrored within the column grid.
 	const bool rtl = mContainer->isRTL();
@@ -571,57 +594,48 @@ void TableLayouter::updateLayout() {
 		}
 
 		row->setPixelsSize( containerWidth - paddingH, rowHeight );
+	}
 
-		if ( r == 0 && mCells[start]->getParent() &&
-			 ( mCells[start]->getParent()->isType( UI_TYPE_HTML_TABLE_HEAD ) ||
-			   ( mCells[start]->getParent()->isType( UI_TYPE_HTML_TABLE_ROW ) &&
-				 mCells[start]->getParent()->getParent() &&
-				 mCells[start]->getParent()->getParent()->isType( UI_TYPE_HTML_TABLE_HEAD ) ) ) ) {
-			headHeight = rowHeight;
-		} else if ( r == rowCount - 1 && columnCount &&
-					( mCells[start]->getParent()->isType( UI_TYPE_HTML_TABLE_FOOTER ) ||
-					  ( mCells[start]->getParent()->isType( UI_TYPE_HTML_TABLE_ROW ) &&
-						mCells[start]->getParent()->getParent() &&
-						mCells[start]->getParent()->getParent()->isType(
-							UI_TYPE_HTML_TABLE_FOOTER ) ) ) ) {
-			footerHeight = rowHeight;
+	// Rows are placed in the table, and their row groups enclose them without the spacing around.
+	const Rectf contentOffset = mContainer->getPixelsContentOffset();
+	const Float groupWidth = mContainer->getPixelsSize().getWidth();
+	SmallVector<UINode*> groups;
+	Float currentY = contentOffset.Top + mVerticalCellSpacing;
+	Float groupTop = 0.f;
+	for ( UIHTMLTableRow* row : mRows ) {
+		const Float rowHeight = row->getPixelsSize().getHeight();
+		Node* parent = row->getParent();
+		Node* group = parent;
+		while ( group != mContainer && group->getParent() != mContainer )
+			group = group->getParent();
+		if ( group == mContainer ) {
+			groupTop = 0.f;
 		} else {
-			bodyHeight += rowHeight;
+			if ( groups.empty() || groups.back() != group ) {
+				groups.push_back( group->asType<UINode>() );
+				groupTop = currentY;
+				group->asType<UINode>()->setPixelsPosition( 0, groupTop );
+			}
+			const Sizef groupSize( groupWidth, currentY + rowHeight - groupTop );
+			// Wrappers between the group and its rows cover the group.
+			for ( Node* node = parent; node != group; node = node->getParent() ) {
+				node->asType<UINode>()->setPixelsPosition( 0, 0 );
+				node->asType<UINode>()->setPixelsSize( groupSize );
+			}
+			group->asType<UINode>()->setPixelsSize( groupSize );
 		}
+		row->setPixelsPosition( contentOffset.Left, currentY - groupTop );
+		currentY += rowHeight + mVerticalCellSpacing;
 	}
 
-	if ( mHead ) {
-		mHead->setPixelsPosition( 0, 0 );
-		mHead->setPixelsSize( { mContainer->getPixelsSize().x, headHeight } );
+	for ( UINode* group : { static_cast<UINode*>( mHead ), static_cast<UINode*>( mBody ),
+							static_cast<UINode*>( mFooter ) } ) {
+		if ( group && std::find( groups.begin(), groups.end(), group ) == groups.end() )
+			group->setPixelsSize( { groupWidth, 0.f } );
 	}
-
-	if ( mBody ) {
-		mBody->setPixelsPosition( 0, headHeight );
-		mBody->setPixelsSize( { mContainer->getPixelsSize().x, bodyHeight } );
-	}
-
-	if ( mFooter ) {
-		mFooter->setPixelsPosition( 0, headHeight + bodyHeight );
-		mFooter->setPixelsSize( { mContainer->getPixelsSize().x, footerHeight } );
-	}
-
-	Float currentY = mContainer->getPixelsContentOffset().Top + mCellspacing - headHeight;
-	for ( size_t r = 0; r < rowCount; ++r ) {
-		UIHTMLTableRow* row = mRows[r];
-		row->setPixelsPosition( mContainer->getPixelsContentOffset().Left, currentY );
-		currentY += row->getPixelsSize().getHeight() + mCellspacing;
-	}
-
-	if ( mHead && !mRows.empty() )
-		mRows[0]->setPixelsPosition( mContainer->getPixelsContentOffset().Left, 0 );
-
-	if ( mFooter && !mRows.empty() )
-		mRows[rowCount - 1]->setPixelsPosition( mContainer->getPixelsContentOffset().Left, 0 );
 
 	if ( mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent || useContentHeight ) {
-		mContainer->asType<UINode>()->setInternalPixelsHeight(
-			mContainer->getPixelsContentOffset().Top + headHeight + bodyHeight + footerHeight +
-			( rowCount + 1 ) * mCellspacing + mContainer->getPixelsContentOffset().Bottom );
+		mContainer->asType<UINode>()->setInternalPixelsHeight( currentY + contentOffset.Bottom );
 	}
 
 	if ( useContentWidth )

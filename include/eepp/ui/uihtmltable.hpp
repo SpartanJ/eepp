@@ -5,6 +5,8 @@
 #include <eepp/ui/uihtmlwidget.hpp>
 #include <eepp/ui/uirichtext.hpp>
 
+#include <optional>
+
 namespace EE { namespace UI {
 
 class EE_API UIHTMLTable : public UIHTMLWidget {
@@ -38,7 +40,14 @@ class EE_API UIHTMLTable : public UIHTMLWidget {
 
 	void computeIntrinsicWidths() const;
 
+	void updateCellSpacing();
+
 	LayoutInvalidationFlags mTableDirtyReasons{ 0 };
+	std::optional<Float> mCellSpacingAttribute;
+	std::optional<Float> mCellPaddingAttribute;
+	std::string mBorderSpacing;
+	bool mBorderSpacingIsDefault{ true };
+	bool mBorderCollapse{ false };
 };
 
 class EE_API UIHTMLTableCell : public UIRichText {

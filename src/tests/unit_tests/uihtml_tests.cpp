@@ -210,7 +210,9 @@ UTEST( UIHTMLTable, complexLayout ) {
 	EXPECT_GT( totalTds, 0 );
 	EXPECT_GT( mainTotal, 0 );
 
-	EXPECT_NEAR( totalTds, mainTotal, 0.1 );
+	// By default cells have 1dp of padding and 2dp of spacing around: the outer table takes 6dp at
+	// its sides, and the inner one 8dp between its three cells and 2dp in the empty first one.
+	EXPECT_NEAR( totalTds + PixelDensity::dpToPx( 16 ), mainTotal, 0.1 );
 	compareImages( utest_state, utest_result, win, "eepp-uihtmltable-complex-layout", "html" );
 
 	Engine::destroySingleton();
@@ -5738,6 +5740,67 @@ UTEST( UIHTML, FlexItemWithDefiniteBasisWrapsItsText ) {
 	EXPECT_LE( words->getRichTextPtr()->getSize().getWidth(), 100.f );
 	// Several lines: taller than one line of 16px text.
 	EXPECT_GT( words->getPixelsSize().getHeight(), 30.f );
+
+	Engine::destroySingleton();
+}
+
+// The boxes, relative to their table, are the ones that Chromium reports for the same document.
+// Only the row groups differ: in eepp they also cover the spacing at the sides of the table.
+UTEST( UIHTMLTable, spacingMatchesBrowsers ) {
+	Engine::instance()->createWindow( WindowSettings( 1024, 653, "Table Spacing Test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+
+	UISceneNode* sceneNode = init_test_inline_block();
+	const std::string html = R"html(<!DOCTYPE html><html><head><style>
+body { margin: 0; } td > div { width: 30px; height: 10px; } #defaults { width: 70px; } #attributes { width: 60px; } #larger { width: 91px; } #css { width: 78px; } #collapsed { width: 64px; } #span { width: 96px; } #groups { width: 36px; }
+.spaced { border-spacing: 4px 8px; }
+</style></head><body>
+<table id="defaults"><tr><td id="d1"><div></div></td><td id="d2"><div></div></td></tr></table>
+<table id="attributes" cellspacing="0" cellpadding="0"><tr><td id="a1"><div></div></td><td id="a2"><div></div></td></tr></table>
+<table id="larger" cellspacing="5" cellpadding="4"><tr><td id="l1"><div></div></td><td id="l2"><div></div></td></tr></table>
+<table id="css" class="spaced" cellspacing="9" cellpadding="9"><tr><td id="c1" style="padding: 0"><div></div></td><td id="c2" style="padding: 3px"><div></div></td></tr></table>
+<table id="collapsed" style="border-collapse: collapse" cellspacing="6"><tr><td id="o1"><div></div></td><td id="o2"><div></div></td></tr></table>
+<table id="span"><tr><td id="s1" colspan="2"><div style="width: 90px"></div></td></tr><tr><td id="s2"><div></div></td><td id="s3"><div></div></td></tr></table>
+<table id="groups"><thead id="gh"><tr><td id="g1"><div></div></td></tr><tr><td id="g2"><div></div></td></tr></thead><tbody id="gb"><tr><td id="g3"><div></div></td></tr></tbody><tbody id="gc"><tr><td id="g4"><div></div></td></tr></tbody><tfoot id="gf"><tr><td id="g5"><div></div></td></tr></tfoot></table>
+)html"
+							 "</body></html>";
+	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( html ) );
+	sceneNode->update( Seconds( 1 ) );
+	sceneNode->updateDirtyLayouts();
+
+	const std::vector<std::pair<std::string, Rectf>> boxes{
+		{ "defaults", { 0.f, 0.f, 70.f, 16.f } },  { "d1", { 2.f, 2.f, 32.f, 12.f } },
+		{ "d2", { 36.f, 2.f, 32.f, 12.f } },	   { "attributes", { 0.f, 0.f, 60.f, 10.f } },
+		{ "a1", { 0.f, 0.f, 30.f, 10.f } },		   { "a2", { 30.f, 0.f, 30.f, 10.f } },
+		{ "larger", { 0.f, 0.f, 91.f, 28.f } },	   { "l1", { 5.f, 5.f, 38.f, 18.f } },
+		{ "l2", { 48.f, 5.f, 38.f, 18.f } },	   { "css", { 0.f, 0.f, 78.f, 32.f } },
+		{ "c1", { 4.f, 8.f, 30.f, 16.f } },		   { "c2", { 38.f, 8.f, 36.f, 16.f } },
+		{ "collapsed", { 0.f, 0.f, 64.f, 12.f } }, { "o1", { 0.f, 0.f, 32.f, 12.f } },
+		{ "o2", { 32.f, 0.f, 32.f, 12.f } },	   { "span", { 0.f, 0.f, 96.f, 30.f } },
+		{ "s1", { 2.f, 2.f, 92.f, 12.f } },		   { "s2", { 2.f, 16.f, 45.f, 12.f } },
+		{ "s3", { 49.f, 16.f, 45.f, 12.f } },	   { "groups", { 0.f, 0.f, 36.f, 72.f } },
+		{ "gh", { 0.f, 2.f, 36.f, 26.f } },		   { "g1", { 2.f, 2.f, 32.f, 12.f } },
+		{ "g2", { 2.f, 16.f, 32.f, 12.f } },	   { "gb", { 0.f, 30.f, 36.f, 12.f } },
+		{ "g3", { 2.f, 30.f, 32.f, 12.f } },	   { "gc", { 0.f, 44.f, 36.f, 12.f } },
+		{ "g4", { 2.f, 44.f, 32.f, 12.f } },	   { "gf", { 0.f, 58.f, 36.f, 12.f } },
+		{ "g5", { 2.f, 58.f, 32.f, 12.f } },
+	};
+	UIWidget* table = nullptr;
+	for ( const auto& [id, box] : boxes ) {
+		auto* node = sceneNode->getRoot()->find( id );
+		ASSERT_TRUE_MSG( node != nullptr, id.c_str() );
+		auto* widget = node->asType<UIWidget>();
+		if ( widget->isType( UI_TYPE_HTML_TABLE ) )
+			table = widget;
+		const auto position =
+			widget->convertToWorldSpace( { 0, 0 } ) - table->convertToWorldSpace( { 0, 0 } );
+		EXPECT_NEAR_MSG( position.x, box.Left, 0.5f, id.c_str() );
+		EXPECT_NEAR_MSG( position.y, box.Top, 0.5f, id.c_str() );
+		EXPECT_NEAR_MSG( widget->getPixelsSize().getWidth(), box.Right, 0.5f, id.c_str() );
+		EXPECT_NEAR_MSG( widget->getPixelsSize().getHeight(), box.Bottom, 0.5f, id.c_str() );
+	}
 
 	Engine::destroySingleton();
 }
