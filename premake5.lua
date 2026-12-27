@@ -1298,33 +1298,22 @@ local function build_systemaudio_module()
 		target_dir_lib("")
 end
 
-local globalshortcuts_x11_packages = "xcb xcb-xkb xkbcommon-x11 xkbcommon"
+-- The X11 and D-Bus backends load their libraries at runtime, with the headers they need in
+-- thirdparty or in the modules, so building them needs no development packages.
+local globalshortcuts_x11 = linux_or_bsd and not _OPTIONS["without-globalshortcuts-x11"]
+local globalshortcuts_portal = linux_or_bsd and not _OPTIONS["without-globalshortcuts-wayland"]
 
-local function globalshortcuts_backend_available(backend, packages)
-	if not linux_or_bsd or _OPTIONS["without-globalshortcuts-" .. backend] then
-		return false
-	end
-	if popen("pkg-config --exists " .. packages .. " && echo yes"):match("yes") == nil then
-		print("Global Shortcuts " .. backend .. " backend disabled: missing development packages for " .. packages)
-		return false
-	end
-	return true
-end
-
-local globalshortcuts_x11 = globalshortcuts_backend_available("x11", globalshortcuts_x11_packages)
-local dbus_transport = linux_or_bsd and
-	popen("pkg-config --exists dbus-1 && echo yes"):match("yes") ~= nil
-local globalshortcuts_portal = dbus_transport and not _OPTIONS["without-globalshortcuts-wayland"]
-if linux_or_bsd and not _OPTIONS["without-globalshortcuts-wayland"] and not dbus_transport then
-	print("Global Shortcuts wayland backend disabled: missing development packages for dbus-1")
-end
-local dbus_transport_cflags = dbus_transport and popen("pkg-config --cflags dbus-1"):gsub("%s+$", "")
-
-local function eepp_module_dbus_headers( transport )
+local function eepp_module_dbus_headers()
 	incdirs { "src/modules/dbus/include" }
-	if transport then
-		buildoptions { dbus_transport_cflags }
-	end
+end
+
+local function eepp_module_xcb_headers()
+	incdirs { "src/modules/xcb/include", "src/thirdparty/xcb/include" }
+end
+
+local function globalshortcuts_x11_headers()
+	eepp_module_xcb_headers()
+	incdirs { "src/modules/globalshortcuts/src", "src/thirdparty/xkbcommon/include" }
 end
 
 local function build_dbus_module()
@@ -1332,11 +1321,8 @@ local function build_dbus_module()
 		kind "StaticLib"
 		language "C++"
 		incdirs { "include" }
-		eepp_module_dbus_headers( dbus_transport )
+		eepp_module_dbus_headers()
 		files { "src/modules/dbus/src/**.cpp" }
-		if dbus_transport then
-			defines { "EE_DBUS_TRANSPORT" }
-		end
 		build_base_cpp_configuration( "eepp-dbus-static" )
 		buildoptions { "-fvisibility=hidden" }
 		target_dir_lib("")
@@ -1345,12 +1331,6 @@ end
 local function eepp_module_globalshortcuts_dependencies()
 	if globalshortcuts_portal then
 		eepp_module_dbus_link()
-	end
-	if globalshortcuts_x11 then
-		for library in popen("pkg-config --libs-only-l " .. globalshortcuts_x11_packages):gmatch("-l([^%s]+)") do
-			links { library }
-		end
-		linkoptions { ( popen("pkg-config --libs-only-L --libs-only-other " .. globalshortcuts_x11_packages):gsub("%s+$", "") ) }
 	end
 	filter "system:windows"
 		links { "user32" }
@@ -1383,11 +1363,11 @@ function build_globalshortcuts_module( shared )
 		files { "src/modules/globalshortcuts/src/**.cpp" }
 		if globalshortcuts_x11 then
 			defines { "EE_GLOBALSHORTCUTS_X11" }
-			buildoptions { ( popen("pkg-config --cflags " .. globalshortcuts_x11_packages):gsub("%s+$", "") ) }
+			globalshortcuts_x11_headers()
 		end
 		if globalshortcuts_portal then
 			defines { "EE_GLOBALSHORTCUTS_PORTAL" }
-			eepp_module_dbus_headers( true )
+			eepp_module_dbus_headers()
 		end
 		build_base_cpp_configuration( name, shared )
 		target_dir_lib("")
@@ -1406,26 +1386,12 @@ function build_globalshortcuts_module( shared )
 		end
 end
 
-local systray_sni = dbus_transport and not _OPTIONS["without-systray-sni"]
-if linux_or_bsd and not _OPTIONS["without-systray-sni"] and not dbus_transport then
-	print("System Tray StatusNotifierItem backend disabled: missing development packages for dbus-1")
-end
-
-local systray_xembed = linux_or_bsd and not _OPTIONS["without-systray-xembed"] and
-	popen("pkg-config --exists xcb && echo yes"):match("yes") ~= nil
-if linux_or_bsd and not _OPTIONS["without-systray-xembed"] and not systray_xembed then
-	print("System Tray XEmbed backend disabled: missing development packages for xcb")
-end
+local systray_sni = linux_or_bsd and not _OPTIONS["without-systray-sni"]
+local systray_xembed = linux_or_bsd and not _OPTIONS["without-systray-xembed"]
 
 local function eepp_module_systray_dependencies()
 	if systray_sni then
 		eepp_module_dbus_link()
-	end
-	if systray_xembed then
-		for library in popen("pkg-config --libs-only-l xcb"):gmatch("-l([^%s]+)") do
-			links { library }
-		end
-		linkoptions { ( popen("pkg-config --libs-only-L --libs-only-other xcb"):gsub("%s+$", "") ) }
 	end
 	filter "system:windows"
 		links { "shell32", "user32", "gdi32" }
@@ -1474,11 +1440,11 @@ function build_systray_module( shared )
 		files { "src/modules/systray/src/**.cpp" }
 		if systray_sni then
 			defines { "EE_SYSTRAY_SNI" }
-			eepp_module_dbus_headers( true )
+			eepp_module_dbus_headers()
 		end
 		if systray_xembed then
 			defines { "EE_SYSTRAY_XEMBED" }
-			buildoptions { ( popen("pkg-config --cflags xcb"):gsub("%s+$", "") ) }
+			eepp_module_xcb_headers()
 		end
 		filter "system:macosx"
 			files { "src/modules/systray/src/**.mm" }
@@ -2298,13 +2264,11 @@ workspace "eepp"
 	end
 	if linux_or_bsd then
 		build_dbus_module()
-	end
-	if dbus_transport then
 		project "eepp-dbus-tests"
 			kind "ConsoleApp"
 			language "C++"
 			files { "src/tests/dbus/*.cpp" }
-			eepp_module_dbus_headers( true )
+			eepp_module_dbus_headers()
 			eepp_module_dbus_link()
 			filter "system:bsd"
 				links { "pthread" }
@@ -2350,15 +2314,14 @@ workspace "eepp"
 			files { "src/tests/globalshortcuts/macos_spike.mm" }
 			links { "AppKit.framework", "Carbon.framework" }
 			build_base_cpp_configuration( "eepp-globalshortcuts-macos-spike" )
-	elseif globalshortcuts_x11 and popen("pkg-config --exists xcb-xtest && echo yes"):match("yes") then
+	elseif globalshortcuts_x11 then
 		project "eepp-globalshortcuts-x11-tests"
 			kind "ConsoleApp"
 			language "C++"
 			files { "src/tests/globalshortcuts/x11.cpp" }
 			eepp_module_globalshortcuts_add( not _OPTIONS["with-static-eepp"] )
 			eepp_module_globalshortcuts_dependencies()
-			buildoptions { ( popen("pkg-config --cflags xcb-xtest " .. globalshortcuts_x11_packages):gsub("%s+$", "") ) }
-			links { "xcb-xtest" }
+			globalshortcuts_x11_headers()
 			build_link_configuration( "eepp-globalshortcuts-x11-tests", false, false )
 	end
 	if globalshortcuts_portal then
@@ -2367,7 +2330,7 @@ workspace "eepp"
 			language "C++"
 			files { "src/tests/globalshortcuts/wayland.cpp" }
 			eepp_module_globalshortcuts_add( not _OPTIONS["with-static-eepp"] )
-			eepp_module_dbus_headers( true )
+			eepp_module_dbus_headers()
 			eepp_module_dbus_link()
 			build_link_configuration( "eepp-globalshortcuts-wayland-tests", false, false )
 	end

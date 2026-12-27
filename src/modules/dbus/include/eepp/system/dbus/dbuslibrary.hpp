@@ -1,65 +1,9 @@
 #ifndef EE_SYSTEM_DBUS_DBUSLIBRARY_HPP
 #define EE_SYSTEM_DBUS_DBUSLIBRARY_HPP
 
-#include <eepp/config.hpp>
+#include <eepp/system/dbus/dbusnative.hpp>
 
 namespace EE::System::Dbus {
-
-namespace Native {
-
-// Public libdbus ABI for clients that build without its development headers.
-struct DBusConnection;
-struct DBusMessage;
-struct DBusError {
-	const char* name;
-	const char* message;
-	unsigned int dummy1 : 1;
-	unsigned int dummy2 : 1;
-	unsigned int dummy3 : 1;
-	unsigned int dummy4 : 1;
-	unsigned int dummy5 : 1;
-	void* padding1;
-};
-
-struct DBusMessageIter {
-	void* dummy1;
-	void* dummy2;
-	Uint32 dummy3;
-	int dummy4;
-	int dummy5;
-	int dummy6;
-	int dummy7;
-	int dummy8;
-	int dummy9;
-	int dummy10;
-	int dummy11;
-	int pad1;
-	void* pad2;
-	void* pad3;
-};
-
-using DBusHandlerResult = int;
-using DBusDispatchStatus = int;
-using DBusMessageFunction = DBusHandlerResult ( * )( DBusConnection*, DBusMessage*, void* );
-using DBusFreeFunction = void ( * )( void* );
-
-constexpr DBusDispatchStatus DBusDispatchDataRemains = 0;
-constexpr int DBusBusSession = 0;
-constexpr int DBusTypeInvalid = 0;
-constexpr int DBusTypeString = 's';
-constexpr int DBusMessageTypeMethodReturn = 2;
-constexpr int DBusMessageTypeError = 3;
-
-struct DBusObjectPathVTable {
-	void ( *unregisterFunction )( DBusConnection*, void* );
-	DBusMessageFunction messageFunction;
-	void ( *padding1 )( void* );
-	void ( *padding2 )( void* );
-	void ( *padding3 )( void* );
-	void ( *padding4 )( void* );
-};
-
-} // namespace Native
 
 class DbusTransportLibrary;
 

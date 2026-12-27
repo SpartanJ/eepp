@@ -1,5 +1,3 @@
-#ifdef EE_DBUS_TRANSPORT
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -16,12 +14,7 @@
 
 namespace EE::System::Dbus {
 
-static_assert( sizeof( Native::DBusError ) == sizeof( ::DBusError ) &&
-			   alignof( Native::DBusError ) == alignof( ::DBusError ) );
-static_assert( sizeof( Native::DBusMessageIter ) == sizeof( ::DBusMessageIter ) &&
-			   alignof( Native::DBusMessageIter ) == alignof( ::DBusMessageIter ) );
-static_assert( sizeof( Native::DBusObjectPathVTable ) == sizeof( ::DBusObjectPathVTable ) &&
-			   alignof( Native::DBusObjectPathVTable ) == alignof( ::DBusObjectPathVTable ) );
+using namespace Native;
 
 class DbusTransportLibrary {
   public:
@@ -30,73 +23,84 @@ class DbusTransportLibrary {
 		return library.mAvailable ? &library : nullptr;
 	}
 
-#define DBUS_SYMBOLS( X )                       \
-	X( bus_get_private )                        \
-	X( connection_set_exit_on_disconnect )      \
-	X( connection_set_watch_functions )         \
-	X( connection_set_timeout_functions )       \
-	X( connection_set_max_message_size )        \
-	X( connection_set_max_received_size )       \
-	X( connection_add_filter )                  \
-	X( connection_close )                       \
-	X( connection_unref )                       \
-	X( connection_get_is_connected )            \
-	X( connection_send )                        \
-	X( connection_send_with_reply )             \
-	X( connection_get_dispatch_status )         \
-	X( connection_dispatch )                    \
-	X( connection_register_object_path )        \
-	X( connection_register_fallback )           \
-	X( connection_unregister_object_path )      \
-	X( bus_get_unique_name )                    \
-	X( watch_get_enabled )                      \
-	X( watch_get_unix_fd )                      \
-	X( watch_get_flags )                        \
-	X( watch_handle )                           \
-	X( timeout_get_enabled )                    \
-	X( timeout_get_interval )                   \
-	X( timeout_handle )                         \
-	X( pending_call_set_notify )                \
-	X( pending_call_get_completed )             \
-	X( pending_call_steal_reply )               \
-	X( pending_call_cancel )                    \
-	X( pending_call_unref )                     \
-	X( message_new_method_call )                \
-	X( message_new_method_return )              \
-	X( message_new_error )                      \
-	X( message_new_signal )                     \
-	X( message_ref )                            \
-	X( message_unref )                          \
-	X( message_get_type )                       \
-	X( message_get_serial )                     \
-	X( message_get_reply_serial )               \
-	X( message_get_sender )                     \
-	X( message_get_destination )                \
-	X( message_get_path )                       \
-	X( message_get_interface )                  \
-	X( message_get_member )                     \
-	X( message_get_error_name )                 \
-	X( message_get_signature )                  \
-	X( message_get_no_reply )                   \
-	X( message_has_signature )                  \
-	X( message_is_signal )                      \
-	X( message_is_method_call )                 \
-	X( message_iter_init )                      \
-	X( message_iter_init_append )               \
-	X( message_iter_get_arg_type )              \
-	X( message_iter_get_element_type )          \
-	X( message_iter_recurse )                   \
-	X( message_iter_next )                      \
-	X( message_iter_get_basic )                 \
-	X( message_iter_get_fixed_array )           \
-	X( message_iter_append_basic )              \
-	X( message_iter_append_fixed_array )        \
-	X( message_iter_open_container )            \
-	X( message_iter_close_container )           \
-	X( message_iter_abandon_container_if_open ) \
-	X( validate_path )                          \
-	X( validate_utf8 )
-#define DECLARE( name ) decltype( &dbus_##name ) name{ nullptr };
+#define DBUS_SYMBOLS( X )                                                                          \
+	X( DBusConnection*, bus_get_private, (int, DBusError*))                                        \
+	X( void, connection_set_exit_on_disconnect, ( DBusConnection*, Uint32 ) )                      \
+	X( Uint32, connection_set_watch_functions,                                                     \
+	   ( DBusConnection*, DBusAddWatchFunction, DBusWatchFunction, DBusWatchFunction, void*,       \
+		 DBusFreeFunction ) )                                                                      \
+	X( Uint32, connection_set_timeout_functions,                                                   \
+	   ( DBusConnection*, DBusAddTimeoutFunction, DBusTimeoutFunction, DBusTimeoutFunction, void*, \
+		 DBusFreeFunction ) )                                                                      \
+	X( void, connection_set_max_message_size, (DBusConnection*, long))                             \
+	X( void, connection_set_max_received_size, (DBusConnection*, long))                            \
+	X( Uint32, connection_add_filter,                                                              \
+	   ( DBusConnection*, DBusMessageFunction, void*, DBusFreeFunction ) )                         \
+	X( void, connection_close, (DBusConnection*))                                                  \
+	X( void, connection_unref, (DBusConnection*))                                                  \
+	X( Uint32, connection_get_is_connected, (DBusConnection*))                                     \
+	X( Uint32, connection_send, (DBusConnection*, DBusMessage*, Uint32*))                          \
+	X( Uint32, connection_send_with_reply,                                                         \
+	   (DBusConnection*, DBusMessage*, DBusPendingCall**, int))                                    \
+	X( DBusDispatchStatus, connection_get_dispatch_status, (DBusConnection*))                      \
+	X( DBusDispatchStatus, connection_dispatch, (DBusConnection*))                                 \
+	X( Uint32, connection_register_object_path,                                                    \
+	   (DBusConnection*, const char*, const DBusObjectPathVTable*, void*))                         \
+	X( Uint32, connection_register_fallback,                                                       \
+	   (DBusConnection*, const char*, const DBusObjectPathVTable*, void*))                         \
+	X( Uint32, connection_unregister_object_path, (DBusConnection*, const char*))                  \
+	X( const char*, bus_get_unique_name, (DBusConnection*))                                        \
+	X( Uint32, watch_get_enabled, (DBusWatch*))                                                    \
+	X( int, watch_get_unix_fd, (DBusWatch*))                                                       \
+	X( unsigned int, watch_get_flags, (DBusWatch*))                                                \
+	X( Uint32, watch_handle, (DBusWatch*, unsigned int))                                           \
+	X( Uint32, timeout_get_enabled, (DBusTimeout*))                                                \
+	X( int, timeout_get_interval, (DBusTimeout*))                                                  \
+	X( Uint32, timeout_handle, (DBusTimeout*))                                                     \
+	X( Uint32, pending_call_set_notify,                                                            \
+	   ( DBusPendingCall*, DBusPendingCallFunction, void*, DBusFreeFunction ) )                    \
+	X( Uint32, pending_call_get_completed, (DBusPendingCall*))                                     \
+	X( DBusMessage*, pending_call_steal_reply, (DBusPendingCall*))                                 \
+	X( void, pending_call_cancel, (DBusPendingCall*))                                              \
+	X( void, pending_call_unref, (DBusPendingCall*))                                               \
+	X( DBusMessage*, message_new_method_call,                                                      \
+	   (const char*, const char*, const char*, const char*))                                       \
+	X( DBusMessage*, message_new_method_return, (DBusMessage*))                                    \
+	X( DBusMessage*, message_new_error, (DBusMessage*, const char*, const char*))                  \
+	X( DBusMessage*, message_new_signal, (const char*, const char*, const char*))                  \
+	X( DBusMessage*, message_ref, (DBusMessage*))                                                  \
+	X( void, message_unref, (DBusMessage*))                                                        \
+	X( int, message_get_type, (DBusMessage*))                                                      \
+	X( Uint32, message_get_serial, (DBusMessage*))                                                 \
+	X( Uint32, message_get_reply_serial, (DBusMessage*))                                           \
+	X( const char*, message_get_sender, (DBusMessage*))                                            \
+	X( const char*, message_get_destination, (DBusMessage*))                                       \
+	X( const char*, message_get_path, (DBusMessage*))                                              \
+	X( const char*, message_get_interface, (DBusMessage*))                                         \
+	X( const char*, message_get_member, (DBusMessage*))                                            \
+	X( const char*, message_get_error_name, (DBusMessage*))                                        \
+	X( const char*, message_get_signature, (DBusMessage*))                                         \
+	X( Uint32, message_get_no_reply, (DBusMessage*))                                               \
+	X( Uint32, message_has_signature, (DBusMessage*, const char*))                                 \
+	X( Uint32, message_is_signal, (DBusMessage*, const char*, const char*))                        \
+	X( Uint32, message_is_method_call, (DBusMessage*, const char*, const char*))                   \
+	X( Uint32, message_iter_init, (DBusMessage*, DBusMessageIter*))                                \
+	X( void, message_iter_init_append, (DBusMessage*, DBusMessageIter*))                           \
+	X( int, message_iter_get_arg_type, (DBusMessageIter*))                                         \
+	X( int, message_iter_get_element_type, (DBusMessageIter*))                                     \
+	X( void, message_iter_recurse, (DBusMessageIter*, DBusMessageIter*))                           \
+	X( Uint32, message_iter_next, (DBusMessageIter*))                                              \
+	X( void, message_iter_get_basic, (DBusMessageIter*, void*))                                    \
+	X( void, message_iter_get_fixed_array, (DBusMessageIter*, void*, int*))                        \
+	X( Uint32, message_iter_append_basic, (DBusMessageIter*, int, const void*))                    \
+	X( Uint32, message_iter_append_fixed_array, (DBusMessageIter*, int, const void*, int))         \
+	X( Uint32, message_iter_open_container,                                                        \
+	   (DBusMessageIter*, int, const char*, DBusMessageIter*))                                     \
+	X( Uint32, message_iter_close_container, (DBusMessageIter*, DBusMessageIter*))                 \
+	X( void, message_iter_abandon_container_if_open, (DBusMessageIter*, DBusMessageIter*))         \
+	X( Uint32, validate_path, (const char*, DBusError*))                                           \
+	X( Uint32, validate_utf8, (const char*, DBusError*))
+#define DECLARE( Return, name, Arguments ) Return( *name ) Arguments{ nullptr };
 	DBUS_SYMBOLS( DECLARE )
 #undef DECLARE
 
@@ -107,7 +111,7 @@ class DbusTransportLibrary {
 		void* handle = DbusLibrary::loadHandle();
 		if ( !handle )
 			return false;
-#define LOAD( name )                                               \
+#define LOAD( Return, name, Arguments )                            \
 	if ( !DbusLibrary::loadSymbol( handle, name, "dbus_" #name ) ) \
 		return false;
 		DBUS_SYMBOLS( LOAD )
@@ -165,7 +169,7 @@ bool DbusReader::basic( int expected, void* value ) const {
 }
 
 bool DbusReader::read( bool& value ) const {
-	dbus_bool_t native = false;
+	Uint32 native = false;
 	if ( !basic( DBUS_TYPE_BOOLEAN, &native ) )
 		return false;
 	value = native != 0;
@@ -231,7 +235,7 @@ bool DbusWriter::basic( int type, const void* value ) {
 }
 
 bool DbusWriter::write( bool value ) {
-	const dbus_bool_t native = value;
+	const Uint32 native = value;
 	return basic( DBUS_TYPE_BOOLEAN, &native );
 }
 
@@ -407,7 +411,7 @@ struct DbusConnection::Impl {
 		Uint32 serial{ 0 };
 	};
 
-	static dbus_bool_t addWatch( DBusWatch* watch, void* data ) {
+	static Uint32 addWatch( DBusWatch* watch, void* data ) {
 		auto& self = *static_cast<Impl*>( data );
 		for ( auto& entry : self.watches ) {
 			if ( !entry.value ) {
@@ -438,7 +442,7 @@ struct DbusConnection::Impl {
 	// Every pending call owns a libdbus timeout, so the table grows with concurrent calls.
 	// Removal only clears a slot: libdbus adds and removes timeouts from inside timeout_handle()
 	// while handleTimeouts() iterates the table.
-	static dbus_bool_t addTimeout( DBusTimeout* timeout, void* data ) {
+	static Uint32 addTimeout( DBusTimeout* timeout, void* data ) {
 		auto& self = *static_cast<Impl*>( data );
 		auto free = std::find_if( self.timeouts.begin(), self.timeouts.end(),
 								  []( const Timeout& entry ) { return !entry.value; } );
@@ -473,17 +477,17 @@ struct DbusConnection::Impl {
 	static DBusHandlerResult filter( DBusConnection*, DBusMessage* message, void* data ) {
 		auto& self = *static_cast<Impl*>( data );
 		if ( self.library->message_get_type( message ) != DBUS_MESSAGE_TYPE_SIGNAL )
-			return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+			return DBusHandlerResultNotYetHandled;
 		self.queue( message );
-		return DBUS_HANDLER_RESULT_HANDLED;
+		return DBusHandlerResultHandled;
 	}
 
 	static DBusHandlerResult route( DBusConnection*, DBusMessage* message, void* data ) {
 		auto& self = *static_cast<Impl*>( data );
 		if ( self.library->message_get_type( message ) != DBUS_MESSAGE_TYPE_METHOD_CALL )
-			return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+			return DBusHandlerResultNotYetHandled;
 		self.queue( message );
-		return DBUS_HANDLER_RESULT_HANDLED;
+		return DBusHandlerResultHandled;
 	}
 
 	static void completed( DBusPendingCall* call, void* data ) {
@@ -590,7 +594,7 @@ bool DbusConnection::open() {
 	if ( !self.library )
 		return false;
 	auto& dbus = *self.library;
-	self.connection = dbus.bus_get_private( DBUS_BUS_SESSION, nullptr );
+	self.connection = dbus.bus_get_private( DBusBusSession, nullptr );
 	if ( !self.connection )
 		return false;
 	dbus.connection_set_exit_on_disconnect( self.connection, false );
@@ -765,12 +769,11 @@ DbusConnection::Step DbusConnection::wait() {
 	if ( !self.handleTimeouts() )
 		return Step::Failed;
 	const auto dispatch = dbus.connection_get_dispatch_status( self.connection );
-	if ( dispatch == DBUS_DISPATCH_NEED_MEMORY )
+	if ( dispatch == DBusDispatchNeedMemory )
 		return Step::Failed;
-	if ( dispatch == DBUS_DISPATCH_DATA_REMAINS ) {
-		return dbus.connection_dispatch( self.connection ) == DBUS_DISPATCH_NEED_MEMORY
-				   ? Step::Failed
-				   : Step::Ready;
+	if ( dispatch == DBusDispatchDataRemains ) {
+		return dbus.connection_dispatch( self.connection ) == DBusDispatchNeedMemory ? Step::Failed
+																					 : Step::Ready;
 	}
 	if ( !connected() )
 		return Step::Failed;
@@ -784,8 +787,8 @@ DbusConnection::Step DbusConnection::wait() {
 		if ( watch.value && dbus.watch_get_enabled( watch.value ) ) {
 			const auto flags = dbus.watch_get_flags( watch.value );
 			fds[i + 1] = { dbus.watch_get_unix_fd( watch.value ),
-						   static_cast<short>( ( flags & DBUS_WATCH_READABLE ? POLLIN : 0 ) |
-											   ( flags & DBUS_WATCH_WRITABLE ? POLLOUT : 0 ) ),
+						   static_cast<short>( ( flags & DBusWatchReadable ? POLLIN : 0 ) |
+											   ( flags & DBusWatchWritable ? POLLOUT : 0 ) ),
 						   0 };
 			generations[i] = watch.generation;
 		}
@@ -815,10 +818,10 @@ DbusConnection::Step DbusConnection::wait() {
 		if ( !events || !watch.value || generations[i] != watch.generation ||
 			 !dbus.watch_get_enabled( watch.value ) )
 			continue;
-		const auto flags = ( events & POLLIN ? DBUS_WATCH_READABLE : 0 ) |
-						   ( events & POLLOUT ? DBUS_WATCH_WRITABLE : 0 ) |
-						   ( events & ( POLLERR | POLLNVAL ) ? DBUS_WATCH_ERROR : 0 ) |
-						   ( events & POLLHUP ? DBUS_WATCH_HANGUP : 0 );
+		const auto flags = ( events & POLLIN ? DBusWatchReadable : 0 ) |
+						   ( events & POLLOUT ? DBusWatchWritable : 0 ) |
+						   ( events & ( POLLERR | POLLNVAL ) ? DBusWatchError : 0 ) |
+						   ( events & POLLHUP ? DBusWatchHangup : 0 );
 		if ( !dbus.watch_handle( watch.value, flags ) )
 			return Step::Failed;
 	}
@@ -826,5 +829,3 @@ DbusConnection::Step DbusConnection::wait() {
 }
 
 } // namespace EE::System::Dbus
-
-#endif

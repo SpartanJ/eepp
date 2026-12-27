@@ -16,7 +16,7 @@ constexpr char Interface[] = "com.canonical.dbusmenu";
 /** More names than the protocol defines cannot be meaningful. */
 constexpr size_t MaxRequestedNames = 32;
 
-constexpr char Introspection[] = DBUS_INTROSPECT_1_0_XML_DOCTYPE_DECL_NODE
+constexpr char Introspection[] = EE_DBUS_INTROSPECT_DOCTYPE
 	"<node>"
 	"<interface name='com.canonical.dbusmenu'>"
 	"<property name='Version' type='u' access='read'/>"

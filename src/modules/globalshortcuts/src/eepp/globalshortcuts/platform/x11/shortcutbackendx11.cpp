@@ -23,15 +23,11 @@ namespace {
 
 constexpr unsigned EventBatchSize = 32;
 
+using XcbConnection = std::unique_ptr<xcb_connection_t, decltype( Xcb::XcbApi::disconnect )>;
 template <typename T> using XcbReply = std::unique_ptr<T, decltype( &std::free )>;
 
 Error unavailable( const char* message ) {
 	return { ErrorCode::BackendUnavailable, message };
-}
-
-Error disconnected( xcb_connection_t* connection ) {
-	return { ErrorCode::Disconnected, "X11 shortcut connection lost",
-			 xcb_connection_has_error( connection ) };
 }
 
 struct Grab {
@@ -110,6 +106,8 @@ class X11ShortcutBackend final : public ShortcutBackend {
 
 	Result<std::vector<Grab>, Error> resolve( const Trigger& trigger ) const;
 
+	Error disconnected() const;
+
 	std::optional<Error> changeGrab( const Grab& grab, bool acquire );
 
 	void retire( const std::string& id, const Grab& grab );
@@ -125,8 +123,8 @@ class X11ShortcutBackend final : public ShortcutBackend {
 	std::vector<Binding> report() const;
 
 	std::string mDisplay;
-	std::unique_ptr<xcb_connection_t, decltype( &xcb_disconnect )> mConnection{ nullptr,
-																				&xcb_disconnect };
+	const Xcb::XcbApi* mXcb{ nullptr };
+	XcbConnection mConnection{ nullptr, nullptr };
 	X11ShortcutKeymap mKeymap;
 	std::vector<xcb_window_t> mRoots;
 	std::vector<Shortcut> mDesired;
@@ -182,19 +180,22 @@ Result<Capabilities, Error> X11ShortcutBackend::open() {
 	if ( !wakePipe )
 		return Err( std::move( wakePipe ).error() );
 
-	mConnection.reset( xcb_connect( mDisplay.c_str(), nullptr ) );
-	const int error = xcb_connection_has_error( mConnection.get() );
+	mXcb = Xcb::XcbApi::load();
+	if ( !mXcb )
+		return Err( unavailable( "Could not load libxcb" ) );
+	mConnection = XcbConnection( mXcb->connect( mDisplay.c_str(), nullptr ), mXcb->disconnect );
+	const int error = mXcb->connection_has_error( mConnection.get() );
 	if ( error ) {
 		dropConnection();
 		return Err(
 			Error{ ErrorCode::BackendUnavailable, "Could not connect to the X11 display", error } );
 	}
 	constexpr std::string_view xwayland = "XWAYLAND";
-	auto extension = xcb_query_extension( mConnection.get(), xwayland.size(), xwayland.data() );
+	auto extension = mXcb->query_extension( mConnection.get(), xwayland.size(), xwayland.data() );
 	XcbReply<xcb_query_extension_reply_t> extensionReply(
-		xcb_query_extension_reply( mConnection.get(), extension, nullptr ), &std::free );
+		mXcb->query_extension_reply( mConnection.get(), extension, nullptr ), &std::free );
 	if ( !extensionReply ) {
-		auto failure = disconnected( mConnection.get() );
+		auto failure = disconnected();
 		dropConnection();
 		return Err( std::move( failure ) );
 	}
@@ -203,16 +204,21 @@ Result<Capabilities, Error> X11ShortcutBackend::open() {
 		return Err( Error{ ErrorCode::Unsupported,
 						   "XWayland requires a Wayland global shortcuts backend" } );
 	}
-	for ( auto screen = xcb_setup_roots_iterator( xcb_get_setup( mConnection.get() ) ); screen.rem;
-		  xcb_screen_next( &screen ) )
+	for ( auto screen = mXcb->setup_roots_iterator( mXcb->get_setup( mConnection.get() ) );
+		  screen.rem; mXcb->screen_next( &screen ) )
 		mRoots.push_back( screen.data->root );
-	auto keymap = mKeymap.open( mConnection.get() );
+	auto keymap = mKeymap.open( *mXcb, mConnection.get() );
 	if ( !keymap || mRoots.empty() ) {
 		dropConnection();
 		return Err( keymap ? unavailable( "The X11 display exposes no root windows" )
 						   : std::move( keymap ).error() );
 	}
 	return Ok( Capabilities{ true, false, true } );
+}
+
+Error X11ShortcutBackend::disconnected() const {
+	return { ErrorCode::Disconnected, "X11 shortcut connection lost",
+			 mXcb->connection_has_error( mConnection.get() ) };
 }
 
 void X11ShortcutBackend::wake() noexcept {
@@ -247,20 +253,21 @@ void X11ShortcutBackend::wait( Client& client ) {
 	}
 
 	for ( unsigned count = 0; mConnection && count < EventBatchSize; ++count ) {
-		XcbReply<xcb_generic_event_t> event( xcb_poll_for_event( mConnection.get() ), &std::free );
+		XcbReply<xcb_generic_event_t> event( mXcb->poll_for_event( mConnection.get() ),
+											 &std::free );
 		if ( !event )
 			break;
 		handle( client, *event );
 		if ( count + 1 == EventBatchSize || mPendingWake.load() )
 			return;
 	}
-	if ( mConnection && xcb_connection_has_error( mConnection.get() ) ) {
-		connectionLost( client, disconnected( mConnection.get() ) );
+	if ( mConnection && mXcb->connection_has_error( mConnection.get() ) ) {
+		connectionLost( client, disconnected() );
 		return;
 	}
 	pollfd descriptors[] = {
 		{ mWakeRead, POLLIN, 0 },
-		{ mConnection ? xcb_get_file_descriptor( mConnection.get() ) : -1, POLLIN, 0 } };
+		{ mConnection ? mXcb->get_file_descriptor( mConnection.get() ) : -1, POLLIN, 0 } };
 	const auto result = poll( descriptors, 2, -1 );
 	if ( result < 0 && errno == EINTR )
 		return;
@@ -270,7 +277,7 @@ void X11ShortcutBackend::wait( Client& client ) {
 		connectionLost( client, { ErrorCode::BackendUnavailable, "X11 shortcut worker poll failed",
 								  result < 0 ? std::optional<int>{ errno } : std::nullopt } );
 	} else if ( mConnection && ( descriptors[1].revents & errors ) ) {
-		connectionLost( client, disconnected( mConnection.get() ) );
+		connectionLost( client, disconnected() );
 	}
 	if ( !mWakeBroken && ( descriptors[0].revents & POLLIN ) )
 		drainWake();
@@ -311,12 +318,12 @@ std::optional<Error> X11ShortcutBackend::changeGrab( const Grab& grab, bool acqu
 	auto* connection = mConnection.get();
 	const auto request =
 		acquire
-			? xcb_grab_key_checked( connection, 0, grab.root, grab.key.modifiers, grab.key.code,
-									XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC )
-			: xcb_ungrab_key_checked( connection, grab.key.code, grab.root, grab.key.modifiers );
-	XcbReply<xcb_generic_error_t> error( xcb_request_check( connection, request ), &std::free );
-	if ( xcb_connection_has_error( connection ) )
-		return disconnected( connection );
+			? mXcb->grab_key_checked( connection, 0, grab.root, grab.key.modifiers, grab.key.code,
+									  XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC )
+			: mXcb->ungrab_key_checked( connection, grab.key.code, grab.root, grab.key.modifiers );
+	XcbReply<xcb_generic_error_t> error( mXcb->request_check( connection, request ), &std::free );
+	if ( mXcb->connection_has_error( connection ) )
+		return disconnected();
 	if ( !error )
 		return {};
 	if ( acquire && error->error_code == XCB_ACCESS ) {
@@ -422,9 +429,8 @@ std::optional<Error> X11ShortcutBackend::apply( bool remap ) {
 				return error;
 		}
 	}
-	return xcb_connection_has_error( mConnection.get() )
-			   ? std::optional<Error>( disconnected( mConnection.get() ) )
-			   : std::nullopt;
+	return mXcb->connection_has_error( mConnection.get() ) ? std::optional<Error>( disconnected() )
+														   : std::nullopt;
 }
 
 X11ShortcutBackend::Component X11ShortcutBackend::takeComponent( std::vector<Change>& changes,
@@ -502,11 +508,11 @@ std::optional<Error> X11ShortcutBackend::applyComponent( const Component& compon
 	}
 	// The fence separates already queued events from the new pair ownership, including
 	// pairs transferred within a group without another GrabKey request.
-	const auto fence = xcb_get_input_focus( mConnection.get() );
+	const auto fence = mXcb->get_input_focus( mConnection.get() );
 	XcbReply<xcb_get_input_focus_reply_t> reply(
-		xcb_get_input_focus_reply( mConnection.get(), fence, nullptr ), &std::free );
+		mXcb->get_input_focus_reply( mConnection.get(), fence, nullptr ), &std::free );
 	if ( !reply )
-		return disconnected( mConnection.get() );
+		return disconnected();
 	for ( auto* change : component ) {
 		auto& binding = *change->registered;
 		binding.grabs = std::move( change->wanted );

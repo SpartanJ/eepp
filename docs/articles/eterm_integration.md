@@ -24,9 +24,9 @@ Mod is Command on macOS and Ctrl on Linux, BSD, and Windows. Saved shortcuts car
 Set `--quake-shortcut=alt+f1` to override the primary shortcut for one launch. Both the primary and the optional secondary shortcut toggle the same
 console. If neither shortcut works, eterm shows the console and reports the problem.
 
-eterm always links the static Global Shortcuts module. Linux and BSD builds enable its X11 and
-Wayland backends when `pkg-config` finds the development packages for XCB and xkbcommon, or D-Bus,
-respectively. macOS registers shortcuts on the main application event loop through Carbon.
+eterm always links the static Global Shortcuts module. Linux and BSD builds include its X11 and
+Wayland backends, which load XCB and xkbcommon, or D-Bus, at runtime. macOS registers shortcuts on
+the main application event loop through Carbon.
 `Meta` is Command and `Alt` is Option in shortcut settings. macOS can reserve function keys
 for hardware controls, so a letter shortcut such as `Meta+Ctrl+Shift+J` is useful for testing.
 

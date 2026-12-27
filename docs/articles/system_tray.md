@@ -234,10 +234,9 @@ Selections of a menu that closed this way are refused. Without presenters an XEm
 ## Building
 
 The module builds with the other eepp modules. On Linux and FreeBSD the StatusNotifierItem
-backend needs the `dbus-1` development package and the XEmbed backend the `xcb` one; premake
-reports a backend it disables for lack of them. `--without-systray-sni` and
-`--without-systray-xembed` disable them explicitly. Link `eepp-systray` (shared) or
-`eepp-systray-static` with `EE_SYSTRAY_STATIC` defined.
+and XEmbed backends load libdbus and libxcb at runtime, so building them needs no development
+packages. `--without-systray-sni` and `--without-systray-xembed` leave them out. Link
+`eepp-systray` (shared) or `eepp-systray-static` with `EE_SYSTRAY_STATIC` defined.
 
 On Haiku, ship `libeepp-systray-deskbar.so` alongside the shared tray module or a statically
 linked executable. The debug build uses `libeepp-systray-deskbar-debug.so`. The Haiku SDK

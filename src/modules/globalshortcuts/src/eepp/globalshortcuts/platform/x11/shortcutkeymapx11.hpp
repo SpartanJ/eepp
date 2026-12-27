@@ -1,12 +1,11 @@
 #ifndef EE_GLOBALSHORTCUTS_SHORTCUTKEYMAPX11_HPP
 #define EE_GLOBALSHORTCUTS_SHORTCUTKEYMAPX11_HPP
 
+#include "xkbapi.hpp"
 #include <array>
 #include <compare>
 #include <eepp/globalshortcuts/service.hpp>
 #include <memory>
-#include <xcb/xcb.h>
-#include <xkbcommon/xkbcommon.h>
 
 namespace EE::System::GlobalShortcuts::Private {
 
@@ -19,7 +18,7 @@ struct X11ShortcutKey {
 
 class X11ShortcutKeymap {
   public:
-	Result<void, Error> open( xcb_connection_t* connection );
+	Result<void, Error> open( const Xcb::XcbApi& xcb, xcb_connection_t* connection );
 
 	void close();
 
@@ -33,14 +32,15 @@ class X11ShortcutKeymap {
   private:
 	Result<void, Error> reload();
 
-	static std::array<Uint8, 5> modifierMasks( xkb_keymap* map,
-											   const xcb_get_modifier_mapping_reply_t& modifiers );
+	std::array<Uint8, 5> modifierMasks( xkb_keymap* map,
+										const xcb_get_modifier_mapping_reply_t& modifiers ) const;
 
+	const Xcb::XcbApi* mXcb{ nullptr };
+	const XkbApi* mXkb{ nullptr };
 	xcb_connection_t* mConnection{ nullptr };
-	std::unique_ptr<xkb_context, decltype( &xkb_context_unref )> mContext{ nullptr,
-																		   &xkb_context_unref };
-	std::unique_ptr<xkb_keymap, decltype( &xkb_keymap_unref )> mMap{ nullptr, &xkb_keymap_unref };
-	std::unique_ptr<xkb_state, decltype( &xkb_state_unref )> mState{ nullptr, &xkb_state_unref };
+	XkbContext mContext{ nullptr, nullptr };
+	XkbKeymap mMap{ nullptr, nullptr };
+	XkbState mState{ nullptr, nullptr };
 	std::array<Uint8, 5> mModifierMasks{};
 	Uint8 mEventBase{ 0 };
 	bool mDetectableRepeat{ false };

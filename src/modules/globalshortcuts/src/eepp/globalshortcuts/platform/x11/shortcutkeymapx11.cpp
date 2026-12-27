@@ -5,12 +5,6 @@
 #include "shortcutkeymapx11.hpp"
 #include <algorithm>
 #include <cstdlib>
-#include <xkbcommon/xkbcommon-x11.h>
-
-// The XCB protocol header uses a C++ keyword as a field name.
-#define explicit explicit_
-#include <xcb/xkb.h>
-#undef explicit
 
 namespace EE::System::GlobalShortcuts::Private {
 
@@ -119,14 +113,19 @@ Uint8 role( xkb_keysym_t sym ) {
 
 } // namespace
 
-Result<void, Error> X11ShortcutKeymap::open( xcb_connection_t* connection ) {
+Result<void, Error> X11ShortcutKeymap::open( const Xcb::XcbApi& xcb,
+											 xcb_connection_t* connection ) {
+	mXcb = &xcb;
+	mXkb = XkbApi::load();
+	if ( !mXkb )
+		return Err( Error{ ErrorCode::BackendUnavailable, "Could not load the XKB libraries" } );
 	mConnection = connection;
-	if ( !xkb_x11_setup_xkb_extension(
+	if ( !mXkb->x11_setup_xkb_extension(
 			 connection, XKB_X11_MIN_MAJOR_XKB_VERSION, XKB_X11_MIN_MINOR_XKB_VERSION,
 			 XKB_X11_SETUP_XKB_EXTENSION_NO_FLAGS, nullptr, nullptr, &mEventBase, nullptr ) ) {
 		return Err( Error{ ErrorCode::BackendUnavailable, "The X server does not support XKB" } );
 	}
-	mContext.reset( xkb_context_new( XKB_CONTEXT_NO_FLAGS ) );
+	mContext = XkbContext( mXkb->context_new( XKB_CONTEXT_NO_FLAGS ), mXkb->context_unref );
 	if ( !mContext )
 		return Err( Error{ ErrorCode::BackendUnavailable, "Could not create an XKB context" } );
 
@@ -138,11 +137,11 @@ Result<void, Error> X11ShortcutKeymap::open( xcb_connection_t* connection ) {
 	// Listen only for group changes. Ordinary typing must leave the shortcut worker asleep.
 	details.affectState = XCB_XKB_STATE_PART_GROUP_STATE;
 	details.stateDetails = XCB_XKB_STATE_PART_GROUP_STATE;
-	auto selection = xcb_xkb_select_events_aux_checked( connection, XCB_XKB_ID_USE_CORE_KBD,
-														all | XCB_XKB_EVENT_TYPE_STATE_NOTIFY, 0,
-														all, maps, maps, &details );
+	auto selection = mXkb->select_events_aux_checked( connection, XCB_XKB_ID_USE_CORE_KBD,
+													  all | XCB_XKB_EVENT_TYPE_STATE_NOTIFY, 0, all,
+													  maps, maps, &details );
 	std::unique_ptr<xcb_generic_error_t, decltype( &std::free )> error(
-		xcb_request_check( connection, selection ), &std::free );
+		mXcb->request_check( connection, selection ), &std::free );
 	if ( error ) {
 		return Err( Error{ ErrorCode::BackendUnavailable, "Could not subscribe to XKB changes",
 						   error->error_code } );
@@ -150,9 +149,9 @@ Result<void, Error> X11ShortcutKeymap::open( xcb_connection_t* connection ) {
 
 	constexpr Uint32 repeat = XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT;
 	const auto flags =
-		xcb_xkb_per_client_flags( connection, XCB_XKB_ID_USE_CORE_KBD, repeat, repeat, 0, 0, 0 );
+		mXkb->per_client_flags( connection, XCB_XKB_ID_USE_CORE_KBD, repeat, repeat, 0, 0, 0 );
 	std::unique_ptr<xcb_xkb_per_client_flags_reply_t, decltype( &std::free )> reply(
-		xcb_xkb_per_client_flags_reply( connection, flags, nullptr ), &std::free );
+		mXkb->per_client_flags_reply( connection, flags, nullptr ), &std::free );
 	mDetectableRepeat = reply && ( reply->supported & reply->value & repeat );
 	return reload();
 }
@@ -165,18 +164,18 @@ void X11ShortcutKeymap::close() {
 }
 
 Result<void, Error> X11ShortcutKeymap::reload() {
-	const auto device = xkb_x11_get_core_keyboard_device_id( mConnection );
-	std::unique_ptr<xkb_keymap, decltype( &xkb_keymap_unref )> map(
-		device < 0 ? nullptr
-				   : xkb_x11_keymap_new_from_device( mContext.get(), mConnection, device,
-													 XKB_KEYMAP_COMPILE_NO_FLAGS ),
-		&xkb_keymap_unref );
-	std::unique_ptr<xkb_state, decltype( &xkb_state_unref )> state(
-		map ? xkb_x11_state_new_from_device( map.get(), mConnection, device ) : nullptr,
-		&xkb_state_unref );
-	const auto cookie = xcb_get_modifier_mapping( mConnection );
+	const auto device = mXkb->x11_get_core_keyboard_device_id( mConnection );
+	XkbKeymap map( device < 0
+					   ? nullptr
+					   : mXkb->x11_keymap_new_from_device( mContext.get(), mConnection, device,
+														   XKB_KEYMAP_COMPILE_NO_FLAGS ),
+				   mXkb->keymap_unref );
+	XkbState state( map ? mXkb->x11_state_new_from_device( map.get(), mConnection, device )
+						: nullptr,
+					mXkb->state_unref );
+	const auto cookie = mXcb->get_modifier_mapping( mConnection );
 	std::unique_ptr<xcb_get_modifier_mapping_reply_t, decltype( &std::free )> modifiers(
-		xcb_get_modifier_mapping_reply( mConnection, cookie, nullptr ), &std::free );
+		mXcb->get_modifier_mapping_reply( mConnection, cookie, nullptr ), &std::free );
 	if ( !state || !modifiers ) {
 		return Err(
 			Error{ ErrorCode::BackendUnavailable, "Could not read the current XKB keymap" } );
@@ -199,10 +198,10 @@ Result<bool, Error> X11ShortcutKeymap::update( const xcb_generic_event_t& event 
 		}
 		case XCB_XKB_STATE_NOTIFY: {
 			const auto& state = reinterpret_cast<const xcb_xkb_state_notify_event_t&>( event );
-			if ( xkb_state_serialize_layout( mState.get(), XKB_STATE_LAYOUT_EFFECTIVE ) ==
+			if ( mXkb->state_serialize_layout( mState.get(), XKB_STATE_LAYOUT_EFFECTIVE ) ==
 				 state.group )
 				return Ok( false );
-			xkb_state_update_mask( mState.get(), 0, 0, 0, 0, 0, state.group );
+			mXkb->state_update_mask( mState.get(), 0, 0, 0, 0, 0, state.group );
 			return Ok( true );
 		}
 		default:
@@ -212,9 +211,9 @@ Result<bool, Error> X11ShortcutKeymap::update( const xcb_generic_event_t& event 
 
 std::array<Uint8, 5>
 X11ShortcutKeymap::modifierMasks( xkb_keymap* keymap,
-								  const xcb_get_modifier_mapping_reply_t& modifiers ) {
+								  const xcb_get_modifier_mapping_reply_t& modifiers ) const {
 	std::array<Uint8, 5> masks{};
-	auto* keys = xcb_get_modifier_mapping_keycodes( &modifiers );
+	auto* keys = mXcb->get_modifier_mapping_keycodes( &modifiers );
 	// Each slot in the core modifier map names the physical keys for one real modifier bit.
 	for ( unsigned slot = 0; slot < 8; ++slot ) {
 		Uint8 roles = 0;
@@ -222,12 +221,12 @@ X11ShortcutKeymap::modifierMasks( xkb_keymap* keymap,
 			if ( !*keys )
 				continue;
 			for ( xkb_layout_index_t group = 0;
-				  group < xkb_keymap_num_layouts_for_key( keymap, *keys ); ++group ) {
+				  group < mXkb->keymap_num_layouts_for_key( keymap, *keys ); ++group ) {
 				for ( xkb_level_index_t level = 0;
-					  level < xkb_keymap_num_levels_for_key( keymap, *keys, group ); ++level ) {
+					  level < mXkb->keymap_num_levels_for_key( keymap, *keys, group ); ++level ) {
 					const xkb_keysym_t* symbols;
 					const int n =
-						xkb_keymap_key_get_syms_by_level( keymap, *keys, group, level, &symbols );
+						mXkb->keymap_key_get_syms_by_level( keymap, *keys, group, level, &symbols );
 					for ( int j = 0; j < n; ++j )
 						roles |= role( symbols[j] );
 				}
@@ -259,13 +258,14 @@ X11ShortcutKeymap::resolve( const Trigger& trigger ) const {
 
 	const auto wanted = symbol( trigger.key );
 	std::vector<X11ShortcutKey> pairs;
-	for ( auto key = xkb_keymap_min_keycode( mMap.get() );
-		  key <= xkb_keymap_max_keycode( mMap.get() ); ++key ) {
-		const auto group = xkb_state_key_get_layout( mState.get(), key );
+	for ( auto key = mXkb->keymap_min_keycode( mMap.get() );
+		  key <= mXkb->keymap_max_keycode( mMap.get() ); ++key ) {
+		const auto group = mXkb->state_key_get_layout( mState.get(), key );
 		if ( group == XKB_LAYOUT_INVALID || key > 255 )
 			continue;
 		const xkb_keysym_t* symbols;
-		const auto count = xkb_keymap_key_get_syms_by_level( mMap.get(), key, group, 0, &symbols );
+		const auto count =
+			mXkb->keymap_key_get_syms_by_level( mMap.get(), key, group, 0, &symbols );
 		if ( count != 1 || symbols[0] != wanted || wanted == XKB_KEY_NoSymbol )
 			continue;
 		for ( unsigned mask = 0; mask <= 255; ++mask ) {

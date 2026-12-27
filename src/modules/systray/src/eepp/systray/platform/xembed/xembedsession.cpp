@@ -18,7 +18,6 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <vector>
-#include <xcb/xcbext.h>
 
 namespace EE::System::SystemTray::Private {
 
@@ -169,20 +168,21 @@ void XEmbedClient::run() {
 		findManager();
 	while ( !stopping() ) {
 		if ( connected ) {
-			while ( auto* event = xcb_poll_for_event( mConnection ) ) {
+			while ( auto* event = mXcb->poll_for_event( mConnection ) ) {
 				handle( *event );
 				std::free( event );
 			}
 			checkWithdrawal( false );
-			if ( xcb_connection_has_error( mConnection ) ) {
+			if ( mXcb->connection_has_error( mConnection ) ) {
 				report( TrayState::Error,
 						{ TrayErrorCode::ConnectionFailed, "Lost the X11 display connection" } );
 				break;
 			}
-			xcb_flush( mConnection );
+			mXcb->flush( mConnection );
 		}
-		pollfd fds[2] = { { mWake[0], POLLIN, 0 },
-						  { connected ? xcb_get_file_descriptor( mConnection ) : -1, POLLIN, 0 } };
+		pollfd fds[2] = {
+			{ mWake[0], POLLIN, 0 },
+			{ connected ? mXcb->get_file_descriptor( mConnection ) : -1, POLLIN, 0 } };
 		if ( poll( fds, 2, connected ? pollTimeout() : -1 ) < 0 && errno != EINTR )
 			break;
 		const auto now = std::chrono::steady_clock::now();
@@ -225,12 +225,12 @@ void XEmbedClient::run() {
 	if ( mConnection ) {
 		// Destroying the window undocks it from the manager.
 		destroyWindow();
-		xcb_flush( mConnection );
+		mXcb->flush( mConnection );
 		{
 			std::lock_guard lock( mMutex );
 			mSocket = -1;
 		}
-		xcb_disconnect( mConnection );
+		mXcb->disconnect( mConnection );
 		mConnection = nullptr;
 	}
 	{
@@ -246,14 +246,20 @@ bool XEmbedClient::connect() {
 		report( TrayState::Unavailable, { TrayErrorCode::RuntimeUnavailable, "No X11 display" } );
 		return false;
 	}
+	mXcb = Xcb::XcbApi::load();
+	if ( !mXcb ) {
+		report( TrayState::Unavailable,
+				{ TrayErrorCode::RuntimeUnavailable, "Could not load libxcb" } );
+		return false;
+	}
 	int screenNumber = 0;
 	// xcb_connect() cannot be cancelled: one worker at a time may wait in it.
 	if ( !connectGate().enter( [this] { return stopping(); } ) )
 		return false;
-	mConnection = xcb_connect( nullptr, &screenNumber );
+	mConnection = mXcb->connect( nullptr, &screenNumber );
 	connectGate().leave();
-	if ( xcb_connection_has_error( mConnection ) ) {
-		xcb_disconnect( mConnection );
+	if ( mXcb->connection_has_error( mConnection ) ) {
+		mXcb->disconnect( mConnection );
 		mConnection = nullptr;
 		report( TrayState::Unavailable,
 				{ TrayErrorCode::RuntimeUnavailable, "Could not connect to the X11 display" } );
@@ -261,11 +267,11 @@ bool XEmbedClient::connect() {
 	}
 	{
 		std::lock_guard lock( mMutex );
-		mSocket = xcb_get_file_descriptor( mConnection );
+		mSocket = mXcb->get_file_descriptor( mConnection );
 	}
-	auto it = xcb_setup_roots_iterator( xcb_get_setup( mConnection ) );
+	auto it = mXcb->setup_roots_iterator( mXcb->get_setup( mConnection ) );
 	for ( int i = 0; i < screenNumber && it.rem; ++i )
-		xcb_screen_next( &it );
+		mXcb->screen_next( &it );
 	mScreen = it.data;
 
 	// Use the selected screen's tray, not screen 0.
@@ -277,15 +283,15 @@ bool XEmbedClient::connect() {
 									 "_NET_WM_PID",		"_NET_WM_ICON" };
 	xcb_intern_atom_cookie_t cookies[AtomCount];
 	for ( int i = 0; i < AtomCount; ++i )
-		cookies[i] = xcb_intern_atom( mConnection, 0, std::strlen( names[i] ), names[i] );
+		cookies[i] = mXcb->intern_atom( mConnection, 0, std::strlen( names[i] ), names[i] );
 	for ( int i = 0; i < AtomCount; ++i ) {
-		auto* reply = xcb_intern_atom_reply( mConnection, cookies[i], nullptr );
+		auto* reply = mXcb->intern_atom_reply( mConnection, cookies[i], nullptr );
 		mAtoms[i] = reply ? reply->atom : XCB_ATOM_NONE;
 		std::free( reply );
 	}
 	// MANAGER broadcasts reach the root window with StructureNotify.
 	const Uint32 mask = XCB_EVENT_MASK_STRUCTURE_NOTIFY;
-	xcb_change_window_attributes( mConnection, mScreen->root, XCB_CW_EVENT_MASK, &mask );
+	mXcb->change_window_attributes( mConnection, mScreen->root, XCB_CW_EVENT_MASK, &mask );
 	return true;
 }
 
@@ -297,16 +303,16 @@ void XEmbedClient::findManager() {
 	// it later, from under a new dock request.
 	cancelWithdrawal();
 	// Grab the server so the owner cannot change between the lookup and the subscription.
-	xcb_grab_server( mConnection );
-	auto* owner = xcb_get_selection_owner_reply(
-		mConnection, xcb_get_selection_owner( mConnection, mAtoms[Selection] ), nullptr );
+	mXcb->grab_server( mConnection );
+	auto* owner = mXcb->get_selection_owner_reply(
+		mConnection, mXcb->get_selection_owner( mConnection, mAtoms[Selection] ), nullptr );
 	mManager = owner ? owner->owner : XCB_NONE;
 	std::free( owner );
 	if ( mManager ) {
 		const Uint32 mask = XCB_EVENT_MASK_STRUCTURE_NOTIFY;
-		xcb_change_window_attributes( mConnection, mManager, XCB_CW_EVENT_MASK, &mask );
+		mXcb->change_window_attributes( mConnection, mManager, XCB_CW_EVENT_MASK, &mask );
 	}
-	xcb_ungrab_server( mConnection );
+	mXcb->ungrab_server( mConnection );
 	destroyWindow();
 	if ( !mManager ) {
 		report( TrayState::Unavailable,
@@ -317,16 +323,16 @@ void XEmbedClient::findManager() {
 	// until it stops, without a word, since the main thread replaces this session once it learns
 	// about the other one.
 	if ( !mLink->claim( mEpoch, retry() ) ) {
-		xcb_flush( mConnection );
+		mXcb->flush( mConnection );
 		return;
 	}
 	xcb_visualid_t visual = XCB_NONE;
-	auto* property = xcb_get_property_reply(
+	auto* property = mXcb->get_property_reply(
 		mConnection,
-		xcb_get_property( mConnection, 0, mManager, mAtoms[TrayVisual], XCB_ATOM_VISUALID, 0, 1 ),
+		mXcb->get_property( mConnection, 0, mManager, mAtoms[TrayVisual], XCB_ATOM_VISUALID, 0, 1 ),
 		nullptr );
-	if ( property && xcb_get_property_value_length( property ) == 4 )
-		visual = *static_cast<xcb_visualid_t*>( xcb_get_property_value( property ) );
+	if ( property && mXcb->get_property_value_length( property ) == 4 )
+		visual = *static_cast<xcb_visualid_t*>( mXcb->get_property_value( property ) );
 	std::free( property );
 	createWindow( visual );
 
@@ -338,9 +344,9 @@ void XEmbedClient::findManager() {
 	message.data.data32[0] = XCB_CURRENT_TIME;
 	message.data.data32[1] = SystemTrayRequestDock;
 	message.data.data32[2] = mWindow;
-	xcb_send_event( mConnection, 0, mManager, XCB_EVENT_MASK_NO_EVENT,
-					reinterpret_cast<const char*>( &message ) );
-	xcb_flush( mConnection );
+	mXcb->send_event( mConnection, 0, mManager, XCB_EVENT_MASK_NO_EVENT,
+					  reinterpret_cast<const char*>( &message ) );
+	mXcb->flush( mConnection );
 	mDockDeadline = std::chrono::steady_clock::now() + DockTimeout;
 	report( TrayState::Registering );
 }
@@ -352,10 +358,10 @@ void XEmbedClient::createWindow( xcb_visualid_t visual ) {
 	mArgb = false;
 	mDepth = mScreen->root_depth;
 	xcb_visualid_t chosen = mScreen->root_visual;
-	for ( auto depths = xcb_screen_allowed_depths_iterator( mScreen ); depths.rem;
-		  xcb_depth_next( &depths ) ) {
-		for ( auto visuals = xcb_depth_visuals_iterator( depths.data ); visuals.rem;
-			  xcb_visualtype_next( &visuals ) ) {
+	for ( auto depths = mXcb->screen_allowed_depths_iterator( mScreen ); depths.rem;
+		  mXcb->depth_next( &depths ) ) {
+		for ( auto visuals = mXcb->depth_visuals_iterator( depths.data ); visuals.rem;
+			  mXcb->visualtype_next( &visuals ) ) {
 			if ( visual && visuals.data->visual_id == visual && depths.data->depth == 32 &&
 				 visuals.data->_class == XCB_VISUAL_CLASS_TRUE_COLOR ) {
 				type = visuals.data;
@@ -370,10 +376,10 @@ void XEmbedClient::createWindow( xcb_visualid_t visual ) {
 	if ( !mArgb ) {
 		// Not chosen above: look the root visual up again, without an ARGB candidate.
 		type = nullptr;
-		for ( auto depths = xcb_screen_allowed_depths_iterator( mScreen ); depths.rem && !type;
-			  xcb_depth_next( &depths ) ) {
-			for ( auto visuals = xcb_depth_visuals_iterator( depths.data ); visuals.rem;
-				  xcb_visualtype_next( &visuals ) ) {
+		for ( auto depths = mXcb->screen_allowed_depths_iterator( mScreen ); depths.rem && !type;
+			  mXcb->depth_next( &depths ) ) {
+			for ( auto visuals = mXcb->depth_visuals_iterator( depths.data ); visuals.rem;
+				  mXcb->visualtype_next( &visuals ) ) {
 				if ( visuals.data->visual_id == mScreen->root_visual ) {
 					type = visuals.data;
 					break;
@@ -390,11 +396,11 @@ void XEmbedClient::createWindow( xcb_visualid_t visual ) {
 		channel.max = masks[c] >> channel.shift;
 	}
 	// draw() produces the pixmap format of the window's depth, if it is a direct color one.
-	const auto* setup = xcb_get_setup( mConnection );
+	const auto* setup = mXcb->get_setup( mConnection );
 	mFormat = {};
 	mFormat.lsbFirst = setup->image_byte_order == XCB_IMAGE_ORDER_LSB_FIRST;
-	for ( auto formats = xcb_setup_pixmap_formats_iterator( setup ); formats.rem;
-		  xcb_format_next( &formats ) ) {
+	for ( auto formats = mXcb->setup_pixmap_formats_iterator( setup ); formats.rem;
+		  mXcb->format_next( &formats ) ) {
 		const auto& format = *formats.data;
 		if ( format.depth == mDepth &&
 			 ( format.bits_per_pixel == 16 || format.bits_per_pixel == 24 ||
@@ -407,53 +413,53 @@ void XEmbedClient::createWindow( xcb_visualid_t visual ) {
 		}
 	}
 
-	mWindow = xcb_generate_id( mConnection );
+	mWindow = mXcb->generate_id( mConnection );
 	const Uint32 events = XCB_EVENT_MASK_EXPOSURE | XCB_EVENT_MASK_STRUCTURE_NOTIFY |
 						  XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE |
 						  XCB_EVENT_MASK_ENTER_WINDOW | XCB_EVENT_MASK_LEAVE_WINDOW;
 	if ( mArgb ) {
-		mColormap = xcb_generate_id( mConnection );
-		xcb_create_colormap( mConnection, XCB_COLORMAP_ALLOC_NONE, mColormap, mScreen->root,
-							 chosen );
+		mColormap = mXcb->generate_id( mConnection );
+		mXcb->create_colormap( mConnection, XCB_COLORMAP_ALLOC_NONE, mColormap, mScreen->root,
+							   chosen );
 		// A depth differing from the parent's needs explicit border and colormap values.
 		const Uint32 values[] = { 0, 0, events, mColormap };
-		xcb_create_window(
+		mXcb->create_window(
 			mConnection, mDepth, mWindow, mScreen->root, 0, 0, mWidth, mHeight, 0,
 			XCB_WINDOW_CLASS_INPUT_OUTPUT, chosen,
 			XCB_CW_BACK_PIXEL | XCB_CW_BORDER_PIXEL | XCB_CW_EVENT_MASK | XCB_CW_COLORMAP, values );
 	} else {
 		// The parent's background shows through; draw() blends the icon over it.
 		const Uint32 values[] = { XCB_BACK_PIXMAP_PARENT_RELATIVE, events };
-		xcb_create_window( mConnection, XCB_COPY_FROM_PARENT, mWindow, mScreen->root, 0, 0, mWidth,
-						   mHeight, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, XCB_COPY_FROM_PARENT,
-						   XCB_CW_BACK_PIXMAP | XCB_CW_EVENT_MASK, values );
+		mXcb->create_window( mConnection, XCB_COPY_FROM_PARENT, mWindow, mScreen->root, 0, 0,
+							 mWidth, mHeight, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT,
+							 XCB_COPY_FROM_PARENT, XCB_CW_BACK_PIXMAP | XCB_CW_EVENT_MASK, values );
 	}
 	const Uint32 info[] = { XEmbedVersion, XEmbedMapped };
-	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[XEmbedInfo],
-						 mAtoms[XEmbedInfo], 32, 2, info );
+	mXcb->change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[XEmbedInfo],
+						   mAtoms[XEmbedInfo], 32, 2, info );
 	const std::string windowClass = mIcon->id + '\0' + mIcon->id + '\0';
-	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, XCB_ATOM_WM_CLASS,
-						 XCB_ATOM_STRING, 8, windowClass.size(), windowClass.data() );
+	mXcb->change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, XCB_ATOM_WM_CLASS,
+						   XCB_ATOM_STRING, 8, windowClass.size(), windowClass.data() );
 	const Uint32 pid = static_cast<Uint32>( Sys::getProcessID() );
-	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmPid],
-						 XCB_ATOM_CARDINAL, 32, 1, &pid );
+	mXcb->change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmPid],
+						   XCB_ATOM_CARDINAL, 32, 1, &pid );
 	setTitle();
 	setWindowIcon();
-	mGc = xcb_generate_id( mConnection );
-	xcb_create_gc( mConnection, mGc, mWindow, 0, nullptr );
+	mGc = mXcb->generate_id( mConnection );
+	mXcb->create_gc( mConnection, mGc, mWindow, 0, nullptr );
 }
 
 void XEmbedClient::destroyWindow() {
 	if ( mGc ) {
-		xcb_free_gc( mConnection, mGc );
+		mXcb->free_gc( mConnection, mGc );
 		mGc = XCB_NONE;
 	}
 	if ( mWindow ) {
-		xcb_destroy_window( mConnection, mWindow );
+		mXcb->destroy_window( mConnection, mWindow );
 		mWindow = XCB_NONE;
 	}
 	if ( mColormap ) {
-		xcb_free_colormap( mConnection, mColormap );
+		mXcb->free_colormap( mConnection, mColormap );
 		mColormap = XCB_NONE;
 	}
 	mDocked = false;
@@ -464,8 +470,8 @@ void XEmbedClient::setTitle() {
 	if ( !mWindow )
 		return;
 	const auto& title = mIcon->title.empty() ? mIcon->id : mIcon->title;
-	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmName],
-						 mAtoms[Utf8String], 8, title.size(), title.data() );
+	mXcb->change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmName],
+						   mAtoms[Utf8String], 8, title.size(), title.data() );
 }
 
 void XEmbedClient::setWindowIcon() {
@@ -473,7 +479,7 @@ void XEmbedClient::setWindowIcon() {
 		return;
 	const auto* image = mIcon->closestImage( WindowIconSize );
 	if ( !image ) {
-		xcb_delete_property( mConnection, mWindow, mAtoms[WmIcon] );
+		mXcb->delete_property( mConnection, mWindow, mAtoms[WmIcon] );
 		return;
 	}
 	// Keep the property small and preserve straight alpha for window icon readers.
@@ -490,8 +496,8 @@ void XEmbedClient::setWindowIcon() {
 	for ( Uint32 i = 0; i < count; ++i, rgba += 4 )
 		data[i + 2] = Uint32( rgba[3] ) << 24 | Uint32( rgba[0] ) << 16 | Uint32( rgba[1] ) << 8 |
 					  Uint32( rgba[2] );
-	xcb_change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmIcon],
-						 XCB_ATOM_CARDINAL, 32, count + 2, data.data() );
+	mXcb->change_property( mConnection, XCB_PROP_MODE_REPLACE, mWindow, mAtoms[WmIcon],
+						   XCB_ATOM_CARDINAL, 32, count + 2, data.data() );
 }
 
 void XEmbedClient::handle( const xcb_generic_event_t& event ) {
@@ -639,16 +645,16 @@ void XEmbedClient::draw() {
 		}
 	} else {
 		// Blend over the parent's background, which clearing the window paints.
-		xcb_clear_area( mConnection, 0, mWindow, 0, 0, mWidth, mHeight );
+		mXcb->clear_area( mConnection, 0, mWindow, 0, 0, mWidth, mHeight );
 		auto* background =
-			xcb_get_image_reply( mConnection,
-								 xcb_get_image( mConnection, XCB_IMAGE_FORMAT_Z_PIXMAP, mWindow, 0,
-												0, mWidth, mHeight, ~0u ),
-								 nullptr );
+			mXcb->get_image_reply( mConnection,
+								   mXcb->get_image( mConnection, XCB_IMAGE_FORMAT_Z_PIXMAP, mWindow,
+													0, 0, mWidth, mHeight, ~0u ),
+								   nullptr );
 		const bool usable =
 			background && background->depth == mDepth &&
-			xcb_get_image_data_length( background ) >= static_cast<int>( stride * mHeight );
-		const Uint8* under = usable ? xcb_get_image_data( background ) : nullptr;
+			mXcb->get_image_data_length( background ) >= static_cast<int>( stride * mHeight );
+		const Uint8* under = usable ? mXcb->get_image_data( background ) : nullptr;
 		for ( size_t y = 0; y < mHeight; ++y ) {
 			Uint8* row = data.data() + y * stride;
 			for ( size_t x = 0; x < mWidth; ++x, rgba += 4 ) {
@@ -665,9 +671,9 @@ void XEmbedClient::draw() {
 		}
 		std::free( background );
 	}
-	xcb_put_image( mConnection, XCB_IMAGE_FORMAT_Z_PIXMAP, mWindow, mGc, mWidth, mHeight, 0, 0, 0,
-				   mDepth, data.size(), data.data() );
-	xcb_flush( mConnection );
+	mXcb->put_image( mConnection, XCB_IMAGE_FORMAT_Z_PIXMAP, mWindow, mGc, mWidth, mHeight, 0, 0, 0,
+					 mDepth, data.size(), data.data() );
+	mXcb->flush( mConnection );
 }
 
 std::function<void()> XEmbedClient::retry() {
@@ -686,7 +692,7 @@ void XEmbedClient::docked() {
 	if ( !mLink->claim( mEpoch, retry() ) ) {
 		// The other protocol registered first: withdraw until it releases the presentation.
 		destroyWindow();
-		xcb_flush( mConnection );
+		mXcb->flush( mConnection );
 		return;
 	}
 	mDocked = true;
@@ -703,8 +709,8 @@ void XEmbedClient::dockTimedOut() {
 void XEmbedClient::withdraw( TrayDiagnostic diagnostic ) {
 	destroyWindow();
 	// Requests are processed in order: once this one is answered, the window is gone.
-	const auto cookie = xcb_get_input_focus( mConnection );
-	xcb_flush( mConnection );
+	const auto cookie = mXcb->get_input_focus( mConnection );
+	mXcb->flush( mConnection );
 	mWithdrawal = Withdrawal{ cookie.sequence, std::chrono::steady_clock::now() + WithdrawTimeout,
 							  std::move( diagnostic ) };
 }
@@ -714,12 +720,12 @@ void XEmbedClient::checkWithdrawal( bool expired ) {
 		return;
 	void* reply = nullptr;
 	xcb_generic_error_t* error = nullptr;
-	if ( xcb_poll_for_reply( mConnection, mWithdrawal->sequence, &reply, &error ) ) {
+	if ( mXcb->poll_for_reply( mConnection, mWithdrawal->sequence, &reply, &error ) ) {
 		std::free( reply );
 		std::free( error );
 	} else if ( expired ) {
 		// The X server stalls: hand the icon over all the same.
-		xcb_discard_reply( mConnection, mWithdrawal->sequence );
+		mXcb->discard_reply( mConnection, mWithdrawal->sequence );
 	} else {
 		return;
 	}
@@ -732,7 +738,7 @@ void XEmbedClient::cancelWithdrawal() {
 	if ( !mWithdrawal )
 		return;
 	// A reply nobody waits for would stay queued on the connection.
-	xcb_discard_reply( mConnection, mWithdrawal->sequence );
+	mXcb->discard_reply( mConnection, mWithdrawal->sequence );
 	mWithdrawal.reset();
 }
 

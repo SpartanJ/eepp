@@ -66,7 +66,7 @@ Add `include/` to your include path and link against the libraries in
   linking. Use `<eepp/systray.hpp>` for either variant. The API is in
   `EE::System::SystemTray`; see `docs/articles/system_tray.md`. Define `EE_SYSTRAY_STATIC` in a
   static consumer and link the backend libraries used by that archive: `eepp-dbus-static` and
-  `dl` (Linux) for StatusNotifierItem and `xcb` for XEmbed on Linux and FreeBSD, `shell32`,
+  `dl` (Linux) for StatusNotifierItem on Linux and FreeBSD, `shell32`,
   `user32` and `gdi32` on Windows, `AppKit` on macOS.
 
 For MSVC applications, include `<SDL3/SDL_main.h>` in exactly one source file and link

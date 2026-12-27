@@ -50,7 +50,7 @@ constexpr const char* ItemProperties[] = { "Category",
 										   "ItemIsMenu",
 										   "Menu" };
 
-constexpr char Introspection[] = DBUS_INTROSPECT_1_0_XML_DOCTYPE_DECL_NODE
+constexpr char Introspection[] = EE_DBUS_INTROSPECT_DOCTYPE
 	"<node>"
 	"<interface name='org.kde.StatusNotifierItem'>"
 	"<property name='Category' type='s' access='read'/>"

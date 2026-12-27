@@ -5,11 +5,11 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <eepp/system/xcb/xcbapi.hpp>
 #include <functional>
 #include <mutex>
 #include <optional>
 #include <thread>
-#include <xcb/xcb.h>
 
 namespace EE::System::SystemTray::Private {
 
@@ -138,6 +138,7 @@ class XEmbedClient final : public std::enable_shared_from_this<XEmbedClient> {
 
 	// Worker state.
 	std::shared_ptr<const IconSnapshot> mIcon;
+	const Xcb::XcbApi* mXcb{ nullptr };
 	xcb_connection_t* mConnection{ nullptr };
 	xcb_screen_t* mScreen{ nullptr };
 	xcb_atom_t mAtoms[AtomCount]{};

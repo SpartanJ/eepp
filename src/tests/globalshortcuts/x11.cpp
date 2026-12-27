@@ -1,12 +1,12 @@
+/* X11 backend checks. Run on a private server with two screens, that keeps the layouts set on it:
+ *   xvfb-run -s "-screen 0 800x600x24 -screen 1 800x600x24 -noreset" sh -c \
+ *     "setxkbmap -layout us,de -variant altgr-intl, && bin/eepp-globalshortcuts-x11-tests"
+ */
 #include "shortcuttest.hpp"
 #include <cstdlib>
+#include <eepp/globalshortcuts/platform/x11/xkbapi.hpp>
 #include <iostream>
 #include <xcb/xtest.h>
-#include <xkbcommon/xkbcommon-x11.h>
-
-#define explicit explicit_
-#include <xcb/xkb.h>
-#undef explicit
 
 using namespace EE;
 using namespace EE::System::GlobalShortcuts;
@@ -18,33 +18,60 @@ namespace {
 constexpr Uint32 Modifiers = KEYMOD_CTRL | KEYMOD_SHIFT;
 constexpr Uint16 NativeModifiers = XCB_MOD_MASK_CONTROL | XCB_MOD_MASK_SHIFT;
 
+const EE::System::Xcb::XcbApi& xcb() {
+	const auto* api = EE::System::Xcb::XcbApi::load();
+	expect( api != nullptr, "Could not load XCB" );
+	return *api;
+}
+
+const Private::XkbApi& xkb() {
+	const auto* api = Private::XkbApi::load();
+	expect( api != nullptr, "Could not load the XKB libraries" );
+	return *api;
+}
+
+/** Requests that only the tests send. */
+struct TestRequests {
+	decltype( &xcb_test_fake_input_checked ) fakeInput{};
+	decltype( &xcb_xkb_latch_lock_state_checked ) latchLockState{};
+
+	TestRequests() {
+		expect( EE::System::Xcb::NativeLibrary( { "libxcb-xtest.so.0", "libxcb-xtest.so" } )
+						.bind( fakeInput, "xcb_test_fake_input_checked" ) &&
+					EE::System::Xcb::NativeLibrary( { "libxcb-xkb.so.1", "libxcb-xkb.so" } )
+						.bind( latchLockState, "xcb_xkb_latch_lock_state_checked" ),
+				"Could not load XTEST and XKB" );
+	}
+};
+
 class TestDisplay {
   public:
 	TestDisplay() {
-		expect( !xcb_connection_has_error( mConnection.get() ), "Could not open the test display" );
-		expect( xkb_x11_setup_xkb_extension( mConnection.get(), 1, 0,
-											 XKB_X11_SETUP_XKB_EXTENSION_NO_FLAGS, nullptr, nullptr,
-											 nullptr, nullptr ),
+		expect( !xcb().connection_has_error( mConnection.get() ),
+				"Could not open the test display" );
+		expect( xkb().x11_setup_xkb_extension( mConnection.get(), 1, 0,
+											   XKB_X11_SETUP_XKB_EXTENSION_NO_FLAGS, nullptr,
+											   nullptr, nullptr, nullptr ),
 				"The test display requires XKB" );
-		for ( auto screen = xcb_setup_roots_iterator( xcb_get_setup( mConnection.get() ) );
-			  screen.rem; xcb_screen_next( &screen ) )
+		for ( auto screen = xcb().setup_roots_iterator( xcb().get_setup( mConnection.get() ) );
+			  screen.rem; xcb().screen_next( &screen ) )
 			roots.push_back( screen.data->root );
 		std::sort( roots.begin(), roots.end() );
 	}
 
 	xcb_keycode_t code( xkb_keysym_t symbol ) {
-		const auto device = xkb_x11_get_core_keyboard_device_id( mConnection.get() );
-		std::unique_ptr<xkb_context, decltype( &xkb_context_unref )> context(
-			xkb_context_new( XKB_CONTEXT_NO_FLAGS ), &xkb_context_unref );
-		std::unique_ptr<xkb_keymap, decltype( &xkb_keymap_unref )> map(
-			xkb_x11_keymap_new_from_device( context.get(), mConnection.get(), device,
-											XKB_KEYMAP_COMPILE_NO_FLAGS ),
-			&xkb_keymap_unref );
+		const auto device = xkb().x11_get_core_keyboard_device_id( mConnection.get() );
+		Private::XkbContext context( xkb().context_new( XKB_CONTEXT_NO_FLAGS ),
+									 xkb().context_unref );
+		Private::XkbKeymap map( xkb().x11_keymap_new_from_device( context.get(), mConnection.get(),
+																  device,
+																  XKB_KEYMAP_COMPILE_NO_FLAGS ),
+								xkb().keymap_unref );
 		expect( static_cast<bool>( map ), "Could not read the test XKB layout" );
-		for ( auto key = xkb_keymap_min_keycode( map.get() );
-			  key <= xkb_keymap_max_keycode( map.get() ); ++key ) {
+		for ( auto key = xkb().keymap_min_keycode( map.get() );
+			  key <= xkb().keymap_max_keycode( map.get() ); ++key ) {
 			const xkb_keysym_t* symbols;
-			if ( xkb_keymap_key_get_syms_by_level( map.get(), key, 0, 0, &symbols ) == 1 &&
+			if ( xkb().keymap_key_get_syms_by_level( map.get(), key, 0, 0, &symbols ) == 1 &&
 				 symbols[0] == symbol )
 				return static_cast<xcb_keycode_t>( key );
 		}
@@ -53,11 +80,11 @@ class TestDisplay {
 
 	Uint16 lockMask( xcb_keycode_t code ) {
 		std::unique_ptr<xcb_get_modifier_mapping_reply_t, decltype( &std::free )> map(
-			xcb_get_modifier_mapping_reply(
-				mConnection.get(), xcb_get_modifier_mapping( mConnection.get() ), nullptr ),
+			xcb().get_modifier_mapping_reply(
+				mConnection.get(), xcb().get_modifier_mapping( mConnection.get() ), nullptr ),
 			&std::free );
 		expect( static_cast<bool>( map ), "Could not read test modifier map" );
-		const auto* keys = xcb_get_modifier_mapping_keycodes( map.get() );
+		const auto* keys = xcb().get_modifier_mapping_keycodes( map.get() );
 		for ( unsigned bit = 0; bit < 8; ++bit ) {
 			const auto* end = keys + map->keycodes_per_modifier;
 			if ( std::find( keys, end, code ) != end )
@@ -68,29 +95,29 @@ class TestDisplay {
 	}
 
 	unsigned grab( xcb_window_t root, xcb_keycode_t code, Uint16 modifiers ) {
-		return check( xcb_grab_key_checked( mConnection.get(), 0, root, modifiers, code,
-											XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC ) );
+		return check( xcb().grab_key_checked( mConnection.get(), 0, root, modifiers, code,
+											  XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC ) );
 	}
 
 	void ungrab( xcb_window_t root, xcb_keycode_t code, Uint16 modifiers ) {
-		expect( !check( xcb_ungrab_key_checked( mConnection.get(), code, root, modifiers ) ),
+		expect( !check( xcb().ungrab_key_checked( mConnection.get(), code, root, modifiers ) ),
 				"Test X11 ungrab failed" );
 	}
 
 	void focus( xcb_window_t root ) {
-		expect( !check( xcb_warp_pointer_checked( mConnection.get(), XCB_NONE, root, 0, 0, 0, 0, 20,
-												  20 ) ),
+		expect( !check( xcb().warp_pointer_checked( mConnection.get(), XCB_NONE, root, 0, 0, 0, 0,
+													20, 20 ) ),
 				"Could not move the pointer to the test screen" );
-		expect( !check( xcb_set_input_focus_checked(
+		expect( !check( xcb().set_input_focus_checked(
 					mConnection.get(), XCB_INPUT_FOCUS_POINTER_ROOT, root, XCB_CURRENT_TIME ) ),
 				"Could not focus the test screen" );
 	}
 
 	void key( xcb_keycode_t key, bool down ) {
-		expect( !check( xcb_test_fake_input_checked( mConnection.get(),
-													 down ? XCB_KEY_PRESS : XCB_KEY_RELEASE, key,
-													 XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0 ) ),
-				"XTEST keyboard injection failed" );
+		expect(
+			!check( mRequests.fakeInput( mConnection.get(), down ? XCB_KEY_PRESS : XCB_KEY_RELEASE,
+										 key, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0 ) ),
+			"XTEST keyboard injection failed" );
 	}
 
 	void type( xcb_keycode_t keyCode ) {
@@ -107,21 +134,21 @@ class TestDisplay {
 	}
 
 	void group( Uint8 group ) {
-		expect( !check( xcb_xkb_latch_lock_state_checked(
-					mConnection.get(), XCB_XKB_ID_USE_CORE_KBD, 0, 0, 1, group, 0, 0, 0 ) ),
+		expect( !check( mRequests.latchLockState( mConnection.get(), XCB_XKB_ID_USE_CORE_KBD, 0, 0,
+												  1, group, 0, 0, 0 ) ),
 				"Could not switch the test XKB group" );
 	}
 
 	void remap( xcb_keycode_t key, xcb_keysym_t symbol ) {
-		expect(
-			!check( xcb_change_keyboard_mapping_checked( mConnection.get(), 1, key, 1, &symbol ) ),
-			"Could not change the test XKB keymap" );
+		expect( !check( xcb().change_keyboard_mapping_checked( mConnection.get(), 1, key, 1,
+															   &symbol ) ),
+				"Could not change the test XKB keymap" );
 	}
 
 	bool repeats( xcb_keycode_t key ) {
 		std::unique_ptr<xcb_get_keyboard_control_reply_t, decltype( &std::free )> controls(
-			xcb_get_keyboard_control_reply(
-				mConnection.get(), xcb_get_keyboard_control( mConnection.get() ), nullptr ),
+			xcb().get_keyboard_control_reply(
+				mConnection.get(), xcb().get_keyboard_control( mConnection.get() ), nullptr ),
 			&std::free );
 		return controls && controls->global_auto_repeat == XCB_AUTO_REPEAT_MODE_ON &&
 			   ( controls->auto_repeats[key / 8] & ( 1U << ( key % 8 ) ) );
@@ -134,12 +161,13 @@ class TestDisplay {
   private:
 	unsigned check( xcb_void_cookie_t cookie ) {
 		std::unique_ptr<xcb_generic_error_t, decltype( &std::free )> error(
-			xcb_request_check( mConnection.get(), cookie ), &std::free );
+			xcb().request_check( mConnection.get(), cookie ), &std::free );
 		return error ? error->error_code : 0;
 	}
 
-	std::unique_ptr<xcb_connection_t, decltype( &xcb_disconnect )> mConnection{
-		xcb_connect( nullptr, nullptr ), &xcb_disconnect };
+	const TestRequests mRequests;
+	std::unique_ptr<xcb_connection_t, decltype( EE::System::Xcb::XcbApi::disconnect )> mConnection{
+		xcb().connect( nullptr, nullptr ), xcb().disconnect };
 };
 
 Shortcut shortcut( std::string id, Keycode key ) {

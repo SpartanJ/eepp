@@ -1,8 +1,7 @@
 #ifndef EE_SYSTEM_DBUS_DBUS_HPP
 #define EE_SYSTEM_DBUS_DBUS_HPP
 
-#include <dbus/dbus.h>
-#include <eepp/config.hpp>
+#include <eepp/system/dbus/dbusnative.hpp>
 #include <memory>
 #include <string_view>
 
@@ -53,7 +52,7 @@ class DbusReader {
 	bool basic( int expected, void* value ) const;
 
 	const DbusTransportLibrary* mLibrary;
-	mutable DBusMessageIter mIter = DBUS_MESSAGE_ITER_INIT_CLOSED;
+	mutable Native::DBusMessageIter mIter;
 	bool mValid{ false };
 };
 
@@ -121,7 +120,7 @@ class DbusWriter {
 	void abandon( DbusWriter& child );
 
 	const DbusTransportLibrary* mLibrary;
-	DBusMessageIter mIter = DBUS_MESSAGE_ITER_INIT_CLOSED;
+	Native::DBusMessageIter mIter;
 };
 
 class DbusMessage {
@@ -177,10 +176,10 @@ class DbusMessage {
 
   private:
 	friend class DbusConnection;
-	DbusMessage( const DbusTransportLibrary* library, DBusMessage* message );
+	DbusMessage( const DbusTransportLibrary* library, Native::DBusMessage* message );
 
 	const DbusTransportLibrary* mLibrary{ nullptr };
-	DBusMessage* mMessage{ nullptr };
+	Native::DBusMessage* mMessage{ nullptr };
 };
 
 /** A private session-bus connection serviced by one owner thread, as a client and a service.
