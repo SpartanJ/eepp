@@ -42,7 +42,7 @@ def message(sock):
     while True:
         first,second=exact(sock,2);size=second&127
         if size==126: size=struct.unpack('!H',exact(sock,2))[0]
-        if size==127: size=struct.unpack('!Q',exact(sock,8))[0]
+        elif size==127: size=struct.unpack('!Q',exact(sock,8))[0]
         mask=exact(sock,4) if second&128 else None
         data=exact(sock,size)
         if mask: data=bytes(c^mask[i%4] for i,c in enumerate(data))
@@ -107,6 +107,14 @@ def mock_client():
     second.sendall(frame({'id':2,'method':'thread/fork','params':{'threadId':OTHER}},True))
     assert message(second)['result']['thread']['id']==OTHER
     assert message(first)['result']['thread']['id']==SESSION
+    assert json.loads(active.read_text())['session_id']==OTHER
+    # Codex 0.180.0 starts a temporary thread to generate a title for the current chat.
+    second.sendall(frame({'id':'temporary-structured-fixture','method':'thread/start',
+                          'params':{'ephemeral':True,'threadSource':'thread_title'}},True))
+    assert message(second)['method']=='fixture/titlePending'
+    assert json.loads(active.read_text())['session_id']==OTHER
+    second.sendall(frame({'id':97,'method':'fixture/release'},True))
+    assert message(second)['result']['thread']['ephemeral']
     assert json.loads(active.read_text())['session_id']==OTHER
     second.sendall(frame({'id':3,'method':'thread/start','params':{'ephemeral':True}},True))
     assert message(second)['result']['thread']['ephemeral']
@@ -454,6 +462,11 @@ class CodexRelay(unittest.TestCase):
                         request=message(sock)
                         sock.sendall(frame(response(request,OTHER)))
                         first_socket[0][0].sendall(frame(first_socket[0][1]))
+                        request=message(sock)
+                        self.assertEqual(request['params'],{'ephemeral':True,'threadSource':'thread_title'})
+                        sock.sendall(frame({'method':'fixture/titlePending'}))
+                        self.assertEqual(message(sock)['method'],'fixture/release')
+                        sock.sendall(frame(response(request,SESSION,True)))
                         request=message(sock)
                         sock.sendall(frame(response(request,OTHER,True)))
                         request=message(sock)

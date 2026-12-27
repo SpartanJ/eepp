@@ -386,9 +386,8 @@ UIWindow* SettingsPanel::create( App& app ) {
 		  app.i18n( "recover_harness_sessions", "Try to Recover Agent Sessions (Experimental)" ),
 		  app.i18n(
 			  "recover_harness_sessions_desc",
-			  "Best-effort Codex and Claude recovery for new local fish/Bash/zsh/PowerShell panes. "
-			  "Standalone sessions require hooks; see the eterm integration guide. Recovery is not "
-			  "guaranteed." ) },
+			  "Compatibility fallback for Codex and Claude in new local panes. For current Codex, "
+			  "use Resume Trusted Programs. Standalone fallback requires hooks." ) },
 		&app.config->terminal.recoverHarnessSessions, [&app]( bool ) { app.savePreferences(); } );
 	panel->addBool(
 		{ "inheritWorkingDirectory", "terminal.behavior",

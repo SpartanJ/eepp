@@ -13,10 +13,17 @@ import unittest
 from test_harness_session_recovery import BINARY, ROOT, SESSION, descriptor
 
 ECODE = ROOT / 'bin/ecode'
-# Built-in trusted rules: `<program> <option> <UUID>`.
+# Built-in trusted rules for the simple UUID form.
 TRUSTED_RULES = {'trusted-pi': ('pi', '--session'), 'trusted-omp': ('omp', '-r'),
                  'trusted-claude': ('claude', '--resume'),
-                 'trusted-codex': ('codex', 'resume'), 'trusted-agy': ('agy', '--conversation')}
+                 'trusted-codex': ('codex', 'resume'), 'trusted-codex-standalone': ('codex', 'resume'),
+                 'trusted-agy': ('agy', '--conversation'), 'trusted-october': ('october', '--session')}
+TRUSTED_EXTENDED = ('october-session-dir', 'docker-agent', 'docker-agent-data-dir',
+                    'dsh-daemon', 'dsh-direct')
+REJECTED_EXTENDED = ('october-relative-dir', 'docker-agent-extra', 'docker-agent-invalid-id',
+                     'dsh-extra-env', 'dsh-wrong-home', 'dsh-wrong-entry', 'dsh-partial-id')
+TRUSTED_UUID = '19596d7a-c874-4d6b-8ab5-f7293e98a6cf'
+DOCKER_INSTANCE = '0123456789abcdef0123456789abcdef'
 
 
 def panes(value):
@@ -41,7 +48,12 @@ class ProgramResumeTest(unittest.TestCase):
 
     def test_trusted_program_policy(self):
         for case in (*TRUSTED_RULES, 'trusted-default', 'wrong-program', 'wrong-path',
-                     'extra-args', 'session-path', 'policy-changed'):
+                     'extra-args', 'wrong-standalone-program', 'session-path', 'policy-changed'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                self.run_case(Path(tmp).resolve(), case)
+
+    def test_extended_resume_commands(self):
+        for case in (*TRUSTED_EXTENDED, *REJECTED_EXTENDED):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 self.run_case(Path(tmp).resolve(), case)
 
@@ -52,7 +64,7 @@ class ProgramResumeTest(unittest.TestCase):
         work.mkdir()
         (root / 'transcript').write_text('fixture')
         trusted_cases = (*TRUSTED_RULES, 'wrong-program', 'wrong-path', 'extra-args',
-                         'session-path')
+                         'wrong-standalone-program', 'session-path', *TRUSTED_EXTENDED, *REJECTED_EXTENDED)
         if case == 'trusted-default':
             policy = ''
         elif case in trusted_cases:
@@ -82,7 +94,7 @@ default_working_directory={root}
                                               '        printf ready > "$TEST_PROMPT"\n'
                                               '    end\n'
                                               'end\n')
-        for program in ('resume-fixture', 'claude', 'pi', 'omp', 'codex', 'agy'):
+        for program in ('resume-fixture', 'claude', 'pi', 'omp', 'codex', 'agy', 'october', 'docker-agent', 'dsh'):
             executable = launcher_dir / program
             executable.write_text(f'#!{sys.executable}\n' + '''import hashlib, json, os, sys, time
 from pathlib import Path
@@ -100,16 +112,52 @@ time.sleep(30)
         if case in (*trusted_cases, 'trusted-default'):
             # Shell startup shadows the program on the application's PATH. Only the app's
             # executable should run.
-            name, option = TRUSTED_RULES.get(case, TRUSTED_RULES['trusted-pi'])
+            if case in (*TRUSTED_EXTENDED, *REJECTED_EXTENDED):
+                name = 'docker-agent' if case.startswith('docker-agent') else case.split('-')[0]
+                option = '--session'
+            else:
+                default_rule = 'trusted-codex' if case == 'extra-args' else 'trusted-pi'
+                name, option = TRUSTED_RULES.get(case, TRUSTED_RULES[default_rule])
             shutil.copy2(launcher_dir / name, trusted_bin / name)
             (launcher_dir / name).write_text('#!/bin/sh\nexit 99\n')
             program = str(launcher_dir / name) if case == 'wrong-path' else name
             if case != 'wrong-program':
-                argv = [program, option, '19596d7a-c874-4d6b-8ab5-f7293e98a6cf']
+                argv = [program, option, TRUSTED_UUID]
             if case == 'extra-args':
                 argv += ['--extension', '/tmp/extension.js']
+            if case in ('trusted-codex-standalone', 'wrong-standalone-program'):
+                argv.append('--no-daemon')
             if case == 'session-path':
                 argv[2] = './session.jsonl'
+            if name == 'october' and case != 'trusted-october':
+                directory = './sessions' if case == 'october-relative-dir' else str(work)
+                argv[1:1] = ['--session-dir', directory]
+            if name == 'docker-agent':
+                argv = [str(trusted_bin / name), 'run', '--resume-instance', DOCKER_INSTANCE]
+                if case == 'docker-agent-data-dir':
+                    argv[1:1] = ['--data-dir', str(work)]
+                if case == 'docker-agent-extra':
+                    argv += ['--exec']
+                if case == 'docker-agent-invalid-id':
+                    argv[-1] = DOCKER_INSTANCE[:-1]
+            if name == 'dsh':
+                node = trusted_bin / 'node'
+                node.write_text(f'#!{sys.executable}\nimport os, sys\nos.execv(sys.argv[1], sys.argv[1:])\n')
+                node.chmod(0o700)
+                dsh_home = root / 'dsh home'
+                dsh_home.mkdir()
+                backend = 'direct' if case == 'dsh-direct' else 'daemon'
+                argv = ['/usr/bin/env', 'DSH_HOME=' + str(dsh_home), 'DSH_PI_TUI_BACKEND=' + backend,
+                        str(node), str(trusted_bin / name), '--profile', 'pi-tui', '--session',
+                        'session-' + (TRUSTED_UUID if case == 'dsh-direct' else DOCKER_INSTANCE)]
+                if case == 'dsh-extra-env':
+                    argv.insert(3, 'EXTRA_FIXTURE=1')
+                if case == 'dsh-wrong-home':
+                    argv[1] = 'DSH_HOME=' + str(work)
+                if case == 'dsh-wrong-entry':
+                    argv[4] = str(launcher_dir / name)
+                if case == 'dsh-partial-id':
+                    argv[-1] = 'session-01234567'
         producer = root / 'producer.py'
         producer.write_text('''import base64, hashlib, json, os, re, sys, time
 from pathlib import Path
@@ -158,6 +206,8 @@ time.sleep(30)
                    TEST_PYTHON=sys.executable,
                    TEST_PRODUCER=str(producer), TEST_ARGV=json.dumps(argv),
                    TEST_FALLBACK=json.dumps(descriptor(root, kind='claude')))
+        if case.startswith('dsh-'):
+            env['DSH_HOME'] = str(dsh_home)
 
         def run_until(path):
             with log_path.open('w') as log:
@@ -187,7 +237,7 @@ time.sleep(30)
         self.assertEqual(snapshot.stat().st_mode & 0o077, 0)
         session = json.loads(snapshot.read_text())
         pane, = panes(session)
-        resumed_natively = (case in ('native', 'native-only', *TRUSTED_RULES) or
+        resumed_natively = (case in ('native', 'native-only', *TRUSTED_RULES, *TRUSTED_EXTENDED) or
                             (case == 'trusted-default' and os.geteuid() != 0))
         if resumed_natively or case in ('public-snapshot', 'disguised-record', 'policy-changed'):
             self.assertEqual(pane['program_resume']['argv'], argv)
@@ -221,7 +271,8 @@ time.sleep(30)
         run_until(resumed)
         result = json.loads(resumed.read_text())
         if resumed_natively:
-            self.assertEqual(result, dict(program=argv[0], args=argv[1:], cwd=str(work),
+            launched = argv[4:] if case.startswith('dsh-') else argv
+            self.assertEqual(result, dict(program=Path(launched[0]).name, args=launched[1:], cwd=str(work),
                                           new_token=True))
             self.assertFalse((work / 'injected').exists())
         else:

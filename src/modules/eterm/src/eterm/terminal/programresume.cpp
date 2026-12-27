@@ -83,23 +83,95 @@ std::string resolveExecutable( const std::string& name, bool allowCmd ) {
 struct TrustedProgram {
 	std::string_view name;
 	std::array<std::string_view, 2> options;
+	bool ( *matches )( const std::vector<std::string>& ){ nullptr };
 };
 
-// Built-in rule: `<name> <option> <UUID>`, with the executable taken from the application's PATH.
-// Listed in advance for agents whose resume command takes a session UUID.
-constexpr std::array<TrustedProgram, 5> TrustedPrograms{ {
+bool matchesOctoberSessionDirectory( const std::vector<std::string>& argv ) {
+	return argv.size() == 5 && argv[1] == "--session-dir" &&
+		   FileSystem::isAbsoluteLocalPath( argv[2] ) && argv[3] == "--session" &&
+		   UUID::isValidString( argv[4] );
+}
+
+bool matchesDockerAgentResume( const std::vector<std::string>& argv ) {
+	size_t run = 1;
+	if ( argv.size() == 6 && argv[1] == "--data-dir" && FileSystem::isAbsoluteLocalPath( argv[2] ) )
+		run = 3;
+	const auto& id = argv.back();
+	return argv.size() == run + 3 && argv[run] == "run" && argv[run + 1] == "--resume-instance" &&
+		   id.size() == 32 && id.find_first_not_of( "0123456789abcdef" ) == std::string::npos;
+}
+
+// Trusted commands identify an exact session or instance and use the application's PATH.
+constexpr std::array<TrustedProgram, 7> TrustedPrograms{ {
 	{ "pi", { "--session" } },
 	{ "omp", { "--resume", "-r" } },
 	{ "claude", { "--resume", "-r" } },
 	{ "codex", { "resume" } },
 	{ "agy", { "--conversation" } },
+	{ "october", { "--session" }, matchesOctoberSessionDirectory },
+	{ "docker-agent", {}, matchesDockerAgentResume },
 } };
 
-// Returns the resolved executable when the report matches a built-in rule.
-std::string trustedExecutable( const std::string& command, std::string_view option,
-							   std::string_view id ) {
-	if ( option.empty() || !EE::System::UUID::isValidString( id ) )
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_MACOS
+constexpr std::string_view DshResumeWrapper = "/usr/bin/env";
+
+// DSH reports the Node entry point behind its npm launcher and exactly two environment settings.
+std::string trustedDshResume( const std::vector<std::string>& argv ) {
+	if ( argv.size() != 9 || !std::string_view( argv[1] ).starts_with( "DSH_HOME=" ) ||
+		 ( argv[2] != "DSH_PI_TUI_BACKEND=daemon" && argv[2] != "DSH_PI_TUI_BACKEND=direct" ) ||
+		 argv[5] != "--profile" || argv[7] != "--session" )
 		return {};
+	const auto& profile = argv[6];
+	if ( profile.empty() || profile.front() == '-' || profile == "." || profile == ".." ||
+		 profile.find_first_not_of(
+			 "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_." ) !=
+			 std::string::npos )
+		return {};
+	const auto id = std::string_view( argv[8] );
+	const auto prefix = String::toLower( std::string( id.substr( 0, 8 ) ) );
+	if ( prefix != "session-" && prefix != "session_" )
+		return {};
+	const auto digits = id.substr( 8 );
+	if ( !UUID::isValidString( digits ) &&
+		 ( digits.size() != 32 ||
+		   digits.find_first_not_of( "0123456789abcdefABCDEF" ) != std::string::npos ) )
+		return {};
+	const auto home = argv[1].substr( std::string_view( "DSH_HOME=" ).size() );
+	auto configuredHome = Sys::getEnv( "DSH_HOME" );
+	if ( configuredHome.empty() ) {
+		configuredHome = Sys::getUserDirectory();
+		if ( configuredHome.empty() )
+			return {};
+		FileSystem::dirAddSlashAtEnd( configuredHome );
+		configuredHome += ".dsh";
+	}
+	// A report cannot select a different plug-in installation by changing DSH_HOME.
+	if ( !FileSystem::isAbsoluteLocalPath( home ) || !FileSystem::isDirectory( home ) ||
+		 FileSystem::getRealPath( home, true ) != FileSystem::getRealPath( configuredHome, true ) )
+		return {};
+	for ( const auto& [index, name] : { std::pair{ 3, "node" }, std::pair{ 4, "dsh" } } ) {
+		const auto executable = resolveExecutable( name, false );
+		if ( executable.empty() || argv[index] != FileSystem::getRealPath( executable, true ) )
+			return {};
+	}
+	const auto wrapper = resolveExecutable( std::string( DshResumeWrapper ), false );
+	return wrapper.empty() ? wrapper : FileSystem::getRealPath( wrapper, true );
+}
+#endif
+
+// Returns the resolved executable when the report matches a built-in rule.
+std::string trustedExecutable( const std::vector<std::string>& arguments ) {
+	if ( arguments.empty() )
+		return {};
+	const auto& command = arguments[0];
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_MACOS
+	if ( command == DshResumeWrapper )
+		return trustedDshResume( arguments );
+#endif
+	const bool standalone = arguments.size() == 4 && arguments.back() == "--no-daemon" &&
+							EE_PLATFORM != EE_PLATFORM_WIN;
+	const bool uuidCommand = ( arguments.size() == 3 || standalone ) && !arguments[1].empty() &&
+							 UUID::isValidString( arguments[2] );
 	const bool absolute = FileSystem::isAbsoluteLocalPath( command );
 #if EE_PLATFORM == EE_PLATFORM_WIN
 	const auto name = String::toLower( command );
@@ -107,8 +179,10 @@ std::string trustedExecutable( const std::string& command, std::string_view opti
 	const auto& name = command;
 #endif
 	for ( const auto& program : TrustedPrograms ) {
-		if ( std::find( program.options.begin(), program.options.end(), option ) ==
-			 program.options.end() )
+		const bool matchesOption = uuidCommand && ( !standalone || program.name == "codex" ) &&
+								   std::find( program.options.begin(), program.options.end(),
+											  arguments[1] ) != program.options.end();
+		if ( !matchesOption && ( !program.matches || !program.matches( arguments ) ) )
 			continue;
 		std::string_view extension;
 		if ( !absolute ) {
@@ -126,6 +200,10 @@ std::string trustedExecutable( const std::string& command, std::string_view opti
 		const auto executable = resolveExecutable( std::string( program.name ), true );
 		if ( executable.empty() )
 			continue;
+#if EE_PLATFORM == EE_PLATFORM_WIN
+		if ( arguments.size() != 3 && FileSystem::fileExtension( executable ) == "cmd" )
+			continue;
+#endif
 		const auto path = FileSystem::getRealPath( executable, true );
 		if ( absolute && FileSystem::getRealPath( command, true ) != path )
 			continue;
@@ -159,6 +237,18 @@ void resumeProgram( nlohmann::json& value ) {
 		// The application's PATH selected this executable before any shell startup files ran.
 		if ( !trusted->is_string() )
 			return;
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_MACOS
+		if ( command == DshResumeWrapper ) {
+			if ( arguments.size() != 9 )
+				return;
+			for ( const auto index : { 3, 4 } ) {
+				const auto& path = arguments[index].get_ref<const std::string&>();
+				if ( resolveExecutable( path, false ) != path ||
+					 FileSystem::getRealPath( path, true ) != path )
+					return;
+			}
+		}
+#endif
 		const auto& path = trusted->get_ref<const std::string&>();
 		const auto resolved = resolveExecutable( path, true );
 		if ( !resolved.empty() && FileSystem::isAbsoluteLocalPath( resolved ) &&
@@ -175,9 +265,7 @@ void resumeProgram( nlohmann::json& value ) {
 		if ( FileSystem::fileExtension( executable ) == "cmd" ) {
 			// cmd syntax is used only for the npm shims of the built-in rules: a fixed option and a
 			// UUID.
-			if ( arguments.size() != 3 ||
-				 trustedExecutable( command, arguments[1].get_ref<const std::string&>(),
-									arguments[2].get_ref<const std::string&>() ) != executable ||
+			if ( trustedExecutable( arguments.get<std::vector<std::string>>() ) != executable ||
 				 executable.find_first_of( "%!\"\r\n" ) != std::string::npos )
 				return;
 			std::array<wchar_t, MAX_PATH> system;
@@ -475,8 +563,7 @@ bool ProgramResume::canSave( const ProgramResumeRecord& record,
 #if EE_PLATFORM == EE_PLATFORM_WIN || \
 	( defined( EE_PLATFORM_POSIX ) && EE_PLATFORM != EE_PLATFORM_EMSCRIPTEN )
 	return preferences.other ||
-		   ( preferences.trusted && record.argv.size() == 3 &&
-			 !trustedExecutable( record.argv[0], record.argv[1], record.argv[2] ).empty() );
+		   ( preferences.trusted && !trustedExecutable( record.argv ).empty() );
 #else
 	(void)record;
 	(void)preferences;
@@ -493,11 +580,8 @@ bool ProgramResume::prepareLaunch( std::unordered_map<std::string, std::string>&
 		return false;
 	const auto& argv = value["argv"];
 	std::string executable;
-	if ( argv.size() == 3 && ( preferences.trusted || EE_PLATFORM == EE_PLATFORM_WIN ) ) {
-		executable = trustedExecutable( argv[0].get_ref<const std::string&>(),
-										argv[1].get_ref<const std::string&>(),
-										argv[2].get_ref<const std::string&>() );
-	}
+	if ( preferences.trusted || EE_PLATFORM == EE_PLATFORM_WIN )
+		executable = trustedExecutable( argv.get<std::vector<std::string>>() );
 	if ( ( executable.empty() && !preferences.other ) || !validText( executable ) )
 		return false;
 	auto launch = nlohmann::json{

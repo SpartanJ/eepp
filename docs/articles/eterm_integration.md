@@ -230,9 +230,11 @@ Both controls are under **Settings → Terminal → Behavior**.
 - **Resume Trusted Programs** (`recover_trusted_programs`) defaults to on for non-root users on Unix
   and for non-elevated processes on Windows.
   The built-in rules accept `pi --session <UUID>`, `omp --resume <UUID>` (or `-r`),
-  `claude --resume <UUID>` (or `-r`), `codex resume <UUID>` and `agy --conversation <UUID>`, and
-  select the program's executable from the application's `PATH`. An absolute path in the report must resolve to that same executable.
-  On Windows the rules also handle the standard npm `.cmd` launchers.
+  `claude --resume <UUID>` (or `-r`), `codex resume <UUID>` and `agy --conversation <UUID>`.
+  On Unix, the Codex rule also accepts `codex resume <UUID> --no-daemon`. See the table below for
+  the other native commands. The rules select executables from the application's `PATH` and
+  match any absolute paths in reports against them. On Windows, the three-argument rules also
+  handle standard npm `.cmd` launchers.
 - **Allow Other Programs to Resume** (`recover_other_programs`) defaults to off and permits other
   executables and argument combinations, including Pi reports with additional flags. Registered
   commands run automatically when the terminal is restored. On Windows, general commands must
@@ -243,20 +245,50 @@ a session.
 
 Close the window with the program running. On restore, eterm runs the program after shell startup
 in fish, Bash, zsh, or PowerShell with shell integration enabled. An accepted native record takes
-priority over the experimental Codex and Claude recovery below. Keep that setting enabled if you
-want recovery for agent versions or launch modes that do not send a usable OSC 7577 report. A
-program should report again after it resumes to register for the next restart.
+priority over the experimental Codex and Claude recovery below. Programs report again after
+resuming to register for the next restart.
 
 ecode offers both controls in the same settings category for new terminal tabs in a project.
 Reopen that project to resume its saved programs, or enable ecode’s workspace session restoration
 to reopen the last project on startup.
 
+### Confirmed native implementations
+
+| Harness | Availability | Trusted resume command |
+| --- | --- | --- |
+| Codex CLI | Verified in 0.180.0 | `codex resume <UUID>` and its Unix `--no-daemon` form |
+| Pi | 1.7.0+ | `pi --session <UUID>`. [Pi terminal setup](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/terminal-setup.md#program-resume) |
+| Docker Agent | 1.168.0+ | `docker-agent run --resume-instance <32-hex ID>`, optionally with `--data-dir <absolute path>` before `run`. [Docker Agent session guide](https://github.com/docker/docker-agent/blob/main/docs/features/sessions/index.md#terminal-program-resume) |
+| October | Implemented | `october --session <UUID>`, optionally with `--session-dir <absolute path>` before `--session`. [October terminal setup](https://github.com/october-dev/october-harness/blob/main/packages/coding-agent/docs/terminal-setup.md#program-resume) |
+| DSH Pi TUI | Implemented | On Linux and macOS, the reported `/usr/bin/env DSH_HOME=<path> DSH_PI_TUI_BACKEND=<daemon or direct> <node> <dsh entry> --profile <name> --session <full ID>` form. [DSH Pi TUI terminal integration](https://github.com/XMoon/dsh-pi-tui/blob/main/README.en.md#terminal-integration) |
+
+For DSH Pi TUI, the reported Node executable and DSH entry must resolve to `node` and `dsh` on
+eterm’s `PATH`. The reported home must match `DSH_HOME` in eterm’s environment or the default
+`~/.dsh` when that variable is unset. The full session ID starts with `session-` or `session_`.
+
+### Codex recovery and remote control
+
+Use **Resume Trusted Programs** for current Codex. Keep **Try to Recover Agent Sessions
+(Experimental)** off in new panes for this workflow. Run `codex` with its default `CODEX_HOME`
+and let it discover the managed daemon. This gives the TUI its native `/rc` menu and lets eterm
+save eligible conversations through OSC 7577. If you use experimental recovery for another
+agent, `command codex` bypasses the wrapper for a single launch. Trusted recovery requires the
+reported native executable to match the one eterm finds on its `PATH`.
+
+Codex reports only saved, eligible local chats. It suppresses OSC 7577 with unrestricted
+filesystem permissions, including the `danger-full-access` sandbox mode, or when the chat's
+effective write access covers the Codex executable or its containing directory. A Codex binary
+under the project directory is also ineligible. This check happens inside Codex. **Allow Other
+Programs to Resume** cannot recover a report Codex does not send. Explicit `--remote` endpoints,
+a non-default `CODEX_HOME`, some launch overrides, and SSH or multiplexer sessions also prevent
+reporting.
+
 ## Experimental Codex and Claude session recovery
 
 Standalone eterm can try to reopen a local Codex or Claude conversation when restoring its window.
-This is an optional convenience, not a guarantee of recovery. It resumes a saved conversation;
-it does not preserve live tools, pending approvals, unsent input or process memory. OpenCode and
-other harnesses are not supported by this prototype.
+This compatibility option is off by default. It resumes a saved conversation and covers Codex
+launches without a usable OSC 7577 report. Live tools, pending approvals, unsent input and process
+memory are outside its scope.
 
 Enable **Settings → Terminal → Behavior → Try to Recover Agent Sessions (Experimental)** and open
 new panes. Alternatively set these options in `config.cfg` and restart eterm:
@@ -347,12 +379,26 @@ native executable are not resolved automatically.
 The adapter preserves existing `codex` aliases/functions. `command codex`, explicit remote
 invocations, one-shot subcommands and unrecognized options bypass the relay and run unchanged.
 An initial prompt is recognized when it contains a space, as in `codex "fix the build"`; for a
-single-word prompt, write `codex -- word`. The prototype targets Codex 0.167.0 and its local
-control socket. Other transports and incompatible versions may not be captured. Provider
+single-word prompt, write `codex -- word`. The relay was validated with Codex 0.180.0 and its
+local control socket. Provider
 configuration must exist on the daemon; client-only provider definitions may not be available.
 
 If the default daemon socket is stale, eterm asks Codex to start the daemon once and reconnects.
 A saved non-default daemon socket must be started by its owner before the pane can resume.
+
+### Native remote control with the Codex relay
+
+On Linux with Codex 0.180.0 and a running managed daemon, leave the relay-backed conversation
+open and run `command codex --remote unix://` in another pane with the same `CODEX_HOME`. Open
+`/rc` there to check status, enable or disable remote control, or add a device. If remote control
+is already enabled, `command codex remote-control pair` generates a pairing code. The relay-backed
+TUI cannot open the native control menu. The daemon CLI's remote-control enable and disable
+commands can restart the server in 0.180.0, so use the native menu for changes during active work.
+
+A relay-backed conversation appeared in the phone's chat list after its first completed turn.
+Once the chat appeared, we verified live turns in both directions on Codex 0.180.0.
+
+### Testing conversation recovery
 
 Start a fresh harness in a newly enabled pane and begin a conversation before testing recovery.
 Standalone Codex requires the hook above and registers a conversation on its first turn, not when

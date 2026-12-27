@@ -135,12 +135,18 @@ struct Selection {
 			const auto method = value.value( "method", nlohmann::json{} );
 			if ( method == "thread/start" || method == "thread/resume" ||
 				 method == "thread/fork" ) {
+				const auto params = value.find( "params" );
+				// Codex starts an ephemeral worker to generate the visible conversation's title.
+				// Its request and response do not select a conversation in the pane.
+				if ( method == "thread/start" && params != value.end() && params->is_object() &&
+					 params->value( "ephemeral", nlohmann::json{} ) == true &&
+					 params->value( "threadSource", nlohmann::json{} ) == "thread_title" )
+					return;
 				if ( pending.size() >= 64 ) {
 					requestLost( "too many concurrent selections", false );
 					return;
 				}
 				std::string cwd;
-				const auto params = value.find( "params" );
 				// The initial selection must honor the local launch directory, including rejoin
 				// paths that omit cwd despite --cd. Later selections can request another directory.
 				if ( !state.generation ) {
