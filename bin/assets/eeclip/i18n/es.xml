@@ -9,7 +9,7 @@
   <string name="eeclip_tray_waiting">Esperando una bandeja del sistema</string>
   <string name="eeclip_invalid_shortcut">Este atajo no es válido</string>
   <string name="eeclip_shortcut_waiting">Esperando al escritorio</string>
-  <string name="eeclip_wayland">Las sesiones de Wayland todavía no son compatibles. Usa una sesión de X11.</string>
+  <string name="eeclip_wayland">Este compositor de Wayland no permite que las aplicaciones observen el portapapeles.</string>
   <string name="eeclip_disconnected">Se perdió la conexión con el portapapeles. Reinicia eeclip.</string>
   <string name="eeclip_unavailable">No se puede observar el portapapeles en este escritorio.</string>
   <string name="eeclip_paused">La captura está en pausa</string>

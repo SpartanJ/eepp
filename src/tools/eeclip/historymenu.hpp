@@ -60,6 +60,9 @@ class HistoryMenu {
 	void show( std::optional<Math::Vector2i> position, unsigned rows,
 			   std::string_view activationToken );
 
+	/** Whether the desktop has a selection that middle click pastes. */
+	void setPrimarySelection( bool available ) { mPrimarySelection = available; }
+
 	/** Like show(), but closes an open menu. */
 	void toggle( Math::Vector2i position, unsigned rows, std::string_view activationToken );
 
@@ -87,6 +90,7 @@ class HistoryMenu {
 	Clock::time_point mClosedOnFocusLoss{};
 	Uint32 mInputCallback{};
 	bool mOpen{};
+	bool mPrimarySelection{ true };
 
 	void refresh();
 

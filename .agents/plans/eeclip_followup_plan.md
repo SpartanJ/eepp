@@ -1,19 +1,19 @@
 # eeclip Follow-up Plan
 
-Status: proposed, 2026-12-27. The X11 module and eeclip are implemented.
+Status: 2026-12-27. The X11 and Wayland backends and eeclip are implemented. The rest is proposed.
 
 ## Goal
 
-Extend `eepp-clipboard` and eeclip past plain text on X11. The phases are independent and ordered by
-expected value. Each one has its own tests and can be committed on its own.
+Extend `eepp-clipboard` and eeclip past plain text on X11 and Wayland. The phases are independent
+and ordered by expected value. Each one has its own tests and can be committed on its own.
 
 ## Current State
 
 - `src/modules/clipboard/` observes CLIPBOARD and PRIMARY, reads one format at a time with byte and
-  time limits, and publishes up to 1 MiB of text. X11 is its only backend.
+  time limits, and publishes up to 1 MiB of text, on X11 and Wayland.
 - `src/tools/eeclip/` owns the history, storage, deduplication, UI and privacy policy. It keeps text
   only.
-- `src/tests/clipboard/` drives both on private X servers.
+- `src/tests/clipboard/` drives both on private X servers and Wayland compositors.
 
 ## Rules for Every Backend
 
@@ -26,31 +26,26 @@ expected value. Each one has its own tests and can be committed on its own.
 - Read the format names, with their privacy hints, before any content. Never log content.
 - Each generation of a selection invalidates the reads of the previous one.
 
-## Phase 1: Wayland
+## Phase 1: Wayland (implemented)
 
-Ordinary Wayland clients only see the clipboard while focused. SDL's hidden windows received no
-external events, so this needs a data control protocol:
+`platform/wayland/` uses `ext-data-control-v1`, or `zwlr-data-control-v1` without it, on its own
+connection. `src/tests/clipboard/run-wayland.py` covers it with a simulated compositor and with the
+installed ones.
 
-1. Use `ext-data-control-v1`, and `zwlr-data-control-v1` as the fallback. Version 1 of the latter has
-   no PRIMARY.
-2. Use an independent `wl_display` connection. Track one generation per seat and selection. An
-   initial PRIMARY event, even with a null offer, confirms its support.
-3. Poll the display, the wake pipe and the transfer pipes together. Pair `prepare_read` with a read
-   or a cancel, and handle partial flushes.
-4. Publish with a new source each time, and treat its cancellation as ownership loss. Offers carry
-   no owner, so report an unknown origin where our own write cannot be matched.
-5. Report separately a compositor without data control, without a seat, or without PRIMARY.
-6. Replace the module's current refusal to run under XWayland with the choice of this backend.
-
-Tested compositors:
+- Seats share one state for each selection: the one of the seat that changed it last. Publications
+  go to that seat.
+- Each publication offers a format with a unique name, to recognize it when it comes back.
+- The module does not tell when an owner fails while it sends data and keeps the selection: the pipe
+  only ends early.
 
 | Compositor | Result |
 | --- | --- |
-| KWin 6.8.3 | `ext` v1. Reading and writing both selections works without a window. |
-| labwc | `ext` v1 and `wlr` v2. Reading through `wlr` works. Writing was not tried. |
-| Weston 16.0.2, headless | Neither protocol, and no seat. |
+| KWin 6.8.3 | `ext` v1. Capture and publication work with both selections. |
+| labwc | `ext` v1 and `wlr` v2. The same, and eeclip was driven with the keyboard. |
+| Weston 16.0.2, headless | Neither protocol. |
 
-Tests: a compositor that withdraws the protocol, stalled pipes, several seats, both selections.
+Open points: GNOME, which has neither protocol; the tray and the shortcut portal in a complete
+Plasma session; the position of the menu, which only the compositor can choose.
 
 ## Phase 2: Rich Formats and Files on X11
 

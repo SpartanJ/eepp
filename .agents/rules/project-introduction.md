@@ -61,9 +61,10 @@ text through the `eepp-clipboard` module (`src/modules/clipboard/`) and applies 
 `History` and `HistoryStore` hold and save the entries, and `DesktopControls` owns the tray icon and
 the global shortcut. `Dialog` is a native window that is created hidden, then shown and hidden, as
 the preferences are. The interface settings are `src/tools/guipreferences.hpp`, shared with eemix.
-The module and eeclip support X11 only. They are built by default, eeclip only with SDL3, and
-`--without-clipboard` leaves both out. XCB is loaded at runtime, with its headers in
-`src/thirdparty/xcb/`.
+The module has backends for X11 and for the Wayland data control protocols, which share
+`ClipboardWorker`. The module and eeclip are built by default, eeclip only with SDL3, and
+`--without-clipboard` leaves both out. XCB and libwayland-client are loaded at runtime, with their
+headers in `src/thirdparty/xcb/` and `src/thirdparty/wayland/`.
 
 ## AI Agent Runtime Checks
 

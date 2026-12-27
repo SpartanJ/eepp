@@ -1,6 +1,6 @@
 # eeclip
 
-eeclip keeps a searchable history of copied text and restores any entry to the clipboard. It works on X11 sessions on Linux.
+eeclip keeps a searchable history of copied text and restores any entry to the clipboard. It works on Linux, in X11 sessions and with the Wayland compositors that let applications manage the clipboard.
 
 ## Build and run
 
@@ -10,7 +10,7 @@ ninja -C make/linux eeclip_release_x86_64
 bin/eeclip
 ```
 
-eeclip is built by default with the SDL3 backend. It needs no extra development packages: it loads `libxcb` and `libxcb-xfixes` at runtime. To leave it out, use `--without-clipboard`.
+eeclip is built by default with the SDL3 backend. It needs no extra development packages: it loads `libxcb` and `libxcb-xfixes`, or `libwayland-client`, at runtime. To leave it out, use `--without-clipboard`.
 
 eeclip starts in the system tray. If the tray icon is turned off, or the desktop has no tray, it opens the menu in the center of the screen instead.
 
@@ -58,6 +58,7 @@ eeclip serves the text it restores. Quitting eeclip empties the clipboard if it 
 
 - Only text is captured. Copying files or images is not supported, and restoring a copied path pastes text.
 - A copy can take up to 1 MiB, and the history up to 16 MiB. The history keeps 100 entries by default, from 5 to 1,000, without counting the pinned ones.
-- Wayland sessions are not supported.
+- Wayland compositors need `ext-data-control-v1` or `zwlr-data-control-v1`. KDE Plasma and labwc have them. eeclip shows a message in the menu if the compositor has neither.
+- On Wayland the compositor chooses where the windows open, so the menu does not follow the pointer or the tray icon.
 
 Preferences are stored in `$XDG_CONFIG_HOME/eeclip/eeclip.ini`.

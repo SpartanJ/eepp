@@ -289,8 +289,10 @@ void HistoryMenu::showEntryMenu( Uint64 id ) {
 	auto* menu = UIPopUpMenu::New();
 	menu->setCloseOnHide( true );
 	menu->add( mScene.i18n( "eeclip_copy", "Copy" ), {}, "Enter" )->setId( "copy" );
-	menu->add( mScene.i18n( "eeclip_copy_primary", "Copy to the Selection (Middle Click)" ) )
-		->setId( "copy-primary" );
+	if ( mPrimarySelection ) {
+		menu->add( mScene.i18n( "eeclip_copy_primary", "Copy to the Selection (Middle Click)" ) )
+			->setId( "copy-primary" );
+	}
 	menu->add( entry->pinned ? mScene.i18n( "eeclip_unpin", "Unpin" )
 							 : mScene.i18n( "eeclip_pin", "Pin" ),
 			   {}, "Ctrl+P" )

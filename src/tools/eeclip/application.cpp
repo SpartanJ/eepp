@@ -179,11 +179,13 @@ void Application::notify( String notice ) {
 void Application::updateStatus() {
 	String text;
 	const auto& status = mMonitor->status();
+	mMenu->setPrimarySelection( !status || status->primarySelection );
 	if ( status && status->state != System::Clipboard::ObserverState::Ready ) {
 		switch ( status->state ) {
 			case System::Clipboard::ObserverState::WaylandUnsupported:
 				text = mScene.i18n( "eeclip_wayland",
-									"Wayland sessions are not supported yet. Use an X11 session." );
+									"This Wayland compositor does not let applications observe the "
+									"clipboard." );
 				break;
 			case System::Clipboard::ObserverState::Disconnected:
 				text = mScene.i18n( "eeclip_disconnected",

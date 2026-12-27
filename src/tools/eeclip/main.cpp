@@ -66,7 +66,7 @@ class Instance {
 	IPC mIPC;
 };
 
-/** One instance runs for each X11 display, as each one has its own clipboard. */
+/** One instance runs for each display, as each one has its own clipboard. */
 std::string endpointName() {
 	return "eeclip-" + std::to_string( String::hash( Sys::getEnv( "DISPLAY" ) + '\n' +
 													 Sys::getEnv( "WAYLAND_DISPLAY" ) ) );
