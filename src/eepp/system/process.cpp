@@ -59,10 +59,19 @@ static bool isFlatpakEnv() {
 
 #ifdef EE_PLATFORM_POSIX
 /** The child can close its input at any time: a write to it must fail instead of ending this
- * process with SIGPIPE. Only affects the calling thread, and leaves other signals pending. */
+ * process with SIGPIPE. */
+#ifdef F_SETNOSIGPIPE
+/** macOS sends the signal to the process, where any thread can take it, so blocking it in this one
+ * is not enough. The pipe has a setting instead, which it keeps. */
 class IgnorePipeSignal {
   public:
-	IgnorePipeSignal() {
+	explicit IgnorePipeSignal( FILE* pipe ) { fcntl( fileno( pipe ), F_SETNOSIGPIPE, 1 ); }
+};
+#else
+/** Only affects the calling thread, and leaves other signals pending. */
+class IgnorePipeSignal {
+  public:
+	explicit IgnorePipeSignal( FILE* ) {
 		sigemptyset( &mPipe );
 		sigaddset( &mPipe, SIGPIPE );
 		mWasPending = isPending();
@@ -93,6 +102,7 @@ class IgnorePipeSignal {
 		return sigpending( &pending ) == 0 && sigismember( &pending, SIGPIPE ) == 1;
 	}
 };
+#endif
 #endif
 
 #define PROCESS_PTR ( static_cast<struct subprocess_s*>( mProcess ) )
@@ -540,7 +550,7 @@ size_t Process::write( const char* buffer, const size_t& size ) {
 		return 0;
 	Lock l( mStdInMutex );
 #ifdef EE_PLATFORM_POSIX
-	const IgnorePipeSignal ignorePipeSignal;
+	const IgnorePipeSignal ignorePipeSignal( PROCESS_PTR->stdin_file );
 #endif
 	const unsigned written = subprocess_write_stdin( PROCESS_PTR, (char* const)buffer, size );
 	return written == static_cast<unsigned>( -1 ) ? 0 : written;
