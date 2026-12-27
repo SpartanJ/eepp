@@ -2380,6 +2380,9 @@ solution "eepp"
 				eepp_module_clipboard_add( shared )
 				eepp_module_systray_add( shared )
 				clipboard_x11_headers()
+				if os.is_real("bsd") then
+					links { "pthread" }
+				end
 				build_link_configuration( "eepp-clipboard-observer-tests", false, false )
 		end
 	end

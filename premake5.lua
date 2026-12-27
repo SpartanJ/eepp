@@ -2354,6 +2354,9 @@ workspace "eepp"
 				eepp_module_clipboard_add( not _OPTIONS["with-static-eepp"] )
 				eepp_module_systray_add( not _OPTIONS["with-static-eepp"] )
 				clipboard_x11_headers()
+				filter "system:bsd"
+					links { "pthread" }
+				filter {}
 				build_link_configuration( "eepp-clipboard-observer-tests", false, false )
 		end
 	end
