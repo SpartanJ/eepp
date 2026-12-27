@@ -81,6 +81,27 @@ UTEST( Process, signalExitCodesSurviveJoinAndAlivePolling ) {
 	EXPECT_EQ( Process::runForeground( "/bin/sh", { "-c", "kill -TERM $$" } ), 128 + SIGTERM );
 }
 
+UTEST( Process, writingToAClosedInputFailsWithoutASignal ) {
+	Process child;
+	ASSERT_TRUE( child.create(
+		"/bin/sh",
+		std::vector<std::string>{ "-c", "exec 0<&-; printf ready; while :; do sleep 0.1; done" },
+		Process::getDefaultOptions() | Process::EnableAsync ) );
+	std::string ready;
+	child.readAllStdOut( ready, EE::System::Seconds( 2 ) );
+	ASSERT_STREQ( ready.c_str(), "ready" );
+	EXPECT_EQ( child.write( std::string( "data" ) ), (size_t)0 );
+
+	// The signal must be neither pending nor left blocked in this thread.
+	sigset_t signals;
+	sigemptyset( &signals );
+	ASSERT_EQ( sigpending( &signals ), 0 );
+	EXPECT_EQ( sigismember( &signals, SIGPIPE ), 0 );
+	ASSERT_EQ( pthread_sigmask( SIG_BLOCK, nullptr, &signals ), 0 );
+	EXPECT_EQ( sigismember( &signals, SIGPIPE ), 0 );
+	child.kill();
+}
+
 UTEST( Process, gracefulStopLetsTheChildFlush ) {
 	TempDir temp;
 	Process child;

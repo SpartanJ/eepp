@@ -27,6 +27,7 @@
 #ifdef EE_PLATFORM_POSIX
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <sys/wait.h>
 #elif EE_PLATFORM == EE_PLATFORM_WIN
@@ -54,6 +55,44 @@ static bool isFlatpakEnv() {
 	}
 	return sIsFlatpak;
 }
+#endif
+
+#ifdef EE_PLATFORM_POSIX
+/** The child can close its input at any time: a write to it must fail instead of ending this
+ * process with SIGPIPE. Only affects the calling thread, and leaves other signals pending. */
+class IgnorePipeSignal {
+  public:
+	IgnorePipeSignal() {
+		sigemptyset( &mPipe );
+		sigaddset( &mPipe, SIGPIPE );
+		mWasPending = isPending();
+		mBlocked = !mWasPending && pthread_sigmask( SIG_BLOCK, &mPipe, &mPrevious ) == 0;
+	}
+
+	~IgnorePipeSignal() {
+		if ( !mBlocked )
+			return;
+		const int error = errno;
+		// SIGPIPE is raised in the thread that wrote, so this never waits.
+		int signal = 0;
+		if ( isPending() )
+			sigwait( &mPipe, &signal );
+		pthread_sigmask( SIG_SETMASK, &mPrevious, nullptr );
+		errno = error;
+	}
+
+  private:
+	sigset_t mPipe;
+	sigset_t mPrevious;
+	bool mWasPending{ false };
+	bool mBlocked{ false };
+
+	static bool isPending() {
+		sigset_t pending;
+		sigemptyset( &pending );
+		return sigpending( &pending ) == 0 && sigismember( &pending, SIGPIPE ) == 1;
+	}
+};
 #endif
 
 #define PROCESS_PTR ( static_cast<struct subprocess_s*>( mProcess ) )
@@ -500,7 +539,11 @@ size_t Process::write( const char* buffer, const size_t& size ) {
 	if ( mShuttingDown || !PROCESS_PTR->stdin_file )
 		return 0;
 	Lock l( mStdInMutex );
-	return subprocess_write_stdin( PROCESS_PTR, (char* const)buffer, size );
+#ifdef EE_PLATFORM_POSIX
+	const IgnorePipeSignal ignorePipeSignal;
+#endif
+	const unsigned written = subprocess_write_stdin( PROCESS_PTR, (char* const)buffer, size );
+	return written == static_cast<unsigned>( -1 ) ? 0 : written;
 }
 
 size_t Process::write( const std::string& buffer ) {
