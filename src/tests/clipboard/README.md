@@ -43,6 +43,14 @@ The publication suite restores captured text after its publisher exits. The X11 
 
 Xvfb cannot disable BIG-REQUESTS, so the suite does not cover the lower text limit of servers without it.
 
+## Wayland tests
+
+```sh
+python3 -u src/tests/clipboard/run-wayland.py
+```
+
+`waylandcompositor.py` is a small Wayland server that speaks the protocol itself. With it the tests cover both data control protocols and their versions, compositors without a protocol, a seat or a primary selection, seats that appear and disappear, devices that the compositor withdraws, owners and readers that stall or quit, refused publications, disconnection and idle use. The same exchange then runs with labwc and KWin and `wl-clipboard`, and Weston checks the unsupported case. Missing programs are skipped, and `--simulated-only` leaves these out. Everything runs in private directories without a session bus.
+
 ## Manual runs
 
 Set `EEPP_CLIPBOARD_PROBE=isolated` only in a dedicated test session. Several modes replace the real clipboard of the desktop session they connect to. The probe never prints payloads. Supply a duration in seconds after the mode.

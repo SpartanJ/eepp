@@ -11,13 +11,9 @@
 #include <climits>
 #include <cstdlib>
 #include <cstring>
-#include <eepp/core/utf.hpp>
-#include <fcntl.h>
 #include <optional>
 #include <poll.h>
 #include <sys/socket.h>
-#include <system_error>
-#include <unistd.h>
 #include <utf8cpp/utf8.h>
 
 namespace EE::System::Clipboard::Private {
@@ -27,31 +23,15 @@ namespace {
 template <typename T> using XcbReply = std::unique_ptr<T, decltype( &std::free )>;
 using XcbConnection = std::unique_ptr<xcb_connection_t, decltype( &xcb_disconnect )>;
 
-constexpr size_t MaxTargets = 256;
-constexpr size_t MaxTargetName = 255;
 constexpr unsigned EventBatch = 64;
 constexpr size_t MaxMultiplePairs = 64;
 
 /** Text this module serves as the owner of a selection. */
-struct PublishedText {
-	std::string utf8;
+struct OwnedText : PublishedText {
 	xcb_timestamp_t acquiredAt;
-	bool ascii{ true };
-	/** Whether STRING can represent it: ISO-8859-1 without control characters other than TAB and
-	 * NEWLINE, as ICCCM defines it. */
-	bool latin1{ true };
 
-	PublishedText( std::string&& text, xcb_timestamp_t acquiredAt ) :
-		utf8( std::move( text ) ), acquiredAt( acquiredAt ) {
-		for ( auto it = utf8.begin(); it != utf8.end() && ( ascii || latin1 ); ) {
-			Uint32 codepoint;
-			it = Utf8::decode( it, utf8.end(), codepoint );
-			ascii = ascii && codepoint < 0x80;
-			latin1 = latin1 && ( codepoint == '\t' || codepoint == '\n' ||
-								 ( codepoint >= 0x20 && codepoint < 0x7f ) ||
-								 ( codepoint >= 0xa0 && codepoint <= 0xff ) );
-		}
-	}
+	OwnedText( std::string&& text, xcb_timestamp_t acquiredAt ) :
+		PublishedText( std::move( text ) ), acquiredAt( acquiredAt ) {}
 };
 
 } // namespace
@@ -149,19 +129,16 @@ class X11ClipboardObserver::Monitor {
 			selection.owner = owner->owner;
 		}
 
-		{
-			std::lock_guard lock( mWorker.mMutex );
-			mWorker.mAccepting = true;
-		}
+		mWorker.accept();
 		mOnStatus( { ObserverState::Ready } );
 		for ( auto& selection : mSelections )
 			emit( selection, ChangeReason::Initial );
 
-		while ( !mWorker.mStopping.load() ) {
+		while ( !mWorker.isStopping() ) {
 			const bool backlog = pumpEvents();
 			if ( mPollError || mXcb.connection_has_error( mConnection ) )
 				return failure( mPollError );
-			if ( auto request = takeRequest() ) {
+			if ( auto request = mWorker.takeRead() ) {
 				auto registration = request->cancel.onCancel( [this] { mWorker.wake(); } );
 				auto result = read( *request );
 				registration.reset();
@@ -181,19 +158,19 @@ class X11ClipboardObserver::Monitor {
 		xcb_window_t owner{ XCB_NONE };
 		xcb_timestamp_t changedAt{ XCB_CURRENT_TIME };
 		Selection kind;
-		std::optional<PublishedText> published{}; // Set while this module owns the selection.
+		std::optional<OwnedText> published{}; // Set while this module owns the selection.
 	};
 
 	/** An acquisition whose XFixes event has not been handled yet. */
 	struct Acquisition {
-		PublishedText text;
+		OwnedText text;
 		Selection selection;
 		unsigned sequence;
 		Uint64 generation{ 0 }; // Set by the event.
 	};
 
 	struct Conversion {
-		const X11ClipboardRead& request;
+		const ClipboardRead& request;
 		const TrackedSelection& selection;
 		xcb_window_t requestor{ XCB_NONE };
 		xcb_atom_t target{ XCB_NONE };
@@ -206,26 +183,12 @@ class X11ClipboardObserver::Monitor {
 		bool nativeFailure{ false };
 	};
 
-	std::optional<X11ClipboardRead> takeRequest() {
-		std::lock_guard lock( mWorker.mMutex );
-		return std::exchange( mWorker.mPending, std::nullopt );
-	}
-
-	std::optional<X11ClipboardPublication> takePublication() {
-		std::lock_guard lock( mWorker.mMutex );
-		for ( auto& pending : mWorker.mPendingPublications ) {
-			if ( pending )
-				return std::exchange( pending, std::nullopt );
-		}
-		return {};
-	}
-
 	/** Publications and requests for published text are served here, so they also progress while a
 	 * read waits for another owner, or reads this module's own text.
 	 * @return Whether to poll again before waiting on the descriptor. */
 	bool pumpEvents( Conversion* conversion = nullptr, bool queuedOnly = false ) {
 		if ( !queuedOnly ) {
-			while ( auto publication = takePublication() ) {
+			while ( auto publication = mWorker.takePublication() ) {
 				auto result = publish( *publication, conversion );
 				publication->complete( std::move( result ) );
 			}
@@ -255,7 +218,7 @@ class X11ClipboardObserver::Monitor {
 	}
 
 	bool wait( int timeout ) {
-		pollfd descriptors[]{ { mWorker.mWakeRead, POLLIN, 0 },
+		pollfd descriptors[]{ { mWorker.wakeDescriptor(), POLLIN, 0 },
 							  { mXcb.get_file_descriptor( mConnection ), POLLIN, 0 } };
 		const auto result = poll( descriptors, 2, timeout );
 		if ( result < 0 ) {
@@ -264,17 +227,14 @@ class X11ClipboardObserver::Monitor {
 			mPollError = errno;
 			return false;
 		}
-		if ( descriptors[0].revents & POLLIN ) {
-			char bytes[64];
-			while ( ::read( mWorker.mWakeRead, bytes, sizeof( bytes ) ) < 0 && errno == EINTR ) {
-			}
-		}
+		if ( descriptors[0].revents & POLLIN )
+			mWorker.clearWake();
 		// Let libxcb process an X socket hangup, including events already buffered.
 		return true;
 	}
 
 	std::optional<ReadError> interrupted( const Conversion& conversion ) const {
-		if ( mWorker.mStopping.load() || conversion.request.cancel.isCancellationRequested() )
+		if ( mWorker.isStopping() || conversion.request.cancel.isCancellationRequested() )
 			return ReadError::Cancelled;
 		if ( mXcb.connection_has_error( mConnection ) )
 			return ReadError::Unavailable;
@@ -336,19 +296,19 @@ class X11ClipboardObserver::Monitor {
 		}
 	}
 
-	X11ClipboardRead::Result read( const X11ClipboardRead& request );
+	ClipboardRead::Result read( const ClipboardRead& request );
 	Result<ClipboardData, ReadError> convert( Conversion& conversion, xcb_atom_t type, Uint8 format,
 											  size_t limit );
 	Result<Offer, ReadError> formats( const ClipboardData& bytes, Conversion& conversion );
 	void handleConversion( const xcb_generic_event_t& event, Conversion& conversion ) const;
 
-	X11ClipboardPublication::Result publish( X11ClipboardPublication& publication,
-											 Conversion* conversion );
+	ClipboardPublication::Result publish( ClipboardPublication& publication,
+										  Conversion* conversion );
 	void handleTimestamp( const xcb_generic_event_t& event );
 	void serve( const xcb_generic_event_t& event );
-	bool serveTarget( const PublishedText& text, xcb_window_t requestor, xcb_atom_t target,
+	bool serveTarget( const OwnedText& text, xcb_window_t requestor, xcb_atom_t target,
 					  xcb_atom_t property );
-	bool serveMultiple( const PublishedText& text, xcb_window_t requestor, xcb_atom_t property );
+	bool serveMultiple( const OwnedText& text, xcb_window_t requestor, xcb_atom_t property );
 	bool store( xcb_window_t requestor, xcb_atom_t property, xcb_atom_t type, Uint8 format,
 				const void* data, size_t count ) const;
 
@@ -442,7 +402,7 @@ class X11ClipboardObserver::Monitor {
 	Uint8 mEventType{ 0 };
 };
 
-X11ClipboardRead::Result X11ClipboardObserver::Monitor::read( const X11ClipboardRead& request ) {
+ClipboardRead::Result X11ClipboardObserver::Monitor::read( const ClipboardRead& request ) {
 	const auto& selection = mSelections[static_cast<size_t>( request.selection )];
 	Conversion conversion{ request, selection };
 	while ( pumpEvents( &conversion ) && !interrupted( conversion ) ) {
@@ -485,7 +445,7 @@ X11ClipboardRead::Result X11ClipboardObserver::Monitor::read( const X11Clipboard
 			.sequence;
 	const auto type = enumerate ? static_cast<xcb_atom_t>( XCB_ATOM_ATOM ) : conversion.target;
 	auto bytes = convert( conversion, type, enumerate ? 32 : 8,
-						  enumerate ? MaxTargets * sizeof( xcb_atom_t ) : request.maxBytes );
+						  enumerate ? MaxFormats * sizeof( xcb_atom_t ) : request.maxBytes );
 	// A fresh window per conversion keeps late replies away from subsequent reads.
 	mXcb.destroy_window( mConnection, conversion.requestor );
 	mXcb.flush( mConnection );
@@ -493,7 +453,7 @@ X11ClipboardRead::Result X11ClipboardObserver::Monitor::read( const X11Clipboard
 	if ( !bytes )
 		return Err( bytes.error() );
 
-	X11ClipboardRead::Result result = Err( ReadError::NativeFailure );
+	ClipboardRead::Result result = Err( ReadError::NativeFailure );
 	if ( enumerate ) {
 		auto offer = formats( *bytes, conversion );
 		if ( !offer )
@@ -596,7 +556,7 @@ Result<Offer, ReadError> X11ClipboardObserver::Monitor::formats( const Clipboard
 		if ( !name )
 			return Err( name.error() );
 		const size_t size = mXcb.get_atom_name_name_length( name->get() );
-		if ( size > MaxTargetName )
+		if ( size > MaxFormatName )
 			return Err( ReadError::TooLarge );
 		const std::string_view format( mXcb.get_atom_name_name( name->get() ), size );
 		if ( format.empty() || format.find( '\0' ) != std::string_view::npos )
@@ -638,8 +598,8 @@ void X11ClipboardObserver::Monitor::handleConversion( const xcb_generic_event_t&
 	}
 }
 
-X11ClipboardPublication::Result
-X11ClipboardObserver::Monitor::publish( X11ClipboardPublication& publication,
+ClipboardPublication::Result
+X11ClipboardObserver::Monitor::publish( ClipboardPublication& publication,
 										Conversion* conversion ) {
 	if ( !utf8::is_valid( publication.text.begin(), publication.text.end() ) )
 		return Err( PublishError::InvalidText );
@@ -669,7 +629,7 @@ X11ClipboardObserver::Monitor::publish( X11ClipboardPublication& publication,
 		return connectionError();
 
 	auto& selection = mSelections[static_cast<size_t>( publication.selection )];
-	PublishedText text( std::move( publication.text ), *mServerTime );
+	OwnedText text( std::move( publication.text ), *mServerTime );
 	const auto acquire =
 		mXcb.set_selection_owner( mConnection, mWindow, selection.atom, *mServerTime );
 	mAcquisition.emplace( std::move( text ), publication.selection, acquire.sequence );
@@ -735,7 +695,7 @@ void X11ClipboardObserver::Monitor::serve( const xcb_generic_event_t& event ) {
 	mXcb.flush( mConnection );
 }
 
-bool X11ClipboardObserver::Monitor::serveTarget( const PublishedText& text, xcb_window_t requestor,
+bool X11ClipboardObserver::Monitor::serveTarget( const OwnedText& text, xcb_window_t requestor,
 												 xcb_atom_t target, xcb_atom_t property ) {
 	if ( target == mTargets ) {
 		std::array<xcb_atom_t, 8> targets{ mTargets,	mTimestamp,		mMultiple,
@@ -761,16 +721,14 @@ bool X11ClipboardObserver::Monitor::serveTarget( const PublishedText& text, xcb_
 			return store( requestor, property, XCB_ATOM_STRING, 8, text.utf8.data(),
 						  text.utf8.size() );
 		}
-		std::string latin1;
-		latin1.reserve( text.utf8.size() );
-		Utf8::toLatin1( text.utf8.begin(), text.utf8.end(), std::back_inserter( latin1 ) );
+		const auto latin1 = text.toLatin1();
 		return store( requestor, property, XCB_ATOM_STRING, 8, latin1.data(), latin1.size() );
 	}
 	return false;
 }
 
-bool X11ClipboardObserver::Monitor::serveMultiple( const PublishedText& text,
-												   xcb_window_t requestor, xcb_atom_t property ) {
+bool X11ClipboardObserver::Monitor::serveMultiple( const OwnedText& text, xcb_window_t requestor,
+												   xcb_atom_t property ) {
 	std::array<xcb_atom_t, MaxMultiplePairs * 2> pairs;
 	const auto cookie = mXcb.get_property( mConnection, false, requestor, property,
 										   XCB_GET_PROPERTY_TYPE_ANY, 0, pairs.size() );
@@ -806,114 +764,33 @@ X11ClipboardObserver::~X11ClipboardObserver() {
 	stop();
 }
 
-void X11ClipboardObserver::start( Observer::ChangeCallback onChange,
-								  Observer::StatusCallback onStatus ) {
-	int ends[2];
-	if ( pipe2( ends, O_CLOEXEC | O_NONBLOCK ) < 0 ) {
-		onStatus( { ObserverState::NativeFailure, errno } );
-		return;
-	}
-	mWakeRead = ends[0];
-	mWakeWrite = ends[1];
-	try {
-		mThread = std::thread(
-			[this, onChange = std::move( onChange ), onStatus] { run( onChange, onStatus ); } );
-	} catch ( const std::system_error& error ) {
-		onStatus( { ObserverState::NativeFailure, error.code().value() } );
-	}
+void X11ClipboardObserver::interrupt() {
+	std::lock_guard lock( mSocketMutex );
+	if ( mSocket >= 0 )
+		::shutdown( mSocket, SHUT_RDWR );
 }
 
-bool X11ClipboardObserver::submit( X11ClipboardRead&& request ) {
-	{
-		std::lock_guard lock( mMutex );
-		if ( !mAccepting || mPending )
-			return false;
-		mPending.emplace( std::move( request ) );
-	}
-	wake();
-	return true;
-}
-
-bool X11ClipboardObserver::submit( X11ClipboardPublication&& publication ) {
-	{
-		std::lock_guard lock( mMutex );
-		auto& pending = mPendingPublications[static_cast<size_t>( publication.selection )];
-		if ( !mAccepting || pending )
-			return false;
-		pending.emplace( std::move( publication ) );
-	}
-	wake();
-	return true;
-}
-
-void X11ClipboardObserver::wake() const {
-	const char byte = 1;
-	while ( ::write( mWakeWrite, &byte, 1 ) < 0 && errno == EINTR ) {
-	}
-}
-
-void X11ClipboardObserver::stop() {
-	if ( mThread.joinable() ) {
-		mStopping.store( true );
-		wake();
-		{
-			std::lock_guard lock( mMutex );
-			if ( mSocket >= 0 )
-				::shutdown( mSocket, SHUT_RDWR );
-		}
-		mThread.join();
-	}
-	if ( mWakeRead >= 0 ) {
-		::close( std::exchange( mWakeRead, -1 ) );
-		::close( std::exchange( mWakeWrite, -1 ) );
-	}
-}
-
-void X11ClipboardObserver::run( const Observer::ChangeCallback& onChange,
-								const Observer::StatusCallback& onStatus ) {
-	if ( mStopping.load() )
-		return;
-
+ObserverStatus X11ClipboardObserver::run( const Observer::ChangeCallback& onChange,
+										  const Observer::StatusCallback& onStatus ) {
 	int screen = 0;
 	const auto* xcb = XcbApi::load();
-	if ( !xcb ) {
-		onStatus( { ObserverState::DisplayUnavailable } );
-		return;
-	}
+	if ( !xcb )
+		return { ObserverState::DisplayUnavailable };
 	XcbConnection connection( xcb->connect( nullptr, &screen ), xcb->disconnect );
-	if ( const int error = xcb->connection_has_error( connection.get() ) ) {
-		onStatus( { ObserverState::DisplayUnavailable, error } );
-		return;
-	}
+	if ( const int error = xcb->connection_has_error( connection.get() ) )
+		return { ObserverState::DisplayUnavailable, error };
 	{
-		std::lock_guard lock( mMutex );
-		if ( mStopping.load() )
-			return;
+		std::lock_guard lock( mSocketMutex );
+		if ( isStopping() )
+			return { ObserverState::Disconnected };
 		mSocket = xcb->get_file_descriptor( connection.get() );
 	}
 
 	// The worker owns the connection. Socket shutdown only interrupts its XCB waits.
 	const auto status = Monitor( *this, *xcb, connection.get(), onChange, onStatus ).run( screen );
-	std::optional<X11ClipboardRead> pending;
-	decltype( mPendingPublications ) publications;
-	{
-		std::lock_guard lock( mMutex );
-		mAccepting = false;
-		mSocket = -1;
-		pending = std::exchange( mPending, std::nullopt );
-		publications.swap( mPendingPublications );
-	}
-	if ( pending )
-		pending->complete(
-			Err( mStopping.load() ? ReadError::Cancelled : ReadError::Unavailable ) );
-	for ( auto& publication : publications ) {
-		if ( publication ) {
-			publication->complete(
-				Err( mStopping.load() ? PublishError::Cancelled : PublishError::Unavailable ) );
-		}
-	}
-	if ( !mStopping.load() )
-		onStatus( status );
+	std::lock_guard lock( mSocketMutex );
+	mSocket = -1;
+	return status;
 }
 
 } // namespace EE::System::Clipboard::Private

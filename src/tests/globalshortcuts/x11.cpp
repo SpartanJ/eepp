@@ -36,9 +36,9 @@ struct TestRequests {
 	decltype( &xcb_xkb_latch_lock_state_checked ) latchLockState{};
 
 	TestRequests() {
-		expect( EE::System::Xcb::NativeLibrary( { "libxcb-xtest.so.0", "libxcb-xtest.so" } )
+		expect( EE::System::NativeLibrary( { "libxcb-xtest.so.0", "libxcb-xtest.so" } )
 						.bind( fakeInput, "xcb_test_fake_input_checked" ) &&
-					EE::System::Xcb::NativeLibrary( { "libxcb-xkb.so.1", "libxcb-xkb.so" } )
+					EE::System::NativeLibrary( { "libxcb-xkb.so.1", "libxcb-xkb.so" } )
 						.bind( latchLockState, "xcb_xkb_latch_lock_state_checked" ),
 				"Could not load XTEST and XKB" );
 	}

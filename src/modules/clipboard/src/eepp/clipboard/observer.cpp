@@ -3,6 +3,12 @@
 #ifdef EE_CLIPBOARD_X11
 #include <eepp/clipboard/platform/x11/x11clipboardobserver.hpp>
 #endif
+#ifdef EE_CLIPBOARD_WAYLAND
+#include <eepp/clipboard/platform/wayland/waylandclipboardobserver.hpp>
+#endif
+#if defined( EE_CLIPBOARD_X11 ) || defined( EE_CLIPBOARD_WAYLAND )
+#define EE_CLIPBOARD_BACKEND
+#endif
 
 #include <algorithm>
 #include <array>
@@ -104,24 +110,45 @@ struct Observer::Impl {
 	Impl( Executor& executor, ChangeCallback onChange, StatusCallback onStatus ) :
 		dispatch(
 			std::make_shared<Dispatch>( executor, std::move( onChange ), std::move( onStatus ) ) ) {
-#ifdef EE_CLIPBOARD_X11
-		const char* sessionType = std::getenv( "XDG_SESSION_TYPE" );
-		const char* waylandDisplay = std::getenv( "WAYLAND_DISPLAY" );
-		const char* waylandSocket = std::getenv( "WAYLAND_SOCKET" );
-		const std::string_view session = sessionType ? sessionType : "";
-		if ( session == "wayland" ||
-			 ( session != "x11" && ( ( waylandDisplay && *waylandDisplay ) ||
-									 ( waylandSocket && *waylandSocket ) ) ) ) {
-			dispatch->status( { ObserverState::WaylandUnsupported } );
+#ifdef EE_CLIPBOARD_BACKEND
+		if ( !( backend = createBackend() ) ) {
+			dispatch->status( { ObserverState::Unsupported } );
 			return;
 		}
-		backend.start(
+		backend->start(
 			[state = dispatch.get()]( const SelectionChange& change ) { state->change( change ); },
 			[state = dispatch.get()]( const ObserverStatus& status ) { state->status( status ); } );
 #else
 		dispatch->status( { ObserverState::Unsupported } );
 #endif
 	}
+
+#ifdef EE_CLIPBOARD_BACKEND
+	static bool isWaylandSession() {
+		const auto isSet = []( const char* variable ) {
+			const char* value = std::getenv( variable );
+			return value && *value;
+		};
+		const char* sessionType = std::getenv( "XDG_SESSION_TYPE" );
+		const std::string_view session = sessionType ? sessionType : "";
+		return session == "wayland" ||
+			   ( session != "x11" && ( isSet( "WAYLAND_DISPLAY" ) || isSet( "WAYLAND_SOCKET" ) ) );
+	}
+
+	/** @return Null if the backend of the session was left out of the build. */
+	static std::unique_ptr<Private::ClipboardWorker> createBackend() {
+		if ( isWaylandSession() ) {
+#ifdef EE_CLIPBOARD_WAYLAND
+			return std::make_unique<Private::WaylandClipboardObserver>();
+#endif
+		} else {
+#ifdef EE_CLIPBOARD_X11
+			return std::make_unique<Private::X11ClipboardObserver>();
+#endif
+		}
+		return {};
+	}
+#endif
 
 	~Impl() { stop(); }
 
@@ -143,7 +170,7 @@ struct Observer::Impl {
 		if ( !isValid( selection ) || generation == 0 || options.timeout.count() <= 0 ||
 			 options.maxBytes > static_cast<size_t>( std::numeric_limits<int>::max() - 3 ) )
 			return ReadTask::ready( Err( ReadError::InvalidRequest ) );
-#ifdef EE_CLIPBOARD_X11
+#ifdef EE_CLIPBOARD_BACKEND
 		const auto now = std::chrono::steady_clock::now();
 		const auto remaining = std::chrono::steady_clock::time_point::max() - now;
 		if ( options.timeout > std::chrono::duration_cast<std::chrono::milliseconds>( remaining ) )
@@ -152,7 +179,7 @@ struct Observer::Impl {
 		TaskResolver<Result<T, ReadError>> resolve;
 		auto task = ReadTask::create( resolve );
 		auto complete = [state = dispatch.get(), resolve, selection, generation,
-						 cancel]( Private::X11ClipboardRead::Result result ) mutable {
+						 cancel]( Private::ClipboardRead::Result result ) mutable {
 			state->executor.execute(
 				[weak = state->weak_from_this(), resolve = std::move( resolve ), selection,
 				 generation, cancel = std::move( cancel ), result = std::move( result )]() mutable {
@@ -171,9 +198,9 @@ struct Observer::Impl {
 				} );
 		};
 		dispatch->reading = true;
-		if ( !backend.submit( { now + options.timeout, std::string( format ), std::move( cancel ),
-								std::move( complete ), generation, options.maxBytes,
-								selection } ) ) {
+		if ( !backend->submit( { now + options.timeout, std::string( format ), std::move( cancel ),
+								 std::move( complete ), generation, options.maxBytes,
+								 selection } ) ) {
 			dispatch->reading = false;
 			resolve( Err( ReadError::Unavailable ) );
 		}
@@ -196,11 +223,11 @@ struct Observer::Impl {
 		const auto index = static_cast<size_t>( selection );
 		if ( dispatch->publishing[index] )
 			return PublishTask::ready( Err( PublishError::Busy ) );
-#ifdef EE_CLIPBOARD_X11
+#ifdef EE_CLIPBOARD_BACKEND
 		TaskResolver<Result<Uint64, PublishError>> resolve;
 		auto task = PublishTask::create( resolve );
 		auto complete = [state = dispatch.get(), resolve,
-						 index]( Private::X11ClipboardPublication::Result result ) mutable {
+						 index]( Private::ClipboardPublication::Result result ) mutable {
 			state->executor.execute(
 				[weak = state->weak_from_this(), resolve = std::move( resolve ), index, result] {
 					const auto current = weak.lock();
@@ -213,7 +240,7 @@ struct Observer::Impl {
 				} );
 		};
 		dispatch->publishing[index] = true;
-		if ( !backend.submit( { std::move( text ), std::move( complete ), selection } ) ) {
+		if ( !backend->submit( { std::move( text ), std::move( complete ), selection } ) ) {
 			dispatch->publishing[index] = false;
 			resolve( Err( PublishError::Unavailable ) );
 		}
@@ -227,15 +254,16 @@ struct Observer::Impl {
 		if ( !dispatch )
 			return;
 		dispatch->active = false;
-#ifdef EE_CLIPBOARD_X11
-		backend.stop();
+#ifdef EE_CLIPBOARD_BACKEND
+		if ( backend )
+			backend->stop();
 #endif
 		dispatch.reset();
 	}
 
 	std::shared_ptr<Dispatch> dispatch;
-#ifdef EE_CLIPBOARD_X11
-	Private::X11ClipboardObserver backend;
+#ifdef EE_CLIPBOARD_BACKEND
+	std::unique_ptr<Private::ClipboardWorker> backend;
 #endif
 };
 

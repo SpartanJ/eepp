@@ -57,9 +57,9 @@ struct XkbApi {
 
   private:
 	XkbApi() {
-		const Xcb::NativeLibrary xcb( { "libxcb-xkb.so.1", "libxcb-xkb.so" } );
-		const Xcb::NativeLibrary common( { "libxkbcommon.so.0", "libxkbcommon.so" } );
-		const Xcb::NativeLibrary x11( { "libxkbcommon-x11.so.0", "libxkbcommon-x11.so" } );
+		const NativeLibrary xcb( { "libxcb-xkb.so.1", "libxcb-xkb.so" } );
+		const NativeLibrary common( { "libxkbcommon.so.0", "libxkbcommon.so" } );
+		const NativeLibrary x11( { "libxkbcommon-x11.so.0", "libxkbcommon-x11.so" } );
 #define EE_XCB_XKB_BIND( name ) &&xcb.bind( name, "xcb_xkb_" #name )
 #define EE_XKB_BIND( name ) &&common.bind( name, "xkb_" #name )
 #define EE_XKB_X11_BIND( name ) &&x11.bind( name, "xkb_" #name )

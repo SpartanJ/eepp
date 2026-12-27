@@ -59,9 +59,11 @@ if [ "$APP" = eefm ]; then
 	# The file manager loads these for JPEG thumbnails and archive browsing.
 	RUNTIME_LIBRARIES+=(libturbojpeg.so.0 libarchive.so.13)
 fi
-# The tray, shortcut and clipboard backends dlopen XCB and xkbcommon.
+# The tray, shortcut and clipboard backends dlopen XCB, xkbcommon and the
+# Wayland client library.
 for library in "${RUNTIME_LIBRARIES[@]}" libxcb.so.1 libxcb-xfixes.so.0 libxcb-xkb.so.1 \
-	libxkbcommon.so.0 libxkbcommon-x11.so.0 libudev.so.1 libusb-1.0.so.0 libdecor-0.so.0 \
+	libxkbcommon.so.0 libxkbcommon-x11.so.0 libwayland-client.so.0 libudev.so.1 \
+	libusb-1.0.so.0 libdecor-0.so.0 \
 	libasound.so.2 libpipewire-0.3.so.0 libsndio.so.7 libsndio.so.7.0 libjack.so.0; do
 	resolved=$(ldconfig -p 2>/dev/null | awk -v name="$library" '$1 == name && !found {print $NF; found=1}' || true)
 	case "$library" in

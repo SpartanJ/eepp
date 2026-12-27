@@ -23,7 +23,7 @@ struct XfixesApi {
 
   private:
 	XfixesApi() {
-		const Xcb::NativeLibrary library( { "libxcb-xfixes.so.0", "libxcb-xfixes.so" } );
+		const NativeLibrary library( { "libxcb-xfixes.so.0", "libxcb-xfixes.so" } );
 		mAvailable = library.bind( id, "xcb_xfixes_id" ) &&
 					 library.bind( query_version, "xcb_xfixes_query_version" ) &&
 					 library.bind( query_version_reply, "xcb_xfixes_query_version_reply" ) &&

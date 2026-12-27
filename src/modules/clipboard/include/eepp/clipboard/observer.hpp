@@ -28,8 +28,11 @@ enum class Selection : Uint8 { Clipboard, Primary };
 enum class ChangeReason : Uint8 {
 	Initial,
 	OwnerSet,
+	/** The selection has no owner. Wayland does not tell whether its owner cleared it or quit. */
 	Cleared,
+	/** X11 only. */
 	OwnerWindowDestroyed,
+	/** The owner quit on X11, or its seat was removed on Wayland. */
 	OwnerDisconnected
 };
 
@@ -47,8 +50,14 @@ struct SelectionChange {
 
 enum class ObserverState : Uint8 {
 	Ready,
+	/** The platform has no backend, or it was left out of the build. */
 	Unsupported,
+	/** The Wayland compositor has no data control protocol, or only its XWayland display is known,
+	 * which does not show the clipboard of the session. */
 	WaylandUnsupported,
+	/** The Wayland compositor has no seat, or withdrew the access to it. Ready follows when there
+	 * is one. The other states are final. */
+	SeatUnavailable,
 	DisplayUnavailable,
 	XFixesUnavailable,
 	NativeFailure,
@@ -59,6 +68,9 @@ struct ObserverStatus {
 	ObserverState state;
 	/** Backend error code, or zero when none is available. */
 	int nativeError{ 0 };
+	/** Whether Ready includes PRIMARY. It is optional on Wayland. Without it there are no changes
+	 * of that selection, and publishing to it fails with Unavailable. */
+	bool primarySelection{ true };
 };
 
 enum class ReadError : Uint8 {
@@ -76,7 +88,7 @@ enum class ReadError : Uint8 {
 };
 
 enum class PublishError : Uint8 {
-	/** The observer is not ready, or its connection was lost. */
+	/** The observer is not ready, its connection was lost, or there is no such selection. */
 	Unavailable,
 	InvalidRequest,
 	/** The previous publication to the same selection has not completed. */
@@ -116,7 +128,7 @@ using PublishTask = Task<Result<Uint64, PublishError>>;
  *
  * Construct and stop on the application thread. The executor must queue work in submission
  * order on that thread, accept submissions from the native worker without blocking, and
- * outlive the observer. Ready reports that both selections are available for observation.
+ * outlive the observer. Ready reports that the selections are available for observation.
  * Initial changes follow Ready. A slow executor may see intermediate changes coalesced.
  * Generations are ordered within each selection.
  *
@@ -128,6 +140,9 @@ using PublishTask = Task<Result<Uint64, PublishError>>;
  *
  * A selection is only acquired by publishText. Clears and owner loss are reported and never
  * trigger a publication.
+ *
+ * On Wayland, each seat has its own selections. They are reported as one, which has the state of
+ * the seat that changed it last, and publishText uses that seat.
  */
 class EE_CLIPBOARD_API Observer {
   public:
@@ -147,7 +162,7 @@ class EE_CLIPBOARD_API Observer {
 						 CancellationToken cancel = {} );
 
 	/** Reads one advertised byte format. X11 payloads must use an 8-bit property.
-	 * Success may contain zero bytes.
+	 * Success may contain zero bytes. On Wayland that can also mean that the owner failed.
 	 * Use offers from this observer and discard them when a newer generation is reported. */
 	ReadTask read( const Offer& offer, std::string_view format, ReadOptions options = {},
 				   CancellationToken cancel = {} );
@@ -162,6 +177,7 @@ class EE_CLIPBOARD_API Observer {
 	 *
 	 * The text must be valid UTF-8, and it is served byte for byte. It can be empty. Requestors
 	 * can also ask for STRING (ISO-8859-1) when that encoding represents the whole text.
+	 * On Wayland the offer has one more format, which identifies it to this observer.
 	 *
 	 * On success the result is the new generation. Its SelectionChange has selfPublished set and
 	 * is delivered first, unless a newer change superseded it in a slow executor. After an

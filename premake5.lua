@@ -1388,7 +1388,7 @@ function build_globalshortcuts_module( shared )
 		end
 end
 
--- X11 is the only backend.
+-- The backends support X11 and Wayland.
 local clipboard_enabled = linux_or_bsd and not _OPTIONS["without-clipboard"]
 local clipboard_src = "src/modules/clipboard/src/"
 
@@ -1418,8 +1418,9 @@ local function build_clipboard_module( shared )
 		defines { shared and "EE_CLIPBOARD_EXPORTS" or "EE_CLIPBOARD_STATIC" }
 		incdirs { "include", "src/modules/clipboard/include", "src/thirdparty" }
 		files { clipboard_src .. "**.cpp", "src/modules/clipboard/include/**.hpp" }
-		defines { "EE_CLIPBOARD_X11" }
+		defines { "EE_CLIPBOARD_X11", "EE_CLIPBOARD_WAYLAND" }
 		clipboard_x11_headers()
+		incdirs { "src/thirdparty/wayland/include" }
 		build_base_cpp_configuration( name, shared )
 		target_dir_lib("")
 		if shared then
@@ -2364,6 +2365,15 @@ workspace "eepp"
 					links { "pthread" }
 				filter {}
 				build_link_configuration( "eepp-clipboard-observer-tests", false, false )
+			project "eepp-clipboard-wayland-tests"
+				kind "ConsoleApp"
+				language "C++"
+				files { "src/tests/clipboard/wayland.cpp" }
+				eepp_module_clipboard_add( not _OPTIONS["with-static-eepp"] )
+				filter "system:bsd"
+					links { "pthread" }
+				filter {}
+				build_link_configuration( "eepp-clipboard-wayland-tests", false, false )
 		end
 	end
 	-- The module is shared-only outside emscripten, and the driver needs threads.

@@ -350,7 +350,12 @@ def run_observer(bin_dir, scope, env, server, idle_seconds):
         if f"{selection}={owner} " not in state:
             raise RuntimeError(f"{mode}: the module displaced its replacement")
         replacement.stop()
-    check("wayland", dict(xvfb_env, XDG_SESSION_TYPE="wayland"))
+    # A Wayland session does not fall back to the X11 display.
+    runtime = scope.enter_context(tempfile.TemporaryDirectory())
+    check(
+        "no-display",
+        dict(xvfb_env, XDG_SESSION_TYPE="wayland", XDG_RUNTIME_DIR=runtime),
+    )
     check("no-display", dict(xvfb_env, DISPLAY="invalid-test-display"))
     no_xfixes, _ = isolated_display(scope, "-extension", "XFIXES")
     check("no-xfixes", dict(xvfb_env, DISPLAY=no_xfixes))
