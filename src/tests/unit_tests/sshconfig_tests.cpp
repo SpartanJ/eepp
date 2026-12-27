@@ -505,6 +505,17 @@ UTEST( SSHConfig, connectionKeyIncludesTheSecurityPolicy ) {
 	EXPECT_TRUE( base.connectionKey() != noPassword.connectionKey() );
 }
 
+UTEST( SSHConfig, MatchExecCommandWithMoreOutputThanThePipeHolds ) {
+	const auto context = SSHConfigContext::system( "host" );
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	EXPECT_TRUE( context.exec( "for /L %i in (1,1,12000) do @echo 0123456789" ) );
+	EXPECT_FALSE( context.exec( "(for /L %i in (1,1,1000) do @echo 0123456789 1>&2) & exit 3" ) );
+#else
+	EXPECT_TRUE( context.exec( "head -c 200000 /dev/zero; head -c 200000 /dev/zero >&2" ) );
+	EXPECT_FALSE( context.exec( "head -c 200000 /dev/zero; exit 3" ) );
+#endif
+}
+
 #if EE_PLATFORM != EE_PLATFORM_WIN
 namespace {
 

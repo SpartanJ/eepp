@@ -68,6 +68,9 @@ class LocalTLSServer {
 										 "subjectAltName=DNS:localhost", "-keyout", key, "-out",
 										 certificate } ) )
 			return false;
+		// The progress of the key generation can fill the pipe, which on Windows holds 4 KB, and
+		// openssl would then wait forever for a reader.
+		process.startAsyncRead();
 		int code = -1;
 		process.join( &code );
 		return code == 0;

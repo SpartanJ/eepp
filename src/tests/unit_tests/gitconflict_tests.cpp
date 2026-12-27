@@ -30,6 +30,28 @@ struct GitTempDirectory {
 
 } // namespace
 
+UTEST( Git, InputWithMoreOutputThanThePipeHolds ) {
+	const std::string gitPath = Sys::which( "git" );
+	if ( gitPath.empty() )
+		UTEST_SKIP( "Git is not installed" );
+	GitTempDirectory temp;
+	const std::string repoPath = temp.path.string();
+	Git git( repoPath, gitPath );
+	std::string output;
+	ASSERT_EQ( EXIT_SUCCESS, git.git( "init", repoPath, output ) );
+	std::string input;
+	size_t expected = 0;
+	for ( int i = 0; i < 20000; ++i ) {
+		const std::string name = "missing-" + std::to_string( i );
+		input += name + "\n";
+		expected += name.size() + std::string_view( " missing\n" ).size();
+	}
+	ASSERT_EQ( EXIT_SUCCESS, git.git( std::vector<std::string>{ "cat-file", "--batch-check" },
+									  repoPath, output, input ) );
+	EXPECT_EQ( expected, output.size() );
+	EXPECT_TRUE( String::endsWith( output, "missing-19999 missing\n" ) );
+}
+
 UTEST( GitBranch, RemoteCheckoutPreservesNamesAndTracking ) {
 	const std::string gitPath = Sys::which( "git" );
 	if ( gitPath.empty() )

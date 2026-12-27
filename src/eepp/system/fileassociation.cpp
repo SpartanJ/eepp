@@ -259,6 +259,8 @@ static bool runDatabaseUpdate( const std::string& command, const std::string& di
 	if ( !process.create( executable, std::vector<std::string>{ directory },
 						  Process::getDefaultOptions() ) )
 		return false;
+	// Its warnings are discarded, but have to be read: it would never end with a full pipe.
+	process.startAsyncRead();
 	int exitCode = -1;
 	return process.join( &exitCode ) && exitCode == 0;
 }

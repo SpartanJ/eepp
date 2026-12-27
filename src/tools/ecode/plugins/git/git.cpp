@@ -412,6 +412,9 @@ int Git::git( const std::vector<std::string>& args, const std::string& projectDi
 	}
 	int retCode = 0;
 	if ( !input.empty() ) {
+		// Read while writing: git stops reading its input when its output is not read.
+		p.startAsyncRead(
+			[&buf]( const char* bytes, size_t count ) { buf.append( bytes, count ); } );
 		size_t written = 0;
 		while ( written < input.size() ) {
 			const size_t count = p.write( input.substr( written ) );
@@ -420,7 +423,8 @@ int Git::git( const std::vector<std::string>& args, const std::string& projectDi
 			written += count;
 		}
 		p.join( &retCode );
-		p.readAllStdOut( buf );
+		// Waits for the reader, so the output is complete.
+		p.destroy();
 	} else {
 		p.readAllStdOut( buf );
 		p.join( &retCode );

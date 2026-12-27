@@ -1441,6 +1441,8 @@ bool systemExec( const std::string& command ) {
 #endif
 	if ( !process.create( shell, args ) )
 		return false;
+	// Only the exit code matters, but a command that fills an unread pipe never ends.
+	process.startAsyncRead();
 	int exitCode = -1;
 	process.join( &exitCode );
 	return exitCode == 0;
