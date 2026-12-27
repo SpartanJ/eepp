@@ -735,7 +735,8 @@ void WindowSDL::setSize( Uint32 width, Uint32 height, bool windowed ) {
 		SDL_SetWindowFullscreen( mSDLWindow, windowed ? 0 : SDL_WINDOW_FULLSCREEN );
 	}
 
-	if ( isWindowed() && windowed ) {
+	// The style still holds the previous mode: only leaving fullscreen restores the position.
+	if ( !isWindowed() && windowed ) {
 		setPosition( mWinPos.x, mWinPos.y );
 	}
 
