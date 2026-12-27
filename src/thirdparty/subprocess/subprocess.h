@@ -823,6 +823,30 @@ int subprocess_create_native(wchar_t *commandLine, int options,
 }
 #endif
 
+#if !defined(_WIN32)
+/* Children only get the ends mapped to their standard streams: with a copy of any other end,
+   closing a stream would not be seen on its other side. */
+subprocess_weak int subprocess_pipe(int fds[2]);
+int subprocess_pipe(int fds[2]) {
+  int i;
+#if defined(__linux__) && defined(_GNU_SOURCE)
+  /* Atomic, for the children that other threads create. */
+  if (0 != pipe2(fds, O_CLOEXEC)) {
+    return -1;
+  }
+#else
+  if (0 != pipe(fds)) {
+    return -1;
+  }
+#endif
+  for (i = 0; i < 2; i++) {
+    /* Mapping a standard descriptor to itself may keep the flag. */
+    fcntl(fds[i], F_SETFD, fds[i] > STDERR_FILENO ? FD_CLOEXEC : 0);
+  }
+  return 0;
+}
+#endif
+
 int subprocess_create_ex(const char *const commandLine[], int options,
                          const char *const environment[],
                          const char* working_directory,
@@ -998,17 +1022,17 @@ int subprocess_create_ex(const char *const commandLine[], int options,
   }
 
   if (!(options & subprocess_option_inherit_stdio)) {
-    if (0 != pipe(stdinfd)) {
+    if (0 != subprocess_pipe(stdinfd)) {
       return -1;
     }
 
-    if (0 != pipe(stdoutfd)) {
+    if (0 != subprocess_pipe(stdoutfd)) {
       return -1;
     }
 
     if (subprocess_option_combined_stdout_stderr !=
         (options & subprocess_option_combined_stdout_stderr)) {
-      if (0 != pipe(stderrfd)) {
+      if (0 != subprocess_pipe(stderrfd)) {
         return -1;
       }
     }
