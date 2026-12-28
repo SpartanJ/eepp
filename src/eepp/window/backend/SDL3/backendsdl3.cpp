@@ -7,6 +7,7 @@
 #include <eepp/window/backend/SDL3/inputsdl3.hpp>
 #include <eepp/window/backend/backendhelper.hpp>
 #include <eepp/window/draganddrop/waylanddraganddrop.hpp>
+#include <eepp/window/platform/macos/platformhelper.hpp>
 #include <eepp/window/runtime.hpp>
 
 #if ( EE_PLATFORM == EE_PLATFORM_ANDROID || EE_PLATFORM == EE_PLATFORM_IOS ) && defined( main )
@@ -70,6 +71,9 @@ bool WindowBackendSDL3::initVideo() {
 		if ( !appId.empty() )
 			SDL_SetAppMetadataProperty( SDL_PROP_APP_METADATA_IDENTIFIER_STRING, appId.c_str() );
 	}
+#endif
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+	Private::wakeOnTerminationSignals( Input::wakeUpEventLoop );
 #endif
 	return SDL_Init( SDL_INIT_VIDEO );
 }

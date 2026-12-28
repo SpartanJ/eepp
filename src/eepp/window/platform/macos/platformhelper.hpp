@@ -23,6 +23,10 @@ class WindowVisibility {
 
 bool setNativeScrollMomentumEnabled( bool enabled );
 
+/** Calls wake, from another thread, when the process receives SIGINT or SIGTERM. SDL only takes note
+ * of them until it pumps events, and signals do not interrupt the native wait. */
+void wakeOnTerminationSignals( void ( *wake )() );
+
 std::string getPersistentDisplayId( const Math::Rect& bounds );
 
 Float getSystemUIFontSize();

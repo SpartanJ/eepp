@@ -2,6 +2,8 @@
 #import <ApplicationServices/ApplicationServices.h>
 #include <IOKit/graphics/IOGraphicsTypes.h>
 #include <cmath>
+#include <csignal>
+#include <dispatch/dispatch.h>
 #include <eepp/window/platform/macos/platformhelper.hpp>
 #import <objc/runtime.h>
 
@@ -303,6 +305,22 @@ Float getBackingDisplayDPI( const Math::Rect& bounds, Float windowBackingScale,
 		*diagonalInches = diagonalMm / 25.4;
 	// The compositor can map these backing pixels to a different number of panel pixels.
 	return 25.4f * windowBackingScale * std::hypot( points.width, points.height ) / diagonalMm;
+}
+
+void wakeOnTerminationSignals( void ( *wake )() ) {
+	// The sources see the signals without replacing their handlers, and last as long as the process.
+	[[maybe_unused]] static const bool installed = [wake] {
+		for ( const int signal : { SIGINT, SIGTERM } ) {
+			const auto source = dispatch_source_create(
+				DISPATCH_SOURCE_TYPE_SIGNAL, signal, 0,
+				dispatch_get_global_queue( DISPATCH_QUEUE_PRIORITY_DEFAULT, 0 ) );
+			dispatch_source_set_event_handler( source, ^{
+			  wake();
+			} );
+			dispatch_resume( source );
+		}
+		return true;
+	}();
 }
 
 bool setWindowTitleBarColor( void* window, Uint8 red, Uint8 green, Uint8 blue ) {

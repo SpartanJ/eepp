@@ -9,6 +9,7 @@
 #include <eepp/window/backend/SDL2/inputsdl2.hpp>
 #include <eepp/window/backend/backendhelper.hpp>
 #include <eepp/window/draganddrop/waylanddraganddrop.hpp>
+#include <eepp/window/platform/macos/platformhelper.hpp>
 #include <eepp/window/runtime.hpp>
 
 #if ( EE_PLATFORM == EE_PLATFORM_ANDROID || EE_PLATFORM == EE_PLATFORM_IOS ) && defined( main )
@@ -144,6 +145,9 @@ bool WindowBackendSDL2::initVideo() {
 			unsetenv( waylandClass );
 		return initialized;
 	}
+#endif
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+	Private::wakeOnTerminationSignals( Input::wakeUpEventLoop );
 #endif
 	return SDL_Init( SDL_INIT_VIDEO ) == 0;
 }

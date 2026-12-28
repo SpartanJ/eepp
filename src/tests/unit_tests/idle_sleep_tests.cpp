@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <csignal>
 #include <cstdlib>
 #include <eepp/graphics/texturefactory.hpp>
 #include <eepp/scene/actions/fade.hpp>
@@ -25,6 +26,10 @@
 #include <optional>
 #include <stdexcept>
 #include <thread>
+
+#if EE_PLATFORM != EE_PLATFORM_WIN
+#include <unistd.h>
+#endif
 
 using namespace EE;
 using namespace EE::System;
@@ -1276,3 +1281,35 @@ UTEST( IdleSleep, offThreadEventDispatchIsReported ) {
 	EXPECT_EQ( calls.load(), 2 );
 	EXPECT_TRUE( log.contains( "IdleOffThreadWidget" ) );
 }
+
+#if EE_PLATFORM == EE_PLATFORM_LINUX || EE_PLATFORM == EE_PLATFORM_BSD || \
+	EE_PLATFORM == EE_PLATFORM_MACOS
+UTEST( IdleSleep, terminationSignalWakesTheLoop ) {
+	UIApplication app( WindowSettings( 320, 240, "eepp - Idle signal", WindowStyle::Hidden ),
+					   idleSettings() );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	struct sigaction action{};
+	if ( sigaction( SIGTERM, nullptr, &action ) != 0 || action.sa_handler == SIG_DFL )
+		UTEST_SKIP( "SDL does not handle signals" );
+	bool quit = false;
+	app.getWindow()->setQuitCallback( [&]( EE::Window::Window* ) {
+		quit = true;
+		// Lets the frame return instead of sleeping again.
+		Input::tryWakeUpEventLoop();
+	} );
+	runFramesUntil( app, [&] { return app.getIdleWaiter().isSleeping(); }, 2000 );
+	ASSERT_TRUE( app.getIdleWaiter().isSleeping() );
+
+	Watchdog watchdog( std::chrono::seconds( 3 ) );
+	const auto start = SteadyClock::now();
+	std::thread sender( [] {
+		std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
+		kill( getpid(), SIGTERM );
+	} );
+	runFramesUntil( app, [&] { return quit; }, 4000, UIApplication::FrameWait::Idle );
+	const auto elapsed = msSince( start );
+	sender.join();
+	EXPECT_TRUE( quit );
+	EXPECT_LT( elapsed, 2000 );
+}
+#endif
