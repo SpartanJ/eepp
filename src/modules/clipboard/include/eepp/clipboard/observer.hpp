@@ -71,7 +71,7 @@ enum class ManagerState : Uint8 {
 	Active,
 	/** Another application is the manager. Active follows once it quits. */
 	Occupied,
-	/** Only X11 has clipboard managers. */
+	/** Only X11 has clipboard managers. See ObserverStatus::keepsContents. */
 	Unsupported
 };
 
@@ -83,6 +83,9 @@ struct ObserverStatus {
 	 * of that selection, and publishing to it fails with Unavailable. */
 	bool primarySelection{ true };
 	ManagerState manager{ ManagerState::Off };
+	/** The system keeps the contents once their application quits, as Windows, macOS and Haiku do.
+	 */
+	bool keepsContents{ false };
 };
 
 enum class ReadError : Uint8 {
@@ -223,7 +226,14 @@ class EE_CLIPBOARD_API Observer {
 	 * can also ask for STRING (ISO-8859-1) when that encoding represents the whole text.
 	 * The formats must have different names, which cannot be those of the text, if there is one,
 	 * nor the targets that X11 reserves, such as TARGETS. Without text there must be a format. On
-	 * Wayland the offer has one more format, which identifies it to this observer.
+	 * Wayland the offer has one more format, which identifies it to this observer. Haiku has no
+	 * empty formats, and leaves them out.
+	 *
+	 * Windows, macOS and Haiku keep the content themselves, also once the observer stops. There,
+	 * these formats become the native ones, with an additional bitmap for images:
+	 * text/html, text/rtf, image/png, image/jpeg, image/gif, text/uri-list for files, and
+	 * application/x-kde-cutselection, which is "1" if they were cut. Offers use the same names.
+	 * Every other format keeps its name.
 	 *
 	 * On success the result is the new generation. Its SelectionChange has selfPublished set and
 	 * is delivered first, unless a newer change superseded it in a slow executor. After an

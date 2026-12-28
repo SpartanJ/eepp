@@ -22,7 +22,7 @@ The runner allocates its own X display with TCP disabled. It prints expected SDL
 
 ## Native observer tests
 
-`--without-clipboard` leaves out the module, eeclip and every test program.
+`--without-clipboard` leaves out the module, eeclip and every test program. `eepp-clipboard-driver` is built on every system, and the other test programs only on Linux and FreeBSD.
 
 ```sh
 premake5 --disable-static-build --with-debug-symbols --with-backend=SDL3 ninja
@@ -38,10 +38,13 @@ The publication suite restores captured text after its publisher exits. The X11 
 
 - Targets and encodings for ASCII, ISO-8859-1 and other text, requests from before the acquisition, requestors that name no property or disappear, and MULTIPLE lists with failing or invalid entries.
 - Attribution of the module's own writes, independent selections, 100 rapid replacements, and reading back published text.
-- Invalid UTF-8, oversized text and invalid selections, which must leave another owner or the previously published text in place.
+- Several formats at once, files, and content over the size of a request, which goes in pieces with INCR, also to a requestor that stalls or disappears.
+- Invalid UTF-8, oversized content and invalid selections, which must leave another owner or the previously published text in place.
 - Replacement and clear by another client, a rival that acquires the selection continuously, publication during a stalled read, and release of both selections on stop.
 
-Xvfb cannot disable BIG-REQUESTS, so the suite does not cover the lower text limit of servers without it.
+Xvfb cannot disable BIG-REQUESTS, so the suite does not cover the smaller pieces of servers without it.
+
+The manager suite hands content over to the observer with SAVE_TARGETS, with and without a list of formats, quits the owner, and reads the content again. It also covers a manager that already exists, and GTK and Qt applications that quit (`quittingapp.py`). It skips the toolkits that Python does not have.
 
 ## Wayland tests
 
@@ -50,6 +53,16 @@ python3 -u src/tests/clipboard/run-wayland.py
 ```
 
 `waylandcompositor.py` is a small Wayland server that speaks the protocol itself. With it the tests cover both data control protocols and their versions, compositors without a protocol, a seat or a primary selection, seats that appear and disappear, devices that the compositor withdraws, owners and readers that stall or quit, refused publications, disconnection and idle use. The same exchange then runs with labwc and KWin and `wl-clipboard`, and Weston checks the unsupported case. Missing programs are skipped, and `--simulated-only` leaves these out. Everything runs in private directories without a session bus.
+
+## Windows, macOS and Haiku tests
+
+```sh
+python3 src/tests/clipboard/run-native.py --eeclip
+```
+
+Two drivers exchange every kind of content, and a native program reads and writes it too. `--eeclip` also runs eeclip, hidden and with a profile of its own, and checks its history file. `--desktop` lets it show its tray icon and use its shortcut.
+
+On macOS and Haiku the drivers and eeclip use a clipboard with the name in `EEPP_CLIPBOARD_NAME`, which only exists for tests. On Haiku, `--system-clipboard` adds the checks with the tool of the system, which only knows the system clipboard, and restores its content later. Windows has one clipboard per window station and the test replaces its content: run it in an SSH session, which has its own.
 
 ## Manual runs
 
@@ -91,4 +104,4 @@ The application test drives [eeclip](../../tools/eeclip/README.md) with keyboard
 LD_LIBRARY_PATH=/usr/lib64 python3 -u src/tests/clipboard/run-eeclip.py
 ```
 
-It covers capture, deduplication, search, restoration, pinning, the tray menu and its scrolling, the preferences window, the global shortcut, commands from later launches, secret and oversized copies, a stalled owner, persistence, and a second display that shares the profile. Add `--idle-seconds 10` to sample the hidden application. The history has unit tests: `bin/unit_tests/eepp-unit_tests --filter='EEClipHistory.*'`.
+It covers capture, deduplication, search, restoration, pinning, the tray menu and its scrolling, the preferences window, the global shortcut, commands from later launches, images, styled text and files, their restoration, copies without format, secret and oversized copies, a stalled owner, applications that quit, persistence, and a second display that shares the profile. Add `--idle-seconds 10` to sample the hidden application. The history has unit tests: `bin/unit_tests/eepp-unit_tests --filter='EEClipHistory.*'`.

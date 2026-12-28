@@ -1388,13 +1388,25 @@ function build_globalshortcuts_module( shared )
 		end
 end
 
--- The backends support X11 and Wayland.
-local clipboard_enabled = linux_or_bsd and not _OPTIONS["without-clipboard"]
+-- The backends support X11, Wayland, Windows, macOS and Haiku.
+local clipboard_enabled = ( linux_or_bsd or os.istarget("windows") or os.istarget("macosx") or os.istarget("haiku") ) and not _OPTIONS["without-clipboard"]
 local clipboard_src = "src/modules/clipboard/src/"
 
 local function clipboard_x11_headers()
 	eepp_module_xcb_headers()
 	incdirs { clipboard_src }
+end
+
+local function eepp_module_clipboard_dependencies()
+	filter "system:windows"
+		links { "ole32", "shell32", "user32", "uuid", "windowscodecs" }
+	filter "system:macosx"
+		links { "AppKit.framework" }
+	filter "system:haiku"
+		links { "be", "translation" }
+	filter "system:bsd"
+		links { "pthread" }
+	filter {}
 end
 
 function eepp_module_clipboard_add( shared )
@@ -1404,9 +1416,7 @@ function eepp_module_clipboard_add( shared )
 	else
 		links { "eepp-clipboard-static" }
 		defines { "EE_CLIPBOARD_STATIC" }
-		filter "system:bsd"
-			links { "pthread" }
-		filter {}
+		eepp_module_clipboard_dependencies()
 	end
 end
 
@@ -1418,9 +1428,15 @@ local function build_clipboard_module( shared )
 		defines { shared and "EE_CLIPBOARD_EXPORTS" or "EE_CLIPBOARD_STATIC" }
 		incdirs { "include", "src/modules/clipboard/include", "src/thirdparty" }
 		files { clipboard_src .. "**.cpp", "src/modules/clipboard/include/**.hpp" }
-		defines { "EE_CLIPBOARD_X11", "EE_CLIPBOARD_WAYLAND" }
-		clipboard_x11_headers()
-		incdirs { "src/thirdparty/wayland/include" }
+		incdirs { clipboard_src }
+		if linux_or_bsd then
+			defines { "EE_CLIPBOARD_X11", "EE_CLIPBOARD_WAYLAND" }
+			clipboard_x11_headers()
+			incdirs { "src/thirdparty/wayland/include" }
+		end
+		filter "system:macosx"
+			files { clipboard_src .. "**.mm" }
+		filter {}
 		build_base_cpp_configuration( name, shared )
 		target_dir_lib("")
 		if shared then
@@ -1431,11 +1447,10 @@ local function build_clipboard_module( shared )
 				buildoptions { "-fvisibility=hidden" }
 			filter "system:linux or system:bsd or system:haiku"
 				linkoptions { "-Wl,-rpath,'$$ORIGIN'" }
-			filter "system:bsd"
-				links { "pthread" }
 			filter "system:macosx"
 				linkoptions { "-Wl,-install_name,@rpath/%{cfg.buildtarget.name}", "-Wl,-rpath,@loader_path" }
 			filter {}
+			eepp_module_clipboard_dependencies()
 		end
 end
 
@@ -2334,7 +2349,7 @@ workspace "eepp"
 			filter {}
 			build_link_configuration( "eepp-dbus-tests", false, false )
 	end
-	local clipboard_probe_enabled = clipboard_enabled and
+	local clipboard_probe_enabled = clipboard_enabled and linux_or_bsd and
 		not _OPTIONS["without-clipboard-probe"] and table.contains(backends, "SDL3")
 	if clipboard_probe_enabled then
 		project "eepp-clipboard-probe"
@@ -2365,6 +2380,8 @@ workspace "eepp"
 					links { "pthread" }
 				filter {}
 				build_link_configuration( "eepp-clipboard-observer-tests", false, false )
+		end
+		if not _OPTIONS["without-clipboard-probe"] then
 			project "eepp-clipboard-driver"
 				kind "ConsoleApp"
 				language "C++"

@@ -6,7 +6,16 @@
 #ifdef EE_CLIPBOARD_WAYLAND
 #include <eepp/clipboard/platform/wayland/waylandclipboardobserver.hpp>
 #endif
-#if defined( EE_CLIPBOARD_X11 ) || defined( EE_CLIPBOARD_WAYLAND )
+#if EE_PLATFORM == EE_PLATFORM_WIN
+#include <eepp/clipboard/platform/windows/windowsclipboardobserver.hpp>
+#elif EE_PLATFORM == EE_PLATFORM_MACOS
+#include <eepp/clipboard/platform/macos/cocoaclipboardobserver.hpp>
+#elif EE_PLATFORM == EE_PLATFORM_HAIKU
+#include <eepp/clipboard/platform/haiku/haikuclipboardobserver.hpp>
+#endif
+#if defined( EE_CLIPBOARD_X11 ) || defined( EE_CLIPBOARD_WAYLAND ) ||     \
+	EE_PLATFORM == EE_PLATFORM_WIN || EE_PLATFORM == EE_PLATFORM_MACOS || \
+	EE_PLATFORM == EE_PLATFORM_HAIKU
 #define EE_CLIPBOARD_BACKEND
 #endif
 
@@ -126,6 +135,19 @@ struct Observer::Impl {
 	}
 
 #ifdef EE_CLIPBOARD_BACKEND
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	static std::unique_ptr<Private::ClipboardWorker> createBackend() {
+		return std::make_unique<Private::WindowsClipboardObserver>();
+	}
+#elif EE_PLATFORM == EE_PLATFORM_MACOS
+	static std::unique_ptr<Private::ClipboardWorker> createBackend() {
+		return std::make_unique<Private::CocoaClipboardObserver>();
+	}
+#elif EE_PLATFORM == EE_PLATFORM_HAIKU
+	static std::unique_ptr<Private::ClipboardWorker> createBackend() {
+		return std::make_unique<Private::HaikuClipboardObserver>();
+	}
+#else
 	static bool isWaylandSession() {
 		const auto isSet = []( const char* variable ) {
 			const char* value = std::getenv( variable );
@@ -150,6 +172,7 @@ struct Observer::Impl {
 		}
 		return {};
 	}
+#endif
 #endif
 
 	~Impl() { stop(); }
