@@ -3,10 +3,12 @@
 
 #include "history.hpp"
 #include <eepp/system/threadpool.hpp>
+#include <map>
 
 namespace EEClip {
 
-/** Keeps the history in a file only its owner can read. The text is not encrypted. */
+/** Keeps the history in files only their owner can read: a list with the texts, and the data of
+ * each image, style and list of files in a file named after its contents. Nothing is encrypted. */
 class HistoryStore {
   public:
 	/** Without a directory nothing is loaded or saved. */
@@ -26,11 +28,21 @@ class HistoryStore {
 	void erase();
 
   private:
+	/** The names of the files of each content. */
+	using Keys = std::map<HistoryContentPtr, std::vector<std::string>>;
+
 	std::string mDirectory;
 	std::string mFile;
+	std::string mDataDirectory;
+	Keys mSaved; // Used by the worker. Contents do not change, so they are written once.
 	std::unique_ptr<EE::System::ThreadPool> mWorker;
 
 	void run( Executor::Function function );
+
+	void write( const std::vector<HistoryEntry>& entries );
+
+	/** Deletes the data that no saved content uses. */
+	void removeUnused() const;
 };
 
 } // namespace EEClip

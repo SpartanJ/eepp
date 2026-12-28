@@ -1,7 +1,9 @@
 #ifndef EECLIP_HISTORY_HPP
 #define EECLIP_HISTORY_HPP
 
-#include <eepp/config.hpp>
+#include <eepp/clipboard/observer.hpp>
+#include <eepp/math/size.hpp>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -11,10 +13,42 @@
 namespace EEClip {
 
 using namespace EE;
+using System::Clipboard::ClipboardData;
+using System::Clipboard::ContentFormat;
+
+enum class EntryKind : Uint8 { Text, Image, Files };
+
+/** What was copied. It never changes, so that the views, the store and the publications share it.
+ */
+struct HistoryContent {
+	EntryKind kind{ EntryKind::Text };
+	/** Valid UTF-8: the copied text, or the paths of the files, one for each line. */
+	std::string text;
+	/** The styled versions of a text, the encoded image, or the list of URIs of the files. */
+	std::vector<ContentFormat> formats;
+	/** Pixels of an image, or zero if they are unknown. */
+	Math::Sizei size;
+
+	size_t bytes() const;
+
+	/** Copies of the same text with another style are the same content. */
+	bool isSame( const HistoryContent& other ) const;
+
+	/** Returns nothing for blank or invalid text. */
+	static std::optional<HistoryContent> fromText( std::string text,
+												   std::vector<ContentFormat> formats = {} );
+
+	/** Returns nothing if the data is not an image. */
+	static std::optional<HistoryContent> fromImage( ContentFormat image );
+
+	/** Takes a text/uri-list. Returns nothing unless every URI is a local file. */
+	static std::optional<HistoryContent> fromUriList( std::string_view list );
+};
+
+using HistoryContentPtr = std::shared_ptr<const HistoryContent>;
 
 struct HistoryEntry {
-	/** Shared with the store's worker and with publications, so saving never copies the text. */
-	std::shared_ptr<const std::string> text;
+	HistoryContentPtr content;
 	/** Unix time of the last copy or restoration. */
 	Int64 time{};
 	/** Unique while the application runs. Not saved. */
@@ -22,7 +56,7 @@ struct HistoryEntry {
 	bool pinned{};
 };
 
-/** The clipboard history: unique UTF-8 texts, the pinned ones first and each group ordered from the
+/** The clipboard history: unique contents, the pinned ones first and each group ordered from the
  * most recent. Pinned entries never expire. */
 class History {
   public:
@@ -30,8 +64,8 @@ class History {
 
 	static constexpr size_t MaxEntries{ 1000 };
 
-	/** Limit for the text of all the entries. */
-	static constexpr size_t MaxBytes{ 16 * 1024 * 1024 };
+	/** Limit for the contents of all the entries. */
+	static constexpr size_t MaxBytes{ 64 * 1024 * 1024 };
 
 	explicit History( size_t limit );
 
@@ -39,9 +73,9 @@ class History {
 
 	const HistoryEntry* find( Uint64 id ) const;
 
-	/** Adds a text, or moves it to the top of its group if it is already present. Returns false,
-	 * changing nothing, for blank text. */
-	bool add( std::string text, Int64 time );
+	/** Adds a content to the top of its group. If it is already present, its entry moves there and
+	 * takes the styles of the new copy. */
+	void add( HistoryContent content, Int64 time );
 
 	/** Moves an entry to the top of its group. */
 	bool touch( Uint64 id, Int64 time );
@@ -60,10 +94,17 @@ class History {
 	/** Replaces the contents with loaded entries. */
 	void restore( std::vector<HistoryEntry> entries );
 
-	static std::string serialize( const std::vector<HistoryEntry>& entries );
+	/** Returns the name under which the data of a format can be read again. */
+	using KeyOf = std::function<std::string( const HistoryContentPtr&, size_t format )>;
+
+	using Read = std::function<std::optional<ClipboardData>( const std::string& key )>;
+
+	/** The data of the formats is not included. */
+	static std::string serialize( const std::vector<HistoryEntry>& entries, const KeyOf& keyOf );
 
 	/** Returns nothing if the data is not a history. Invalid entries are skipped. */
-	static std::optional<std::vector<HistoryEntry>> parse( std::string_view data );
+	static std::optional<std::vector<HistoryEntry>> parse( std::string_view data,
+														   const Read& read );
 
   private:
 	std::vector<HistoryEntry> mEntries;

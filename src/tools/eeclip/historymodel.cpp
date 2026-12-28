@@ -1,6 +1,8 @@
 #include "historymodel.hpp"
 
+#include <algorithm>
 #include <eepp/core/string.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
 
 namespace EEClip {
@@ -61,19 +63,45 @@ std::string HistoryModel::preview( std::string_view text ) {
 	return result;
 }
 
+std::string HistoryModel::describe( const HistoryContent& content ) const {
+	if ( content.kind == EntryKind::Text )
+		return preview( content.text );
+	if ( content.kind == EntryKind::Image ) {
+		return String::format( "%s %d × %d, %s", mLabels.image, content.size.x, content.size.y,
+							   FileSystem::sizeToString( content.bytes() ) );
+	}
+	const auto count = std::ranges::count( content.text, '\n' ) + 1;
+	if ( count == 1 )
+		return preview( content.text );
+	std::string names;
+	String::readBySeparator( content.text, [&names]( std::string_view path ) {
+		if ( names.size() < PreviewBytes )
+			names.append( names.empty() ? "" : ", " )
+				.append( FileSystem::fileNameFromPath( std::string( path ) ) );
+	} );
+	return preview(
+		String::format( "%d %s: %s", static_cast<int>( count ), mLabels.files, names ) );
+}
+
 void HistoryModel::refresh( std::string_view filter ) {
 	mRows.clear();
+	mHasImages = false;
 	const auto today = Sys::epochToString( Sys::getUnixTimestamp(), "%Y-%m-%d" );
 	for ( const auto& entry : mHistory.entries() ) {
-		if ( !filter.empty() && !String::icontains( std::string_view( *entry.text ), filter ) )
+		const auto& content = *entry.content;
+		auto description = describe( content );
+		if ( !filter.empty() && !String::icontains( std::string_view( content.text ), filter ) &&
+			 ( content.kind != EntryKind::Image || !String::icontains( description, filter ) ) )
 			continue;
+		mHasImages = mHasImages || content.kind == EntryKind::Image;
 		auto info = Sys::epochToString( entry.time, "%Y-%m-%d" );
 		if ( info == today )
 			info = Sys::epochToString( entry.time, "%H:%M" );
 		if ( entry.pinned )
 			info.insert( 0, PinnedMark );
-		mRows.push_back(
-			{ preview( *entry.text ), std::move( info ), tooltip( *entry.text ), entry.id } );
+		auto details = tooltip( content.kind == EntryKind::Image ? description : content.text );
+		mRows.push_back( { std::move( description ), std::move( info ), std::move( details ),
+						   entry.content, entry.id } );
 	}
 	invalidate();
 }
@@ -90,6 +118,10 @@ Variant HistoryModel::data( const ModelIndex& index, ModelRole role ) const {
 	const auto& row = mRows[index.row()];
 	if ( role == ModelRole::Display )
 		return Variant::fromRef( index.column() == Column::Text ? row.preview : row.info );
+	if ( role == ModelRole::Icon && index.column() == Column::Text && mThumbnailOf ) {
+		if ( auto thumbnail = mThumbnailOf( row.content ) )
+			return Variant( std::move( thumbnail ) );
+	}
 	if ( role == ModelRole::Tooltip )
 		return Variant::fromRef( row.tooltip );
 	return {};

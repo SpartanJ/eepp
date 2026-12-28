@@ -29,6 +29,10 @@ struct Preferences {
 	unsigned menuEntries{};
 	bool saveHistory{};
 	bool captureSelection{};
+	bool captureImages{ true };
+	bool captureFiles{ true };
+	/** Keep the contents of the clipboard when the application that copied them quits. */
+	bool keepContents{};
 	bool tray{ true };
 	bool useShortcut{ true };
 

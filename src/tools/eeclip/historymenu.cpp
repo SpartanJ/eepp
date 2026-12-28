@@ -34,18 +34,33 @@ constexpr int Width = 440;
 constexpr int LargeWidth = 600;
 constexpr unsigned LargeRows = 10;
 constexpr int MinRows = 3;
+/** Of the thumbnails, in dp. */
+constexpr int ThumbnailWidth = 64;
+constexpr int ThumbnailHeight = 36;
+constexpr int ThumbnailMargin = 2;
 
 } // namespace
 
-HistoryMenu::HistoryMenu( UIApplication& app, const History& history, Callbacks callbacks ) :
+HistoryMenu::HistoryMenu( UIApplication& app, Executor& executor, const History& history,
+						  Callbacks callbacks ) :
 	mWindow( *app.getWindow() ),
 	mScene( *app.getUI() ),
 	mHistory( history ),
 	mCallbacks( std::move( callbacks ) ),
-	mModel( std::make_shared<HistoryModel>( history ) ) {
+	mThumbnails( mScene, executor, [this] { mList->invalidateDraw(); } ),
+	mModel( std::make_shared<HistoryModel>(
+		history, [this]( const auto& content ) { return mThumbnails.get( content ); } ) ) {
+	mModel->setLabels( { mScene.i18n( "eeclip_image", "Image" ).toUtf8(),
+						 mScene.i18n( "eeclip_files", "files" ).toUtf8() } );
 	mScene.combineStyleSheet( R"css(
 		#eeclip { border: 1dp solid var(--tab-line); padding: 1dp; }
 		.eeclip-bar { padding: 4dp; }
+		#history tableview::cell::icon {
+			max-width: 64dp;
+			max-height: 36dp;
+			tint: white;
+			margin-right: 6dp;
+		}
 		#status { font-size: 11dp; padding: 4dp 4dp 0dp 4dp; }
 	)css" );
 	mLayout = mScene.loadLayoutFromString( R"xml(
@@ -212,7 +227,9 @@ void HistoryMenu::refresh() {
 	// The selection follows its entry once moved from the top. Until then, new copies take it.
 	const auto id = row ? selected() : 0;
 	mList->getSelection().clear();
+	mThumbnails.keepOnly( mHistory.entries() );
 	mModel->refresh( mSearch->getText().toUtf8() );
+	updateRowHeight();
 	const int count = static_cast<int>( mModel->rowCount() );
 	for ( int i = 0; id && i < count; ++i ) {
 		if ( mModel->entryId( mModel->index( i ) ) == id ) {
@@ -240,9 +257,16 @@ bool HistoryMenu::close() {
 	return true;
 }
 
-void HistoryMenu::copy( Uint64 id, Selection selection ) {
+void HistoryMenu::copy( Uint64 id, Selection selection, bool onlyText ) {
 	if ( id && close() )
-		mCallbacks.copy( id, selection );
+		mCallbacks.copy( id, selection, onlyText );
+}
+
+void HistoryMenu::updateRowHeight() {
+	const auto pixels = []( int dp ) { return static_cast<int>( PixelDensity::dpToPxI( dp ) ); };
+	mThumbnails.setSize( { pixels( ThumbnailWidth ), pixels( ThumbnailHeight ) } );
+	mList->setRowHeight( mModel->hasImages() ? pixels( ThumbnailHeight + 2 * ThumbnailMargin )
+											 : 0 );
 }
 
 Uint64 HistoryMenu::selected() const {
@@ -273,6 +297,12 @@ void HistoryMenu::keyDown( const KeyEvent& event ) {
 		case KEY_DELETE:
 			mCallbacks.remove( selected() );
 			break;
+		case KEY_RETURN:
+		case KEY_KP_ENTER:
+			// The search field reports the key without modifiers.
+			if ( mod && !( mod & ~KEYMOD_SHIFT ) )
+				copy( selected(), Selection::Clipboard, true );
+			break;
 		case KEY_P:
 			if ( mod & KeyMod::getDefaultModifier() )
 				mCallbacks.togglePin( selected() );
@@ -289,7 +319,16 @@ void HistoryMenu::showEntryMenu( Uint64 id ) {
 	auto* menu = UIPopUpMenu::New();
 	menu->setCloseOnHide( true );
 	menu->add( mScene.i18n( "eeclip_copy", "Copy" ), {}, "Enter" )->setId( "copy" );
-	if ( mPrimarySelection ) {
+	const auto& content = *entry->content;
+	if ( content.kind == EntryKind::Text && !content.formats.empty() ) {
+		menu->add( mScene.i18n( "eeclip_copy_plain", "Copy Without Formatting" ), {},
+				   "Shift+Enter" )
+			->setId( "copy-text" );
+	} else if ( content.kind == EntryKind::Files ) {
+		menu->add( mScene.i18n( "eeclip_copy_paths", "Copy the Paths as Text" ), {}, "Shift+Enter" )
+			->setId( "copy-text" );
+	}
+	if ( mPrimarySelection && content.kind != EntryKind::Image ) {
 		menu->add( mScene.i18n( "eeclip_copy_primary", "Copy to the Selection (Middle Click)" ) )
 			->setId( "copy-primary" );
 	}
@@ -304,7 +343,9 @@ void HistoryMenu::showEntryMenu( Uint64 id ) {
 		if ( action == "copy" )
 			copy( id, Selection::Clipboard );
 		else if ( action == "copy-primary" )
-			copy( id, Selection::Primary );
+			copy( id, Selection::Primary, true );
+		else if ( action == "copy-text" )
+			copy( id, Selection::Clipboard, true );
 		else if ( action == "pin" )
 			mCallbacks.togglePin( id );
 		else if ( action == "remove" )

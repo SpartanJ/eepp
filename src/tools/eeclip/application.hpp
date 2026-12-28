@@ -51,6 +51,7 @@ class Application {
 	std::unique_ptr<Dialog> mInterfaceDialog;
 	UI::UITextView* mTrayStatus{};
 	UI::UITextView* mShortcutStatus{};
+	UI::UITextView* mManagerStatus{};
 	String mNotice;
 	/** The size chosen in the preferences window. Applied when it closes, because typing a number
 	 * passes through smaller ones, which would drop entries. */
@@ -81,11 +82,11 @@ class Application {
 
 	void save();
 
-	void captured( std::string text );
+	void captured( HistoryContent content );
 
 	void skipped( ClipboardMonitor::Skipped reason );
 
-	void copy( Uint64 id, Selection selection );
+	void copy( Uint64 id, Selection selection, bool onlyText );
 
 	void togglePin( Uint64 id );
 

@@ -29,6 +29,9 @@ Preferences::Preferences( bool useConfig ) :
 							  static_cast<int>( History::MaxEntries ) );
 	saveHistory = mIni.getValueB( "history", "save", saveHistory );
 	captureSelection = mIni.getValueB( "history", "capture_selection", captureSelection );
+	captureImages = mIni.getValueB( "history", "capture_images", captureImages );
+	captureFiles = mIni.getValueB( "history", "capture_files", captureFiles );
+	keepContents = mIni.getValueB( "desktop", "keep_contents", keepContents );
 	tray = mIni.getValueB( "desktop", "tray", tray );
 	useShortcut = mIni.getValueB( "desktop", "use_shortcut", useShortcut );
 	shortcut = mIni.getValue( "desktop", "shortcut", shortcut );
@@ -46,6 +49,9 @@ void Preferences::save() {
 	mIni.setValueI( "history", "menu_entries", static_cast<int>( menuEntries ) );
 	mIni.setValueB( "history", "save", saveHistory );
 	mIni.setValueB( "history", "capture_selection", captureSelection );
+	mIni.setValueB( "history", "capture_images", captureImages );
+	mIni.setValueB( "history", "capture_files", captureFiles );
+	mIni.setValueB( "desktop", "keep_contents", keepContents );
 	mIni.setValueB( "desktop", "tray", tray );
 	mIni.setValueB( "desktop", "use_shortcut", useShortcut );
 	mIni.setValue( "desktop", "shortcut", shortcut );

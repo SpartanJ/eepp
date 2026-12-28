@@ -1,6 +1,7 @@
 #ifndef EECLIP_CLIPBOARDMONITOR_HPP
 #define EECLIP_CLIPBOARDMONITOR_HPP
 
+#include "history.hpp"
 #include <array>
 #include <eepp/clipboard/observer.hpp>
 #include <functional>
@@ -16,7 +17,7 @@ namespace EEClip {
 using namespace EE;
 using System::Clipboard::Selection;
 
-/** Captures copied text through eepp-clipboard and applies the privacy policy of eeclip: what a
+/** Captures what is copied through eepp-clipboard and applies the privacy policy of eeclip: what a
  * password manager marks as secret is never read, and nothing copied while paused is captured.
  *
  * Use it on the application thread. The callbacks run there. */
@@ -25,8 +26,7 @@ class ClipboardMonitor {
 	enum class Skipped : Uint8 { Secret, TooLarge, Unreadable };
 
 	struct Callbacks {
-		/** Receives valid UTF-8. */
-		std::function<void( std::string )> captured;
+		std::function<void( HistoryContent )> captured;
 		std::function<void( Skipped )> skipped;
 		std::function<void()> statusChanged;
 	};
@@ -38,16 +38,30 @@ class ClipboardMonitor {
 
 	void setPaused( bool paused );
 
+	/** Largest text that is captured. */
+	static constexpr size_t MaxTextBytes{ 4 * 1024 * 1024 };
+
+	static constexpr size_t MaxImageBytes{ 16 * 1024 * 1024 };
+
 	/** Whether selected text (PRIMARY) is captured too. */
 	void setCaptureSelection( bool capture );
 
-	/** Puts text in a selection. The change is not captured again. done receives the result. */
-	void publish( Selection selection, std::string text, std::function<void( bool )> done );
+	void setCaptureImages( bool capture ) { mCaptureImages = capture; }
+
+	void setCaptureFiles( bool capture ) { mCaptureFiles = capture; }
+
+	/** Puts an entry in a selection, or only its text. The change is not captured again. done
+	 * receives the result. */
+	void publish( Selection selection, const HistoryContent& content, bool onlyText,
+				  std::function<void( bool )> done );
+
+	/** Whether to keep what applications copied when they quit, where the desktop allows it. */
+	void setManager( bool enabled ) { mObserver.setManager( enabled ); }
 
 	/** Empty until the backend reports. */
 	const std::optional<System::Clipboard::ObserverStatus>& status() const { return mStatus; }
 
-	/** Ends the capture, and the publication of restored text. */
+	/** Ends the capture, and the publication of the restored entry. */
 	void stop();
 
   private:
@@ -59,6 +73,8 @@ class ClipboardMonitor {
 	Callbacks mCallbacks;
 	bool mPaused{};
 	bool mCaptureSelection{};
+	bool mCaptureImages{ true };
+	bool mCaptureFiles{ true };
 	bool mReading{};
 	bool mStopped{};
 	System::Clipboard::Observer mObserver;
@@ -73,7 +89,10 @@ class ClipboardMonitor {
 
 	void read( const System::Clipboard::Offer& offer );
 
-	void readText( const System::Clipboard::Offer& offer );
+	/** Reads the files, the text and its styles, or else the image. */
+	void readContent( const System::Clipboard::Offer& offer );
+
+	void readImage( const System::Clipboard::Offer& offer );
 
 	void finish( Selection selection, std::optional<System::Clipboard::ReadError> error );
 };

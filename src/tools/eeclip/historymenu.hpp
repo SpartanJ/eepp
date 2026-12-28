@@ -3,6 +3,7 @@
 
 #include "clipboardmonitor.hpp"
 #include "historymodel.hpp"
+#include "thumbnails.hpp"
 #include <chrono>
 #include <eepp/core/string.hpp>
 #include <eepp/math/rect.hpp>
@@ -39,7 +40,8 @@ class HistoryMenu {
 	struct Callbacks {
 		/** The menu is already closed when it reports these, except for the pin, the removal and
 		 * the pause. */
-		std::function<void( Uint64, Selection )> copy;
+		/** The last argument asks for the plain text only. */
+		std::function<void( Uint64, Selection, bool )> copy;
 		std::function<void( Uint64 )> togglePin;
 		std::function<void( Uint64 )> remove;
 		std::function<void()> togglePaused;
@@ -48,7 +50,8 @@ class HistoryMenu {
 		std::function<void()> quit;
 	};
 
-	HistoryMenu( UI::UIApplication& app, const History& history, Callbacks callbacks );
+	HistoryMenu( UI::UIApplication& app, Executor& executor, const History& history,
+				 Callbacks callbacks );
 
 	~HistoryMenu();
 
@@ -81,6 +84,7 @@ class HistoryMenu {
 	UI::UISceneNode& mScene;
 	const History& mHistory;
 	Callbacks mCallbacks;
+	Thumbnails mThumbnails;
 	std::shared_ptr<HistoryModel> mModel;
 	UI::UIWidget* mLayout{};
 	UI::UITextInput* mSearch{};
@@ -100,7 +104,10 @@ class HistoryMenu {
 	/** Returns false if it was closed. A late event of a closed menu must have no effect. */
 	bool close();
 
-	void copy( Uint64 id, Selection selection );
+	void copy( Uint64 id, Selection selection, bool onlyText = false );
+
+	/** Makes the rows taller if they show images. */
+	void updateRowHeight();
 
 	Uint64 selected() const;
 

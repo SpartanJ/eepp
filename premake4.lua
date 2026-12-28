@@ -3069,6 +3069,7 @@ solution "eepp"
 		includedirs { "src/modules/systray/src" }
 		files { "src/tests/unit_tests/systray/*.cpp" }
 		if clipboard_enabled then
+			includedirs { "src/modules/clipboard/include" }
 			files { "src/tests/unit_tests/eeclip/*.cpp", "src/tools/eeclip/autostart.cpp", "src/tools/eeclip/history.cpp",
 					"src/tools/eeclip/historymodel.cpp", "src/tools/eeclip/historystore.cpp" }
 		end

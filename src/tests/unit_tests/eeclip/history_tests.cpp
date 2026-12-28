@@ -4,6 +4,7 @@
 
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/scopedop.hpp>
+#include <map>
 
 using namespace EE;
 using namespace EE::System;
@@ -14,9 +15,56 @@ namespace {
 std::vector<std::string> texts( const History& history ) {
 	std::vector<std::string> result;
 	for ( const auto& entry : history.entries() )
-		result.push_back( *entry.text );
+		result.push_back( entry.content->text );
 	return result;
 }
+
+/** Returns whether the text was added. */
+bool add( History& history, std::string text, Int64 time ) {
+	auto content = HistoryContent::fromText( std::move( text ) );
+	if ( content )
+		history.add( std::move( *content ), time );
+	return content.has_value();
+}
+
+ClipboardData bytes( std::string_view data ) {
+	return { data.begin(), data.end() };
+}
+
+/** An image of 30 by 20 pixels of one gray. */
+ContentFormat image( Uint8 gray ) {
+	constexpr Uint32 RowBytes = 92;
+	ClipboardData data( 54 + RowBytes * 20, gray );
+	std::fill_n( data.begin(), 54, 0 );
+	const auto set = [&data]( size_t offset, Uint8 value ) { data[offset] = value; };
+	set( 0, 'B' );
+	set( 1, 'M' );
+	set( 2, data.size() & 0xFF );
+	set( 3, data.size() >> 8 );
+	set( 10, 54 ); // Start of the pixels.
+	set( 14, 40 ); // Header size.
+	set( 18, 30 );
+	set( 22, 20 );
+	set( 26, 1 );  // Planes.
+	set( 28, 24 ); // Bits per pixel.
+	return { "image/bmp", std::move( data ) };
+}
+
+/** Keeps the data of the formats in memory. */
+struct Files {
+	std::map<std::string, ClipboardData> data;
+
+	History::KeyOf write = [this]( const HistoryContentPtr& content, size_t i ) {
+		auto key = std::to_string( data.size() );
+		data[key] = content->formats[i].data;
+		return key;
+	};
+
+	History::Read read = [this]( const std::string& key ) -> std::optional<ClipboardData> {
+		const auto file = data.find( key );
+		return file == data.end() ? std::nullopt : std::optional( file->second );
+	};
+};
 
 using Texts = std::vector<std::string>;
 
@@ -24,10 +72,10 @@ using Texts = std::vector<std::string>;
 
 UTEST( EEClipHistory, movesDuplicatesToTheTop ) {
 	History history( 10 );
-	EXPECT_TRUE( history.add( "one", 1 ) );
-	EXPECT_TRUE( history.add( "two", 2 ) );
+	EXPECT_TRUE( add( history, "one", 1 ) );
+	EXPECT_TRUE( add( history, "two", 2 ) );
 	const auto id = history.entries().back().id;
-	EXPECT_TRUE( history.add( "one", 3 ) );
+	EXPECT_TRUE( add( history, "one", 3 ) );
 	EXPECT_TRUE( texts( history ) == Texts( { "one", "two" } ) );
 	EXPECT_EQ( history.entries().front().id, id );
 	EXPECT_EQ( history.entries().front().time, 3 );
@@ -35,18 +83,18 @@ UTEST( EEClipHistory, movesDuplicatesToTheTop ) {
 
 UTEST( EEClipHistory, ignoresBlankText ) {
 	History history( 10 );
-	EXPECT_FALSE( history.add( "", 1 ) );
-	EXPECT_FALSE( history.add( " \n\t", 1 ) );
-	EXPECT_FALSE( history.add( std::string( 3, '\0' ), 1 ) );
+	EXPECT_FALSE( add( history, "", 1 ) );
+	EXPECT_FALSE( add( history, " \n\t", 1 ) );
+	EXPECT_FALSE( add( history, std::string( 3, '\0' ), 1 ) );
 	EXPECT_TRUE( history.entries().empty() );
 }
 
 UTEST( EEClipHistory, pinnedEntriesStayFirstAndDoNotExpire ) {
 	History history( History::MinEntries );
-	history.add( "pinned", 0 );
+	add( history, "pinned", 0 );
 	EXPECT_TRUE( history.setPinned( history.entries().front().id, true ) );
 	for ( int i = 0; i < 20; ++i )
-		history.add( std::to_string( i ), i );
+		add( history, std::to_string( i ), i );
 	EXPECT_TRUE( texts( history ) == Texts( { "pinned", "19", "18", "17", "16", "15" } ) );
 	history.clear();
 	EXPECT_TRUE( texts( history ) == Texts( { "pinned" } ) );
@@ -54,32 +102,34 @@ UTEST( EEClipHistory, pinnedEntriesStayFirstAndDoNotExpire ) {
 }
 
 UTEST( EEClipHistory, limitsTheTotalSize ) {
-	constexpr size_t EntrySize = 1024 * 1024;
+	constexpr size_t EntrySize = 4 * 1024 * 1024;
 	History history( History::MaxEntries );
 	for ( char c = 'a'; c <= 'z'; ++c )
-		history.add( std::string( EntrySize, c ), c );
+		add( history, std::string( EntrySize, c ), c );
 	EXPECT_EQ( history.entries().size(), History::MaxBytes / EntrySize );
-	EXPECT_TRUE( history.entries().front().text->front() == 'z' );
+	EXPECT_TRUE( history.entries().front().content->text.front() == 'z' );
 	size_t pinned = 0;
 	while ( !history.entries().back().pinned ) {
 		ASSERT_TRUE( history.setPinned( history.entries().back().id, true ) );
 		++pinned;
 	}
-	history.add( std::string( EntrySize, '1' ), 1 );
-	history.add( std::string( EntrySize, '2' ), 2 );
+	add( history, std::string( EntrySize, '1' ), 1 );
+	add( history, std::string( EntrySize, '2' ), 2 );
 	EXPECT_EQ( pinned, History::MaxBytes / EntrySize );
 	EXPECT_FALSE( history.setPinned( history.entries().back().id, true ) );
 	// The most recent copy is kept even without room.
 	EXPECT_EQ( history.entries().size(), pinned + 1 );
-	EXPECT_TRUE( history.entries().back().text->front() == '2' );
+	EXPECT_TRUE( history.entries().back().content->text.front() == '2' );
 }
 
 UTEST( EEClipHistory, serializationKeepsTheText ) {
+	Files files;
 	History history( 10 );
-	history.add( std::string( "nul\0 and \r\n \"quotes\" \x01", 23 ), 5 );
-	history.add( "ñandú 漢字 🙂", 6 );
+	add( history, std::string( "nul\0 and \r\n \"quotes\" \x01", 23 ), 5 );
+	add( history, "ñandú 漢字 🙂", 6 );
 	history.setPinned( history.entries().back().id, true );
-	auto entries = History::parse( History::serialize( history.entries() ) );
+	auto entries =
+		History::parse( History::serialize( history.entries(), files.write ), files.read );
 	ASSERT_TRUE( entries.has_value() );
 	History loaded( 10 );
 	loaded.restore( std::move( *entries ) );
@@ -90,12 +140,14 @@ UTEST( EEClipHistory, serializationKeepsTheText ) {
 }
 
 UTEST( EEClipHistory, parseRejectsInvalidData ) {
-	EXPECT_FALSE( History::parse( "" ).has_value() );
-	EXPECT_FALSE( History::parse( "[]" ).has_value() );
-	EXPECT_FALSE( History::parse( R"({"version":2,"entries":[]})" ).has_value() );
-	EXPECT_FALSE( History::parse( R"({"version":1,"entries":{}})" ).has_value() );
+	Files files;
+	EXPECT_FALSE( History::parse( "", files.read ).has_value() );
+	EXPECT_FALSE( History::parse( "[]", files.read ).has_value() );
+	EXPECT_FALSE( History::parse( R"({"version":3,"entries":[]})", files.read ).has_value() );
+	EXPECT_FALSE( History::parse( R"({"version":1,"entries":{}})", files.read ).has_value() );
 	const auto entries = History::parse(
-		R"({"version":1,"entries":[1,{},{"text":2},{"text":"a","time":"x","pinned":3},{"text":" "}]})" );
+		R"({"version":1,"entries":[1,{},{"text":2},{"text":"a","time":"x","pinned":3},{"text":" "},{"kind":"image","text":"no data"},{"kind":"other"}]})",
+		files.read );
 	ASSERT_TRUE( entries.has_value() );
 	ASSERT_EQ( entries->size(), size_t( 1 ) );
 	EXPECT_EQ( entries->front().time, 0 );
@@ -109,7 +161,7 @@ UTEST( EEClipHistory, storeIsPrivateAndKeepsUnreadableFiles ) {
 	const auto data = directory + "/data";
 	const auto file = data + "/history.json";
 	History history( 10 );
-	history.add( "saved", 1 );
+	add( history, "saved", 1 );
 	{
 		HistoryStore store( data );
 		EXPECT_TRUE( store.load().empty() );
@@ -121,7 +173,7 @@ UTEST( EEClipHistory, storeIsPrivateAndKeepsUnreadableFiles ) {
 		HistoryStore store( data );
 		const auto entries = store.load();
 		ASSERT_EQ( entries.size(), size_t( 1 ) );
-		EXPECT_TRUE( *entries.front().text == "saved" );
+		EXPECT_TRUE( entries.front().content->text == "saved" );
 		store.erase();
 	}
 	EXPECT_FALSE( FileSystem::fileExists( file ) );
@@ -141,8 +193,8 @@ UTEST( EEClipHistory, previewIsOneShortLine ) {
 
 UTEST( EEClipHistory, modelFiltersEntries ) {
 	History history( 10 );
-	history.add( "Alpha", 1 );
-	history.add( "beta", 2 );
+	add( history, "Alpha", 1 );
+	add( history, "beta", 2 );
 	HistoryModel model( history );
 	model.refresh( "" );
 	EXPECT_EQ( model.rowCount(), size_t( 2 ) );
@@ -151,4 +203,128 @@ UTEST( EEClipHistory, modelFiltersEntries ) {
 	EXPECT_EQ( model.entryId( model.index( 0 ) ), history.entries().back().id );
 	EXPECT_EQ( model.entryId( model.index( 1 ) ), Uint64( 0 ) );
 	EXPECT_EQ( model.entryId( {} ), Uint64( 0 ) );
+}
+
+UTEST( EEClipHistory, keepsTheStyleOfTheLastCopy ) {
+	History history( 10 );
+	history.add( *HistoryContent::fromText( "text", { { "text/html", bytes( "<b>text</b>" ) } } ),
+				 1 );
+	add( history, "other", 2 );
+	add( history, "text", 3 );
+	ASSERT_EQ( history.entries().size(), size_t( 2 ) );
+	EXPECT_TRUE( history.entries().front().content->formats.empty() );
+	EXPECT_EQ( history.entries().front().content->bytes(), size_t( 4 ) );
+}
+
+UTEST( EEClipHistory, recognizesImages ) {
+	const auto dark = HistoryContent::fromImage( image( 10 ) );
+	ASSERT_TRUE( dark.has_value() );
+	EXPECT_EQ( dark->size.x, 30 );
+	EXPECT_EQ( dark->size.y, 20 );
+	EXPECT_FALSE( HistoryContent::fromImage( { "image/png", bytes( "damaged" ) } ).has_value() );
+	EXPECT_FALSE( HistoryContent::fromImage( { "image/png", {} } ).has_value() );
+	History history( 10 );
+	history.add( *dark, 1 );
+	history.add( *HistoryContent::fromImage( image( 200 ) ), 2 );
+	history.add( *dark, 3 );
+	EXPECT_EQ( history.entries().size(), size_t( 2 ) );
+}
+
+UTEST( EEClipHistory, recognizesFiles ) {
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	const std::string first( "C:\\a b.txt" ), second( "C:\\\u00f1" );
+	const std::string list( "file:///C:/a%20b.txt\r\n# comment\r\nfile:///C:/%C3%B1" );
+#else
+	const std::string first( "/a b.txt" ), second( "/ñ" );
+	const std::string list( "file:///a%20b.txt\r\n# comment\r\nfile:///%C3%B1" );
+#endif
+	const auto files = HistoryContent::fromUriList( list );
+	ASSERT_TRUE( files.has_value() );
+	EXPECT_TRUE( files->kind == EntryKind::Files );
+	EXPECT_TRUE( files->text == first + "\n" + second );
+	const auto& uris = files->formats.front().data;
+	EXPECT_TRUE(
+		HistoryContent::fromUriList( { reinterpret_cast<const char*>( uris.data() ), uris.size() } )
+			->text == files->text );
+	for ( const char* other :
+		  { "", "# comment", "https://example.com/", "/a", "file:///a\nhttp://b", "file:///%ff" } )
+		EXPECT_FALSE( HistoryContent::fromUriList( other ).has_value() );
+	// The same words as a text are another entry.
+	History history( 10 );
+	history.add( *files, 1 );
+	add( history, files->text, 2 );
+	EXPECT_EQ( history.entries().size(), size_t( 2 ) );
+}
+
+UTEST( EEClipHistory, storeKeepsTheDataOfEntries ) {
+	const auto directory = FileSystem::createTempDirectory( "eeclip-" );
+	ASSERT_FALSE( directory.empty() );
+	const ScopedOp cleanup( nullptr, [&directory] { FileSystem::dirRemoveAll( directory ); } );
+	const auto data = directory + "/history/";
+	History history( 10 );
+	history.add( *HistoryContent::fromText( "text", { { "text/html", bytes( "<b>text</b>" ) } } ),
+				 1 );
+	history.add( *HistoryContent::fromImage( image( 10 ) ), 2 );
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	history.add( *HistoryContent::fromUriList( "file:///C:/a" ), 3 );
+#else
+	history.add( *HistoryContent::fromUriList( "file:///a" ), 3 );
+#endif
+	{
+		HistoryStore store( directory );
+		store.save( history.entries() );
+		store.save( history.entries() );
+	}
+	const auto saved = FileSystem::filesGetInPath( data );
+	EXPECT_EQ( saved.size(), size_t( 3 ) );
+	for ( const auto& name : saved )
+		EXPECT_TRUE( FileSystem::isPrivateFile( data + name ) );
+	{
+		HistoryStore store( directory );
+		const auto entries = store.load();
+		ASSERT_EQ( entries.size(), size_t( 3 ) );
+		for ( size_t i = 0; i < entries.size(); ++i ) {
+			const auto& loaded = *entries[i].content;
+			const auto& original = *history.entries()[i].content;
+			EXPECT_TRUE( loaded.isSame( original ) );
+			ASSERT_EQ( loaded.formats.size(), original.formats.size() );
+			EXPECT_TRUE( loaded.formats.front().name == original.formats.front().name &&
+						 loaded.formats.front().data == original.formats.front().data );
+		}
+		// The data goes with its entry.
+		history.remove( history.entries()[1].id );
+		store.save( history.entries() );
+	}
+	EXPECT_EQ( FileSystem::filesGetInPath( data ).size(), size_t( 2 ) );
+	{
+		HistoryStore store( directory );
+		// An entry without its data is skipped, and a text only loses its style.
+		for ( const auto& name : FileSystem::filesGetInPath( data ) )
+			FileSystem::fileRemove( data + name );
+		const auto entries = store.load();
+		ASSERT_EQ( entries.size(), size_t( 1 ) );
+		EXPECT_TRUE( entries.front().content->text == "text" );
+		store.save( history.entries() );
+		store.erase();
+	}
+	EXPECT_TRUE( FileSystem::filesGetInPath( data ).empty() );
+}
+
+UTEST( EEClipHistory, modelDescribesImagesAndFiles ) {
+	History history( 10 );
+	history.add( *HistoryContent::fromImage( image( 10 ) ), 1 );
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	history.add( *HistoryContent::fromUriList( "file:///C:/dir/a.txt\nfile:///C:/dir/b.txt" ), 2 );
+#else
+	history.add( *HistoryContent::fromUriList( "file:///dir/a.txt\nfile:///dir/b.txt" ), 2 );
+#endif
+	HistoryModel model( history );
+	EXPECT_TRUE( model.describe( *history.entries()[0].content ) == "2 files: a.txt, b.txt" );
+	EXPECT_TRUE( model.describe( *history.entries()[1].content ).starts_with( "Image 30 × 20, " ) );
+	model.refresh( "image" );
+	ASSERT_EQ( model.rowCount(), size_t( 1 ) );
+	EXPECT_TRUE( model.hasImages() );
+	model.refresh( "b.TXT" );
+	ASSERT_EQ( model.rowCount(), size_t( 1 ) );
+	EXPECT_FALSE( model.hasImages() );
 }

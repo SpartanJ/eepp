@@ -2,24 +2,63 @@
 """Drive eeclip on private Xvfb displays with a private profile and synthetic text."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import importlib.util
 import json
 import os
+import random
 import re
 from pathlib import Path
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 # The tests are part of the source tree: leave no bytecode in it.
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("x11", Path(__file__).with_name("run-x11.py"))
 x11 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(x11)
+
+
+# Owns CLIPBOARD with the formats of a file.
+OWNER = """
+import json, sys
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk
+formats = {name: bytes.fromhex(data) for name, data in json.load(open(sys.argv[1])).items()}
+window = Gtk.Invisible()
+for name in formats:
+    Gtk.selection_add_target(window, Gdk.SELECTION_CLIPBOARD, Gdk.Atom.intern(name, False), 0)
+def serve(widget, selection, info, time):
+    target = selection.get_target()
+    selection.set(target, 8, formats[target.name()])
+window.connect("selection-get", serve)
+window.connect("selection-clear-event", lambda *_: Gtk.main_quit())
+assert Gtk.selection_owner_set(window, Gdk.SELECTION_CLIPBOARD, 0)
+print("ready", flush=True)
+Gtk.main()
+"""
+
+
+def png(width, height, pixel):
+    """An image with noise, so that it does not compress."""
+    def chunk(name, data):
+        return (struct.pack(">I", len(data)) + name + data +
+                struct.pack(">I", zlib.crc32(name + data)))
+
+    noise = random.Random(pixel)
+    rows = b"".join(b"\0" + noise.randbytes(width * 3) for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" +
+            chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
 
 
 class Session:
@@ -107,7 +146,24 @@ class Session:
             data = json.loads(self.history_file.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return None
-        return [("*" if entry["pinned"] else "") + entry["text"] for entry in data["entries"]]
+        return [("*" if entry["pinned"] else "") +
+                (entry["text"] if entry["kind"] == "text" else f'[{entry["kind"]}]' + entry["text"])
+                for entry in data["entries"]]
+
+    def saved_data(self):
+        return sorted(path.stat().st_size for path in (self.history_file.parent / "history").glob("*"))
+
+    def offer(self, formats):
+        """Copies several formats at once."""
+        file = self.config.parent / "formats.json"
+        file.write_text(json.dumps({name: data.hex() for name, data in formats.items()}))
+        process = self.start(sys.executable, "-c", OWNER, str(file))
+        process.expect("ready")
+        return process
+
+    def paste_format(self, name):
+        return self.run("xclip", "-o", "-selection", "clipboard", "-t", name,
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
     def expect_entries(self, expected, label):
         wait_for(lambda: self.entries() == expected, label)
@@ -222,7 +278,7 @@ def preferences(session):
     time.sleep(0.5)
     window = session.windows(name)[0]
     check(not session.visible(), "the menu stays closed")
-    check(window["WIDTH"] < 500 and 200 < window["HEIGHT"] < 500, "the window fits its form")
+    check(window["WIDTH"] < 500 and 200 < window["HEIGHT"] < 560, "the window fits its form")
     check(window["Y"] > 0 and window["Y"] + window["HEIGHT"] <= 600, "the window is on screen")
     session.run("xdotool", "windowmove", str(window["WINDOW"]), "120", "90", check=True)
     time.sleep(0.3)
@@ -295,7 +351,7 @@ def privacy(session):
     session.fixture("primary-text")
     time.sleep(1)
     check("text request" not in secret.output(), "secret text is never requested")
-    session.copy("x" * (1024 * 1024 + 1))
+    session.copy("x" * (4 * 1024 * 1024 + 1))
     time.sleep(1)
     check(session.entries() == before, "secret, selected and oversized text is not captured")
     stalled = session.fixture("stall")
@@ -304,6 +360,80 @@ def privacy(session):
     session.expect_entries([before[0], "after a stalled owner", *before[1:]],
                            "capture continues after a stalled owner")
     check(stalled.proc.poll() in (None, 0), "stalled owner undisturbed")
+
+
+def restore(session, *keys):
+    """Opens the menu, with the first entry selected, and uses its keys."""
+    session.command("--show")
+    wait_for(session.visible, "menu opens")
+    time.sleep(0.3)
+    session.key(*keys)
+    wait_for(lambda: not session.visible(), "menu closes")
+
+
+def rich_content(session):
+    session.copy("first")
+    session.expect_entries(["first"], "text captured")
+    # Larger than what a single request can carry.
+    image = png(1400, 1000, 1)
+    session.offer({"image/png": image, "text/html": b"<img src='x'>"})
+    session.expect_entries(["[image]", "first"], "image captured")
+    check(session.saved_data() == [len(image)], "image saved")
+    session.copy("something else")
+    session.expect_entries(["something else", "[image]", "first"], "text after the image")
+    restore(session, "Down", "Return")
+    wait_for(lambda: session.paste_format("image/png") == image, "image restored")
+    session.expect_entries(["[image]", "something else", "first"], "image moves to the top")
+
+    html = "<b>styled ñ</b>".encode()
+    session.offer({"UTF8_STRING": "styled ñ".encode(), "text/html": html, "image/png": image})
+    session.expect_entries(["styled ñ", "[image]", "something else", "first"],
+                           "styled text captured as text")
+    session.copy("something else")
+    session.expect_entries(["something else", "styled ñ", "[image]", "first"],
+                           "text after the style")
+    restore(session, "Down", "Return")
+    wait_for(lambda: session.paste_format("text/html") == html and session.paste() == "styled ñ",
+             "style restored")
+    restore(session, "shift+Return")
+    wait_for(lambda: session.paste_format("text/html") == b"" and session.paste() == "styled ñ",
+             "text restored without its style")
+
+    uris = b"file:///tmp/eepp%20synthetic\r\nfile:///tmp/other\r\n"
+    session.offer({"text/uri-list": uris, "UTF8_STRING": b"/tmp/eepp synthetic\n/tmp/other",
+                   "x-special/gnome-copied-files": b"cut\nfile:///tmp/eepp%20synthetic",
+                   "application/x-kde-cutselection": b"1"})
+    files = "[files]/tmp/eepp synthetic\n/tmp/other"
+    session.expect_entries([files, "styled ñ", "something else", "[image]", "first"],
+                           "files captured")
+    session.copy("something else")
+    session.expect_entries(["something else", files, "styled ñ", "[image]", "first"],
+                           "text after the files")
+    restore(session, "Down", "Return")
+    wait_for(lambda: session.paste_format("text/uri-list") == uris, "files restored")
+    check(session.paste_format("x-special/gnome-copied-files") ==
+          b"copy\nfile:///tmp/eepp%20synthetic\nfile:///tmp/other" and
+          session.paste_format("application/x-kde-cutselection") == b"",
+          "a cut is restored as a copy")
+
+    session.offer({"image/png": b"not an image"})
+    session.offer({"UTF8_STRING": b"token", "org.nspasteboard.ConcealedType": b""})
+    session.offer({"image/png": image, "x-kde-passwordManagerHint": b"secret"})
+    time.sleep(1.6)
+    check(session.entries()[0] == files, "damaged and concealed content is not captured")
+    restore(session, "shift+Delete", "Down", "Down", "shift+Delete", "Escape")
+    session.expect_entries(["something else", "styled ñ", "first"], "entries removed")
+    wait_for(lambda: session.saved_data() == [len(html)], "their data is deleted")
+
+
+def keep_contents(session):
+    """The clipboard survives the application that filled it."""
+    script = str(Path(__file__).with_name("quittingapp.py"))
+    env = dict(NO_AT_BRIDGE="1", GDK_BACKEND="x11")
+    session.env.update(env)
+    session.run(sys.executable, script, "gtk", check=True, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+    check(session.paste() == "eepp synthetic clipboard", "a quitting application hands its copy over")
 
 
 def persistence(session, app):
@@ -326,11 +456,11 @@ def persistence(session, app):
     return app
 
 
-def nothing_saved_by_default(binaries):
+def nothing_saved_by_default(args):
     with ExitStack() as scope:
         profile = Path(scope.enter_context(tempfile.TemporaryDirectory(prefix="eeclip-")))
         (profile / "run").mkdir(mode=0o700)
-        session = Session(scope, binaries, profile, tray=False)
+        session = Session(scope, args.bin.resolve(), profile, tray=False)
         app = session.eeclip()
         wait_for(session.visible, "a new profile opens the menu")
         session.copy("only in memory")
@@ -356,13 +486,39 @@ def main():
     if missing:
         parser.error("missing tools: " + ", ".join(missing))
 
+    parts = [text_history, nothing_saved_by_default]
+    if importlib.util.find_spec("gi"):
+        parts.append(rich_history)
+    else:
+        print("skipped: rich content needs GTK 3 for Python")
+    # Each part has its own display and profile.
+    with ThreadPoolExecutor() as pool:
+        for part in [pool.submit(part, args) for part in parts]:
+            part.result()
+    print("eeclip: all checks passed")
+
+
+def saving_session(scope, args, options=""):
+    """A session that saves the history, which is off by default, to read what is captured."""
+    profile = Path(scope.enter_context(tempfile.TemporaryDirectory(prefix="eeclip-")))
+    (profile / "run").mkdir(mode=0o700)
+    (profile / "config/eeclip").mkdir(parents=True)
+    (profile / "config/eeclip/eeclip.ini").write_text("[history]\nsave=1\n" + options)
+    return profile, Session(scope, args.bin.resolve(), profile)
+
+
+def rich_history(args):
     with ExitStack() as scope:
-        profile = Path(scope.enter_context(tempfile.TemporaryDirectory(prefix="eeclip-")))
-        (profile / "run").mkdir(mode=0o700)
-        # The checks read the captured entries from the saved history, which is off by default.
-        (profile / "config/eeclip").mkdir(parents=True)
-        (profile / "config/eeclip/eeclip.ini").write_text("[history]\nsave=1\n")
-        session = Session(scope, args.bin.resolve(), profile)
+        _, session = saving_session(scope, args, "[desktop]\nkeep_contents=1\n")
+        app = session.eeclip()
+        rich_content(session)
+        keep_contents(session)
+        quits(app, session)
+
+
+def text_history(args):
+    with ExitStack() as scope:
+        profile, session = saving_session(scope, args)
         app = capture_and_restore(session)
         tray_menu(session)
         preferences(session)
@@ -384,8 +540,6 @@ def main():
             quits(second, other)
         quits(app, session)
         check(session.command("--quit") == 1, "quit command without an instance")
-    nothing_saved_by_default(args.bin.resolve())
-    print("eeclip: all checks passed")
 
 
 if __name__ == "__main__":

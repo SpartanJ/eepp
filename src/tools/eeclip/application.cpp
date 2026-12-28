@@ -49,14 +49,18 @@ Application::Application( UIApplication& app, Preferences& preferences, HistoryS
 
 	mMonitor = std::make_unique<ClipboardMonitor>(
 		mScene, mExecutor,
-		ClipboardMonitor::Callbacks{ [this]( std::string text ) { captured( std::move( text ) ); },
-									 [this]( auto reason ) { skipped( reason ); },
-									 [this] { updateStatus(); } } );
+		ClipboardMonitor::Callbacks{
+			[this]( HistoryContent content ) { captured( std::move( content ) ); },
+			[this]( auto reason ) { skipped( reason ); }, [this] { updateStatus(); } } );
 	mMonitor->setCaptureSelection( mPreferences.captureSelection );
+	mMonitor->setCaptureImages( mPreferences.captureImages );
+	mMonitor->setCaptureFiles( mPreferences.captureFiles );
+	mMonitor->setManager( mPreferences.keepContents );
 	mMenu = std::make_unique<HistoryMenu>(
-		mApp, mHistory,
+		mApp, mExecutor, mHistory,
 		HistoryMenu::Callbacks{
-			.copy = [this]( Uint64 id, Selection selection ) { copy( id, selection ); },
+			.copy = [this]( Uint64 id, Selection selection,
+							bool onlyText ) { copy( id, selection, onlyText ); },
 			.togglePin = [this]( Uint64 id ) { togglePin( id ); },
 			.remove = [this]( Uint64 id ) { remove( id ); },
 			.togglePaused = [this] { setPaused( !mPaused ); },
@@ -204,6 +208,7 @@ void Application::updateStatus() {
 		text = mScene.i18n( "eeclip_not_saved", "The history cannot be saved in this session" );
 	}
 	mMenu->setStatus( text );
+	updateDesktopStatus();
 }
 
 void Application::historyChanged() {
@@ -220,9 +225,9 @@ void Application::save() {
 		mStore.save( mHistory.entries() );
 }
 
-void Application::captured( std::string text ) {
-	if ( mHistory.add( std::move( text ), Sys::getUnixTimestamp() ) )
-		historyChanged();
+void Application::captured( HistoryContent content ) {
+	mHistory.add( std::move( content ), Sys::getUnixTimestamp() );
+	historyChanged();
 }
 
 void Application::skipped( ClipboardMonitor::Skipped reason ) {
@@ -231,7 +236,7 @@ void Application::skipped( ClipboardMonitor::Skipped reason ) {
 			notify( mScene.i18n( "eeclip_secret", "Skipped a copy marked as secret" ) );
 			break;
 		case ClipboardMonitor::Skipped::TooLarge:
-			notify( mScene.i18n( "eeclip_too_large", "Skipped a copy larger than 1 MiB" ) );
+			notify( mScene.i18n( "eeclip_too_large", "Skipped a copy that is too large" ) );
 			break;
 		case ClipboardMonitor::Skipped::Unreadable:
 			notify( mScene.i18n( "eeclip_unreadable", "The last copy could not be read" ) );
@@ -239,13 +244,13 @@ void Application::skipped( ClipboardMonitor::Skipped reason ) {
 	}
 }
 
-void Application::copy( Uint64 id, Selection selection ) {
+void Application::copy( Uint64 id, Selection selection, bool onlyText ) {
 	const auto* entry = mHistory.find( id );
 	if ( !entry )
 		return;
-	mMonitor->publish( selection, *entry->text, [this, id]( bool published ) {
+	mMonitor->publish( selection, *entry->content, onlyText, [this, id]( bool published ) {
 		if ( !published ) {
-			notify( mScene.i18n( "eeclip_copy_failed", "The text could not be copied" ) );
+			notify( mScene.i18n( "eeclip_copy_failed", "The entry could not be copied" ) );
 			return;
 		}
 		if ( mHistory.touch( id, Sys::getUnixTimestamp() ) )
@@ -313,9 +318,13 @@ void Application::createPreferences() {
 				<CheckBox id="save-history" lw="mp" lh="wc"
 					text="@string(eeclip_save_history, Keep the history after quitting)" />
 				<TextView class="eeclip-note" lw="mp" lh="wc" word-wrap="true"
-					text="@string(eeclip_save_note, The history is stored unencrypted in a file that only you can read. Turning this off deletes it.)" />
+					text="@string(eeclip_save_note, The history is stored unencrypted in files that only you can read. Turning this off deletes them.)" />
 				<CheckBox id="capture-selection" class="eeclip-row" lw="mp" lh="wc"
 					text="@string(eeclip_capture_selection, Also capture selected text)" />
+				<CheckBox id="capture-images" lw="mp" lh="wc"
+					text="@string(eeclip_capture_images, Capture images)" />
+				<CheckBox id="capture-files" lw="mp" lh="wc"
+					text="@string(eeclip_capture_files, Capture files)" />
 				<hbox class="eeclip-row" lw="mp" lh="wc">
 					<TextView lw="0dp" lh="wc" layout_weight="1" layout_gravity="center_vertical"
 						text="@string(eeclip_size, Entries to keep)" />
@@ -326,6 +335,9 @@ void Application::createPreferences() {
 						text="@string(eeclip_menu_size, Rows before the menu scrolls)" />
 					<SpinBox id="menu-entries" lw="90dp" lh="wc" />
 				</hbox>
+				<CheckBox id="keep-contents" class="eeclip-row" lw="mp" lh="wc"
+					text="@string(eeclip_keep_contents, Keep what applications copied when they quit)" />
+				<TextView id="manager-status" class="eeclip-note" lw="mp" lh="wc" word-wrap="true" />
 				<CheckBox id="tray" class="eeclip-row" lw="mp" lh="wc"
 					text="@string(eeclip_tray, Show an icon in the system tray)" />
 				<TextView id="tray-status" class="eeclip-note" lw="mp" lh="wc" word-wrap="true" />
@@ -366,6 +378,12 @@ void Application::createPreferences() {
 	} );
 	checkBox( "capture-selection", mPreferences.captureSelection,
 			  [this] { mMonitor->setCaptureSelection( mPreferences.captureSelection ); } );
+	checkBox( "capture-images", mPreferences.captureImages,
+			  [this] { mMonitor->setCaptureImages( mPreferences.captureImages ); } );
+	checkBox( "capture-files", mPreferences.captureFiles,
+			  [this] { mMonitor->setCaptureFiles( mPreferences.captureFiles ); } );
+	checkBox( "keep-contents", mPreferences.keepContents,
+			  [this] { mMonitor->setManager( mPreferences.keepContents ); } );
 	checkBox( "tray", mPreferences.tray, [this] { mDesktop->configureTray(); } );
 	checkBox( "use-shortcut", mPreferences.useShortcut, [this] { mDesktop->configureShortcut(); } );
 
@@ -410,6 +428,7 @@ void Application::createPreferences() {
 		[this]( const MouseEvent* ) { mPreferencesDialog->hide(); } );
 	mTrayStatus = window->find<UITextView>( "tray-status" );
 	mShortcutStatus = window->find<UITextView>( "shortcut-status" );
+	mManagerStatus = window->find<UITextView>( "manager-status" );
 	updateDesktopStatus();
 	mPreferencesDialog->onHide( [this] {
 		applySizes();
@@ -479,6 +498,19 @@ void Application::updateDesktopStatus() {
 	const auto shortcut = mDesktop->shortcutStatus();
 	mShortcutStatus->setText( shortcut );
 	mShortcutStatus->setVisible( !shortcut.empty() );
+	String manager;
+	if ( const auto& status = mMonitor->status() ) {
+		if ( status->manager == System::Clipboard::ManagerState::Occupied ) {
+			manager =
+				mScene.i18n( "eeclip_manager_occupied",
+							 "Another clipboard manager does this. eeclip will when it quits." );
+		} else if ( status->manager == System::Clipboard::ManagerState::Unsupported ) {
+			manager = mScene.i18n( "eeclip_manager_unsupported",
+								   "Only X11 desktops support this option." );
+		}
+	}
+	mManagerStatus->setText( manager );
+	mManagerStatus->setVisible( !manager.empty() );
 }
 
 } // namespace EEClip
