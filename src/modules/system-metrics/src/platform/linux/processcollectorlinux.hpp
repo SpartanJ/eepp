@@ -10,6 +10,8 @@ namespace EE::System::Metrics {
 
 class ProcessCollectorLinux : public ProcessCollector {
   public:
+	static std::optional<ProcessResourceSample> sampleProcess( Int64 pid, bool includeMemory );
+
 	ProcessCollectorLinux();
 	~ProcessCollectorLinux() override;
 

@@ -33,6 +33,31 @@ struct ProcessCollectorLinuxTestAccess {
 using namespace EE::System::Metrics;
 using Access = ProcessCollectorLinuxTestAccess;
 
+UTEST( EProcLinuxCollector, TargetedSampleReportsIdentityTicksAndOptionalMemory ) {
+	const auto cpu = ProcessCollector::sampleProcess( getpid(), false );
+	ASSERT_TRUE( cpu.has_value() );
+	EXPECT_TRUE( cpu->startTime > 0 );
+	EXPECT_EQ( cpu->clockTicksPerSecond, sysconf( _SC_CLK_TCK ) );
+	EXPECT_EQ( cpu->rssKiB, -1 );
+	EXPECT_EQ( cpu->pssKiB, -1 );
+	EXPECT_EQ( cpu->privateResidentKiB, -1 );
+
+	const auto memory = ProcessCollector::sampleProcess( getpid(), true );
+	ASSERT_TRUE( memory.has_value() );
+	EXPECT_EQ( cpu->startTime, memory->startTime );
+	EXPECT_EQ( cpu->clockTicksPerSecond, memory->clockTicksPerSecond );
+	EXPECT_TRUE( memory->userTime >= cpu->userTime );
+	EXPECT_TRUE( memory->systemTime >= cpu->systemTime );
+	if ( access( "/proc/self/smaps_rollup", R_OK ) == 0 ) {
+		EXPECT_TRUE( memory->rssKiB > 0 );
+		EXPECT_TRUE( memory->pssKiB > 0 && memory->pssKiB <= memory->rssKiB );
+		EXPECT_TRUE( memory->privateResidentKiB >= 0 &&
+					 memory->privateResidentKiB <= memory->rssKiB );
+	}
+	EXPECT_FALSE( ProcessCollector::sampleProcess( 0, false ).has_value() );
+	EXPECT_FALSE( ProcessCollector::sampleProcess( 1000000000, true ).has_value() );
+}
+
 UTEST( EProcLinuxCollector, HiddenPassesPreserveOnlyLiveProcessIncarnations ) {
 	ProcessCollectorLinux collector;
 	ProcessInfo proc;

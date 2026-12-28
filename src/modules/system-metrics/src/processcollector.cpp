@@ -18,6 +18,17 @@ const std::string& ProcessCollector::executablePath( const ProcessInfo& process 
 	return process.commandLineIsExecutablePath ? process.commandLine : unavailable;
 }
 
+std::optional<ProcessResourceSample> ProcessCollector::sampleProcess( Int64 pid,
+																	  bool includeMemory ) {
+#if EE_PLATFORM == EE_PLATFORM_LINUX
+	return ProcessCollectorLinux::sampleProcess( pid, includeMemory );
+#else
+	(void)pid;
+	(void)includeMemory;
+	return {};
+#endif
+}
+
 std::unique_ptr<ProcessCollector> ProcessCollector::create() {
 #if EE_PLATFORM == EE_PLATFORM_LINUX
 	return std::make_unique<ProcessCollectorLinux>();

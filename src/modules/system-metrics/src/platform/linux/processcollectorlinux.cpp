@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string_view>
 
 namespace EE::System::Metrics {
@@ -166,7 +167,8 @@ struct StartupPssSample {
 	long pid{ 0 };
 };
 
-bool readProcessMemoryIdentity( long pid, Int64& startTime, Int64& rssPages ) {
+bool readProcessMemoryIdentity( long pid, Int64& startTime, Int64& rssPages,
+								ProcessResourceSample* sample = nullptr ) {
 	char path[kProcPathCapacity];
 	char buffer[kProcFileCapacity];
 	size_t length = 0;
@@ -178,7 +180,14 @@ bool readProcessMemoryIdentity( long pid, Int64& startTime, Int64& rssPages ) {
 	if ( !p || p[1] != ' ' )
 		return false;
 	p += 2;
+	const char* end = buffer + length;
 	for ( int field = 3; field < 22; ++field ) {
+		if ( sample && ( field == 14 || field == 15 ) ) {
+			auto& ticks = field == 14 ? sample->userTime : sample->systemTime;
+			auto parsed = std::from_chars( p, end, ticks );
+			if ( parsed.ec != std::errc() || parsed.ptr == end || *parsed.ptr != ' ' || ticks < 0 )
+				return false;
+		}
 		while ( *p && *p != ' ' )
 			++p;
 		while ( *p == ' ' )
@@ -186,7 +195,6 @@ bool readProcessMemoryIdentity( long pid, Int64& startTime, Int64& rssPages ) {
 		if ( !*p )
 			return false;
 	}
-	const char* end = buffer + length;
 	auto start = std::from_chars( p, end, startTime );
 	if ( start.ec != std::errc() || start.ptr == end || *start.ptr != ' ' )
 		return false;
@@ -202,15 +210,22 @@ bool readProcessMemoryIdentity( long pid, Int64& startTime, Int64& rssPages ) {
 	return rss.ec == std::errc() && startTime >= 0 && rssPages >= 0;
 }
 
-Int64 readProcessPss( long pid ) {
+bool readProcessRollup( long pid, char* buffer, size_t capacity ) {
 	char path[kProcPathCapacity];
-	char buffer[kProcFileCapacity];
 	size_t length = 0;
-	if ( 0 == formatProcPath( path, sizeof( path ), pid, "smaps_rollup" ) ||
-		 !readProcFile( path, buffer, sizeof( buffer ), length ) )
-		return -1;
-	const char* line = strstr( buffer, "\nPss:" );
+	return formatProcPath( path, sizeof( path ), pid, "smaps_rollup" ) != 0 &&
+		   readProcFile( path, buffer, capacity, length );
+}
+
+Int64 readRollupField( const char* buffer, const char* field ) {
+	const char* line = strstr( buffer, field );
 	return line ? parseLabeledLong( line + 1 ) : -1;
+}
+
+Int64 readProcessPss( long pid ) {
+	char buffer[kProcFileCapacity];
+	return readProcessRollup( pid, buffer, sizeof( buffer ) ) ? readRollupField( buffer, "\nPss:" )
+															  : -1;
 }
 
 void collectStartupPss( std::vector<StartupPssSample>& samples ) {
@@ -268,6 +283,35 @@ bool isLoginShell( const char* shell ) {
 }
 
 } // namespace
+
+std::optional<ProcessResourceSample> ProcessCollectorLinux::sampleProcess( Int64 pid,
+																		   bool includeMemory ) {
+	if ( pid <= 0 || pid > std::numeric_limits<long>::max() )
+		return {};
+	const long nativePid = static_cast<long>( pid );
+	ProcessResourceSample sample;
+	Int64 rssPages = 0;
+	sample.clockTicksPerSecond = sysconf( _SC_CLK_TCK );
+	if ( sample.clockTicksPerSecond <= 0 ||
+		 !readProcessMemoryIdentity( nativePid, sample.startTime, rssPages, &sample ) )
+		return {};
+	if ( includeMemory ) {
+		char buffer[kProcFileCapacity];
+		if ( readProcessRollup( nativePid, buffer, sizeof( buffer ) ) ) {
+			sample.rssKiB = readRollupField( buffer, "\nRss:" );
+			sample.pssKiB = readRollupField( buffer, "\nPss:" );
+			const auto clean = readRollupField( buffer, "\nPrivate_Clean:" );
+			const auto dirty = readRollupField( buffer, "\nPrivate_Dirty:" );
+			if ( clean >= 0 && dirty >= 0 )
+				sample.privateResidentKiB = clean + dirty;
+		}
+		Int64 startTime = 0;
+		if ( !readProcessMemoryIdentity( nativePid, startTime, rssPages ) ||
+			 startTime != sample.startTime )
+			return {};
+	}
+	return sample;
+}
 
 ProcessCollectorLinux::ProcessCollectorLinux() {
 	mPageSizeKb = sysconf( _SC_PAGESIZE ) / 1024;

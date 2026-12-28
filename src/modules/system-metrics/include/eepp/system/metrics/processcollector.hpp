@@ -5,6 +5,7 @@
 #include <eepp/config.hpp>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 // The module and eepp core can use different link modes.
@@ -71,6 +72,17 @@ struct ProportionalMemorySample {
 	Int64 valueKB{ -1 };
 };
 
+/** A fresh sample for one PID. Memory fields are in KiB, with -1 for unavailable values. */
+struct ProcessResourceSample {
+	Int64 startTime{ 0 };
+	Int64 userTime{ 0 };
+	Int64 systemTime{ 0 };
+	Int64 clockTicksPerSecond{ 0 };
+	Int64 rssKiB{ -1 };
+	Int64 pssKiB{ -1 };
+	Int64 privateResidentKiB{ -1 };
+};
+
 class EE_SYSTEM_METRICS_API ProcessCollector {
   public:
 	virtual ~ProcessCollector() = default;
@@ -101,6 +113,11 @@ class EE_SYSTEM_METRICS_API ProcessCollector {
 
 	/** Returns the collector for the running OS, or nullptr when the platform is unsupported. */
 	static std::unique_ptr<ProcessCollector> create();
+
+	/** Samples a single process without starting a collector or updating its caches.
+	 * Linux supports this operation. Optional memory accounting walks the process's mappings.
+	 * Returns no sample if the process is unavailable or its identity changes during sampling. */
+	static std::optional<ProcessResourceSample> sampleProcess( Int64 pid, bool includeMemory );
 
   protected:
 	ProcessCollector() = default;
