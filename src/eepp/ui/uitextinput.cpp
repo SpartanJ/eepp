@@ -930,10 +930,14 @@ UITextView* UITextInput::setHintFontStyle( const Uint32& fontStyle ) {
 }
 
 void UITextInput::copy() {
+	if ( mMode == TextInputMode::Password )
+		return;
 	getUISceneNode()->getWindow()->getClipboard()->setText( mDoc.getSelectedText().toUtf8() );
 }
 
 void UITextInput::cut() {
+	if ( mMode == TextInputMode::Password )
+		return;
 	getUISceneNode()->getWindow()->getClipboard()->setText( mDoc.getSelectedText().toUtf8() );
 	mDoc.deleteSelection();
 }

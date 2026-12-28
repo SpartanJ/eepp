@@ -37,6 +37,7 @@
 #include <eepp/ui/uiwebview.hpp>
 #include <eepp/ui/uiwidget.hpp>
 #include <eepp/ui/uiwindow.hpp>
+#include <eepp/window/clipboard.hpp>
 #include <eepp/window/cursor.hpp>
 #include <eepp/window/engine.hpp>
 #include <eepp/window/input.hpp>
@@ -2652,4 +2653,28 @@ UTEST( UISceneNode, NodeDeletedByANestedCloseCheckIsDeletedOnce ) {
 	EXPECT_EQ( 3u, closes.size() );
 	for ( const auto& closed : closes )
 		EXPECT_EQ( 1, closed.second );
+}
+
+UTEST( UITextInput, PasswordsAreNotCopied ) {
+	UIApplication app( WindowSettings( 400, 300, "Password input" ),
+					   UIApplication::Settings( Sys::getProcessPath() + "../", 1 ) );
+
+	auto* clipboard = app.getWindow()->getClipboard();
+	const std::string previous = clipboard->getText();
+	auto* input = UITextInput::NewPassword();
+	input->setText( "synthetic" );
+	input->getDocument().selectAll();
+	clipboard->setText( "before" );
+	for ( const char* command : { "copy", "cut" } ) {
+		input->getDocument().execute( command );
+		EXPECT_TRUE( clipboard->getText() == "before" );
+		EXPECT_TRUE( input->getText() == "synthetic" );
+	}
+	input->setMode( UITextInput::TextInputMode::Normal );
+	input->getDocument().execute( "cut" );
+	EXPECT_TRUE( clipboard->getText() == "synthetic" );
+	EXPECT_TRUE( input->getText().empty() );
+	clipboard->setText( previous );
+
+	eeDelete( input );
 }
