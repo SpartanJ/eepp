@@ -320,7 +320,13 @@ void Engine::tryTerminalFallback() {
 
 EE::Window::Window* Engine::createWindow( WindowSettings Settings, ContextSettings Context,
 										  Float pixelDensityOverride ) {
-	if ( !mBackend && !mDisplayManager )
+	if ( ( Settings.Style & WindowStyle::Transparent ) &&
+		 ( getDefaultBackend() != WindowBackend::SDL3 ||
+		   Runtime::mode() == RuntimeMode::Terminal ) ) {
+		Log::error( "Transparent windows require the native SDL3 backend" );
+		return nullptr;
+	}
+	if ( !mBackend && !mDisplayManager && !( Settings.Style & WindowStyle::Transparent ) )
 		tryTerminalFallback();
 	if ( !std::isfinite( Settings.PixelDensity ) || Settings.PixelDensity <= 0.f )
 		Settings.PixelDensity = 0.f;
@@ -358,11 +364,21 @@ EE::Window::Window* Engine::createWindow( WindowSettings Settings, ContextSettin
 		}
 	}
 	EE::Window::Window* window = NULL;
+	// Constructing a window makes it the current one before its last fallible steps.
+	EE::Window::Window* previousWindow = mWindow;
+	const bool createsBackend = !mBackend;
 
 	if ( NULL != mWindow ) {
 		Settings.Backend = mWindow->getWindowInfo()->WindowConfig.Backend;
 	} else {
 		sMainThreadId = Thread::getCurrentThreadId();
+	}
+
+	// Creating an SDL GL context can switch the actual native binding before the
+	// engine registers the new window. Flush the old window's pending draw first.
+	if ( mWindow ) {
+		if ( auto* batch = GlobalBatchRenderer::existsSingleton() )
+			batch->draw();
 	}
 
 	switch ( Settings.Backend ) {
@@ -378,6 +394,32 @@ EE::Window::Window* Engine::createWindow( WindowSettings Settings, ContextSettin
 	if ( NULL == window ) {
 		if ( Runtime::mode() == RuntimeMode::Terminal )
 			TerminalRuntime::instance().shutdown();
+		return nullptr;
+	}
+
+	if ( ( Settings.Style & WindowStyle::Transparent ) && !window->isOpen() ) {
+		// Release what belongs to the failed context while it is still the current one.
+		window->shutdownRuntimeRenderTarget();
+		if ( auto* batch = GlobalBatchRenderer::existsSingleton() )
+			batch->draw();
+		if ( previousWindow ) {
+			if ( mWindow == previousWindow )
+				previousWindow->makeCurrent();
+			else
+				setCurrentWindow( previousWindow );
+		} else {
+			// Nothing shares the objects of this context: the next window needs a new renderer.
+			mWindow = NULL;
+			if ( TextureFactory* textureFactory = TextureFactory::existsSingleton() )
+				textureFactory->collectReleasedTextures();
+			Renderer::destroySingleton();
+		}
+		eeSAFE_DELETE( window );
+		// Without the backend, an opaque retry can still fall back to the terminal.
+		if ( createsBackend && !mDisplayManager ) {
+			Private::setEventLoopBackend( nullptr );
+			eeSAFE_DELETE( mBackend );
+		}
 		return nullptr;
 	}
 

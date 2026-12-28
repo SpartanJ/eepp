@@ -101,7 +101,9 @@ class EE_API UIApplication {
 	 * starts at construction; application setup before construction is excluded. Custom loops
 	 * using UISceneNode::update() and Window::display() are also measured.
 	 * The default context is ContextSettings::desktop2D(): no depth or stencil buffer. Pass a
-	 * stencil size when drawing ClippingMask stencil masks of your own, and a depth size for 3D. */
+	 * stencil size when drawing ClippingMask stencil masks of your own, and a depth size for 3D.
+	 * When a WindowStyle::Transparent window is not available, an opaque one is created instead;
+	 * the style in Window::getWindowInfo() tells which one it is. */
 	UIApplication( const WindowSettings& windowSettings, const Settings& appSettings = Settings(),
 				   const ContextSettings& contextSettings = ContextSettings::desktop2D( false ) );
 

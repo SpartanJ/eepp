@@ -374,7 +374,18 @@ void SceneNode::drawFrameBuffer() {
 			Rect r = Rect( 0, 0, mSize.getWidth(), mSize.getHeight() );
 			TextureRegion textureRegion( mFrameBuffer->getTexture(), r, r.getSize().asFloat() );
 			Vector2f pos( mScreenPos.trunc() );
-			textureRegion.draw( pos.x, pos.y, Color::White, getRotation(), getScale() );
+			// Cached scene content accumulated with straight-source Alpha() is already
+			// premultiplied. Preserve it when writing a native transparent surface.
+			const auto blend =
+				mWindow->getWindowInfo()->WindowConfig.Style & WindowStyle::Transparent
+					? BlendMode( BlendMode::Factor::One, BlendMode::Factor::OneMinusSrcAlpha )
+					: BlendMode::Alpha();
+			textureRegion.draw( pos.x, pos.y, Color::White, getRotation(), getScale(), blend );
+			// Vertex buffers draw with the blend mode in use.
+			if ( blend != BlendMode::Alpha() ) {
+				GlobalBatchRenderer::instance()->draw();
+				BlendMode::setMode( BlendMode::Alpha() );
+			}
 		}
 	}
 }

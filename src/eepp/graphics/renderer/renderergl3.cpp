@@ -116,7 +116,7 @@ void RendererGL3::reloadCurrentShader() {
 }
 
 void RendererGL3::onContextChanged() {
-	Renderer::onContextChanged();
+	RendererGLShader::onContextChanged();
 	reloadCurrentShader();
 }
 

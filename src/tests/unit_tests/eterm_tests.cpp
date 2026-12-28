@@ -8,6 +8,7 @@
 #include <eepp/graphics/framebuffer.hpp>
 #include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/glyphdrawable.hpp>
+#include <eepp/graphics/renderer/clippingmask.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/text.hpp>
 #include <eepp/graphics/textlayout.hpp>
@@ -200,6 +201,106 @@ UTEST( eterm_display, startup_uses_default_grid_before_layout ) {
 			} ) != nullptr );
 		display->update( false );
 		EXPECT_EQ( 24, display->rowCount() );
+	}
+}
+
+UTEST( eterm_display, cache_is_filled_whole_when_the_pane_is_clipped ) {
+	using namespace EE::UI;
+	using namespace EE::Window;
+	UIApplication app( WindowSettings( 320, 240, "eterm clipped cache", WindowStyle::Hidden ),
+					   UIApplication::Settings( Sys::getProcessPath() + "../", 1 ) );
+	auto* window = app.getWindow();
+	ASSERT_TRUE( window && window->isOpen() );
+	auto* font = app.getUI()->getUIThemeManager()->getDefaultFont();
+	auto scheme = TerminalColorScheme::getDefault();
+	scheme.setBackground( Color( 200, 100, 50 ) );
+	// Below a tab bar, as in eterm.
+	const Rectf pane( 0, 24, window->getWidth(), window->getHeight() );
+	SizingProcessFactory factory;
+	auto display = TerminalDisplay::create( window, font, 12, pane.getSize(), "shell", {}, "", 100,
+											&factory, true );
+	ASSERT_TRUE( display != nullptr );
+	display->setColorScheme( scheme );
+	display->setPosition( pane.getPosition() );
+	display->update( false );
+	// An inverted first row differs from the plain background painted behind the cache.
+	const auto generation = display->getSession()->snapshot()->generation;
+	display->getSession()->write( "\033[41m\033[2K", true );
+	ASSERT_TRUE(
+		waitForSnapshot( display->getSession(), [generation]( const TerminalSnapshot& next ) {
+			return next.generation > generation;
+		} ) != nullptr );
+	display->update( false );
+	window->clear();
+	auto* clippingMask = GLi->getClippingMask();
+	clippingMask->clipEnable( pane.Left, pane.Top, pane.getWidth(), pane.getHeight() );
+	display->draw();
+	GlobalBatchRenderer::instance()->draw();
+	clippingMask->clipDisable();
+	const Color first = window->getFrontBufferImage().getPixel( pane.getWidth() / 2, 28 );
+	EXPECT_TRUE( first != Color( 200, 100, 50 ) );
+	EXPECT_GT( first.r, first.g + 50 );
+}
+
+UTEST( eterm_display, translucent_background_replaces_the_interface_behind ) {
+	using namespace EE::UI;
+	using namespace EE::Window;
+	UIApplication app( WindowSettings( 320, 240, "eterm translucent background",
+									   WindowStyle::Hidden | WindowStyle::Transparent ),
+					   UIApplication::Settings( Sys::getProcessPath() + "../", 1 ) );
+	auto* window = app.getWindow();
+	ASSERT_TRUE( window != nullptr );
+	if ( !( window->getWindowInfo()->WindowConfig.Style & WindowStyle::Transparent ) )
+		UTEST_SKIP( "Transparent windows are not available" );
+	const auto size = window->getSize();
+	// The default framebuffer of a hidden window can discard draws on native Windows OpenGL.
+	auto target = FrameBuffer::New( size.x, size.y, false, false, true, 4, window );
+	ASSERT_TRUE( target && target->created() );
+	auto* font = app.getUI()->getUIThemeManager()->getDefaultFont();
+	auto scheme = TerminalColorScheme::getDefault();
+	scheme.setBackground( Color( 200, 100, 50 ) );
+	target->setClearColor( ColorAf( 0.f, 0.f, 1.f, 1.f ) );
+	for ( const bool cached : { false, true } ) {
+		SizingProcessFactory factory;
+		auto display = TerminalDisplay::create( window, font, 12, size.asFloat(), "shell", {}, "",
+												100, &factory, cached );
+		ASSERT_TRUE( display != nullptr );
+		display->setColorScheme( scheme );
+		const auto expectBackground = [&]( const Color& expected ) {
+			target->bind();
+			target->clear();
+			display->draw();
+			GlobalBatchRenderer::instance()->draw();
+			// The first row, repainted after each write, and the strip below the last row.
+			for ( const int y : { 4, size.y - 1 } ) {
+				Uint8 pixel[4]{};
+				GLi->readPixels( size.x / 2, y, 1, 1, pixel );
+				EXPECT_NEAR( expected.r, pixel[0], 2 );
+				EXPECT_NEAR( expected.g, pixel[1], 2 );
+				EXPECT_NEAR( expected.b, pixel[2], 2 );
+				EXPECT_NEAR( expected.a, pixel[3], 2 );
+			}
+			target->unbind();
+			// Interface shapes drawn later depend on it.
+			EXPECT_TRUE( BlendMode::getPreBlendFunc() == BlendMode::Alpha() );
+		};
+		const Color translucent( 100, 50, 25, 128 );
+		display->update( false );
+		expectBackground( Color( 200, 100, 50 ) );
+		display->setBackgroundOpacity( 0.5f );
+		display->update( false );
+		expectBackground( translucent );
+		for ( const char* text : { "a", "b", "c" } ) {
+			const auto snapshot = display->getSession()->snapshot();
+			const auto generation = snapshot ? snapshot->generation : 0;
+			display->getSession()->write( text, 1 );
+			ASSERT_TRUE( waitForSnapshot( display->getSession(),
+										  [generation]( const TerminalSnapshot& next ) {
+											  return next.generation > generation;
+										  } ) != nullptr );
+			display->update( false );
+			expectBackground( translucent );
+		}
 	}
 }
 

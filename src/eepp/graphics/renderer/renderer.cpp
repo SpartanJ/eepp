@@ -9,6 +9,7 @@
 #include <eepp/graphics/renderer/renderergles2.hpp>
 #include <eepp/graphics/texturefactory.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/window/engine.hpp>
 
 #ifdef EE_GLES1_LATE_INCLUDE
 #if EE_PLATFORM == EE_PLATFORM_IOS
@@ -542,6 +543,16 @@ void Renderer::drawArrays( unsigned int mode, int first, int count ) {
 }
 
 bool Renderer::drawSubpixelArrays( unsigned int mode, int first, int count ) {
+	// LCD coverage assumes a known, opaque backdrop. A native transparent window stores
+	// premultiplied RGBA, so separate per-channel coverage can produce RGB greater than alpha.
+	// Only the LCD path pays this check; ordinary glyphs and opaque windows behave as before.
+	if ( const auto* engine = EE::Window::Engine::existsSingleton() ) {
+		const auto* window = engine->getCurrentWindow();
+		if ( window && ( window->getWindowInfo()->WindowConfig.Style &
+						 EE::Window::WindowStyle::Transparent ) )
+			return drawSubpixelFallbackArrays( mode, first, count );
+	}
+
 	if ( drawSubpixelDualSourceArrays( mode, first, count ) )
 		return true;
 

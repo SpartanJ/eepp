@@ -55,6 +55,10 @@ enum WindowStyle {
 	Utility = ( 1 << 6 ),
 	/** Never takes keyboard focus, not even when shown, such as a tooltip. */
 	NoFocus = ( 1 << 7 ),
+	/** Request a native per-pixel alpha surface (SDL3). Requires an alpha-capable framebuffer
+	 * and compositor; an accepted request does not guarantee desktop compositing. Does not
+	 * imply input passthrough. */
+	Transparent = ( 1 << 8 ),
 #if EE_PLATFORM == EE_PLATFORM_IOS || EE_PLATFORM == EE_PLATFORM_ANDROID
 	Default = Borderless
 #elif defined( EE_UNIT_TESTS )
@@ -232,7 +236,7 @@ class WindowInfo {
 	Sizei DesktopResolution;
 	Sizei WindowSize;
 	Uint32 Flags;
-	RGB ClearColor;
+	Color ClearColor;
 	bool Created;
 	bool Maximized;
 	FramebufferFormat Framebuffer;
@@ -541,11 +545,14 @@ class EE_API Window {
 	/** @return The viewport in pixels of the view */
 	Rect getViewport( const View& view ) const;
 
-	/** Set the window background color */
-	void setClearColor( const RGB& Color );
+	/** Set the window background color. The alpha is only used by windows created with
+	 * WindowStyle::Transparent, and ignored (always opaque) in any other. The color is not
+	 * premultiplied. */
+	void setClearColor( const Color& color );
 
-	/** @return The background clear color */
-	RGB getClearColor() const;
+	/** @return The background clear color, not premultiplied. It is opaque unless the window is
+	 * transparent. */
+	Color getClearColor() const;
 
 	/** Captures the window front buffer and saves it to disk. \n
 	 * You have to call it before Display, and after render all the objects. \n
@@ -566,6 +573,8 @@ class EE_API Window {
 	/** Reads a framebuffer rectangle into caller-owned storage without allocating an Image.
 	 * The destination must hold at least `stride * size.y` bytes. TopLeft origin is written
 	 * directly in that orientation without a separate full-frame flip allocation.
+	 * RGBA readback from a transparent native target contains premultiplied RGB; no conversion
+	 * to straight alpha is performed here.
 	 * @return True if the readback description is valid and the pixels were read.
 	 */
 	bool readFrameBuffer( FrameReadback& readback );

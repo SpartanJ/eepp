@@ -18,6 +18,7 @@
 #include <eepp/window/backend/SDL3/inputsdl3.hpp>
 #include <eepp/window/backend/SDL3/windowsdl3.hpp>
 #include <eepp/window/backend/SDL3/wminfo.hpp>
+#include <eepp/window/backend/SDL3/x11transparency.hpp>
 #include <eepp/window/backend/backendhelper.hpp>
 #include <eepp/window/draganddrop/dragmanager.hpp>
 #include <eepp/window/draganddrop/waylanddraganddrop.hpp>
@@ -109,6 +110,7 @@ bool WindowSDL::isNativeDataTargetSupported() const {
 }
 
 namespace {
+
 #ifdef EE_HAS_X11_DRAG_SOURCE
 // Process-global SDL state, enabled while a drag session or a data drop handler needs it.
 bool nativeDragEventsEnabled = false;
@@ -196,6 +198,7 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 
 	mWindow.WindowConfig = Settings;
 	mWindow.ContextConfig = Context;
+	mWindow.ClearColor.a = 255;
 
 #if defined( EE_X11_PLATFORM )
 	// Unmapped GLX windows do not provide reliable front-buffer storage. Keep hidden windows
@@ -210,6 +213,19 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 		logFailureInit( "WindowSDL", getVersion() );
 
 		return false;
+	}
+
+	if ( mWindow.WindowConfig.Style & WindowStyle::Transparent ) {
+		const char* driver = SDL_GetCurrentVideoDriver();
+		// Offscreen is useful for framebuffer tests, but does not provide native compositing.
+		if ( !driver ||
+			 ( std::strcmp( driver, "x11" ) != 0 && std::strcmp( driver, "wayland" ) != 0 &&
+			   std::strcmp( driver, "windows" ) != 0 && std::strcmp( driver, "cocoa" ) != 0 &&
+			   std::strcmp( driver, "offscreen" ) != 0 ) ) {
+			Log::error( "Transparent windows are not supported by SDL video driver %s",
+						driver ? driver : "(unknown)" );
+			return false;
+		}
 	}
 
 	SDL_DisplayID primaryDisplay = SDL_GetPrimaryDisplay();
@@ -251,6 +267,11 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 
 	if ( mWindow.WindowConfig.Style & WindowStyle::NoFocus )
 		mWindow.Flags |= SDL_WINDOW_NOT_FOCUSABLE;
+
+	if ( mWindow.WindowConfig.Style & WindowStyle::Transparent ) {
+		mWindow.Flags |= SDL_WINDOW_TRANSPARENT;
+		mWindow.ClearColor.a = 0;
+	}
 
 	// SDL's attributes survive window creation; every window must select its own configuration.
 	SDL_GL_ResetAttributes();
@@ -322,6 +343,11 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 
 		return false;
 	}
+
+	if ( ( mWindow.WindowConfig.Style & WindowStyle::Transparent ) &&
+		 std::strcmp( SDL_GetCurrentVideoDriver(), "x11" ) == 0 &&
+		 !X11Transparency::configure( mSDLWindow ) )
+		return false;
 
 	// Sharing window contexts is independent from supporting an auxiliary context on a worker
 	// thread. Platforms without threaded GL contexts still need shared object namespaces for
@@ -396,6 +422,13 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 
 	queryFramebufferFormat();
 
+	if ( ( mWindow.WindowConfig.Style & WindowStyle::Transparent ) &&
+		 ( !mWindow.Framebuffer.AlphaBits ||
+		   !( SDL_GetWindowFlags( mSDLWindow ) & SDL_WINDOW_TRANSPARENT ) ) ) {
+		Log::error( "SDL failed to provide a transparent window with an alpha framebuffer" );
+		return false;
+	}
+
 	mID = SDL_GetWindowID( mSDLWindow );
 
 	mWMinfo = eeNew( WMInfo, ( mSDLWindow ) );
@@ -409,6 +442,12 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 		Renderer::instance()->init();
 		if ( mWindow.ContextConfig.Multisamples > 0 )
 			Renderer::instance()->multisample( true );
+	}
+
+	if ( ( mWindow.WindowConfig.Style & WindowStyle::Transparent ) &&
+		 !GLi->isExtension( EEGL_EXT_blend_func_separate ) ) {
+		Log::error( "Transparent windows require separate RGB and alpha blend factors" );
+		return false;
 	}
 
 	getMainContext();

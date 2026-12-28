@@ -460,6 +460,20 @@ UIWindow* SettingsPanel::create( App& app ) {
 			}
 		},
 		true );
+	panel->addInteger(
+		{ "backgroundOpacity", "terminal.appearance",
+		  app.i18n( "terminal_background_opacity", "Background Opacity (%)" ),
+		  app.i18n( "terminal_background_opacity_desc",
+					"Show the desktop behind the terminals. Restart required when eterm started at "
+					"100%. Subpixel text is drawn in grayscale in transparent windows." ) },
+		0, 100, [&app] { return app.config->terminal.backgroundOpacityPercent; },
+		[&app]( int value ) {
+			app.config->terminal.backgroundOpacityPercent = value;
+			app.forEachTerminal( [value]( UITerminal* terminal ) {
+				terminal->getTerm()->setBackgroundOpacity( value / 100.f );
+			} );
+			app.savePreferences();
+		} );
 	terminalSettings.addAppearance( app.config->terminal );
 	panel->addBool( { "alwaysShowTabBar", "terminal.appearance",
 					  app.i18n( "always_show_tab_bar", "Always Show Tab Bar" ),

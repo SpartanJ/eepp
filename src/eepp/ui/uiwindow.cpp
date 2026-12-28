@@ -551,8 +551,19 @@ void UIWindow::drawFrameBuffer() {
 		} else {
 			Rect r( 0, 0, mSize.getWidth(), mSize.getHeight() );
 			TextureRegion textureRegion( mFrameBuffer->getTexture(), r, r.getSize().asFloat() );
+			// The texture-backed window cache contains premultiplied source-over pixels.
+			const auto blend =
+				getUISceneNode()->getWindow()->getWindowInfo()->WindowConfig.Style &
+						WindowStyle::Transparent
+					? BlendMode( BlendMode::Factor::One, BlendMode::Factor::OneMinusSrcAlpha )
+					: BlendMode::Alpha();
 			textureRegion.draw( std::trunc( mScreenPos.x ), std::trunc( mScreenPos.y ),
-								Color::White, getRotation(), getScale() );
+								Color::White, getRotation(), getScale(), blend );
+			// Vertex buffers draw with the blend mode in use.
+			if ( blend != BlendMode::Alpha() ) {
+				GlobalBatchRenderer::instance()->draw();
+				BlendMode::setMode( BlendMode::Alpha() );
+			}
 		}
 	}
 }

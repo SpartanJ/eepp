@@ -2557,6 +2557,16 @@ workspace "eepp"
 		files { "src/examples/native_drag_and_drop/*.cpp" }
 		build_link_configuration( "eepp-native-drag-and-drop", true )
 
+	if table.contains( backends, "SDL3" ) and
+		( os.istarget("linux") or os.istarget("bsd") or os.istarget("windows") or
+		 os.istarget("macosx") ) then
+		project "eepp-window-transparency"
+			kind "ConsoleApp"
+			language "C++"
+			files { "src/examples/window_transparency/*.cpp" }
+			build_link_configuration( "eepp-window-transparency", true, false )
+	end
+
 	project "eepp-empty-window"
 		set_kind()
 		language "C++"

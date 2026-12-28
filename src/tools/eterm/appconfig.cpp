@@ -36,7 +36,7 @@ std::string_view AppConfig::tabPreferencesSection() const {
 	return mQuakeMode ? "quake" : "window";
 }
 
-std::string_view AppConfig::restorePreferencesSection() const {
+std::string_view AppConfig::terminalPreferencesSection() const {
 	return mQuakeMode ? "quake" : "terminal";
 }
 
@@ -79,6 +79,10 @@ void AppConfig::load() {
 		ini.getValue( "terminal", "execute_in_shell", terminal.executeInShell );
 	terminal.load( ini );
 	terminal.useFrameBuffer = ini.getValueB( "terminal", "framebuffer", terminal.useFrameBuffer );
+	terminal.backgroundOpacityPercent =
+		std::clamp( ini.getValueI( terminalPreferencesSection(), "background_opacity",
+								   terminal.backgroundOpacityPercent ),
+					0, 100 );
 	terminal.closeOnExit = ini.getValueB( "terminal", "close_on_exit", terminal.closeOnExit );
 	terminal.initialTabs = ini.getValueU( "terminal", "initial_tabs", terminal.initialTabs );
 	terminal.exclusiveMode = ini.getValueB( "terminal", "exclusive_mode", terminal.exclusiveMode );
@@ -86,10 +90,10 @@ void AppConfig::load() {
 		ini.getValueB( "terminal", "inherit_working_directory", terminal.inheritWorkingDirectory );
 	terminal.programStatus.load( ini );
 	terminal.restoreLastSession = ini.getValueB(
-		restorePreferencesSection(), "restore_last_session", terminal.restoreLastSession );
+		terminalPreferencesSection(), "restore_last_session", terminal.restoreLastSession );
 	terminal.recoverHarnessSessions = ini.getValueB(
-		restorePreferencesSection(), "recover_harness_sessions", terminal.recoverHarnessSessions );
-	terminal.programResume.load( ini, restorePreferencesSection() );
+		terminalPreferencesSection(), "recover_harness_sessions", terminal.recoverHarnessSessions );
+	terminal.programResume.load( ini, terminalPreferencesSection() );
 	ui.smoothScroll = ini.getValueB(
 		"ui", "smooth_scroll", ini.getValueB( "terminal", "smooth_scroll", ui.smoothScroll ) );
 	const auto newTerminalBehavior = ini.getValue( "terminal", "new_terminal_behavior", "current" );
@@ -164,16 +168,18 @@ IniFile AppConfig::preferences() const {
 	ini.setValue( "terminal", "execute_in_shell", terminal.executeInShell );
 	terminal.save( ini );
 	ini.setValueB( "terminal", "framebuffer", terminal.useFrameBuffer );
+	ini.setValueI( terminalPreferencesSection(), "background_opacity",
+				   terminal.backgroundOpacityPercent );
 	ini.setValueB( "terminal", "close_on_exit", terminal.closeOnExit );
 	ini.setValueU( "terminal", "initial_tabs", terminal.initialTabs );
 	ini.setValueB( "terminal", "exclusive_mode", terminal.exclusiveMode );
 	ini.setValueB( "terminal", "inherit_working_directory", terminal.inheritWorkingDirectory );
 	terminal.programStatus.save( ini );
-	ini.setValueB( restorePreferencesSection(), "restore_last_session",
+	ini.setValueB( terminalPreferencesSection(), "restore_last_session",
 				   terminal.restoreLastSession );
-	ini.setValueB( restorePreferencesSection(), "recover_harness_sessions",
+	ini.setValueB( terminalPreferencesSection(), "recover_harness_sessions",
 				   terminal.recoverHarnessSessions );
-	terminal.programResume.save( ini, restorePreferencesSection() );
+	terminal.programResume.save( ini, terminalPreferencesSection() );
 	ini.setValueB( "ui", "smooth_scroll", ui.smoothScroll );
 	ini.setValue( "terminal", "new_terminal_behavior",
 				  terminal.newTerminalBehavior == NewTerminalBehavior::VerticalSplit ? "vertical"

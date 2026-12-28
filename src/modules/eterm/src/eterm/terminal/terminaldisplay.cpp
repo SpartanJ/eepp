@@ -1,10 +1,14 @@
 #include <eterm/terminal/terminaldisplay.hpp>
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <eepp/core/small_vector.hpp>
 #include <eepp/core/uri.hpp>
 #include <eepp/graphics/fontservice.hpp>
 #include <eepp/graphics/fonttruetype.hpp>
+#include <eepp/graphics/globalbatchrenderer.hpp>
+#include <eepp/graphics/renderer/clippingmask.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
 #include <eepp/graphics/text.hpp>
 #include <eepp/graphics/textlayout.hpp>
@@ -774,6 +778,18 @@ void TerminalDisplay::setColorScheme( const TerminalColorScheme& colorScheme ) {
 	resetColors();
 	if ( mSession )
 		mSession->setColorPalette( makeColorPalette() );
+	invalidateLines();
+}
+
+Float TerminalDisplay::getBackgroundOpacity() const {
+	return mBackgroundAlpha / 255.f;
+}
+
+void TerminalDisplay::setBackgroundOpacity( Float opacity ) {
+	const auto alpha = static_cast<Uint8>( std::lround( std::clamp( opacity, 0.f, 1.f ) * 255.f ) );
+	if ( alpha == mBackgroundAlpha )
+		return;
+	mBackgroundAlpha = alpha;
 	invalidateLines();
 }
 
@@ -1608,11 +1624,43 @@ void TerminalDisplay::drawbox( float x, float y, float w, float h, Color fg, Col
 	}
 }
 
+// Overwrites the destination with a straight color, stored premultiplied. The cached rows are
+// repainted over their previous content, which a translucent background would not cover.
+static constexpr BlendMode ReplaceBlend( BlendMode::Factor::SrcAlpha, BlendMode::Factor::Zero,
+										 BlendMode::Equation::Add, BlendMode::Factor::One,
+										 BlendMode::Factor::Zero, BlendMode::Equation::Add );
+
+// Vertex buffers draw with the blend mode in use, so a different one cannot outlive its draws.
+static void flushAndRestoreBlend() {
+	GlobalBatchRenderer::instance()->draw();
+	BlendMode::setMode( BlendMode::Alpha() );
+}
+
+bool TerminalDisplay::isWindowTransparent() const {
+	return mWindow->getWindowInfo()->WindowConfig.Style & WindowStyle::Transparent;
+}
+
+Color TerminalDisplay::paintedBackground() const {
+	Color background = mColorScheme.getBackground();
+	if ( isWindowTransparent() )
+		background.a = mBackgroundAlpha;
+	return background;
+}
+
 void TerminalDisplay::drawGrid( const Vector2f& pos ) {
+	const bool transparent = isWindowTransparent();
 	const bool subpixelFont = mFontAntialiasing == FontAntialiasing::Subpixel;
 	VertexBuffer* foregroundVBO = subpixelFont ? nullptr : mVBForeground.get();
 
+	std::vector<Rectf> scissors;
 	if ( mFrameBuffer ) {
+		// The clip of the pane is in window coordinates. It applies when the cache is drawn, while
+		// the cache itself needs its whole content.
+		auto* clippingMask = GLi->getClippingMask();
+		if ( clippingMask->isScissorsClipEnabled() ) {
+			scissors = clippingMask->getScissorsClipped();
+			clippingMask->setScissorsClipped( {} );
+		}
 		mFrameBuffer->setPosition( mPosition.floor() + Vector2f( mPadding.Left, mPadding.Top ) );
 		mFrameBuffer->bind();
 
@@ -1629,11 +1677,14 @@ void TerminalDisplay::drawGrid( const Vector2f& pos ) {
 	const float lineHeight = fontSize;
 	auto defaultFg = mColorScheme.getForeground();
 	auto defaultBg = mColorScheme.getBackground();
+	const Color background = paintedBackground();
 	auto cursorThickness = Math::roundDown( PixelDensity::dpToPx( 1.f ) );
 	Rectf xBounds = mFont->getGlyph( L'x', mFontSize, false, false ).bounds;
 	Float strikeThroughOffset = lineHeight + xBounds.Top + cursorThickness;
 
 	mPrimitives.setForceDraw( false );
+	if ( transparent && mFrameBuffer )
+		mPrimitives.setBlendMode( ReplaceBlend );
 
 	bool dirtyBG = false;
 	if ( mVBBackground )
@@ -1667,6 +1718,9 @@ void TerminalDisplay::drawGrid( const Vector2f& pos ) {
 			if ( glyph.mode & ATTR_REVERSE )
 				bg = fg;
 			applySearchHighlight( glyph.mode, mColors, fg, bg );
+			// Without the cache, drawBg() already painted the default background.
+			if ( transparent && bg == defaultBg )
+				bg = mFrameBuffer ? background : Color::Transparent;
 
 			bool isWide = glyph.mode & ATTR_WIDE;
 
@@ -1694,6 +1748,11 @@ void TerminalDisplay::drawGrid( const Vector2f& pos ) {
 
 		if ( j == (Uint32)mCursor.y )
 			invalidateCursor();
+	}
+
+	if ( transparent && mFrameBuffer ) {
+		mPrimitives.setBlendMode( BlendMode::Alpha() );
+		flushAndRestoreBlend();
 	}
 
 	if ( mVBBackground ) {
@@ -2018,14 +2077,23 @@ void TerminalDisplay::drawGrid( const Vector2f& pos ) {
 	}
 
 	if ( mFrameBuffer && pos.y + lineHeight * mRows < mSize.getHeight() ) {
-		mPrimitives.setColor( defaultBg );
+		mPrimitives.setColor( background );
+		if ( transparent )
+			mPrimitives.setBlendMode( ReplaceBlend );
 		mPrimitives.drawRectangle(
 			{ { pos.x, pos.y + lineHeight * mRows },
 			  { mSize.getWidth(), mSize.getHeight() - pos.y + lineHeight * mRows } } );
+		if ( transparent ) {
+			mPrimitives.setBlendMode( BlendMode::Alpha() );
+			flushAndRestoreBlend();
+		}
 	}
 
-	if ( mFrameBuffer )
+	if ( mFrameBuffer ) {
 		mFrameBuffer->unbind();
+		if ( !scissors.empty() )
+			GLi->getClippingMask()->setScissorsClipped( scissors );
+	}
 }
 
 /* Joiners, variation selectors and tags: shaping hides them when the font lacks them. */
@@ -2094,16 +2162,21 @@ bool TerminalDisplay::drawCluster( const TerminalGlyph& glyph, Float x, Float y,
 }
 
 void TerminalDisplay::drawBg( bool toFBO ) {
-	auto defaultBg = mColorScheme.getBackground();
+	const bool transparent = isWindowTransparent();
 	Primitives p;
 	p.setForceDraw( toFBO );
-	p.setColor( defaultBg );
+	p.setColor( paintedBackground() );
+	// The terminal replaces the opaque interface behind it, so that the desktop shows through.
+	if ( transparent )
+		p.setBlendMode( ReplaceBlend );
 
 	if ( toFBO ) {
 		p.drawRectangle( Rectf( Vector2f::Zero, mFrameBuffer->getSize().asFloat() ) );
 	} else {
 		p.drawRectangle( Rectf( mPosition.floor().asFloat(), mSize.asFloat() ) );
 	}
+	if ( transparent )
+		flushAndRestoreBlend();
 }
 
 void TerminalDisplay::draw( const Vector2f& pos ) {
@@ -2112,7 +2185,9 @@ void TerminalDisplay::draw( const Vector2f& pos ) {
 
 	mDrawing = true;
 
-	drawBg();
+	// In a transparent window the cache, which holds the background too, replaces this area.
+	if ( !mFrameBuffer || !isWindowTransparent() )
+		drawBg();
 
 	if ( !mFrameBuffer || mDirty )
 		drawGrid( pos );
@@ -2862,7 +2937,12 @@ void TerminalDisplay::drawFrameBuffer() {
 	if ( mFrameBuffer ) {
 		Rect r( 0, 0, mSize.getWidth(), mSize.getHeight() );
 		TextureRegion textureRegion( mFrameBuffer->getTexture(), r, r.getSize().asFloat() );
-		textureRegion.draw( mPosition.floor().x, mPosition.floor().y );
+		// The cache of a transparent window is premultiplied, and replaces what is behind it.
+		const bool transparent = isWindowTransparent();
+		textureRegion.draw( mPosition.floor().x, mPosition.floor().y, Color::White, 0.f,
+							Vector2f::One, transparent ? BlendMode::None() : BlendMode::Alpha() );
+		if ( transparent )
+			flushAndRestoreBlend();
 	}
 }
 

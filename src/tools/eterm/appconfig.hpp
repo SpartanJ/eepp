@@ -38,6 +38,7 @@ struct TerminalConfig : eterm::UI::TerminalPreferences {
 	std::string executeInShell;
 	Terminal::ProgramStatusPreferences programStatus;
 	size_t initialTabs{ 1 };
+	int backgroundOpacityPercent{ 100 };
 	bool useFrameBuffer{ false };
 	bool closeOnExit{ true };
 	bool exclusiveMode{ false };
@@ -155,7 +156,7 @@ struct AppConfig {
 
 	std::string_view tabPreferencesSection() const;
 
-	std::string_view restorePreferencesSection() const;
+	std::string_view terminalPreferencesSection() const;
 
 	IniFile preferences() const;
 

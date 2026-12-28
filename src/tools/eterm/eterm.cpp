@@ -643,6 +643,7 @@ UITerminal* App::newTerminal( const Sizef& initialSize, const std::string& worki
 	terminal->setExclusiveMode( config->terminal.exclusiveMode );
 	if ( selectedColorScheme )
 		terminal->setColorScheme( *selectedColorScheme );
+	terminal->getTerm()->setBackgroundOpacity( config->terminal.backgroundOpacityPercent / 100.f );
 	terminal->addClass( SessionTerminalType );
 	programStatus.watch( terminal, config->terminal.programStatus, "terminal" );
 
@@ -1067,6 +1068,9 @@ int App::run( int argc, char* argv[] ) {
 		windowSize = quakeGeometry.getSize();
 		windowStyle = WindowStyle::Borderless | WindowStyle::Hidden;
 	}
+	// A transparent window loses subpixel text and costs compositing, so only create it on request.
+	if ( config->terminal.backgroundOpacityPercent < 100 )
+		windowStyle |= WindowStyle::Transparent;
 
 	FontTrueTypePtr uiFont;
 	if ( !config->font.uiPath.empty() && FileSystem::fileExists( config->font.uiPath ) ) {

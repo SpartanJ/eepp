@@ -313,3 +313,100 @@ UTEST( BatchRenderer, pendingBatchIsDrawnInItsWindow ) {
 
 	Engine::destroySingleton();
 }
+
+UTEST( BatchRenderer, nativeWindowsKeepTheirMatricesAndVertexArrays ) {
+	struct EngineGuard {
+		~EngineGuard() { Engine::destroySingleton(); }
+	};
+	for ( const auto version : Renderers ) {
+		EngineGuard guard;
+		auto* engine = Engine::instance();
+		const auto create = [&]( const Sizei& size ) {
+			return engine->createWindow(
+				WindowSettings( size.x, size.y, "Context-local rendering", WindowStyle::Hidden,
+								WindowBackend::Default, 32, {}, 1, false, true ),
+				ContextSettings::desktop2D( false, 0, 0, version, true ) );
+		};
+		auto* first = create( { 140, 100 } );
+		ASSERT_TRUE( first && first->isOpen() );
+		first->setClearColor( RGB( 0, 0, 0 ) );
+		first->clear();
+		// Creation must flush this batch before SDL switches away from the first context.
+		rectangle( { 10, 10, 40, 40 }, Color::Red );
+		auto* second = create( { 260, 180 } );
+		ASSERT_TRUE( second && second->isOpen() );
+		const auto sample = []( EE::Window::Window* win, int x, int y ) {
+			GlobalBatchRenderer::instance()->draw();
+			Uint8 rgba[4]{};
+			FrameReadback read;
+			read.pixels = rgba;
+			read.size = { 1, 1 };
+			read.stride = sizeof( rgba );
+			read.position = { x, int( win->getHeight() ) - 1 - y };
+			read.format = FramePixelFormat::RGBA32;
+			win->readFrameBuffer( read );
+			return rgba[0];
+		};
+		{
+			auto binding = engine->makeWindowCurrent( first );
+			EXPECT_EQ( sample( first, 20, 20 ), 255 );
+			GLi->pushMatrix();
+			GLi->translatef( 60, 0, 0 );
+			{
+				auto binding2 = engine->makeWindowCurrent( second );
+				second->setClearColor( RGB( 0, 0, 0 ) );
+				second->clear();
+				rectangle( { 10, 10, 40, 40 }, Color::Red );
+				EXPECT_EQ( sample( second, 20, 20 ), 255 );
+				EXPECT_EQ( sample( second, 80, 20 ), 0 );
+			}
+			first->clear();
+			rectangle( { 10, 10, 40, 40 }, Color::Red );
+			EXPECT_EQ( sample( first, 20, 20 ), 0 );
+			EXPECT_EQ( sample( first, 80, 20 ), 255 );
+			GLi->popMatrix();
+		}
+		engine->destroyWindow( second );
+		second = create( { 220, 160 } );
+		ASSERT_TRUE( second && second->isOpen() );
+		for ( auto* win : { first, second, first, second } ) {
+			auto binding = engine->makeWindowCurrent( win );
+			win->setClearColor( RGB( 0, 0, 0 ) );
+			win->clear();
+			rectangle( { 10, 10, 40, 40 }, Color::Red );
+			EXPECT_EQ( sample( win, 20, 20 ), 255 );
+			EXPECT_EQ( sample( win, 80, 20 ), 0 );
+		}
+	}
+}
+
+UTEST( BatchRenderer, windowClosedWhileDrawingARotatedNodeFinishesTheDraw ) {
+	class ClosingWidget : public UIWidget {
+	  public:
+		bool closeOnDraw{ false };
+
+		void draw() override {
+			UIWidget::draw();
+			if ( closeOnDraw )
+				getUISceneNode()->getWindow()->close();
+		}
+	};
+	for ( const auto version : Renderers ) {
+		UIApplication::Settings settings;
+		settings.loadBaseResources = false;
+		UIApplication app( WindowSettings( 200, 150, "Close while drawing", WindowStyle::Hidden ),
+						   settings, ContextSettings::desktop2D( false, 0, 0, version, true ) );
+		ASSERT_TRUE( app.getWindow() && app.getWindow()->isOpen() );
+		auto* widget = eeNew( ClosingWidget, () );
+		widget->setParent( app.getUI()->getRoot() );
+		widget->setSize( 60, 60 );
+		widget->setBackgroundColor( Color::Red );
+		// Rotated nodes draw between a matrix push and its pop.
+		widget->setRotation( 10 );
+		app.getUI()->invalidate( nullptr );
+		EXPECT_TRUE( app.runFrame() );
+		widget->closeOnDraw = true;
+		app.getUI()->invalidate( nullptr );
+		EXPECT_FALSE( app.runFrame() );
+	}
+}

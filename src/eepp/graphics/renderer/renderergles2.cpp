@@ -149,7 +149,7 @@ void RendererGLES2::reloadCurrentShader() {
 }
 
 void RendererGLES2::onContextChanged() {
-	Renderer::onContextChanged();
+	RendererGLShader::onContextChanged();
 	reloadCurrentShader();
 }
 

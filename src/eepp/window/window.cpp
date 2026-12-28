@@ -7,6 +7,8 @@
 #include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/renderer/openglext.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
+#include <eepp/graphics/renderer/renderergl3cp.hpp>
+#include <eepp/graphics/renderer/rendererglshader.hpp>
 #include <eepp/graphics/texturefactory.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/inifile.hpp>
@@ -426,6 +428,10 @@ Float Window::getDisplayScale() const {
 }
 
 Window::~Window() {
+	RendererGLShader::releaseWindowMatrices( this );
+#ifdef EE_GL3_ENABLED
+	RendererGL3CP::releaseWindowVAO( this );
+#endif
 	System::Private::ScopedRestoreTarget<Window>::invalidate( this );
 	PixelDensity::snapshotBindings( &mPixelDensity );
 	if ( WindowInitialization::isPending() )
@@ -580,8 +586,9 @@ const View& Window::getView() const {
 }
 
 void Window::createView() {
+	// setup2D() binds the correct window and selects its view. Do not modify the
+	// previous window's emulated shader matrix stack during native window creation.
 	mDefaultView.reset( Rectf( 0, 0, mWindow.WindowConfig.Width, mWindow.WindowConfig.Height ) );
-	setView( mDefaultView );
 }
 
 void Window::setup2D( const bool& KeepView ) {
@@ -592,7 +599,7 @@ void Window::setup2D( const bool& KeepView ) {
 	GLi->pixelStorei( GL_UNPACK_ALIGNMENT, 1 );
 	GLi->pixelStorei( GL_PACK_ALIGNMENT, 1 );
 
-	setClearColor( mWindow.ClearColor );
+	setClearColor( getClearColor() );
 
 	GLi->lineSmooth();
 
@@ -625,14 +632,17 @@ const WindowInfo* Window::getWindowInfo() const {
 	return &mWindow;
 }
 
-void Window::setClearColor( const RGB& Color ) {
-	mWindow.ClearColor = Color;
-	GLi->clearColor( static_cast<Float>( mWindow.ClearColor.r ) / 255.0f,
-					 static_cast<Float>( mWindow.ClearColor.g ) / 255.0f,
-					 static_cast<Float>( mWindow.ClearColor.b ) / 255.0f, 255.0f );
+void Window::setClearColor( const Color& color ) {
+	mWindow.ClearColor = color;
+	if ( !( mWindow.WindowConfig.Style & WindowStyle::Transparent ) )
+		mWindow.ClearColor.a = 255;
+	// The framebuffer of a transparent window is premultiplied.
+	const Float alpha = mWindow.ClearColor.a / 255.f;
+	const Float scale = alpha / 255.f;
+	GLi->clearColor( color.r * scale, color.g * scale, color.b * scale, alpha );
 }
 
-RGB Window::getClearColor() const {
+Color Window::getClearColor() const {
 	return mWindow.ClearColor;
 }
 
@@ -790,6 +800,8 @@ bool Window::isOpen() const {
 }
 
 void Window::close() {
+	// The renderer keeps this window's matrices and VAO until the destructor: a callback can close
+	// the window in the middle of a draw, which still has to pop its matrices and finish.
 	Private::DragManager::invalidateWindow( this );
 	mWindow.Created = false;
 }

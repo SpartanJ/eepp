@@ -99,6 +99,14 @@ UIApplication::UIApplication( const WindowSettings& windowSettings, const Settin
 	mWindow = Engine::instance()->createWindow( windowSettings, contextSettings,
 												appSettings.pixelDensity.value_or( 0.f ) );
 
+	if ( nullptr == mWindow && ( windowSettings.Style & WindowStyle::Transparent ) ) {
+		Log::warning( "Could not create a transparent window, creating an opaque one" );
+		WindowSettings opaqueSettings( windowSettings );
+		opaqueSettings.Style &= ~WindowStyle::Transparent;
+		mWindow = Engine::instance()->createWindow( opaqueSettings, contextSettings,
+													appSettings.pixelDensity.value_or( 0.f ) );
+	}
+
 	if ( nullptr == mWindow || !mWindow->isOpen() ) {
 		std::cerr << "Could not create window, exiting" << std::endl;
 		return;

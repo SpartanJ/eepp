@@ -1,9 +1,16 @@
 #ifndef EE_GRAPHICS_CRENDERERGL3CP_HPP
 #define EE_GRAPHICS_CRENDERERGL3CP_HPP
 
+#include <eepp/core/small_vector.hpp>
 #include <eepp/graphics/renderer/rendererglshader.hpp>
 
 #ifdef EE_GL3_ENABLED
+
+namespace EE::Window {
+
+class Window;
+
+}
 
 namespace EE { namespace Graphics {
 
@@ -34,6 +41,9 @@ class EE_API RendererGL3CP : public RendererGLShader {
 	void enable( unsigned int cap );
 
 	void onContextChanged();
+
+	/** Forget a VAO when its owning native context is being closed or has been destroyed. */
+	static void releaseWindowVAO( const EE::Window::Window* window );
 
 	void enableClientState( unsigned int array );
 
@@ -73,7 +83,12 @@ class EE_API RendererGL3CP : public RendererGLShader {
 
   protected:
 	ShaderProgramPtr mShaders[EEGL3CP_SHADERS_COUNT];
-	unsigned int mVAO;
+	unsigned int mVAO{ 0 };
+	// VAOs are context-local even when buffers/textures/programs are shared. A few native
+	// windows fit inline, and switching between existing contexts does not allocate.
+	SmallVector<std::pair<const EE::Window::Window*, unsigned int>, 4> mContextVAOs;
+	const EE::Window::Window* mVAOOwner{ nullptr };
+	bool mVAOUnclaimed{ false };
 	unsigned int mVBO[8];
 	int mAttribsLoc[EEGL_ARRAY_STATES_COUNT];
 	int mAttribsLocStates[EEGL_ARRAY_STATES_COUNT];

@@ -1,7 +1,14 @@
 #ifndef EE_GRAPHICS_RENDERERGLSHADER_HPP
 #define EE_GRAPHICS_RENDERERGLSHADER_HPP
 
+#include <eepp/core/small_vector.hpp>
 #include <eepp/graphics/renderer/renderer.hpp>
+
+namespace EE::Window {
+
+class Window;
+
+}
 
 namespace EE { namespace Graphics {
 
@@ -56,6 +63,11 @@ class EE_API RendererGLShader : public Renderer {
 
 	bool setTextureColorMode( Int32 mode );
 
+	void onContextChanged() override;
+
+	/** Release CPU-side matrices for a native window that has closed. */
+	static void releaseWindowMatrices( const EE::Window::Window* window );
+
   protected:
 	bool drawSubpixelDualSourceArrays( unsigned int mode, int first, int count );
 	ShaderProgramPtr createSubpixelDualSourceShader( const std::string& vertexShader,
@@ -65,7 +77,14 @@ class EE_API RendererGLShader : public Renderer {
 	virtual ShaderProgramPtr createSubpixelDualSourceShader() = 0;
 	virtual bool canUseSubpixelDualSourceShader() const = 0;
 
+	struct WindowMatrices {
+		const EE::Window::Window* window;
+		Private::MatrixStack* stack;
+		unsigned int mode;
+	};
 	Private::MatrixStack* mStack;
+	SmallVector<WindowMatrices, 4> mWindowMatrices;
+	const EE::Window::Window* mMatrixOwner{ nullptr };
 	int mProjectionMatrix_id; // cpu-side hook to shader uniform
 	int mModelViewMatrix_id;  // cpu-side hook to shader uniform
 	int mTextureMatrix_id;	  // cpu-side hook to shader uniform
@@ -79,6 +98,8 @@ class EE_API RendererGLShader : public Renderer {
 	bool mSubpixelDualSourceShaderInitializationAttempted{ false };
 
 	void updateMatrix();
+
+	static Private::MatrixStack* createMatrixStack();
 };
 
 }} // namespace EE::Graphics

@@ -3,9 +3,11 @@
 
 #ifdef EE_GL3_ENABLED
 
+#include <algorithm>
 #include <eepp/graphics/renderer/rendererstackhelper.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/log.hpp>
+#include <eepp/window/engine.hpp>
 
 namespace EE { namespace Graphics {
 
@@ -63,7 +65,8 @@ RendererGL3CP::~RendererGL3CP() {
 		}
 	}
 
-	deleteVertexArrays( 1, &mVAO );
+	if ( mVAO )
+		deleteVertexArrays( 1, &mVAO );
 
 #ifdef EE_DEBUG
 	Log::instance()->writel( "Biggest VBO allocation on GL3 Renderer: " +
@@ -126,6 +129,9 @@ void RendererGL3CP::init() {
 	}
 
 	genVertexArrays( 1, &mVAO );
+	mContextVAOs.clear();
+	mVAOOwner = nullptr;
+	mVAOUnclaimed = true;
 	bindVertexArray( mVAO );
 
 	genBuffers( EEGL_ARRAY_STATES_COUNT + 5, &mVBO[0] );
@@ -148,8 +154,45 @@ void RendererGL3CP::reloadCurrentShader() {
 }
 
 void RendererGL3CP::onContextChanged() {
-	Renderer::onContextChanged();
+	if ( const auto* window = EE::Window::Engine::instance()->getCurrentWindow() ) {
+		auto it = std::find_if( mContextVAOs.begin(), mContextVAOs.end(),
+								[window]( const auto& entry ) { return entry.first == window; } );
+		if ( it == mContextVAOs.end() ) {
+			// init() prepared the first window's VAO before Engine registered that window.
+			if ( !mVAOUnclaimed )
+				genVertexArrays( 1, &mVAO );
+			mVAOUnclaimed = false;
+			mContextVAOs.emplace_back( window, mVAO );
+		} else {
+			mVAO = it->second;
+		}
+		mVAOOwner = window;
+		// Names can be identical in different contexts. The binding cache belonged to
+		// the old context and must not suppress binding the new context's nonzero VAO.
+		mCurVAO = 0;
+		bindVertexArray( mVAO );
+	}
+
+	RendererGLShader::onContextChanged();
 	reloadCurrentShader();
+}
+
+void RendererGL3CP::releaseWindowVAO( const EE::Window::Window* window ) {
+	auto* renderer = Renderer::existsSingleton();
+	if ( !renderer || renderer->version() != GLv_3CP )
+		return;
+	auto* core = renderer->getRendererGL3CP();
+	auto& vaos = core->mContextVAOs;
+	auto it = std::find_if( vaos.begin(), vaos.end(),
+							[window]( const auto& entry ) { return entry.first == window; } );
+	if ( it != vaos.end() )
+		vaos.erase( it );
+	// The native context owns the VAO and frees it at destruction; deleting the integer
+	// here could delete a different object in another current context.
+	if ( core->mVAOOwner == window ) {
+		core->mVAOOwner = nullptr;
+		core->mVAO = 0;
+	}
 }
 
 ShaderProgramPtr RendererGL3CP::createSubpixelDualSourceShader() {

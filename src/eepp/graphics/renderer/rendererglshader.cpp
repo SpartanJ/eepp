@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <eepp/graphics/blendmode.hpp>
 #include <eepp/graphics/renderer/openglext.hpp>
 #include <eepp/graphics/renderer/rendererglshader.hpp>
 #include <eepp/graphics/renderer/rendererstackhelper.hpp>
+#include <eepp/window/engine.hpp>
 
 namespace EE { namespace Graphics {
 
@@ -12,17 +14,89 @@ RendererGLShader::RendererGLShader() :
 	mTextureColorMode_id( -1 ),
 	mTextureColorChannel_id( -1 ),
 	mTextureColorMode( 0 ),
-	mCurrentMode( 0 ),
+	mCurrentMode( GL_MODELVIEW ),
 	mCurShader( NULL ),
 	mShaderPrev( NULL ) {
-	mStack = eeNew( Private::MatrixStack, () );
-	mStack->mProjectionMatrix.push( glm::mat4( 1.0f ) ); // identity matrix
-	mStack->mModelViewMatrix.push( glm::mat4( 1.0f ) );	 // identity matrix
-	mStack->mTextureMatrix.push( glm::mat4( 1.0f ) );	 // identity matrix
+	mStack = createMatrixStack();
+}
+
+Private::MatrixStack* RendererGLShader::createMatrixStack() {
+	auto* stack = eeNew( Private::MatrixStack, () );
+	stack->mProjectionMatrix.push( glm::mat4( 1.0f ) );
+	stack->mModelViewMatrix.push( glm::mat4( 1.0f ) );
+	stack->mTextureMatrix.push( glm::mat4( 1.0f ) );
+	stack->mCurMatrix = &stack->mModelViewMatrix;
+	return stack;
 }
 
 RendererGLShader::~RendererGLShader() {
-	eeSAFE_DELETE( mStack );
+	if ( !mMatrixOwner )
+		eeSAFE_DELETE( mStack );
+	for ( auto& state : mWindowMatrices )
+		eeSAFE_DELETE( state.stack );
+}
+
+void RendererGLShader::onContextChanged() {
+	if ( const auto* window = EE::Window::Engine::instance()->getCurrentWindow();
+		 window && window != mMatrixOwner ) {
+		// These matrices emulate native context-local GL stacks. A shared shader program's
+		// uniforms still need reloading after every native context switch.
+		if ( mMatrixOwner ) {
+			for ( auto& state : mWindowMatrices ) {
+				if ( state.window == mMatrixOwner ) {
+					state.mode = mCurrentMode;
+					break;
+				}
+			}
+		}
+		auto found =
+			std::find_if( mWindowMatrices.begin(), mWindowMatrices.end(),
+						  [window]( const auto& state ) { return state.window == window; } );
+		if ( found != mWindowMatrices.end() ) {
+			if ( !mMatrixOwner )
+				eeSAFE_DELETE( mStack );
+			mStack = found->stack;
+			mCurrentMode = found->mode;
+		} else {
+			// Reuse the original stack for the very first window.
+			if ( mMatrixOwner )
+				mStack = createMatrixStack();
+			mCurrentMode = GL_MODELVIEW;
+			mWindowMatrices.push_back( { window, mStack, mCurrentMode } );
+		}
+		mMatrixOwner = window;
+		matrixMode( mCurrentMode );
+	}
+	Renderer::onContextChanged();
+}
+
+void RendererGLShader::releaseWindowMatrices( const EE::Window::Window* window ) {
+	auto* renderer = dynamic_cast<RendererGLShader*>( Renderer::existsSingleton() );
+	if ( !renderer )
+		return;
+	auto& states = renderer->mWindowMatrices;
+	auto found = std::find_if( states.begin(), states.end(),
+							   [window]( const auto& state ) { return state.window == window; } );
+	if ( found == states.end() )
+		return;
+	if ( renderer->mMatrixOwner == window ) {
+		// Keep a valid unowned stack while the last/current context is being torn down.
+		auto* stack = renderer->mStack;
+		const auto reset = []( auto& matrices ) {
+			while ( matrices.size() > 1 )
+				matrices.pop();
+			matrices.top() = glm::mat4( 1.0f );
+		};
+		reset( stack->mProjectionMatrix );
+		reset( stack->mModelViewMatrix );
+		reset( stack->mTextureMatrix );
+		stack->mCurMatrix = &stack->mModelViewMatrix;
+		renderer->mMatrixOwner = nullptr;
+		renderer->mCurrentMode = GL_MODELVIEW;
+	} else {
+		eeSAFE_DELETE( found->stack );
+	}
+	states.erase( found );
 }
 
 const char* RendererGLShader::subpixelDualSourceFragmentShaderGLSL130() {

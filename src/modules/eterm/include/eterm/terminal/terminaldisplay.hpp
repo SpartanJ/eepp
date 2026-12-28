@@ -378,6 +378,13 @@ class EE_ETERM_API TerminalDisplay {
 
 	void setColorScheme( const TerminalColorScheme& colorScheme );
 
+	Float getBackgroundOpacity() const;
+
+	/** Opacity of the default background, from 0 to 1. It only has an effect in a window created
+	 * with WindowStyle::Transparent, where the terminal replaces the interface behind it. Text
+	 * and explicitly colored cells stay opaque. */
+	void setBackgroundOpacity( Float opacity );
+
 	bool isAltScr() const;
 
 	const Uint32& getClickStep() const;
@@ -433,6 +440,7 @@ class EE_ETERM_API TerminalDisplay {
 	bool mDirtyCursor{ true };
 	bool mDrawing{ false };
 	bool mFullDirty{ false };
+	Uint8 mBackgroundAlpha{ 255 };
 	Vector2i mCursor;
 	TerminalGlyph mCursorGlyph;
 	bool mEnableOsc8Hyperlinks{ true };
@@ -577,6 +585,10 @@ class EE_ETERM_API TerminalDisplay {
 	void drawboxlines( float x, float y, float w, float h, Color fg, ushort bd );
 
 	Rectf updateIMELocation();
+
+	bool isWindowTransparent() const;
+
+	Color paintedBackground() const;
 
 	void drawBg( bool toFBO = false );
 
