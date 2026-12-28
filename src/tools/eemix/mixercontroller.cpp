@@ -48,7 +48,9 @@ void MixerController::submitVolume( AudioObjectId id, float value, bool deferred
 		mError = "Audio changes are busy";
 		return;
 	}
-	mIntents[id].volume = { request, MonotonicClock::now() + Seconds( 6 ), value };
+	auto& intent = mIntents[id];
+	intent.volume = { request, MonotonicClock::now() + Seconds( 6 ), value };
+	intent.volume.playFeedback = !deferred || shortcut;
 	if ( shortcut )
 		mOsd = { id, request };
 }
@@ -132,13 +134,15 @@ void MixerController::reconcile() {
 	}
 }
 
-void MixerController::complete( const CommandResult& result ) {
+bool MixerController::complete( const CommandResult& result ) {
 	const bool accepted = result.status == Status::Accepted;
+	bool playFeedback = false;
 	bool relevant = true;
 	if ( auto it = mIntents.find( result.target ); it != mIntents.end() ) {
 		auto& intent = it->second;
 		if ( intent.volume.request == result.request ) {
 			if ( accepted ) {
+				playFeedback = intent.volume.playFeedback;
 				intent.volume.accepted = true;
 				intent.volume.deadline = MonotonicClock::now() + Milliseconds( 650 );
 			} else {
@@ -191,6 +195,7 @@ void MixerController::complete( const CommandResult& result ) {
 		clearFeedback();
 	}
 	reconcile();
+	return playFeedback;
 }
 
 std::optional<MixerController::Tick> MixerController::nextDeadline() const {

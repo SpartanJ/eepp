@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <eepp/scene/event.hpp>
+#include <eepp/system/sys.hpp>
 #include <eepp/ui/uiimage.hpp>
 #include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uimenuradiobutton.hpp>
@@ -550,9 +551,13 @@ void MixerView::update( bool active, bool meters, bool monitors ) {
 			append( *input, compact );
 	}
 	if ( compact || mPage == Page::Playback || mPage == Page::Recording ) {
+		static const auto ownProcess = std::to_string( System::Sys::getProcessID() );
 		const auto direction = mPage == Page::Recording ? Direction::Capture : Direction::Playback;
 		std::vector<const AudioStream*> streams;
 		for ( const auto& stream : state.streams ) {
+			// Feedback playback is transient and should not create a mixer row for eemix.
+			if ( stream.metadata.processId == ownProcess )
+				continue;
 			const auto* endpoint = state.endpoint( stream.endpoint );
 			if ( stream.direction == direction && ( direction != Direction::Capture || monitors ||
 													!endpoint || !endpoint->monitor ) )

@@ -59,6 +59,12 @@
   <string name="Show the volume overlay">Mostrar el indicador de volumen</string>
   <string name="Enable global shortcuts">Habilitar atajos globales</string>
   <string name="step">Paso de las teclas de volumen</string>
+  <string name="volume_feedback_sound">Sonido de aviso</string>
+  <string name="volume_feedback_none">Ninguno</string>
+  <string name="Pop">Burbuja</string>
+  <string name="Click">Clic</string>
+  <string name="Chime">Campanilla</string>
+  <string name="preview_sound">Escuchar</string>
   <string name="Volume up">Subir volumen</string>
   <string name="Volume down">Bajar volumen</string>
   <string name="Mute output">Silenciar salida</string>

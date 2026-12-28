@@ -1,6 +1,7 @@
 #include "../guipreferences.hpp"
 #include "desktopcontrols.hpp"
 #include "mixerslider.hpp"
+#include "volumefeedback.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -19,6 +20,7 @@
 #include <eepp/ui/tools/uisettingspanel.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uicheckbox.hpp>
+#include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollview.hpp>
@@ -50,6 +52,7 @@ namespace {
 constexpr Uint32 DispatchTimer = 0x65656d44;
 constexpr Uint32 TrayStartupTimer = 0x65656d54;
 constexpr unsigned PreferencesTab = 5;
+constexpr unsigned NoVolumeCue = VolumeCues.size();
 constexpr std::array<const char*, 4> ShortcutKeys{ "raise", "lower", "mute-output", "mute-input" };
 
 enum class Launch : Uint8 { Normal, Tray, Show, Preferences, Quit };
@@ -119,6 +122,15 @@ struct Preferences {
 		desktop.shortcuts = ini.getValueB( "desktop", "shortcuts", true );
 		desktop.meters = ini.getValueB( "mixer", "meters", true );
 		desktop.monitors = ini.getValueB( "mixer", "monitors", false );
+		const auto cue = ini.getValue( "mixer", "volume_feedback_sound", VolumeCues.front().key );
+		if ( cue == "none" || !ini.getValueB( "mixer", "volume_feedback", true ) ) {
+			volumeCue = NoVolumeCue;
+		} else {
+			for ( unsigned i = 0; i < VolumeCues.size(); ++i ) {
+				if ( cue == VolumeCues[i].key )
+					volumeCue = i;
+			}
+		}
 		for ( size_t i = 0; i < ShortcutKeys.size(); ++i )
 			desktop.bindings[i] = ini.getValue( "keys", ShortcutKeys[i], desktop.bindings[i] );
 	}
@@ -140,6 +152,9 @@ struct Preferences {
 		ini.setValueB( "desktop", "shortcuts", desktop.shortcuts );
 		ini.setValueB( "mixer", "meters", desktop.meters );
 		ini.setValueB( "mixer", "monitors", desktop.monitors );
+		ini.deleteValue( "mixer", "volume_feedback" );
+		ini.setValue( "mixer", "volume_feedback_sound",
+					  hasVolumeCue() ? VolumeCues[volumeCue].key : "none" );
 		ini.setValueB( "mixer", "boost", controller.boost );
 		ini.setValueB( "mixer", "unmute_on_raise", controller.unmuteOnRaise );
 		ini.setValueI( "mixer", "step", std::lround( 100.f * controller.step ) );
@@ -158,11 +173,14 @@ struct Preferences {
 			Log::warning( "eemix could not save preferences" );
 	}
 
+	bool hasVolumeCue() const { return volumeCue != NoVolumeCue; }
+
 	std::string directory, file;
 	IniFile ini;
 	DesktopSettings desktop;
 	GuiPreferences gui;
 	unsigned width{}, height{};
+	unsigned volumeCue{};
 };
 
 std::unique_ptr<UIApplication> createUI( Preferences& settings, Launch launch, bool supported ) {
@@ -245,6 +263,7 @@ class Application {
 	std::atomic<bool> mAudioQueued{};
 	AudioManager mAudio;
 	MixerController mController;
+	VolumeFeedback mVolumeFeedback;
 	AudioManager::Listener mListener;
 	std::unique_ptr<DesktopControls> mDesktop;
 	std::array<std::unique_ptr<MixerView>, PreferencesTab> mViews;
@@ -284,10 +303,11 @@ Application::Application( UIApplication& app, Preferences& settings, Launch laun
 	mScene( *mApp.getUI() ),
 	mExecutor( &mScene, [] { Input::wakeUpEventLoop(); } ),
 	mAudio( AudioManagerOptions{ [this] { queueDispatch(); } } ),
-	mController( mAudio ) {
+	mController( mAudio ),
+	mVolumeFeedback( mScene ) {
 	mSettings.gui.apply( mApp, settings.directory.empty() ? "" : settings.directory + "themes" );
 	loadStrings( mStrings );
-	mIconWorker = ThreadPool::createUnique( 1, true );
+	mIconWorker = ThreadPool::createUnique( 1 );
 	mIcons = UISystemIconTheme::New( *mIconWorker, mExecutor );
 	mIcons->setOnIconsLoaded( [this] { mScene.invalidateDraw(); } );
 	mController.boost = settings.ini.getValueB( "mixer", "boost" );
@@ -311,7 +331,8 @@ Application::Application( UIApplication& app, Preferences& settings, Launch laun
 			 mAudioChanged = true;
 		 },
 		  [this]( const CommandResult& result ) {
-			  mController.complete( result );
+			  if ( mController.complete( result ) && mSettings.hasVolumeCue() )
+				  mVolumeFeedback.play( mSettings.volumeCue );
 			  mAudioChanged = true;
 		  },
 		  [this]( const AudioMeterSample& sample ) {
@@ -468,6 +489,14 @@ void Application::preferences() {
 						<TextView id="step-value" lw="48dp" lh="wc" gravity="right"
 							layout_gravity="center_vertical" />
 					</hbox>
+					<hbox class="settings-row" lw="mp" lh="wc">
+						<TextView id="volume-feedback-label" lw="164dp" lh="wc" word-wrap="true"
+							layout_gravity="center_vertical" margin-right="8dp" />
+						<DropDownList id="volume-feedback-sound" lw="0dp" lh="26dp" layout_weight="1"
+							layout_gravity="center_vertical" margin-right="8dp" />
+						<PushButton id="volume-feedback-preview" lw="wc" lh="wc"
+							layout_gravity="center_vertical" />
+					</hbox>
 					<CheckBox id="meters" class="settings-row" lw="mp" lh="wc" />
 					<CheckBox id="monitors" class="settings-row" lw="mp" lh="wc" />
 				</vbox>
@@ -536,6 +565,31 @@ void Application::preferences() {
 	checkbox( "#osd", "Show the volume overlay", desktop.osd );
 	checkbox( "#shortcuts", "Enable global shortcuts", desktop.shortcuts,
 			  &DesktopControls::configureShortcuts );
+
+	const auto cueLabel = label( "volume_feedback_sound", "Feedback sound" );
+	panel->querySelector<UITextView>( "#volume-feedback-label" )->setText( cueLabel );
+	auto* cuePicker = panel->querySelector<UIDropDownList>( "#volume-feedback-sound" );
+	cuePicker->setAccessibilityLabel( cueLabel );
+	cuePicker->getListBox()->addListBoxItem( label( "volume_feedback_none", "None" ) );
+	for ( const auto& cue : VolumeCues )
+		cuePicker->getListBox()->addListBoxItem( label( cue.name, cue.name ) );
+	cuePicker->getListBox()->setSelected( mSettings.hasVolumeCue() ? mSettings.volumeCue + 1 : 0u );
+	auto* cuePreview = panel->querySelector<UIPushButton>( "#volume-feedback-preview" );
+	cuePreview->setText( label( "preview_sound", "Preview" ) );
+	cuePreview->setEnabled( mSettings.hasVolumeCue() );
+	cuePreview->onClick( [this]( const MouseEvent* ) {
+		if ( mSettings.hasVolumeCue() )
+			mVolumeFeedback.play( mSettings.volumeCue, true );
+	} );
+	cuePicker->on( Event::OnItemSelected, [this, cuePicker, cuePreview]( const Event* ) {
+		const auto selection = cuePicker->getListBox()->getItemSelectedIndex();
+		if ( selection > VolumeCues.size() )
+			return;
+		mSettings.volumeCue = selection == 0 ? NoVolumeCue : selection - 1;
+		cuePreview->setEnabled( mSettings.hasVolumeCue() );
+		if ( !mSettings.hasVolumeCue() )
+			mVolumeFeedback.stop();
+	} );
 
 	const auto popupWidthLabel = label( "popup_width", "Maximum tray popup width (dp)" );
 	panel->querySelector<UITextView>( "#popup-width-label" )->setText( popupWidthLabel );

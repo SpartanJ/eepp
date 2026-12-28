@@ -354,7 +354,38 @@ UTEST( MixerController, shortcutRepeatsAndDefaultChange ) {
 	ASSERT_EQ( 1u, f.backend->sent.size() );
 	ASSERT_TRUE( f.results.back().status == Status::StaleObject );
 	controller.observe( f.manager->getSnapshot() );
-	controller.complete( f.results.back() );
+	ASSERT_FALSE( controller.complete( f.results.back() ) );
 	ASSERT_FALSE( controller.pending( f.output.value.id ) );
 	ASSERT_FALSE( controller.osd().accepted );
+}
+
+UTEST( MixerController, volumeFeedbackRequiresCommitAndAcceptance ) {
+	Fixture f;
+	f.ready();
+	EEMix::MixerController controller( *f.manager );
+	const auto id = f.output.value.id;
+
+	controller.setVolume( id, .7f, true );
+	tick += Milliseconds( 35 );
+	f.manager->dispatchPending();
+	f.backend->finish( 0 );
+	f.manager->dispatchPending();
+	ASSERT_FALSE( controller.complete( f.results.back() ) );
+
+	controller.setVolume( id, .7f, false );
+	f.backend->finish( 1 );
+	f.manager->dispatchPending();
+	ASSERT_TRUE( controller.complete( f.results.back() ) );
+
+	controller.adjustDefault( -1 );
+	tick += Milliseconds( 35 );
+	f.manager->dispatchPending();
+	f.backend->finish( 2 );
+	f.manager->dispatchPending();
+	ASSERT_TRUE( controller.complete( f.results.back() ) );
+
+	controller.toggleMute( id );
+	f.backend->finish( 3 );
+	f.manager->dispatchPending();
+	ASSERT_FALSE( controller.complete( f.results.back() ) );
 }

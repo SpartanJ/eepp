@@ -27,7 +27,8 @@ class MixerController {
 	void muteDefault( Audio::Direction direction );
 
 	void observe( const Audio::AudioManager::Snapshot& );
-	void complete( const Audio::CommandResult& );
+	// Returns true when a committed volume change was accepted and can play a cue.
+	bool complete( const Audio::CommandResult& );
 	std::optional<Tick> nextDeadline() const;
 	bool expire( Tick now );
 	void clearFeedback() { mError.clear(); }
@@ -49,6 +50,7 @@ class MixerController {
 		Tick deadline;
 		Value value{};
 		bool accepted{};
+		bool playFeedback{};
 	};
 	struct Intent {
 		Pending<float> volume;

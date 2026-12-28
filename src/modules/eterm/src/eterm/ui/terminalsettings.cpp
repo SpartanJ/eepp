@@ -572,7 +572,7 @@ void TerminalSettings::addProgramStatus( ProgramStatusPreferences& preferences,
 												  ? FileSystem::fileRemoveFileName( sound )
 												  : Sys::getUserDirectory();
 				auto* dialog = UIFileDialog::New( UIFileDialog::DefaultFlags,
-												  "*.mp3;*.wav;*.ogg;*.flac", directory );
+												  "*.mp3;*.wav;*.ogg;*.oga;*.flac", directory );
 				dialog->setId( "program_status_sound_dialog" );
 				dialog->setWindowFlags( UI_WIN_DEFAULT_FLAGS | UI_WIN_MAXIMIZE_BUTTON |
 										UI_WIN_MODAL );

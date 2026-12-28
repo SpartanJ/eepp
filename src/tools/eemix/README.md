@@ -22,6 +22,8 @@ Use `eemix --tray` for a tray launch, `eemix --preferences` to open preferences,
 
 Open **Preferences → Interface Settings** to configure the theme, color scheme, fonts, scaling, renderer, and desktop launcher.
 
+**Preferences → Volume** lets you choose and preview a synthesized feedback sound. Pop is enabled by default. Feedback plays after an accepted volume change from a mixer slider, the tray wheel, or a volume shortcut. Choose **None** to turn it off.
+
 ## Desktop behavior
 
 The XEmbed tray opens a compact mixer beside its activation point. **Preferences → Desktop → Maximum tray popup width** defaults to 460 dp. The popup fits within the monitor's work area. StatusNotifierItem hosts can supply an activation token and a menu, but their coordinates are not reliably a window anchor. eemix opens the main mixer when activated through StatusNotifierItem. A future shared tray API could report the coordinate space and whether a backend supplies a reliable anchor. The volume overlay uses a non-focusable utility window. Wayland leaves its placement to the compositor.
