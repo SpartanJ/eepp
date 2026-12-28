@@ -27,7 +27,11 @@ Preferences::Preferences( bool useConfig ) :
 	historySize = std::clamp( mIni.getValueI( "history", "size", 100 ),
 							  static_cast<int>( History::MinEntries ),
 							  static_cast<int>( History::MaxEntries ) );
-	saveHistory = mIni.getValueB( "history", "save", saveHistory );
+	if ( mIni.getValueB( "history", "save", false ) ) {
+		saveHistory = mIni.getValueB( "history", "encrypt", false ) ? SaveHistory::Encrypted
+																	: SaveHistory::Plain;
+	}
+	unlockAtStart = mIni.getValueB( "history", "unlock_at_start", unlockAtStart );
 	captureSelection = mIni.getValueB( "history", "capture_selection", captureSelection );
 	captureImages = mIni.getValueB( "history", "capture_images", captureImages );
 	captureFiles = mIni.getValueB( "history", "capture_files", captureFiles );
@@ -47,7 +51,9 @@ void Preferences::save() {
 	gui.save( mIni );
 	mIni.setValueI( "history", "size", static_cast<int>( historySize ) );
 	mIni.setValueI( "history", "menu_entries", static_cast<int>( menuEntries ) );
-	mIni.setValueB( "history", "save", saveHistory );
+	mIni.setValueB( "history", "save", saveHistory != SaveHistory::No );
+	mIni.setValueB( "history", "encrypt", saveHistory == SaveHistory::Encrypted );
+	mIni.setValueB( "history", "unlock_at_start", unlockAtStart );
 	mIni.setValueB( "history", "capture_selection", captureSelection );
 	mIni.setValueB( "history", "capture_images", captureImages );
 	mIni.setValueB( "history", "capture_files", captureFiles );

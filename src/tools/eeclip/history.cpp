@@ -183,11 +183,22 @@ void History::setLimit( size_t limit ) {
 	trim();
 }
 
-void History::restore( std::vector<HistoryEntry> entries ) {
-	mEntries = std::move( entries );
-	std::ranges::stable_partition( mEntries, &HistoryEntry::pinned );
-	for ( auto& entry : mEntries )
+void History::merge( std::vector<HistoryEntry> entries ) {
+	const auto present = static_cast<std::ptrdiff_t>( mEntries.size() );
+	mEntries.reserve( mEntries.size() + entries.size() );
+	for ( auto& entry : entries ) {
+		const auto end = mEntries.begin() + present;
+		const auto same = std::find_if( mEntries.begin(), end, [&entry]( const auto& other ) {
+			return other.content->isSame( *entry.content );
+		} );
+		if ( same != end ) {
+			same->pinned |= entry.pinned;
+			continue;
+		}
 		entry.id = ++mLastId;
+		mEntries.push_back( std::move( entry ) );
+	}
+	std::ranges::stable_partition( mEntries, &HistoryEntry::pinned );
 	trim();
 }
 

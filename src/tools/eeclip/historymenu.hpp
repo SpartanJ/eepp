@@ -45,6 +45,7 @@ class HistoryMenu {
 		std::function<void( Uint64 )> togglePin;
 		std::function<void( Uint64 )> remove;
 		std::function<void()> togglePaused;
+		std::function<void()> unlock;
 		std::function<void()> clear;
 		std::function<void()> showPreferences;
 		std::function<void()> quit;
@@ -73,6 +74,9 @@ class HistoryMenu {
 	void update();
 
 	void setPaused( bool paused );
+
+	/** Offers to unlock the saved history. */
+	void setLocked( bool locked );
 
 	/** Shows a message, or none if empty. */
 	void setStatus( const String& status );

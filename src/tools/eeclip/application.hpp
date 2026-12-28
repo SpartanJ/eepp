@@ -15,6 +15,7 @@ namespace EE::UI {
 class UIApplication;
 class UISceneNode;
 class UITextView;
+class UIWidget;
 } // namespace EE::UI
 
 namespace EEClip {
@@ -46,9 +47,11 @@ class Application {
 	std::unique_ptr<HistoryMenu> mMenu;
 	std::unique_ptr<DesktopControls> mDesktop;
 	std::unique_ptr<Dialog> mPreferencesDialog;
-	std::unique_ptr<Dialog> mClearDialog;
+	std::unique_ptr<Dialog> mConfirmDialog;
+	std::unique_ptr<Dialog> mPasswordDialog;
 	/** Created when it first opens. */
 	std::unique_ptr<Dialog> mInterfaceDialog;
+	std::function<void()> mConfirmed;
 	UI::UITextView* mTrayStatus{};
 	UI::UITextView* mShortcutStatus{};
 	UI::UITextView* mManagerStatus{};
@@ -60,6 +63,10 @@ class Application {
 	bool mPaused{};
 	bool mClosing{};
 	bool mSavePending{};
+	/** The saved history needs its password. Until then nothing is saved. */
+	bool mLocked{};
+	/** A password is being checked, or the saved history is changing. */
+	bool mStoreBusy{};
 
 	void run( Command command );
 
@@ -77,6 +84,8 @@ class Application {
 
 	void updateStatus();
 
+	void loadHistory();
+
 	/** The history changed: update the views and schedule a save. */
 	void historyChanged();
 
@@ -92,9 +101,37 @@ class Application {
 
 	void remove( Uint64 id );
 
-	void createClearDialog();
+	void createConfirmDialog();
+
+	/** Asks a question, and runs the action after a positive answer. */
+	void confirm( const String& title, const String& question, const String& answer,
+				  std::function<void()> action );
 
 	void confirmClear();
+
+	void createPasswordDialog();
+
+	/** Asks for the password of the saved history, or for a new one if it is not locked. */
+	void showPasswordDialog();
+
+	void showPasswordError( const String& error );
+
+	void acceptPassword();
+
+	void unlock( std::string password );
+
+	void confirmDeleteSaved();
+
+	/** The user chose how to keep the history. */
+	void chooseSaveHistory( SaveHistory choice );
+
+	void deleteSaved();
+
+	/** Saves the history with a password, or without encryption. */
+	void protect( std::optional<std::string> password );
+
+	/** Shows the state of the saved history in the preferences and the menu. */
+	void updateSaveHistory();
 
 	void createPreferences();
 

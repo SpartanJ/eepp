@@ -54,7 +54,8 @@ class Dialog {
 	std::optional<Math::Vector2i> mPosition;
 	bool mVisible{};
 
-	void fit();
+	/** Returns whether the size of the window changed. */
+	bool fit();
 };
 
 } // namespace EEClip

@@ -69,6 +69,10 @@ HistoryMenu::HistoryMenu( UIApplication& app, Executor& executor, const History&
 				<TextInput id="search" lw="mp" lh="wc" />
 			</hbox>
 			<TableView id="history" lw="mp" lh="0dp" layout_weight="1" />
+			<hbox id="locked" class="eeclip-bar" lw="mp" lh="wc" visible="false">
+				<PushButton id="unlock" lw="mp" lh="wc"
+					text="@string(eeclip_unlock_button, Unlock the Saved History…)" />
+			</hbox>
 			<TextView id="status" lw="mp" lh="wc" word-wrap="true" visible="false" />
 			<hbox class="eeclip-bar" lw="mp" lh="wc">
 				<PushButton id="pause" lw="0dp" lh="wc" layout_weight="1" />
@@ -129,6 +133,7 @@ HistoryMenu::HistoryMenu( UIApplication& app, Executor& executor, const History&
 				run();
 		} );
 	};
+	action( "unlock", mCallbacks.unlock );
 	action( "clear", mCallbacks.clear );
 	action( "preferences", mCallbacks.showPreferences );
 	action( "quit", mCallbacks.quit );
@@ -243,6 +248,10 @@ void HistoryMenu::refresh() {
 void HistoryMenu::setPaused( bool paused ) {
 	mPause->setText( paused ? mScene.i18n( "eeclip_resume", "Resume" )
 							: mScene.i18n( "eeclip_pause_button", "Pause" ) );
+}
+
+void HistoryMenu::setLocked( bool locked ) {
+	mLayout->find( "locked" )->setVisible( locked );
 }
 
 void HistoryMenu::setStatus( const String& status ) {

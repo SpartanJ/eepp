@@ -456,6 +456,140 @@ def persistence(session, app):
     return app
 
 
+def encrypted_history(args):
+    """The password, from the preferences, the menu and the start."""
+    with ExitStack() as scope:
+        profile, session = saving_session(scope, args)
+        directory = session.history_file.parent
+        config = session.config / "eeclip/eeclip.ini"
+        encrypted = directory / "history.encrypted"
+        dialog, settings = "eeclip Password", "eeclip Preferences"
+
+        def answer(*passwords):
+            wait_for(lambda: session.windows(dialog), "the password dialog opens")
+            time.sleep(0.5)
+            for password in passwords:
+                session.run("xdotool", "type", password, check=True)
+                time.sleep(0.2)
+                session.key("Return")
+
+        def accepted(label):
+            wait_for(lambda: not session.windows(dialog), label)
+
+        def choose(option):
+            """Moves the choice of the preferences with the keyboard."""
+            session.command("--preferences")
+            wait_for(lambda: session.windows(settings), "preferences open")
+            time.sleep(0.5)
+            window = session.windows(settings)[0]
+            session.click(window["X"] + window["WIDTH"] - 60, window["Y"] + 22)
+            time.sleep(0.3)
+            session.key(option, "Return")
+
+        def close_preferences():
+            session.run("xdotool", "windowactivate", "--sync",
+                        str(session.windows(settings)[0]["WINDOW"]), check=True)
+            session.key("Escape")
+            wait_for(lambda: not session.windows(settings), "preferences close")
+
+        def files():
+            return b"".join(path.read_bytes() for path in directory.rglob("*") if path.is_file())
+
+        def restored(text, *keys):
+            restore(session, *keys, "Return")
+            wait_for(lambda: session.paste() == text, f"{text} restored")
+
+        app = session.eeclip()
+        session.copy("synthetic before")
+        session.expect_entries(["synthetic before"], "saved without encryption")
+        choose("Up")
+        answer("first pass", "another pass")
+        time.sleep(0.5)
+        check(session.windows(dialog) and session.history_file.exists(),
+              "different passwords are refused")
+        session.key("Escape")
+        accepted("Escape cancels the password")
+        close_preferences()
+        choose("Up")
+        answer("first pass", "first pass")
+        accepted("the password is accepted")
+        check(encrypted.stat().st_mode & 0o777 == 0o600 and not session.history_file.exists(),
+              "the encrypted history replaces the other one")
+        close_preferences()
+        before = encrypted.stat().st_mtime_ns
+        session.copy("synthetic after")
+        wait_for(lambda: encrypted.stat().st_mtime_ns != before, "new copies are saved")
+        check(b"synthetic" not in files(), "no file has the text")
+        quits(app, session)
+        check("encrypt=1" in config.read_text() or "encrypt=true" in config.read_text(),
+              "the choice is saved")
+
+        # The menu unlocks it.
+        saved = encrypted.read_bytes()
+        session.copy("while locked")
+        app = session.eeclip()
+        time.sleep(2)
+        check(not session.windows(dialog), "the start asks for nothing by default")
+        session.command("--show")
+        wait_for(session.visible, "menu opens")
+        time.sleep(0.5)
+        menu = session.menu()
+        session.click(menu["X"] + menu["WIDTH"] // 2, menu["Y"] + menu["HEIGHT"] - 58)
+        answer("not the pass")
+        time.sleep(1.5)
+        check(session.windows(dialog), "a wrong password is refused")
+        check(encrypted.read_bytes() == saved, "nothing is saved while locked")
+        answer("first pass")
+        accepted("the right password is accepted")
+        wait_for(lambda: encrypted.read_bytes() != saved, "both histories are saved")
+        restored("synthetic after", "Down")
+        quits(app, session)
+
+        # The start asks for it.
+        config.write_text(re.sub("unlock_at_start=.*", "unlock_at_start=1", config.read_text()))
+        app = session.eeclip("--tray")
+        answer("first pass")
+        accepted("the password loads the history at the start")
+        restored("while locked", "Down")
+
+        choose("Down")
+        wait_for(lambda: session.windows("Save Unencrypted"), "leaving the encryption is confirmed")
+        time.sleep(0.4)
+        session.key("Escape")
+        wait_for(lambda: not session.windows("Save Unencrypted"), "Escape cancels")
+        check(not session.history_file.exists(), "the history stays encrypted")
+        close_preferences()
+        choose("Down")
+        wait_for(lambda: session.windows("Save Unencrypted"), "the question opens again")
+        time.sleep(0.4)
+        session.key("Return")
+        session.expect_entries(["while locked", "synthetic after", "synthetic before"],
+                               "the history is saved without encryption")
+        check(not encrypted.exists(), "the encrypted file is deleted")
+        close_preferences()
+        choose("Up")
+        answer("second pass", "second pass")
+        accepted("a new password is accepted")
+        close_preferences()
+        quits(app, session)
+
+        # A forgotten password.
+        app = session.eeclip("--tray")
+        wait_for(lambda: session.windows(dialog), "the start asks again")
+        time.sleep(0.5)
+        window = session.windows(dialog)[0]
+        session.click(window["X"] + 40, window["Y"] + window["HEIGHT"] - 24)
+        title = "Delete the Saved History"
+        wait_for(lambda: session.windows(title), "deleting is confirmed")
+        time.sleep(0.4)
+        session.key("Return")
+        wait_for(lambda: not encrypted.exists(), "the encrypted history is deleted")
+        accepted("the password is not needed any more")
+        check(not session.saved_data(), "its data is deleted")
+        quits(app, session)
+        check(not session.history_file.exists() and not encrypted.exists(), "nothing is saved")
+
+
 def nothing_saved_by_default(args):
     with ExitStack() as scope:
         profile = Path(scope.enter_context(tempfile.TemporaryDirectory(prefix="eeclip-")))
@@ -486,7 +620,7 @@ def main():
     if missing:
         parser.error("missing tools: " + ", ".join(missing))
 
-    parts = [text_history, nothing_saved_by_default]
+    parts = [text_history, encrypted_history, nothing_saved_by_default]
     if importlib.util.find_spec("gi"):
         parts.append(rich_history)
     else:

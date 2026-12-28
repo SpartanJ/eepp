@@ -4,7 +4,9 @@
 
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/scopedop.hpp>
+#include <future>
 #include <map>
+#include <set>
 
 using namespace EE;
 using namespace EE::System;
@@ -132,7 +134,7 @@ UTEST( EEClipHistory, serializationKeepsTheText ) {
 		History::parse( History::serialize( history.entries(), files.write ), files.read );
 	ASSERT_TRUE( entries.has_value() );
 	History loaded( 10 );
-	loaded.restore( std::move( *entries ) );
+	loaded.merge( std::move( *entries ) );
 	EXPECT_TRUE( texts( loaded ) == texts( history ) );
 	EXPECT_TRUE( loaded.entries().front().pinned );
 	EXPECT_EQ( loaded.entries().front().time, 5 );
@@ -308,6 +310,143 @@ UTEST( EEClipHistory, storeKeepsTheDataOfEntries ) {
 		store.erase();
 	}
 	EXPECT_TRUE( FileSystem::filesGetInPath( data ).empty() );
+}
+
+UTEST( EEClipHistory, mergeAddsOlderEntries ) {
+	History history( 10 );
+	add( history, "pinned later", 1 );
+	add( history, "only saved", 2 );
+	add( history, "saved pin", 3 );
+	history.setPinned( history.entries()[0].id, true );
+	history.setPinned( history.entries()[2].id, true );
+	const auto saved = history.entries();
+	History session( 10 );
+	add( session, "pinned later", 10 );
+	add( session, "new", 11 );
+	const auto id = session.entries().back().id;
+	session.merge( saved );
+	EXPECT_TRUE( texts( session ) ==
+				 ( std::vector<std::string>{ "pinned later", "saved pin", "new", "only saved" } ) );
+	EXPECT_EQ( session.entries().front().id, id );
+	EXPECT_EQ( session.entries().front().time, 10 );
+	EXPECT_TRUE( session.entries()[1].pinned );
+	std::set<Uint64> ids;
+	for ( const auto& entry : session.entries() )
+		ids.insert( entry.id );
+	EXPECT_EQ( ids.size(), size_t( 4 ) );
+}
+
+UTEST( EEClipHistory, storeEncryptsWithAPassword ) {
+	const auto directory = FileSystem::createTempDirectory( "eeclip-" );
+	ASSERT_FALSE( directory.empty() );
+	const ScopedOp cleanup( nullptr, [&directory] { FileSystem::dirRemoveAll( directory ); } );
+	const auto plain = directory + "/history.json";
+	const auto list = directory + "/history.encrypted";
+	const auto data = directory + "/history/";
+	using Unlock = HistoryStore::Unlock;
+	const auto protect = []( HistoryStore& store, std::optional<std::string> password,
+							 const History& history ) {
+		std::promise<bool> result;
+		store.protect( std::move( password ), history.entries(),
+					   [&result]( bool done ) { result.set_value( done ); } );
+		return result.get_future().get();
+	};
+	const auto unlock = []( HistoryStore& store, const std::string& password ) {
+		std::promise<std::pair<Unlock, std::vector<HistoryEntry>>> result;
+		store.unlock( password, [&result]( auto status, auto entries ) {
+			result.set_value( { status, std::move( entries ) } );
+		} );
+		return result.get_future().get();
+	};
+	// None of the files has the text, or the hash of the data in its name.
+	const auto hides = [&]( std::string_view text ) {
+		auto files = FileSystem::filesGetInPath( data );
+		for ( auto& file : files )
+			file = data + file;
+		files.push_back( list );
+		for ( const auto& file : files ) {
+			std::string bytes;
+			if ( !FileSystem::isPrivateFile( file ) || !FileSystem::fileGet( file, bytes ) ||
+				 bytes.find( text ) != std::string::npos )
+				return false;
+		}
+		return true;
+	};
+
+	History history( 10 );
+	history.add(
+		*HistoryContent::fromText( "synthetic", { { "text/html", bytes( "<b>synthetic</b>" ) } } ),
+		1 );
+	history.add( *HistoryContent::fromImage( image( 10 ) ), 2 );
+	std::vector<std::string> plainNames;
+	{
+		HistoryStore store( directory );
+		store.save( history.entries() );
+		store.finish();
+		plainNames = FileSystem::filesGetInPath( data );
+		EXPECT_EQ( plainNames.size(), size_t( 2 ) );
+		FileSystem::fileWriteAtomicPrivate( plain + ".invalid", "synthetic" );
+		ASSERT_TRUE( protect( store, "one", history ) );
+		// The files without encryption are gone.
+		EXPECT_FALSE( store.hasPlain() || FileSystem::fileExists( plain + ".invalid" ) );
+		EXPECT_TRUE( store.hasEncrypted() );
+		const auto names = FileSystem::filesGetInPath( data );
+		EXPECT_EQ( names.size(), size_t( 2 ) );
+		for ( const auto& name : plainNames )
+			EXPECT_TRUE( std::ranges::find( names, name ) == names.end() );
+		add( history, "synthetic too", 3 );
+		store.save( history.entries() );
+	}
+	EXPECT_TRUE( hides( "synthetic" ) );
+	{
+		HistoryStore store( directory );
+		EXPECT_TRUE( unlock( store, "two" ).first == Unlock::WrongPassword );
+		// Nothing replaces what is locked.
+		std::string before, after;
+		FileSystem::fileGet( list, before );
+		store.save( {} );
+		EXPECT_FALSE( protect( store, "two", history ) );
+		EXPECT_FALSE( protect( store, {}, history ) );
+		FileSystem::fileGet( list, after );
+		EXPECT_TRUE( before == after );
+		EXPECT_FALSE( store.hasPlain() );
+
+		const auto [status, entries] = unlock( store, "one" );
+		EXPECT_TRUE( status == Unlock::Done );
+		ASSERT_EQ( entries.size(), size_t( 3 ) );
+		EXPECT_TRUE( entries[0].content->text == "synthetic too" );
+		EXPECT_TRUE( entries[1].content->isSame( *history.entries()[1].content ) );
+		EXPECT_TRUE( entries[2].content->formats.front().data == bytes( "<b>synthetic</b>" ) );
+		// The data that is already there is not written again.
+		const auto names = FileSystem::filesGetInPath( data );
+		store.save( entries );
+		store.finish();
+		EXPECT_TRUE( FileSystem::filesGetInPath( data ) == names );
+		ASSERT_TRUE( protect( store, "two", history ) );
+		EXPECT_TRUE( hides( "synthetic" ) );
+	}
+	{
+		HistoryStore store( directory );
+		EXPECT_TRUE( unlock( store, "one" ).first == Unlock::WrongPassword );
+		EXPECT_TRUE( unlock( store, "two" ).first == Unlock::Done );
+		ASSERT_TRUE( protect( store, {}, history ) );
+		EXPECT_FALSE( store.hasEncrypted() );
+		EXPECT_EQ( store.load().size(), size_t( 3 ) );
+		ASSERT_TRUE( protect( store, "three", history ) );
+	}
+	{
+		std::string damaged;
+		FileSystem::fileGet( list, damaged );
+		FileSystem::fileWriteAtomicPrivate( list, damaged.substr( 0, 10 ) );
+		HistoryStore store( directory );
+		EXPECT_TRUE( unlock( store, "three" ).first == Unlock::Unreadable );
+		EXPECT_TRUE( store.hasEncrypted() );
+		store.erase();
+		store.finish();
+		EXPECT_FALSE( store.hasEncrypted() );
+		EXPECT_TRUE( FileSystem::filesGetInPath( data ).empty() );
+		EXPECT_TRUE( unlock( store, "three" ).first == Unlock::Unreadable );
+	}
 }
 
 UTEST( EEClipHistory, modelDescribesImagesAndFiles ) {

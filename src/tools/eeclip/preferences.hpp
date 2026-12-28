@@ -9,6 +9,9 @@ namespace EEClip {
 
 using namespace EE;
 
+/** How the history is kept after quitting. */
+enum class SaveHistory : Uint8 { No, Encrypted, Plain };
+
 struct Preferences {
 	/** Without useConfig the defaults apply and nothing is saved. */
 	explicit Preferences( bool useConfig );
@@ -27,7 +30,9 @@ struct Preferences {
 	unsigned historySize{};
 	/** Rows of the menu before it scrolls. */
 	unsigned menuEntries{};
-	bool saveHistory{};
+	SaveHistory saveHistory{ SaveHistory::No };
+	/** Ask for the password of the saved history when the application starts. */
+	bool unlockAtStart{};
 	bool captureSelection{};
 	bool captureImages{ true };
 	bool captureFiles{ true };

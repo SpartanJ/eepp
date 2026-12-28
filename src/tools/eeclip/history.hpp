@@ -91,8 +91,9 @@ class History {
 	/** Number of entries kept, without counting the pinned ones. */
 	void setLimit( size_t limit );
 
-	/** Replaces the contents with loaded entries. */
-	void restore( std::vector<HistoryEntry> entries );
+	/** Adds loaded entries, which are older than the present ones. Present contents stay in their
+	 * place, and are pinned if the loaded ones are. */
+	void merge( std::vector<HistoryEntry> entries );
 
 	/** Returns the name under which the data of a format can be read again. */
 	using KeyOf = std::function<std::string( const HistoryContentPtr&, size_t format )>;

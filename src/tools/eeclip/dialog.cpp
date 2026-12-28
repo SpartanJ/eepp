@@ -76,12 +76,15 @@ UIWidget* Dialog::load( const std::string& layout ) {
 		if ( mVisible )
 			mWindow->debounce(
 				[this] {
-					fit();
-					// SDL raises the windows of a fixed size that it resizes on X11.
-					Engine::instance()->forEachWindow( [this]( EE::Window::Window* window ) {
-						if ( window != scene().getWindow() && window->hasFocus() )
-							window->raise();
+					// SDL raises the windows of a fixed size that it resizes on X11, above the one with
+					// the focus.
+					EE::Window::Window* focused = nullptr;
+					Engine::instance()->forEachWindow( [&focused]( EE::Window::Window* window ) {
+						if ( window->hasInputFocus() )
+							focused = window;
 					} );
+					if ( fit() && focused )
+						focused->raise();
 				},
 				Time::Zero, FitTimer );
 	} );
@@ -89,18 +92,21 @@ UIWidget* Dialog::load( const std::string& layout ) {
 	return mContent;
 }
 
-void Dialog::fit() {
+bool Dialog::fit() {
 	scene().updateDirtyStyles();
 	scene().updateDirtyLayouts();
 	if ( !mContent )
-		return;
+		return false;
 	auto* host = scene().getWindow();
 	const auto scale = host->getScale() > 0 ? host->getScale() : 1.f;
 	const auto& pixels = mContent->getPixelsSize();
 	const Sizei size( std::ceil( pixels.getWidth() / scale ),
 					  std::ceil( pixels.getHeight() / scale ) );
+	if ( host->getSizeInScreenCoordinates() == size )
+		return false;
 	host->setMinimumSize( size.getWidth(), size.getHeight() );
 	host->setSize( size.getWidth(), size.getHeight() );
+	return true;
 }
 
 void Dialog::show( std::string_view activationToken ) {
