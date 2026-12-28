@@ -330,9 +330,29 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 	if ( Runtime::forceSoftwareRendering() )
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 0 );
 
+	// SDL's X11 show call waits for MapNotify. Native tooltip windows map directly, but
+	// sdl2-compat ties them to the focused window. Use an independent utility window when
+	// the runtime can map it directly. SDL2 added the override-redirect hint in 2.0.16.
+	constexpr char overrideRedirect[] = "SDL_X11_FORCE_OVERRIDE_REDIRECT";
+	bool setOverrideRedirect = false;
+	if ( ( tmpFlags & SDL_WINDOW_TOOLTIP ) &&
+		 std::strcmp( SDL_GetCurrentVideoDriver(), "x11" ) == 0 ) {
+		SDL_version version;
+		SDL_GetVersion( &version );
+		if ( SDL_VERSIONNUM( version.major, version.minor, version.patch ) >=
+			 SDL_VERSIONNUM( 2, 0, 16 ) ) {
+			setOverrideRedirect =
+				!SDL_GetHint( overrideRedirect ) && SDL_SetHint( overrideRedirect, "1" );
+			if ( SDL_GetHintBoolean( overrideRedirect, SDL_FALSE ) )
+				tmpFlags = ( tmpFlags & ~SDL_WINDOW_TOOLTIP ) | SDL_WINDOW_UTILITY;
+		}
+	}
 	mSDLWindow = SDL_CreateWindow( mWindow.WindowConfig.Title.c_str(), SDL_WINDOWPOS_UNDEFINED,
 								   SDL_WINDOWPOS_UNDEFINED, mWindow.WindowConfig.Width,
 								   mWindow.WindowConfig.Height, tmpFlags );
+	// SDL_ResetHint requires SDL 2.24.
+	if ( setOverrideRedirect )
+		SDL_SetHint( overrideRedirect, nullptr );
 
 	if ( nullptr == mSDLWindow ) {
 		Log::error( "Unable to create window: %s", SDL_GetError() );

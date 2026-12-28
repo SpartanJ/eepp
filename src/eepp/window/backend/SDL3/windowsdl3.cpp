@@ -333,8 +333,20 @@ bool WindowSDL::create( WindowSettings Settings, ContextSettings Context ) {
 	if ( Runtime::forceSoftwareRendering() )
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 0 );
 
+	// SDL's X11 show call waits for MapNotify. A window manager can withhold it for a
+	// passive popup such as a tray tooltip, blocking the UI thread. Let X11 map these
+	// windows directly, while leaving interactive utility windows managed.
+	constexpr auto passivePopup =
+		WindowStyle::Borderless | WindowStyle::Utility | WindowStyle::NoFocus;
+	const char* overrideRedirect = SDL_HINT_X11_FORCE_OVERRIDE_REDIRECT;
+	const bool setOverrideRedirect =
+		( mWindow.WindowConfig.Style & passivePopup ) == passivePopup &&
+		std::strcmp( SDL_GetCurrentVideoDriver(), "x11" ) == 0 &&
+		!SDL_GetHint( overrideRedirect ) && SDL_SetHint( overrideRedirect, "1" );
 	mSDLWindow = SDL_CreateWindow( mWindow.WindowConfig.Title.c_str(), mWindow.WindowConfig.Width,
 								   mWindow.WindowConfig.Height, tmpFlags );
+	if ( setOverrideRedirect )
+		SDL_ResetHint( overrideRedirect );
 
 	if ( nullptr == mSDLWindow ) {
 		Log::error( "Unable to create window: %s", SDL_GetError() );
