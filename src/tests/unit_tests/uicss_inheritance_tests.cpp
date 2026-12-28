@@ -23,6 +23,7 @@
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uilistview.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
+#include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uirichtext.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
@@ -2916,6 +2917,88 @@ UTEST( ThemeSwitch, InheritedValueOutlivesARunningTransition ) {
 	for ( int i = 0; i < 15; i++ )
 		ui->update( Milliseconds( 100 ) );
 	EXPECT_TRUE( child->getFontColor() == Color( "#00ff00" ) );
+}
+
+// A button forwards its text color to its label, which inherits it too: while the button's color
+// transitions, the label must never show the destination early. Checked before the clock advances.
+UTEST( CSSTransitions, PushButtonLabelStartsAtTheTransitionStart ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const Color dim( "#202020" );
+	const Color bright( "#e0e0e0" );
+	ui->setStyleSheet( R"css(
+		PushButton { color: #e0e0e0; }
+		PushButton:disabled { color: #202020; }
+		#instant { transition: color 1s; }
+		#delayed { transition: color 1s 1s; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<PushButton id="instant" text="instant" enabled="false" />
+			<PushButton id="delayed" text="delayed" enabled="false" />
+		</vbox>
+	)xml" );
+	ui->update( Seconds( 3 ) );
+	ui->update( Seconds( 3 ) );
+	auto* instant = ui->find<UIPushButton>( "instant" );
+	auto* delayed = ui->find<UIPushButton>( "delayed" );
+	ASSERT_TRUE( instant != nullptr && delayed != nullptr );
+	const auto labelColor = []( UIPushButton* button ) {
+		return button->getTextView()->getFontColor();
+	};
+	ASSERT_TRUE( labelColor( instant ) == dim );
+	ASSERT_TRUE( labelColor( delayed ) == dim );
+
+	instant->setEnabled( true );
+	delayed->setEnabled( true );
+	EXPECT_TRUE( labelColor( instant ) == dim );
+	EXPECT_TRUE( labelColor( delayed ) == dim );
+
+	ui->update( Milliseconds( 500 ) );
+	const Color middle = labelColor( instant );
+	EXPECT_GT( (int)middle.r, (int)dim.r );
+	EXPECT_LT( (int)middle.r, (int)bright.r );
+	EXPECT_TRUE( labelColor( delayed ) == dim );
+
+	// Reversed halfway: it goes back from where it was.
+	instant->setEnabled( false );
+	EXPECT_NEAR( (int)middle.r, (int)labelColor( instant ).r, 2 );
+
+	ui->update( Seconds( 3 ) );
+	ui->update( Seconds( 3 ) );
+	EXPECT_TRUE( labelColor( instant ) == dim );
+	EXPECT_TRUE( labelColor( delayed ) == bright );
+}
+
+// An action removed while the actions update stays listed until the update ends: a transition
+// stopped by a value applied at once must not write its own value back over it.
+UTEST( CSSTransitions, StoppedTransitionDoesNotOverwriteTheLabel ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#button { color: #00ff00; }
+		#button:disabled { color: #e0e0e0; transition: color 1s; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(<vbox><PushButton id="button" text="button" /></vbox>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* button = ui->find<UIPushButton>( "button" );
+	ASSERT_TRUE( button != nullptr );
+	button->setEnabled( false );
+	ui->update( Milliseconds( 500 ) );
+	EXPECT_FALSE( button->getTextView()->getFontColor() == Color( "#00ff00" ) );
+
+	bool ran = false;
+	Color applied;
+	ui->runOnMainThread( [&] {
+		button->setEnabled( true );
+		applied = button->getTextView()->getFontColor();
+		ran = true;
+	} );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( ran );
+	EXPECT_TRUE( applied == Color( "#00ff00" ) );
+	ui->update( Milliseconds( 500 ) );
+	EXPECT_TRUE( button->getTextView()->getFontColor() == Color( "#00ff00" ) );
 }
 
 // The widget's own value, which a theme without the property returns to, is the latest one: one

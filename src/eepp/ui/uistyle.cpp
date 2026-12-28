@@ -1,6 +1,7 @@
 #include "css/cssfunctionbounds.hpp"
 #include <algorithm>
 #include <eepp/core/small_vector.hpp>
+#include <eepp/scene/actionmanager.hpp>
 #include <eepp/scene/actions/actions.hpp>
 #include <eepp/system/functionstring.hpp>
 #include <eepp/ui/css/stylesheetpropertyanimation.hpp>
@@ -771,7 +772,7 @@ void UIStyle::onStateChange() {
 						// can't overwrite it later.
 						applyStyleSheetProperty( *resolvedInheritedProperty.get(), prevDefinition,
 												 false );
-						mWidget->propagateInheritedProperty( *resolvedInheritedProperty.get() );
+						propagateAppliedProperty( *resolvedInheritedProperty.get() );
 						continue;
 					}
 				}
@@ -860,7 +861,7 @@ void UIStyle::onStateChange() {
 				}
 
 				if ( property->getPropertyDefinition()->isInherited() )
-					mWidget->propagateInheritedProperty( *property );
+					propagateAppliedProperty( *property );
 			}
 		}
 
@@ -1213,19 +1214,19 @@ bool UIStyle::restorePropertyFallbacks( PropertyId propertyId,
 				StyleSheetProperty value( *resolved.get() );
 				value.setVolatile( false );
 				applyStyleSheetProperty( value, prevDefinition, false );
-				mWidget->propagateInheritedProperty( value );
+				propagateAppliedProperty( value );
 			} else if ( !fallback.nativeValue.empty() ) {
 				StyleSheetProperty value( fallback.definition, fallback.nativeValue,
 										  fallback.index );
 				applyStyleSheetProperty( value, prevDefinition, false );
-				mWidget->propagateInheritedProperty( value );
+				propagateAppliedProperty( value );
 			}
 		} else {
 			StyleSheetProperty value( fallback.definition, fallback.nativeValue, fallback.index );
 			applyStyleSheetProperty( value, prevDefinition, false );
 			// Descendants that inherited the state's value inherit the widget's own instead.
 			if ( fallback.definition->isInherited() )
-				mWidget->propagateInheritedProperty( value );
+				propagateAppliedProperty( value );
 		}
 		restored = true;
 	}
@@ -1374,7 +1375,7 @@ bool UIStyle::restoreBaseValue( PropertyId propertyId,
 				if ( unsupported )
 					restoreDescendantsBaseValue( propertyId );
 				else
-					mWidget->propagateInheritedProperty( value );
+					propagateAppliedProperty( value );
 			}
 			return true;
 		}
@@ -1582,6 +1583,30 @@ void UIStyle::applyStyleSheetProperty( const StyleSheetProperty& originalPropert
 	} else {
 		stopTransition( propertyDefinition, property->getIndex() );
 		mWidget->applyProperty( *property );
+	}
+}
+
+void UIStyle::propagateAppliedProperty( const StyleSheetProperty& property ) {
+	mWidget->propagateInheritedProperty( property );
+
+	// While the property transitions, the descendants get its destination at once: following every
+	// step would visit the whole subtree each frame. A widget that forwards the property to a
+	// child of its own, as a button does to its label, already gave that child the transition's
+	// value: apply it again, so the destination is never drawn before the transition gets there.
+	if ( !mRunningTransitions || 0 == *mRunningTransitions )
+		return;
+	SmallVector<Action*, 4> actions;
+	mWidget->getActionsByTag( property.getPropertyDefinition()->getId(), actions );
+	for ( Action* action : actions ) {
+		if ( action->getId() != StyleSheetPropertyAnimation::ID )
+			continue;
+		auto* transition = static_cast<StyleSheetPropertyAnimation*>( action );
+		// One stopped while the actions update stays listed until the update ends.
+		if ( transition->getAnimationOrigin() == AnimationOrigin::Transition &&
+			 !mWidget->getActionManager()->isRemovalPending( transition ) ) {
+			transition->applyCurrentValue();
+			return;
+		}
 	}
 }
 

@@ -536,6 +536,10 @@ void StyleSheetPropertyAnimation::setElapsed( const Time& elapsed ) {
 		advanceIterations( eemax( elapsed, Time::Zero ) );
 }
 
+void StyleSheetPropertyAnimation::applyCurrentValue() {
+	onUpdate( Time::Zero );
+}
+
 const AnimationOrigin& StyleSheetPropertyAnimation::getAnimationOrigin() const {
 	return mAnimationOrigin;
 }

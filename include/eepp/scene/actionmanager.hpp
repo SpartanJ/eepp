@@ -60,6 +60,9 @@ class EE_API ActionManager {
 
 	void clear();
 
+	/** Whether a removal of the action waits for this manager's next update. */
+	bool isRemovalPending( Action* action );
+
   protected:
 	friend class Node;
 
@@ -89,9 +92,6 @@ class EE_API ActionManager {
 	/** Hands the target's pending actions over to destination, which updates and owns them from
 	 * then on, as when the target moves to another scene. */
 	void moveActionsFromTarget( Node* target, ActionManager* destination );
-
-	/** Whether a removal of the action waits for this manager's next update. */
-	bool isRemovalPending( Action* action );
 
 	/** Whether the action is one of this manager's. */
 	bool ownsAction( Action* action );

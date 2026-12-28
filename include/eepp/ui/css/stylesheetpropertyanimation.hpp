@@ -83,6 +83,10 @@ class EE_API StyleSheetPropertyAnimation : public Action {
 
 	void setElapsed( const Time& elapsed );
 
+	/** Applies the value of the current time again, the start value during the delay, without
+	 * advancing. */
+	void applyCurrentValue();
+
 	const AnimationOrigin& getAnimationOrigin() const;
 
 	void setRunning( const bool& running );

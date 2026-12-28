@@ -271,6 +271,10 @@ class EE_API UIStyle : public UIState {
 									   std::shared_ptr<ElementDefinition> prevDefinition,
 									   int fromIndex = 0 );
 
+	/** Propagates a value just applied with applyStyleSheetProperty() to the descendants that
+	 * inherit it. */
+	void propagateAppliedProperty( const StyleSheetProperty& property );
+
 	/** Stops the running transitions of a property at index, or with andAbove at index and every
 	 * one after it. */
 	void stopTransition( const PropertyDefinition* definition, Uint32 index,
