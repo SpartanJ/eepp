@@ -2655,6 +2655,25 @@ UTEST( UISceneNode, NodeDeletedByANestedCloseCheckIsDeletedOnce ) {
 		EXPECT_EQ( 1, closed.second );
 }
 
+UTEST( UIWindow, ShowKeepsTheFocusOfItsContent ) {
+	UIApplication app( WindowSettings( 400, 300, "Window focus" ),
+					   UIApplication::Settings( Sys::getProcessPath() + "../", 1 ) );
+
+	auto* window = UIWindow::New();
+	auto* input = UITextInput::New();
+	input->setParent( window->getContainer() );
+	window->hide( true );
+	input->setFocus();
+	EXPECT_TRUE( window->show() );
+	EXPECT_TRUE( input->hasFocus() );
+	window->hide( true );
+	EXPECT_FALSE( window->hasFocusWithin() );
+	EXPECT_TRUE( window->show() );
+	EXPECT_TRUE( window->hasFocus() );
+
+	eeDelete( window );
+}
+
 UTEST( UITextInput, PasswordsAreNotCopied ) {
 	UIApplication app( WindowSettings( 400, 300, "Password input" ),
 					   UIApplication::Settings( Sys::getProcessPath() + "../", 1 ) );

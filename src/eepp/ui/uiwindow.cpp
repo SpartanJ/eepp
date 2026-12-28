@@ -1364,7 +1364,8 @@ bool UIWindow::show() {
 		setEnabled( true );
 		setVisible( true );
 
-		if ( mStealFocusOnShow )
+		// Its content can have it already, if it was focused before the window was ready.
+		if ( mStealFocusOnShow && !hasFocusWithin() )
 			setFocus();
 
 		UIThemeManager* themeManager = getUISceneNode()->getUIThemeManager();
