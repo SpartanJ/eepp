@@ -2365,15 +2365,15 @@ workspace "eepp"
 					links { "pthread" }
 				filter {}
 				build_link_configuration( "eepp-clipboard-observer-tests", false, false )
-			project "eepp-clipboard-wayland-tests"
+			project "eepp-clipboard-driver"
 				kind "ConsoleApp"
 				language "C++"
-				files { "src/tests/clipboard/wayland.cpp" }
+				files { "src/tests/clipboard/driver.cpp" }
 				eepp_module_clipboard_add( not _OPTIONS["with-static-eepp"] )
 				filter "system:bsd"
 					links { "pthread" }
 				filter {}
-				build_link_configuration( "eepp-clipboard-wayland-tests", false, false )
+				build_link_configuration( "eepp-clipboard-driver", false, false )
 		end
 	end
 	-- The module is shared-only outside emscripten, and the driver needs threads.

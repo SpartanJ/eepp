@@ -3,11 +3,13 @@
 
 import argparse
 from contextlib import ExitStack
+import importlib.util
 import os
 from pathlib import Path
 import re
 import select
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -320,6 +322,8 @@ def run_observer(bin_dir, scope, env, server, idle_seconds):
         source.stop()
 
     check("publish", xvfb_env)
+    check("manager", xvfb_env)
+    run_manager(bin_dir, scope, xvfb_env)
     check("publish-contended", xvfb_env)
     source = Process(scope, [fixture, "stall"], xvfb_env)
     source.expect(r"^ready owner=")
@@ -370,6 +374,42 @@ def run_observer(bin_dir, scope, env, server, idle_seconds):
     if process.proc.returncode != 0:
         raise RuntimeError(process.output())
     print(process.output(), end="")
+
+
+def run_manager(bin_dir, scope, env):
+    observer = str(bin_dir / "eepp-clipboard-observer-tests")
+    fixture = str(bin_dir / "eepp-clipboard-x11-fixture")
+    other = Process(scope, [fixture, "manager"], env)
+    other.expect(r"^ready owner=")
+    waiting = Process(scope, [observer, "manager-occupied"], env)
+    waiting.expect(r"^occupied$")
+    other.stop()
+    waiting.expect(r"^active$")
+    waiting.stop()
+
+    manager = Process(scope, [observer, "manager-apps"], env)
+    manager.expect(r"^active$")
+    script = Path(__file__).with_name("quittingapp.py")
+    app_env = dict(env, NO_AT_BRIDGE="1", QT_QPA_PLATFORM="xcb", GDK_BACKEND="x11")
+    for toolkit, modules in (("gtk", ("gi",)), ("qt", ("PyQt6", "PyQt5"))):
+        if not any(importlib.util.find_spec(module) for module in modules):
+            print(f"skipped {toolkit}: it is not installed")
+            continue
+        subprocess.run(
+            [sys.executable, str(script), toolkit],
+            env=app_env,
+            timeout=10,
+            check=True,
+            capture_output=True,
+        )
+        verified = subprocess.run(
+            [fixture, "verify-saved"], env=env, timeout=5, capture_output=True, text=True
+        )
+        if verified.returncode:
+            raise RuntimeError(f"{toolkit}: {verified.stdout}")
+        print(f"saved the clipboard of a {toolkit} application that quit")
+        subprocess.run([fixture, "clear"], env=env, timeout=5, check=True)
+    manager.stop()
 
 
 if __name__ == "__main__":

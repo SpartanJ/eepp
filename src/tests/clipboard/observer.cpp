@@ -470,10 +470,47 @@ class Requestor {
 								  xcb_timestamp_t time = XCB_CURRENT_TIME ) {
 		if ( !request( selection, target, property, time ) )
 			return {};
-		auto reply = take( property );
-		expect( reply.has_value(), "The owner acknowledged a reply it did not store" );
-		return reply;
+		return receive( property );
 	}
+
+	/** Takes a stored reply, piece by piece if the owner sends it with INCR. */
+	std::optional<Reply> receive( xcb_atom_t name, size_t maxPieces = SIZE_MAX ) {
+		auto reply = take( name );
+		expect( reply.has_value(), "The owner acknowledged a reply it did not store" );
+		pieces = 0;
+		if ( reply->type != atom( "INCR" ) )
+			return reply;
+		const auto announced = reply->values()[0];
+		Reply result{};
+		while ( pieces < maxPieces ) {
+			waitForProperty( name );
+			auto piece = take( name );
+			expect( piece.has_value(), "A piece is missing" );
+			result.type = piece->type;
+			result.format = piece->format;
+			if ( piece->bytes.empty() ) {
+				expect( result.bytes.size() == announced, "INCR announced another size" );
+				return result;
+			}
+			++pieces;
+			result.bytes += piece->bytes;
+		}
+		return result;
+	}
+
+	std::string continueReceiving( xcb_atom_t name ) {
+		std::string bytes;
+		for ( ;; ) {
+			waitForProperty( name );
+			const auto piece = take( name );
+			expect( piece.has_value(), "A piece is missing" );
+			if ( piece->bytes.empty() )
+				return bytes;
+			bytes += piece->bytes;
+		}
+	}
+
+	size_t pieces{ 0 };
 
 	std::string text( Selection selection ) {
 		auto reply = convert( selection, atom( "UTF8_STRING" ) );
@@ -505,11 +542,41 @@ class Requestor {
 											   : clipboard;
 	}
 
+	/** Events that arrive before a reply are kept, as the owner can be faster than this client. */
+	void waitForProperty( xcb_atom_t name ) {
+		for ( ;; ) {
+			std::unique_ptr<xcb_generic_event_t, decltype( &std::free )> event(
+				xcb().poll_for_event( mConnection.get() ), &std::free );
+			if ( !event ) {
+				pollfd descriptor{ xcb().get_file_descriptor( mConnection.get() ), POLLIN, 0 };
+				expect( poll( &descriptor, 1, 3000 ) > 0, "The owner did not send a piece" );
+				continue;
+			}
+			if ( ( event->response_type & 0x7f ) != XCB_PROPERTY_NOTIFY )
+				continue;
+			xcb_property_notify_event_t notify;
+			std::memcpy( &notify, event.get(), sizeof( notify ) );
+			if ( notify.atom == name && notify.state == XCB_PROPERTY_NEW_VALUE &&
+				 hasProperty( name ) )
+				return;
+		}
+	}
+
+	bool hasProperty( xcb_atom_t name ) {
+		const auto cookie = xcb().get_property( mConnection.get(), false, mWindow, name,
+												XCB_GET_PROPERTY_TYPE_ANY, 0, 0 );
+		const std::unique_ptr<xcb_get_property_reply_t, decltype( &std::free )> reply(
+			xcb().get_property_reply( mConnection.get(), cookie, nullptr ), &std::free );
+		return reply && reply->type != XCB_NONE;
+	}
+
 	xcb_window_t createWindow() {
 		const auto* root = xcb().setup_roots_iterator( xcb().get_setup( mConnection.get() ) ).data;
 		const auto window = xcb().generate_id( mConnection.get() );
+		constexpr Uint32 events = XCB_EVENT_MASK_PROPERTY_CHANGE;
 		xcb().create_window( mConnection.get(), XCB_COPY_FROM_PARENT, window, root->root, 0, 0, 1,
-							 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, XCB_COPY_FROM_PARENT, 0, nullptr );
+							 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, XCB_COPY_FROM_PARENT,
+							 XCB_CW_EVENT_MASK, &events );
 		return window;
 	}
 
@@ -543,6 +610,8 @@ class PublishTest : ExecutorTest {
 		testEncodings();
 		testMultiple();
 		testReplacement();
+		testFormats();
+		testPieces();
 		testRejection();
 		testOwnerLoss();
 		testStop();
@@ -817,21 +886,138 @@ class PublishTest : ExecutorTest {
 			await( std::move( pending ) ).hasValue() && await( std::move( primary ) ).hasValue() &&
 				mRequestor.text( Clipboard ) == "accepted" && mRequestor.text( Primary ) == "both",
 			"Simultaneous publications interfered" );
-		const std::string large( Observer::MaxTextBytes, 'x' );
+		const std::string large( Observer::MaxContentBytes, 'x' );
 		publish( Clipboard, large );
 		expect( mRequestor.text( Clipboard ) == large, "The largest text was altered" );
+	}
+
+	/** A copied image, or files with the marks of a cut, go together. */
+	void testFormats() {
+		using namespace std::string_view_literals;
+		const auto bytes = []( std::string_view text ) {
+			return ClipboardData( text.begin(), text.end() );
+		};
+		constexpr std::pair<std::string_view, std::string_view> formats[]{
+			{ "text/uri-list", "file:///tmp/synthetic\r\n" },
+			{ "x-special/gnome-copied-files", "cut\nfile:///tmp/synthetic" },
+			{ "application/x-kde-cutselection", "1" },
+			{ "image/png", "\x89PNG\0\xff"sv },
+			{ "application/x-empty", "" },
+		};
+		Content content{ "/tmp/synthetic", {} };
+		for ( const auto& [name, data] : formats )
+			content.formats.push_back( { std::string( name ), bytes( data ) } );
+		const auto result = await( mObserver.publish( Clipboard, content ) );
+		expect( result.hasValue(), "Could not publish several formats" );
+		for ( const auto& [name, data] : formats ) {
+			const auto reply = mRequestor.convert( Clipboard, mRequestor.atom( name ) );
+			expect( offers( name ) && reply && reply->type == mRequestor.atom( name ) &&
+						reply->format == 8 && reply->bytes == data,
+					"A published format was altered" );
+		}
+		expect( mRequestor.text( Clipboard ) == "/tmp/synthetic", "The text was lost" );
+
+		const auto offer = await( mObserver.inspect( Clipboard, result.value() ) );
+		expect( offer.hasValue(), "Could not inspect several formats" );
+		auto capture = await(
+			mObserver.capture( offer.value(), { "image/png", "text/uri-list", "UTF8_STRING" } ) );
+		expect( capture && capture->skipped.empty() && capture->formats.size() == 3 &&
+					capture->formats[0].name == "image/png" &&
+					capture->formats[0].data == bytes( formats[3].second ) &&
+					capture->formats[1].data == bytes( formats[0].second ) &&
+					capture->formats[2].data == bytes( "/tmp/synthetic" ),
+				"A capture altered the formats" );
+		// The limit is for all of them, and the ones that do not fit are skipped.
+		capture = await( mObserver.capture(
+			offer.value(), { "text/uri-list", "UTF8_STRING", "application/x-kde-cutselection" },
+			{ .maxBytes = 25 } ) );
+		expect( capture && capture->formats.size() == 2 && capture->skipped.size() == 1 &&
+					capture->skipped[0].name == "UTF8_STRING" &&
+					capture->skipped[0].error == ReadError::TooLarge,
+				"A capture did not respect its limit" );
+		checkError( await( mObserver.capture( offer.value(), { "image/jpeg" } ) ),
+					ReadError::UnsupportedFormat );
+		auto pending = mObserver.capture( offer.value(), { "image/png", "text/uri-list" } );
+		checkError( await( mObserver.capture( offer.value(), { "image/png" } ) ), ReadError::Busy );
+		publish( Clipboard, "replaces the formats" );
+		const auto stale = await( std::move( pending ) );
+		expect( stale ? stale->formats.size() == 2 : stale.error() == ReadError::Stale,
+				"A capture mixed two copies" );
+		checkError( await( mObserver.capture( offer.value(), { "image/png" } ) ),
+					ReadError::Stale );
+		expect( !offers( "image/png" ), "Old formats were still offered" );
+
+		// Without text there is no text format.
+		expect( await( mObserver.publish( Clipboard, { {}, { { "text/html", bytes( "<b>" ) } } } ) )
+					.hasValue(),
+				"Could not publish without text" );
+		expect( !offers( "UTF8_STRING" ) && !offers( "TEXT" ) && offers( "text/html" ),
+				"The offer does not match the content" );
+	}
+
+	/** Large content is sent in pieces. */
+	void testPieces() {
+		std::string large( 5 * 1024 * 1024 + 123, 'x' );
+		for ( size_t i = 0; i < large.size(); i += 1000 )
+			large[i] = static_cast<char>( 'a' + i / 1000 % 26 );
+		publish( Clipboard, large );
+		expect( mRequestor.text( Clipboard ) == large && mRequestor.pieces > 1,
+				"Pieces altered the content" );
+		const auto generation = last( Clipboard ).generation;
+		const auto offer = await( mObserver.inspect( Clipboard, generation ) );
+		const auto own = await(
+			mObserver.read( offer.value(), "UTF8_STRING", { .maxBytes = 8 * 1024 * 1024 } ) );
+		expect( own && std::string_view( reinterpret_cast<const char*>( own->data() ),
+										 own->size() ) == large,
+				"The module could not read its own pieces" );
+		checkError( await( mObserver.read( offer.value(), "UTF8_STRING" ) ), ReadError::TooLarge );
+
+		// Several requestors progress together, and one that stops does not hold the others.
+		Requestor slow;
+		const auto utf8 = slow.atom( "UTF8_STRING" );
+		expect( slow.request( Clipboard, utf8, slow.property ), "A slow client was refused" );
+		auto partial = slow.receive( slow.property, 2 );
+		const std::array outputs{ mRequestor.atom( "OUT0" ), mRequestor.atom( "OUT1" ) };
+		mRequestor.setParameters( { utf8, outputs[0], XCB_ATOM_STRING, outputs[1] } );
+		expect( mRequestor.request( Clipboard, mRequestor.atom( "MULTIPLE" ), mRequestor.property ),
+				"MULTIPLE refused large content" );
+		mRequestor.take( mRequestor.property );
+		expect( mRequestor.receive( outputs[0] )->bytes == large &&
+					mRequestor.receive( outputs[1] )->bytes == large,
+				"MULTIPLE altered large content" );
+		{
+			Requestor vanishing;
+			expect( vanishing.request( Clipboard, utf8, vanishing.property ),
+					"A vanishing client was refused" );
+		}
+		// The transfer goes on after the content was replaced.
+		publish( Clipboard, "small" );
+		expect( mRequestor.text( Clipboard ) == "small", "Transfers blocked a publication" );
+		auto rest = slow.continueReceiving( slow.property );
+		expect( partial->bytes + rest == large, "A replaced content was cut" );
 	}
 
 	void testRejection() {
 		const auto reject = [&] {
 			checkError( await( mObserver.publishText(
-							Clipboard, std::string( Observer::MaxTextBytes + 1, 'x' ) ) ),
+							Clipboard, std::string( Observer::MaxContentBytes + 1, 'x' ) ) ),
 						PublishError::TooLarge );
 			for ( const char* text : { "\xc3\x28", "caf\xe9", "\xed\xa0\x80", "\xc0\xaf" } )
 				checkError( await( mObserver.publishText( Clipboard, text ) ),
 							PublishError::InvalidText );
 			checkError( await( mObserver.publishText( static_cast<Selection>( 7 ), "text" ) ),
 						PublishError::InvalidRequest );
+			for ( const auto& formats : { std::vector<ContentFormat>{},
+										  { { "", {} } },
+										  { { "TARGETS", {} } },
+										  { { "SAVE_TARGETS", {} } },
+										  { { std::string( 256, 'x' ), {} } },
+										  { { "a/b", {} }, { "a/b", {} } } } )
+				checkError( await( mObserver.publish( Clipboard, { {}, formats } ) ),
+							PublishError::InvalidRequest );
+			checkError(
+				await( mObserver.publish( Clipboard, { "text", { { "UTF8_STRING", {} } } } ) ),
+				PublishError::InvalidRequest );
 		};
 		const auto generation = publish( Clipboard, "kept" );
 		reject();
@@ -883,6 +1069,247 @@ class PublishTest : ExecutorTest {
 	unsigned mSelfPublished{ 0 };
 	Observer mObserver;
 	Requestor mRequestor;
+};
+
+/** An application that owns CLIPBOARD and hands it over before it quits. */
+class QuittingClient {
+  public:
+	struct Target {
+		std::string name;
+		std::string type;
+		Uint8 format;
+		std::string bytes;
+	};
+
+	explicit QuittingClient( std::vector<Target> targets ) : mTargets( std::move( targets ) ) {
+		expect( !xcb().connection_has_error( mConnection.get() ), "Could not connect a client" );
+		const auto* root = xcb().setup_roots_iterator( xcb().get_setup( mConnection.get() ) ).data;
+		mWindow = xcb().generate_id( mConnection.get() );
+		xcb().create_window( mConnection.get(), XCB_COPY_FROM_PARENT, mWindow, root->root, 0, 0, 1,
+							 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, XCB_COPY_FROM_PARENT, 0, nullptr );
+		xcb().set_selection_owner( mConnection.get(), mWindow, atom( "CLIPBOARD" ),
+								   XCB_CURRENT_TIME );
+		expect( owner( "CLIPBOARD" ) == mWindow, "A client did not get CLIPBOARD" );
+	}
+
+	/** Serves its content until the manager answers.
+	 * @return Whether the manager saved it. */
+	bool save( const std::vector<std::string>& names = {}, bool answer = true ) {
+		const auto property = atom( "SAVE_LIST" );
+		if ( !names.empty() ) {
+			std::vector<Uint32> atoms;
+			for ( const auto& name : names )
+				atoms.push_back( atom( name ) );
+			xcb().change_property( mConnection.get(), XCB_PROP_MODE_REPLACE, mWindow, property,
+								   XCB_ATOM_ATOM, 32, atoms.size(), atoms.data() );
+		}
+		const auto save = atom( "SAVE_TARGETS" );
+		xcb().convert_selection( mConnection.get(), mWindow, atom( "CLIPBOARD_MANAGER" ), save,
+								 property, XCB_CURRENT_TIME );
+		xcb().flush( mConnection.get() );
+		for ( ;; ) {
+			std::unique_ptr<xcb_generic_event_t, decltype( &std::free )> event(
+				xcb().poll_for_event( mConnection.get() ), &std::free );
+			if ( !event ) {
+				pollfd descriptor{ xcb().get_file_descriptor( mConnection.get() ), POLLIN, 0 };
+				expect( poll( &descriptor, 1, 6000 ) > 0, "The manager did not answer" );
+				continue;
+			}
+			const auto type = event->response_type & 0x7f;
+			if ( type == XCB_SELECTION_REQUEST && answer ) {
+				xcb_selection_request_event_t request;
+				std::memcpy( &request, event.get(), sizeof( request ) );
+				serve( request );
+			} else if ( type == XCB_SELECTION_NOTIFY ) {
+				xcb_selection_notify_event_t notify;
+				std::memcpy( &notify, event.get(), sizeof( notify ) );
+				expect( notify.target == save, "The manager answered something else" );
+				// Quitting now must lose nothing.
+				replaced = owner( "CLIPBOARD" ) != mWindow;
+				return notify.property == property;
+			}
+		}
+	}
+
+	xcb_window_t owner( std::string_view selection ) {
+		const auto cookie = xcb().get_selection_owner( mConnection.get(), atom( selection ) );
+		const std::unique_ptr<xcb_get_selection_owner_reply_t, decltype( &std::free )> reply(
+			xcb().get_selection_owner_reply( mConnection.get(), cookie, nullptr ), &std::free );
+		return reply ? reply->owner : static_cast<xcb_window_t>( XCB_NONE );
+	}
+
+	std::vector<std::string> requested;
+	bool replaced{ false };
+
+  private:
+	xcb_atom_t atom( std::string_view name ) {
+		const auto cookie = xcb().intern_atom( mConnection.get(), false, name.size(), name.data() );
+		const std::unique_ptr<xcb_intern_atom_reply_t, decltype( &std::free )> reply(
+			xcb().intern_atom_reply( mConnection.get(), cookie, nullptr ), &std::free );
+		return reply ? reply->atom : static_cast<xcb_atom_t>( XCB_NONE );
+	}
+
+	void serve( const xcb_selection_request_event_t& request ) {
+		std::array<char, 32> message{};
+		xcb_selection_notify_event_t notify{};
+		notify.response_type = XCB_SELECTION_NOTIFY;
+		notify.time = request.time;
+		notify.requestor = request.requestor;
+		notify.selection = request.selection;
+		notify.target = request.target;
+		const auto store = [&]( xcb_atom_t type, Uint8 format, const void* data, size_t size ) {
+			xcb().change_property( mConnection.get(), XCB_PROP_MODE_REPLACE, request.requestor,
+								   request.property, type, format, size / ( format / 8 ), data );
+			notify.property = request.property;
+		};
+		if ( request.target == atom( "TARGETS" ) ) {
+			requested.emplace_back( "TARGETS" );
+			std::vector<Uint32> atoms{ atom( "TARGETS" ),	   atom( "DELETE" ),
+									   atom( "MULTIPLE" ),	   atom( "TIMESTAMP" ),
+									   atom( "SAVE_TARGETS" ), atom( "application/x-refused" ) };
+			for ( const auto& target : mTargets )
+				atoms.push_back( atom( target.name ) );
+			store( XCB_ATOM_ATOM, 32, atoms.data(), atoms.size() * sizeof( Uint32 ) );
+		}
+		for ( const auto& target : mTargets ) {
+			if ( request.target == atom( target.name ) ) {
+				requested.push_back( target.name );
+				store( atom( target.type ), target.format, target.bytes.data(),
+					   target.bytes.size() );
+			}
+		}
+		for ( const char* effect : { "DELETE", "MULTIPLE", "TIMESTAMP", "SAVE_TARGETS" } )
+			expect( request.target != atom( effect ), "The manager requested a side effect" );
+		std::memcpy( message.data(), &notify, sizeof( notify ) );
+		xcb().send_event( mConnection.get(), false, request.requestor, XCB_EVENT_MASK_NO_EVENT,
+						  message.data() );
+		xcb().flush( mConnection.get() );
+	}
+
+	std::unique_ptr<xcb_connection_t, decltype( &xcb_disconnect )> mConnection{
+		xcb().connect( nullptr, nullptr ), xcb().disconnect };
+	xcb_window_t mWindow;
+	std::vector<Target> mTargets;
+};
+
+class ManagerTest : ExecutorTest {
+  public:
+	ManagerTest() :
+		mObserver(
+			mExecutor,
+			[this]( const SelectionChange& change ) {
+				if ( change.selection == Selection::Clipboard )
+					mChange = change;
+			},
+			[this]( const ObserverStatus& status ) {
+				expect( status.state == ObserverState::Ready, "Manager test observer failed" );
+				mReady = true;
+				mState = status.manager;
+			} ) {
+		while ( !mReady )
+			pump();
+		expect( mState == ManagerState::Off, "The manager is not opt-in" );
+	}
+
+	void run() {
+		QuittingClient refused( { { "UTF8_STRING", "UTF8_STRING", 8, "refused" } } );
+		expect( refused.owner( "CLIPBOARD_MANAGER" ) == XCB_NONE, "Another manager is running" );
+		enable( ManagerState::Active );
+
+		const std::string pixels( 200000, '\x7f' );
+		const std::string numbers( "\1\0\0\0\2\0\0\0", 8 );
+		const auto client = [&] {
+			return std::make_unique<QuittingClient>( std::vector<QuittingClient::Target>{
+				{ "UTF8_STRING", "UTF8_STRING", 8, "saved text" },
+				{ "TEXT", "UTF8_STRING", 8, "saved text" },
+				{ "image/png", "image/png", 8, pixels },
+				{ "application/x-numbers", "INTEGER", 32, numbers } } );
+		};
+		auto quitting = client();
+		expect( onThread( [&] { return quitting->save(); } ) && quitting->replaced,
+				"The content was not saved before the answer" );
+		quitting.reset();
+		Requestor requestor;
+		const auto image = requestor.convert( Selection::Clipboard, requestor.atom( "image/png" ) );
+		const auto text = requestor.convert( Selection::Clipboard, requestor.atom( "TEXT" ) );
+		const auto number =
+			requestor.convert( Selection::Clipboard, requestor.atom( "application/x-numbers" ) );
+		expect( requestor.text( Selection::Clipboard ) == "saved text" && image &&
+					image->bytes == pixels && text &&
+					text->type == requestor.atom( "UTF8_STRING" ) && number &&
+					number->type == XCB_ATOM_INTEGER && number->format == 32 &&
+					number->bytes == numbers &&
+					!requestor.convert( Selection::Clipboard,
+										requestor.atom( "application/x-refused" ) ) &&
+					!requestor.convert( Selection::Clipboard, requestor.atom( "DELETE" ) ),
+				"The saved content is not the original" );
+		drain();
+		expect( mChange.selfPublished && mChange.hasOwner, "The manager did not report itself" );
+
+		// Only the targets that the client names.
+		quitting = client();
+		expect( onThread( [&] { return quitting->save( { "TEXT", "DELETE", "image/png" } ); } ) &&
+					quitting->requested == std::vector<std::string>{ "TEXT", "image/png" },
+				"The manager ignored the list of targets" );
+		quitting.reset();
+		expect( requestor.convert( Selection::Clipboard, requestor.atom( "TEXT" ) ).has_value() &&
+					!requestor.convert( Selection::Clipboard, requestor.atom( "UTF8_STRING" ) ),
+				"The manager saved other targets" );
+
+		// A client that does not answer keeps its selection.
+		quitting = client();
+		expect( !onThread( [&] { return quitting->save( { "TEXT" }, false ); } ) &&
+					!quitting->replaced,
+				"The manager acknowledged content that it does not have" );
+		quitting.reset();
+		(void)await( mObserver.publishText( Selection::Clipboard, "still works" ) );
+		expect( requestor.text( Selection::Clipboard ) == "still works",
+				"The manager stopped after a failure" );
+
+		mObserver.setManager( false );
+		while ( mState != ManagerState::Off )
+			pump();
+		expect( refused.owner( "CLIPBOARD_MANAGER" ) == XCB_NONE, "The manager did not stop" );
+		std::puts( "verified clipboard manager" );
+	}
+
+	/** Runs while another manager is active, and until it quits. */
+	void runOccupied() {
+		enable( ManagerState::Occupied );
+		std::puts( "occupied" );
+		while ( mState != ManagerState::Active )
+			pump();
+		std::puts( "active" );
+	}
+
+	/** Real applications quit while this is the manager. */
+	void runInteroperation() {
+		enable( ManagerState::Active );
+		std::puts( "active" );
+		std::this_thread::sleep_for( std::chrono::seconds( 60 ) );
+	}
+
+  private:
+	void enable( ManagerState expected ) {
+		mObserver.setManager( true );
+		while ( mState == ManagerState::Off )
+			pump();
+		expect( mState == expected, "The manager has another state" );
+	}
+
+	/** The observer works meanwhile. */
+	template <typename Function> bool onThread( Function function ) {
+		return std::async( std::launch::async, function ).get();
+	}
+
+	void drain() {
+		(void)await( mObserver.inspect( Selection::Clipboard, mChange.generation + 1 ) );
+	}
+
+	SelectionChange mChange{};
+	ManagerState mState{};
+	bool mReady{ false };
+	Observer mObserver;
 };
 
 void testHiddenWindow() {
@@ -967,6 +1394,12 @@ int main( int argc, char** argv ) {
 			ReadTest( argv[2] ).run();
 		} else if ( mode == "publish" ) {
 			PublishTest().run();
+		} else if ( mode == "manager" ) {
+			ManagerTest().run();
+		} else if ( mode == "manager-occupied" ) {
+			ManagerTest().runOccupied();
+		} else if ( mode == "manager-apps" ) {
+			ManagerTest().runInteroperation();
 		} else if ( mode == "publish-stalled" ) {
 			PublishTest().runStalled();
 		} else if ( mode == "publish-contended" ) {

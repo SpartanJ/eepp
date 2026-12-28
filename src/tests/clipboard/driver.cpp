@@ -9,8 +9,8 @@
 #include <thread>
 #include <vector>
 
-/** Runs the observer as run-wayland.py tells it to, with one command per line. It prints sizes and
- * checksums instead of contents. */
+/** Runs the observer as run-wayland.py and run-native.py tell it to, with one command per line. It
+ * prints sizes and checksums instead of contents. */
 
 using namespace EE;
 using namespace EE::System::Clipboard;
@@ -126,6 +126,28 @@ class Driver {
 			size_t size = 0;
 			arguments >> size;
 			publish( selection, std::string( size, 'x' ) );
+		} else if ( name == "publish-formats" ) {
+			// Pairs of a format and its text, after the text of the content.
+			Content content;
+			std::string format, data;
+			arguments >> data;
+			if ( data != "-" )
+				content.text = data;
+			while ( arguments >> format >> data )
+				content.formats.push_back( { format, ClipboardData( data.begin(), data.end() ) } );
+			publish( selection, std::move( content ) );
+		} else if ( name == "publish-hex" ) {
+			// Pairs of a format and its bytes. The name "text" is for the text of the content.
+			Content content;
+			std::string format, data;
+			while ( arguments >> format >> data ) {
+				const auto bytes = fromHex( data );
+				if ( format == "text" )
+					content.text.emplace( bytes.begin(), bytes.end() );
+				else
+					content.formats.push_back( { format, bytes } );
+			}
+			publish( selection, std::move( content ) );
 		} else if ( name == "stop" ) {
 			mObserver.stop();
 			std::puts( "observer stopped" );
@@ -134,8 +156,20 @@ class Driver {
 		}
 	}
 
+	/** A dash is for no bytes. */
+	static ClipboardData fromHex( const std::string& text ) {
+		ClipboardData bytes;
+		for ( size_t i = 0; i + 1 < text.size(); i += 2 )
+			bytes.push_back( static_cast<Uint8>( std::stoi( text.substr( i, 2 ), nullptr, 16 ) ) );
+		return bytes;
+	}
+
 	void publish( Selection selection, std::string text ) {
-		(void)mObserver.publishText( selection, std::move( text ) )
+		publish( selection, Content{ std::move( text ), {} } );
+	}
+
+	void publish( Selection selection, Content content ) {
+		(void)mObserver.publish( selection, std::move( content ) )
 			.then( mExecutor, []( const Result<Uint64, PublishError>& result ) {
 				if ( result )
 					std::printf( "publish generation=%llu\n",
@@ -154,6 +188,11 @@ class Driver {
 };
 
 } // namespace
+
+// Keep the native console entry point when config.hpp renames main to SDL_main under MSVC.
+#ifdef main
+#undef main
+#endif
 
 int main() {
 	std::setvbuf( stdout, nullptr, _IONBF, 0 );

@@ -9,6 +9,7 @@
 #include <eepp/core/task.hpp>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,8 +44,8 @@ struct SelectionChange {
 	ChangeReason reason;
 	/** Whether a native owner exists. An owner may offer no readable data. */
 	bool hasOwner;
-	/** Whether this observer's publishText() caused the change. The change carries the generation
-	 * that the publication returns. */
+	/** Whether this observer caused the change: with publish(), and then the change carries the
+	 * generation that the publication returns, or as the clipboard manager. */
 	bool selfPublished{ false };
 };
 
@@ -64,6 +65,16 @@ enum class ObserverState : Uint8 {
 	Disconnected
 };
 
+enum class ManagerState : Uint8 {
+	/** Not requested with setManager(). */
+	Off,
+	Active,
+	/** Another application is the manager. Active follows once it quits. */
+	Occupied,
+	/** Only X11 has clipboard managers. */
+	Unsupported
+};
+
 struct ObserverStatus {
 	ObserverState state;
 	/** Backend error code, or zero when none is available. */
@@ -71,6 +82,7 @@ struct ObserverStatus {
 	/** Whether Ready includes PRIMARY. It is optional on Wayland. Without it there are no changes
 	 * of that selection, and publishing to it fails with Unavailable. */
 	bool primarySelection{ true };
+	ManagerState manager{ ManagerState::Off };
 };
 
 enum class ReadError : Uint8 {
@@ -96,7 +108,7 @@ enum class PublishError : Uint8 {
 	/** The text is not valid UTF-8. */
 	InvalidText,
 	TooLarge,
-	/** Another client changed the selection first, or replaced the text immediately. */
+	/** Another client changed the selection first, or replaced the content immediately. */
 	NotAcquired,
 	/** The observer stopped before the publication completed. */
 	Cancelled,
@@ -119,8 +131,36 @@ struct ReadOptions {
 };
 
 using ClipboardData = std::vector<Uint8>;
+
+struct ContentFormat {
+	/** A MIME type, or another name that the platform uses. */
+	std::string name;
+	ClipboardData data;
+};
+
+/** What a publication offers, for other clients to choose from. */
+struct Content {
+	/** UTF-8, offered under every name that text has on the platform. */
+	std::optional<std::string> text;
+	/** Served byte for byte. */
+	std::vector<ContentFormat> formats;
+};
+
+/** The formats read by a capture, in the order requested. */
+struct Capture {
+	struct Skipped {
+		std::string name;
+		ReadError error;
+	};
+
+	std::vector<ContentFormat> formats;
+	/** The formats that could not be read. */
+	std::vector<Skipped> skipped;
+};
+
 using InspectTask = Task<Result<Offer, ReadError>>;
 using ReadTask = Task<Result<ClipboardData, ReadError>>;
+using CaptureTask = Task<Result<Capture, ReadError>>;
 /** Holds the generation created by the publication. */
 using PublishTask = Task<Result<Uint64, PublishError>>;
 
@@ -132,17 +172,16 @@ using PublishTask = Task<Result<Uint64, PublishError>>;
  * Initial changes follow Ready. A slow executor may see intermediate changes coalesced.
  * Generations are ordered within each selection.
  *
- * Inspect and read are application-thread operations, with one accepted operation at a time.
- * publishText is an application-thread operation too. It is independent of reads and accepts one
- * outstanding publication per selection.
- * Accepted tasks complete through the executor. Keep it pumping to receive terminal results,
- * including Cancelled after stop.
+ * Inspect, read and capture are application-thread operations, with one accepted operation at a
+ * time. Publishing is an application-thread operation too. It is independent of reads and accepts
+ * one outstanding publication per selection. Accepted tasks complete through the executor. Keep it
+ * pumping to receive terminal results, including Cancelled after stop.
  *
- * A selection is only acquired by publishText. Clears and owner loss are reported and never
- * trigger a publication.
+ * A selection is only acquired by publish and publishText, and by the clipboard manager if
+ * setManager enables it. Clears and owner loss are reported and never trigger a publication.
  *
  * On Wayland, each seat has its own selections. They are reported as one, which has the state of
- * the seat that changed it last, and publishText uses that seat.
+ * the seat that changed it last, and publications use that seat.
  */
 class EE_CLIPBOARD_API Observer {
   public:
@@ -167,25 +206,40 @@ class EE_CLIPBOARD_API Observer {
 	ReadTask read( const Offer& offer, std::string_view format, ReadOptions options = {},
 				   CancellationToken cancel = {} );
 
-	/** Largest text accepted by publishText, in UTF-8 bytes. It matches the default read limit, so
-	 * text captured with the default ReadOptions can be restored. X servers without the
-	 * BIG-REQUESTS extension impose a lower limit, also reported as TooLarge. */
-	static constexpr size_t MaxTextBytes{ 1024 * 1024 };
+	/** Reads several advertised formats of one generation, in order. The limits of the options are
+	 * for all of them together. A format that cannot be read, or that does not fit in what is left
+	 * of the limits, is skipped. The capture itself only fails if the selection changes, or
+	 * if the observer cannot read anything more. */
+	CaptureTask capture( const Offer& offer, std::vector<std::string> formats,
+						 ReadOptions options = {}, CancellationToken cancel = {} );
 
-	/** Acquires a selection and serves the text to other clients until another client takes or
-	 * clears the selection, a later publication replaces the text, or the observer stops.
+	/** Largest content that a publication accepts, counting its text and all its formats. */
+	static constexpr size_t MaxContentBytes{ 64 * 1024 * 1024 };
+
+	/** Acquires a selection and serves the content to other clients until another client takes or
+	 * clears the selection, a later publication replaces it, or the observer stops.
 	 *
 	 * The text must be valid UTF-8, and it is served byte for byte. It can be empty. Requestors
 	 * can also ask for STRING (ISO-8859-1) when that encoding represents the whole text.
-	 * On Wayland the offer has one more format, which identifies it to this observer.
+	 * The formats must have different names, which cannot be those of the text, if there is one,
+	 * nor the targets that X11 reserves, such as TARGETS. Without text there must be a format. On
+	 * Wayland the offer has one more format, which identifies it to this observer.
 	 *
 	 * On success the result is the new generation. Its SelectionChange has selfPublished set and
 	 * is delivered first, unless a newer change superseded it in a slow executor. After an
 	 * InvalidRequest, Busy, InvalidText or TooLarge error the selection is untouched. */
+	PublishTask publish( Selection selection, Content content );
+
+	/** Publishes only text. */
 	PublishTask publishText( Selection selection, std::string utf8 );
 
-	/** Stops the worker and suppresses queued callbacks. Safe to call from a callback. Selections
-	 * owned through publishText lose their owner.
+	/** On X11, keeps the CLIPBOARD contents of the applications that hand them over when they quit
+	 * (ICCCM CLIPBOARD_MANAGER). Only one application can do it: this one never replaces another,
+	 * and waits for it to quit. ObserverStatus reports the state, also when it changes. */
+	void setManager( bool enabled );
+
+	/** Stops the worker and suppresses queued callbacks. Safe to call from a callback. On X11
+	 * and Wayland, the selections owned through this observer lose their owner.
 	 * If called during the initial X11 connection handshake, waits for that handshake to return. */
 	void stop();
 

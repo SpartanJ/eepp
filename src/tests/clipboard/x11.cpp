@@ -53,6 +53,15 @@ class X11Fixture {
 			return verify();
 		if ( mode == "verify-text" )
 			return verifyText( mClipboard, Formats[0].bytes );
+		if ( mode == "verify-saved" ) {
+			const xcb_atom_t property = atom( "EEPP_CLIPBOARD_PROBE_REPLY" );
+			const xcb_atom_t utf8 = atom( "UTF8_STRING" );
+			const bool text = owner( mClipboard ) != XCB_NONE &&
+							  convert( mClipboard, utf8, property ) &&
+							  takeText( property, utf8, Formats[0].bytes );
+			std::printf( "verified saved text=%d\n", text );
+			return text ? 0 : 1;
+		}
 		if ( mode == "verify-primary-text" )
 			return verifyText( XCB_ATOM_PRIMARY, PrimaryText );
 		if ( mode == "watch" )
@@ -366,7 +375,7 @@ int main( int argc, char* argv[] ) {
 										"destroy",		"text",		   "primary-text",
 										"latin1",		"empty",	   "invalid",
 										"targets-many", "reacquire",   "incr-zero-hint",
-										"incr-stall" };
+										"incr-stall",	"verify-saved" };
 	if ( std::find( std::begin( modes ), std::end( modes ), mode ) == std::end( modes ) )
 		return 2;
 	const auto* xcb = XcbApi::load();

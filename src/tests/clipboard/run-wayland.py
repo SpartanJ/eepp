@@ -392,8 +392,17 @@ def test_publications(session):
         client.expect("publish generation=3")
         assert receive(compositor.request(UTF8)) == b"next"
         assert receive(stalled) == b"x" * MAX_TEXT
-        client.send("publish clipboard")
+        client.send("publish-formats clipboard label text/uri-list file:///synthetic text/html <b>")
         client.expect("publish generation=4")
+        for name, data in (("text/uri-list", b"file:///synthetic"), ("text/html", b"<b>"),
+                           (UTF8, b"label")):
+            assert receive(compositor.request(name)) == data
+        client.send("publish-formats clipboard - image/png pixels")
+        client.expect("publish generation=5")
+        assert receive(compositor.request("image/png")) == b"pixels"
+        assert receive(compositor.request(UTF8)) == b""
+        client.send("publish clipboard")
+        client.expect("publish generation=6")
         assert receive(compositor.request(UTF8)) == b""
 
         compositor.cancel_selections = True
@@ -407,7 +416,7 @@ def test_publications(session):
         # A copy of an earlier publication by another client is not a publication.
         formats = compositor.published()
         compositor.copy(dict.fromkeys(formats, b"copy"))
-        client.change(5, OWNER_SET)
+        client.change(7, OWNER_SET)
         client.finish()
 
 
@@ -536,7 +545,7 @@ def main():
     parser.add_argument("--bin-dir", type=Path, default=Path("bin"))
     parser.add_argument("--simulated-only", action="store_true")
     args = parser.parse_args()
-    program = str((args.bin_dir / "eepp-clipboard-wayland-tests").resolve())
+    program = str((args.bin_dir / "eepp-clipboard-driver").resolve())
     session = partial(Session, program)
     ext, wlr = "ext_data_control_manager_v1", "zwlr_data_control_manager_v1"
     tests = {

@@ -17,6 +17,7 @@ namespace {
 /** Set by password managers. The value "secret" asks clipboard managers to ignore the contents. */
 constexpr std::string_view SecretHint{ "x-kde-passwordManagerHint" };
 constexpr size_t MaxHintBytes = 64;
+constexpr size_t MaxTextBytes = 1024 * 1024;
 constexpr Uint32 SelectionTimer = 0x65656350;
 /** Selecting text changes PRIMARY continuously. Read it once the selection settles. */
 constexpr auto SelectionDelay = 400;
@@ -153,7 +154,7 @@ void ClipboardMonitor::readText( const Offer& offer ) {
 				return;
 			}
 			// ISO-8859-1 grows when converted. Text that could not be restored is not captured.
-			if ( text.size() > Observer::MaxTextBytes ) {
+			if ( text.size() > MaxTextBytes ) {
 				finish( selection, ReadError::TooLarge );
 				return;
 			}

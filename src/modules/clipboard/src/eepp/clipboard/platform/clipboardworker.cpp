@@ -1,17 +1,31 @@
-#include <eepp/config.hpp>
-
-#if defined( EE_CLIPBOARD_X11 ) || defined( EE_CLIPBOARD_WAYLAND )
-
 #include <eepp/clipboard/platform/clipboardworker.hpp>
 
-#include <cerrno>
+#include <algorithm>
 #include <eepp/core/utf.hpp>
-#include <fcntl.h>
 #include <iterator>
 #include <system_error>
-#include <unistd.h>
+#include <utf8cpp/utf8.h>
+#include <utility>
 
 namespace EE::System::Clipboard::Private {
+
+namespace {
+
+/** The names under which the backends offer the text of a publication. */
+constexpr std::string_view TextFormats[]{ "UTF8_STRING", "text/plain;charset=utf-8", "text/plain",
+										  "STRING", "TEXT" };
+/** Targets with a meaning of their own in X11. Refused everywhere, so that a publication does not
+ * depend on the platform. */
+constexpr std::string_view ReservedFormats[]{
+	"TARGETS", "MULTIPLE",		  "TIMESTAMP",		  "INCR",
+	"DELETE",  "INSERT_PROPERTY", "INSERT_SELECTION", "SAVE_TARGETS" };
+
+template <size_t Size>
+bool contains( const std::string_view ( &names )[Size], std::string_view name ) {
+	return std::ranges::find( names, name ) != std::end( names );
+}
+
+} // namespace
 
 PublishedText::PublishedText( std::string&& text ) : utf8( std::move( text ) ) {
 	for ( auto it = utf8.begin(); it != utf8.end() && ( ascii || latin1 ); ) {
@@ -22,28 +36,47 @@ PublishedText::PublishedText( std::string&& text ) : utf8( std::move( text ) ) {
 							 ( codepoint >= 0x20 && codepoint < 0x7f ) ||
 							 ( codepoint >= 0xa0 && codepoint <= 0xff ) );
 	}
+	if ( latin1 && !ascii ) {
+		latin1Bytes.reserve( utf8.size() );
+		Utf8::toLatin1( utf8.begin(), utf8.end(), std::back_inserter( latin1Bytes ) );
+	}
 }
 
-std::string PublishedText::toLatin1() const {
-	std::string bytes;
-	bytes.reserve( utf8.size() );
-	Utf8::toLatin1( utf8.begin(), utf8.end(), std::back_inserter( bytes ) );
-	return bytes;
+Result<std::shared_ptr<const PublishedContent>, PublishError>
+PublishedContent::create( Content&& content ) {
+	auto published = std::make_shared<PublishedContent>();
+	if ( content.text ) {
+		if ( !utf8::is_valid( content.text->begin(), content.text->end() ) )
+			return Err( PublishError::InvalidText );
+		published->text.emplace( std::move( *content.text ) );
+	}
+	auto& formats = content.formats;
+	if ( ( formats.empty() && !published->text ) || formats.size() > MaxFormats / 2 )
+		return Err( PublishError::InvalidRequest );
+	for ( auto it = formats.begin(); it != formats.end(); ++it ) {
+		const auto& name = it->name;
+		if ( name.empty() || name.size() > MaxFormatName ||
+			 name.find( '\0' ) != std::string::npos || contains( ReservedFormats, name ) ||
+			 ( published->text && contains( TextFormats, name ) ) ||
+			 std::find_if( formats.begin(), it,
+						   [&name]( const auto& other ) { return other.name == name; } ) != it )
+			return Err( PublishError::InvalidRequest );
+	}
+	published->formats = std::move( formats );
+	return Ok( std::shared_ptr<const PublishedContent>( std::move( published ) ) );
 }
 
 void ClipboardWorker::start( Observer::ChangeCallback onChange,
 							 Observer::StatusCallback onStatus ) {
-	int ends[2];
-	if ( pipe2( ends, O_CLOEXEC | O_NONBLOCK ) < 0 ) {
-		onStatus( { ObserverState::NativeFailure, errno } );
+	if ( const int error = open() ) {
+		onStatus( { ObserverState::NativeFailure, error } );
 		return;
 	}
-	mWakeRead = ends[0];
-	mWakeWrite = ends[1];
 	try {
 		mThread = std::thread(
 			[this, onChange = std::move( onChange ), onStatus] { work( onChange, onStatus ); } );
 	} catch ( const std::system_error& error ) {
+		close();
 		onStatus( { ObserverState::NativeFailure, error.code().value() } );
 	}
 }
@@ -77,11 +110,13 @@ void ClipboardWorker::stop() {
 		wake();
 		interrupt();
 		mThread.join();
+		close();
 	}
-	if ( mWakeRead >= 0 ) {
-		::close( std::exchange( mWakeRead, -1 ) );
-		::close( std::exchange( mWakeWrite, -1 ) );
-	}
+}
+
+void ClipboardWorker::setManager( bool enabled ) {
+	if ( mThread.joinable() && mManager.exchange( enabled ) != enabled )
+		wake();
 }
 
 void ClipboardWorker::accept() {
@@ -101,18 +136,6 @@ std::optional<ClipboardPublication> ClipboardWorker::takePublication() {
 			return std::exchange( pending, std::nullopt );
 	}
 	return {};
-}
-
-void ClipboardWorker::wake() const {
-	const char byte = 1;
-	while ( ::write( mWakeWrite, &byte, 1 ) < 0 && errno == EINTR ) {
-	}
-}
-
-void ClipboardWorker::clearWake() const {
-	char bytes[64];
-	while ( ::read( mWakeRead, bytes, sizeof( bytes ) ) < 0 && errno == EINTR ) {
-	}
 }
 
 void ClipboardWorker::work( const Observer::ChangeCallback& onChange,
@@ -141,5 +164,3 @@ void ClipboardWorker::work( const Observer::ChangeCallback& onChange,
 }
 
 } // namespace EE::System::Clipboard::Private
-
-#endif

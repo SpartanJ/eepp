@@ -30,7 +30,7 @@ struct ClipboardRead {
 struct ClipboardPublication {
 	using Result = EE::Result<Uint64, PublishError>;
 
-	std::string text;
+	Content content;
 	SmallUniqueFunction<void( Result ), 64> complete;
 	Selection selection;
 };
@@ -38,6 +38,7 @@ struct ClipboardPublication {
 /** Text that a backend serves to other clients. */
 struct PublishedText {
 	std::string utf8;
+	std::string latin1Bytes; // Only if it is ISO-8859-1 but not ASCII.
 	bool ascii{ true };
 	/** Whether STRING can represent it: ISO-8859-1 without control characters other than TAB and
 	 * NEWLINE, as ICCCM defines it. */
@@ -45,8 +46,22 @@ struct PublishedText {
 
 	explicit PublishedText( std::string&& text );
 
-	std::string toLatin1() const;
+	std::string_view asLatin1() const { return latin1Bytes.empty() ? utf8 : latin1Bytes; }
 };
+
+/** Content that a backend serves to other clients. Transfers share it, because they can outlast the
+ * publication. */
+struct PublishedContent {
+	std::optional<PublishedText> text;
+	std::vector<ContentFormat> formats;
+
+	static Result<std::shared_ptr<const PublishedContent>, PublishError>
+	create( Content&& content );
+};
+
+inline std::string_view viewOf( const ClipboardData& data ) {
+	return { reinterpret_cast<const char*>( data.data() ), data.size() };
+}
 
 /** Runs a backend in its own thread, and hands it the operations of the application thread.
  * Derived classes must call stop() in their destructors. */
@@ -60,6 +75,8 @@ class ClipboardWorker {
 
 	bool submit( ClipboardPublication&& publication );
 
+	void setManager( bool enabled );
+
 	void stop();
 
   protected:
@@ -68,8 +85,17 @@ class ClipboardWorker {
 	virtual ObserverStatus run( const Observer::ChangeCallback& onChange,
 								const Observer::StatusCallback& onStatus ) = 0;
 
-	/** Called by stop() after waking the worker, to interrupt native calls that do not wait on
-	 * wakeDescriptor(). */
+	/** Prepares wake() before the worker starts.
+	 * @return Zero, or an error code. */
+	virtual int open() { return 0; }
+
+	/** Called once the worker ended. */
+	virtual void close() {}
+
+	/** Tells the worker, from any thread, that there is an operation or that it must stop. */
+	virtual void wake() = 0;
+
+	/** Called by stop() after waking the worker, to interrupt native calls that wake() does not. */
 	virtual void interrupt() {}
 
 	/** Accepts operations from now on. */
@@ -81,12 +107,7 @@ class ClipboardWorker {
 
 	bool isStopping() const { return mStopping.load(); }
 
-	/** Interrupts a wait on wakeDescriptor(), from any thread. */
-	void wake() const;
-
-	int wakeDescriptor() const { return mWakeRead; }
-
-	void clearWake() const;
+	bool isManagerRequested() const { return mManager.load(); }
 
   private:
 	void work( const Observer::ChangeCallback& onChange, const Observer::StatusCallback& onStatus );
@@ -95,9 +116,8 @@ class ClipboardWorker {
 	std::optional<ClipboardRead> mPending;
 	std::array<std::optional<ClipboardPublication>, 2> mPendingPublications; // By Selection.
 	std::thread mThread;
-	int mWakeRead{ -1 };
-	int mWakeWrite{ -1 };
 	std::atomic<bool> mStopping{ false };
+	std::atomic<bool> mManager{ false };
 	bool mAccepting{ false };
 };
 

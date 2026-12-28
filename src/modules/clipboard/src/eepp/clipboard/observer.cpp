@@ -10,6 +10,8 @@
 #define EE_CLIPBOARD_BACKEND
 #endif
 
+#include <eepp/clipboard/platform/clipboardworker.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -156,69 +158,154 @@ struct Observer::Impl {
 		return selection == Selection::Clipboard || selection == Selection::Primary;
 	}
 
+	using ReadResult = Private::ClipboardRead::Result;
+	using TimePoint = std::chrono::steady_clock::time_point;
+
+	/** @return The deadline of an accepted read. */
+	Result<TimePoint, ReadError> checkRead( Selection selection, Uint64 generation,
+											const ReadOptions& options,
+											const CancellationToken& cancel ) const {
+		if ( cancel.isCancellationRequested() || !dispatch )
+			return Err( ReadError::Cancelled );
+		if ( !dispatch->ready )
+			return Err( ReadError::Unavailable );
+		if ( dispatch->reading )
+			return Err( ReadError::Busy );
+		const auto now = std::chrono::steady_clock::now();
+		const auto remaining = TimePoint::max() - now;
+		if ( !isValid( selection ) || generation == 0 || options.timeout.count() <= 0 ||
+			 options.maxBytes > static_cast<size_t>( std::numeric_limits<int>::max() - 3 ) ||
+			 options.timeout > std::chrono::duration_cast<std::chrono::milliseconds>( remaining ) )
+			return Err( ReadError::InvalidRequest );
+		return Ok( now + options.timeout );
+	}
+
+	/** Reads one format, or the offer without one. The callback gets the result on the application
+	 * thread. No other read is accepted until it returns, and it can start the next one. */
+	template <typename Callback>
+	void startRead( Selection selection, Uint64 generation, std::string format, size_t maxBytes,
+					TimePoint deadline, CancellationToken cancel, Callback callback ) {
+		dispatch->reading = true;
+#ifdef EE_CLIPBOARD_BACKEND
+		auto shared = std::make_shared<Callback>( std::move( callback ) );
+		auto complete = [state = dispatch.get(), shared, selection, generation,
+						 cancel]( ReadResult result ) mutable {
+			state->executor.execute( [weak = state->weak_from_this(), shared = std::move( shared ),
+									  selection, generation, cancel = std::move( cancel ),
+									  result = std::move( result )]() mutable {
+				const auto current = weak.lock();
+				if ( current )
+					current->reading = false;
+				if ( !current || !current->active || cancel.isCancellationRequested() )
+					result = Err( ReadError::Cancelled );
+				else if ( result && current->generations[static_cast<size_t>( selection )].load() !=
+										generation )
+					result = Err( ReadError::Stale );
+				( *shared )( std::move( result ) );
+			} );
+		};
+		if ( backend->submit( { deadline, std::move( format ), std::move( cancel ),
+								std::move( complete ), generation, maxBytes, selection } ) )
+			return;
+		dispatch->reading = false;
+		( *shared )( Err( ReadError::Unavailable ) );
+#else
+		dispatch->reading = false;
+		callback( Err( ReadError::Unavailable ) );
+#endif
+	}
+
 	template <typename T>
 	Task<Result<T, ReadError>> read( Selection selection, Uint64 generation,
 									 std::string_view format, ReadOptions options,
 									 CancellationToken cancel ) {
 		using ReadTask = Task<Result<T, ReadError>>;
-		if ( cancel.isCancellationRequested() || !dispatch )
-			return ReadTask::ready( Err( ReadError::Cancelled ) );
-		if ( !dispatch->ready )
-			return ReadTask::ready( Err( ReadError::Unavailable ) );
-		if ( dispatch->reading )
-			return ReadTask::ready( Err( ReadError::Busy ) );
-		if ( !isValid( selection ) || generation == 0 || options.timeout.count() <= 0 ||
-			 options.maxBytes > static_cast<size_t>( std::numeric_limits<int>::max() - 3 ) )
-			return ReadTask::ready( Err( ReadError::InvalidRequest ) );
-#ifdef EE_CLIPBOARD_BACKEND
-		const auto now = std::chrono::steady_clock::now();
-		const auto remaining = std::chrono::steady_clock::time_point::max() - now;
-		if ( options.timeout > std::chrono::duration_cast<std::chrono::milliseconds>( remaining ) )
-			return ReadTask::ready( Err( ReadError::InvalidRequest ) );
-
+		const auto deadline = checkRead( selection, generation, options, cancel );
+		if ( !deadline )
+			return ReadTask::ready( Err( deadline.error() ) );
 		TaskResolver<Result<T, ReadError>> resolve;
 		auto task = ReadTask::create( resolve );
-		auto complete = [state = dispatch.get(), resolve, selection, generation,
-						 cancel]( Private::ClipboardRead::Result result ) mutable {
-			state->executor.execute(
-				[weak = state->weak_from_this(), resolve = std::move( resolve ), selection,
-				 generation, cancel = std::move( cancel ), result = std::move( result )]() mutable {
-					const auto current = weak.lock();
-					if ( current )
-						current->reading = false;
-					if ( !current || !current->active || cancel.isCancellationRequested() )
-						resolve( Err( ReadError::Cancelled ) );
-					else if ( !result )
-						resolve( Err( result.error() ) );
-					else if ( current->generations[static_cast<size_t>( selection )].load() !=
-							  generation )
-						resolve( Err( ReadError::Stale ) );
-					else
-						resolve( Ok( std::get<T>( std::move( result ).value() ) ) );
-				} );
-		};
-		dispatch->reading = true;
-		if ( !backend->submit( { now + options.timeout, std::string( format ), std::move( cancel ),
-								 std::move( complete ), generation, options.maxBytes,
-								 selection } ) ) {
-			dispatch->reading = false;
-			resolve( Err( ReadError::Unavailable ) );
-		}
+		startRead( selection, generation, std::string( format ), options.maxBytes, *deadline,
+				   std::move( cancel ), [resolve]( ReadResult result ) mutable {
+					   if ( result )
+						   resolve( Ok( std::get<T>( std::move( result ).value() ) ) );
+					   else
+						   resolve( Err( result.error() ) );
+				   } );
 		return task;
-#else
-		(void)format;
-		return ReadTask::ready( Err( ReadError::Unavailable ) );
-#endif
 	}
 
-	PublishTask publish( Selection selection, std::string text ) {
+	struct CaptureOperation {
+		TaskResolver<Result<Capture, ReadError>> resolve;
+		Selection selection;
+		Uint64 generation;
+		std::vector<std::string> formats;
+		size_t next{ 0 };
+		size_t remainingBytes;
+		TimePoint deadline;
+		CancellationToken cancel;
+		Capture capture{};
+	};
+
+	CaptureTask capture( const Offer& offer, std::vector<std::string> formats, ReadOptions options,
+						 CancellationToken cancel ) {
+		const auto deadline = checkRead( offer.selection, offer.generation, options, cancel );
+		if ( !deadline )
+			return CaptureTask::ready( Err( deadline.error() ) );
+		TaskResolver<Result<Capture, ReadError>> resolve;
+		auto task = CaptureTask::create( resolve );
+		captureNext( std::make_shared<CaptureOperation>(
+			CaptureOperation{ resolve, offer.selection, offer.generation, std::move( formats ), 0,
+							  options.maxBytes, *deadline, std::move( cancel ) } ) );
+		return task;
+	}
+
+	void captureNext( std::shared_ptr<CaptureOperation> operation ) {
+		if ( operation->next == operation->formats.size() ) {
+			operation->resolve( Ok( std::move( operation->capture ) ) );
+			return;
+		}
+		auto& name = operation->formats[operation->next++];
+		auto& state = *operation;
+		// The read only completes with success or Stale while this object exists.
+		startRead( state.selection, state.generation, name, state.remainingBytes, state.deadline,
+				   state.cancel,
+				   [this, operation = std::move( operation ), &name]( ReadResult result ) mutable {
+					   if ( result ) {
+						   auto data = std::get<ClipboardData>( std::move( result ).value() );
+						   operation->remainingBytes -= data.size();
+						   operation->capture.formats.push_back(
+							   { std::move( name ), std::move( data ) } );
+					   } else {
+						   switch ( result.error() ) {
+							   case ReadError::UnsupportedFormat:
+							   case ReadError::InvalidData:
+							   case ReadError::TooLarge:
+							   case ReadError::Timeout:
+							   case ReadError::NativeFailure:
+								   operation->capture.skipped.push_back(
+									   { std::move( name ), result.error() } );
+								   break;
+							   default:
+								   operation->resolve( Err( result.error() ) );
+								   return;
+						   }
+					   }
+					   captureNext( std::move( operation ) );
+				   } );
+	}
+
+	PublishTask publish( Selection selection, Content content ) {
 		if ( !dispatch )
 			return PublishTask::ready( Err( PublishError::Cancelled ) );
 		if ( !dispatch->ready )
 			return PublishTask::ready( Err( PublishError::Unavailable ) );
 		if ( !isValid( selection ) )
 			return PublishTask::ready( Err( PublishError::InvalidRequest ) );
-		if ( text.size() > MaxTextBytes )
+		size_t size = content.text ? content.text->size() : 0;
+		for ( const auto& format : content.formats )
+			size += format.data.size();
+		if ( size > MaxContentBytes )
 			return PublishTask::ready( Err( PublishError::TooLarge ) );
 		const auto index = static_cast<size_t>( selection );
 		if ( dispatch->publishing[index] )
@@ -240,13 +327,22 @@ struct Observer::Impl {
 				} );
 		};
 		dispatch->publishing[index] = true;
-		if ( !backend->submit( { std::move( text ), std::move( complete ), selection } ) ) {
+		if ( !backend->submit( { std::move( content ), std::move( complete ), selection } ) ) {
 			dispatch->publishing[index] = false;
 			resolve( Err( PublishError::Unavailable ) );
 		}
 		return task;
 #else
 		return PublishTask::ready( Err( PublishError::Unavailable ) );
+#endif
+	}
+
+	void setManager( bool enabled ) {
+#ifdef EE_CLIPBOARD_BACKEND
+		if ( dispatch && backend )
+			backend->setManager( enabled );
+#else
+		(void)enabled;
 #endif
 	}
 
@@ -277,18 +373,41 @@ InspectTask Observer::inspect( Selection selection, Uint64 generation,
 	return mImpl->read<Offer>( selection, generation, {}, { 0, timeout }, std::move( cancel ) );
 }
 
+static std::optional<ReadError> checkFormat( const Offer& offer, std::string_view format ) {
+	if ( format.empty() || format.size() > 255 || format.find( '\0' ) != std::string_view::npos )
+		return ReadError::InvalidRequest;
+	if ( std::find( offer.formats.begin(), offer.formats.end(), format ) == offer.formats.end() )
+		return ReadError::UnsupportedFormat;
+	return {};
+}
+
 ReadTask Observer::read( const Offer& offer, std::string_view format, ReadOptions options,
 						 CancellationToken cancel ) {
-	if ( format.empty() || format.size() > 255 || format.find( '\0' ) != std::string_view::npos )
-		return ReadTask::ready( Err( ReadError::InvalidRequest ) );
-	if ( std::find( offer.formats.begin(), offer.formats.end(), format ) == offer.formats.end() )
-		return ReadTask::ready( Err( ReadError::UnsupportedFormat ) );
+	if ( const auto error = checkFormat( offer, format ) )
+		return ReadTask::ready( Err( *error ) );
 	return mImpl->read<ClipboardData>( offer.selection, offer.generation, format, options,
 									   std::move( cancel ) );
 }
 
+CaptureTask Observer::capture( const Offer& offer, std::vector<std::string> formats,
+							   ReadOptions options, CancellationToken cancel ) {
+	for ( const auto& format : formats ) {
+		if ( const auto error = checkFormat( offer, format ) )
+			return CaptureTask::ready( Err( *error ) );
+	}
+	return mImpl->capture( offer, std::move( formats ), options, std::move( cancel ) );
+}
+
+PublishTask Observer::publish( Selection selection, Content content ) {
+	return mImpl->publish( selection, std::move( content ) );
+}
+
 PublishTask Observer::publishText( Selection selection, std::string utf8 ) {
-	return mImpl->publish( selection, std::move( utf8 ) );
+	return publish( selection, { std::move( utf8 ), {} } );
+}
+
+void Observer::setManager( bool enabled ) {
+	mImpl->setManager( enabled );
 }
 
 void Observer::stop() {

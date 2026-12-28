@@ -1,11 +1,11 @@
 #ifndef EE_CLIPBOARD_X11CLIPBOARDOBSERVER_HPP
 #define EE_CLIPBOARD_X11CLIPBOARDOBSERVER_HPP
 
-#include <eepp/clipboard/platform/clipboardworker.hpp>
+#include <eepp/clipboard/platform/pipeclipboardworker.hpp>
 
 namespace EE::System::Clipboard::Private {
 
-class X11ClipboardObserver final : public ClipboardWorker {
+class X11ClipboardObserver final : public PipeClipboardWorker {
   public:
 	~X11ClipboardObserver() override;
 

@@ -21,7 +21,6 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
-#include <utf8cpp/utf8.h>
 
 namespace EE::System::Clipboard::Private {
 
@@ -34,7 +33,7 @@ using TimePoint = SteadyClock::time_point;
 constexpr std::string_view PublicationPrefix{ "application/x-eepp-publication-" };
 constexpr size_t MaxTransfers = 64;
 constexpr size_t ReadChunk = 64 * 1024;
-/** A client that stops reading published text for this long does not get the rest of it. */
+/** A client that stops reading a publication for this long does not get the rest of it. */
 constexpr auto TransferTimeout = std::chrono::seconds( 30 );
 constexpr auto PublishTimeout = std::chrono::seconds( 2 );
 
@@ -183,7 +182,7 @@ class WaylandClipboardObserver::Monitor {
 		const WaylandClientApi& api;
 		wl_proxy* proxy;
 		std::vector<std::string> formats;
-		std::string publication; // The format that identifies it, for text published by eepp.
+		std::string publication; // The format that identifies it, if eepp published it.
 		bool tooLarge{ false };
 	};
 
@@ -215,10 +214,10 @@ class WaylandClipboardObserver::Monitor {
 		Uint64 generation{ 0 };
 	};
 
-	/** Text offered to a seat, until another client replaces it. */
+	/** Content offered to a seat, until another client replaces it. */
 	struct Source {
-		Source( Monitor& monitor, std::shared_ptr<const PublishedText> text ) :
-			monitor( monitor ), text( std::move( text ) ) {}
+		Source( Monitor& monitor, std::shared_ptr<const PublishedContent> content ) :
+			monitor( monitor ), content( std::move( content ) ) {}
 
 		Source( const Source& ) = delete;
 
@@ -226,7 +225,7 @@ class WaylandClipboardObserver::Monitor {
 
 		Monitor& monitor;
 		wl_proxy* proxy{ nullptr };
-		std::shared_ptr<const PublishedText> text;
+		std::shared_ptr<const PublishedContent> content;
 	};
 
 	/** A publication whose selection event has not arrived yet. */
@@ -252,14 +251,9 @@ class WaylandClipboardObserver::Monitor {
 
 	struct Transfer {
 		FileDescriptor pipe;
-		std::shared_ptr<const PublishedText> text;
-		std::string converted; // Used instead of the text if not empty.
-		size_t offset{ 0 };
+		std::shared_ptr<const PublishedContent> content; // Keeps the bytes.
+		std::string_view remaining;
 		TimePoint deadline;
-
-		std::string_view remaining() const {
-			return std::string_view( converted.empty() ? text->utf8 : converted ).substr( offset );
-		}
 	};
 
 	static void destroy( const WaylandClientApi& api, wl_proxy* proxy, Uint32 opcode ) {
@@ -393,6 +387,12 @@ class WaylandClipboardObserver::Monitor {
 		updateState();
 	}
 
+	void reportReady() {
+		mManagerRequested = mWorker.isManagerRequested();
+		mOnStatus( { ObserverState::Ready, 0, mPrimary,
+					 mManagerRequested ? ManagerState::Unsupported : ManagerState::Off } );
+	}
+
 	void updateState() {
 		const auto connected = std::ranges::count_if(
 			mSeats, []( const Seat& seat ) { return seat.device != nullptr; } );
@@ -408,7 +408,8 @@ class WaylandClipboardObserver::Monitor {
 		mWorker.accept();
 		const bool primary =
 			std::ranges::any_of( mSeats, []( const Seat& seat ) { return seat.supported[1]; } );
-		mOnStatus( { ObserverState::Ready, 0, primary } );
+		mPrimary = primary;
+		reportReady();
 		for ( const auto kind : { Selection::Clipboard, Selection::Primary } ) {
 			if ( kind == Selection::Primary && !primary )
 				continue;
@@ -483,6 +484,8 @@ class WaylandClipboardObserver::Monitor {
 	}
 
 	void startOperations() {
+		if ( mReady && mManagerRequested != mWorker.isManagerRequested() )
+			reportReady();
 		if ( !mRead ) {
 			if ( auto operation = mWorker.takeRead() )
 				startRead( std::move( *operation ) );
@@ -601,8 +604,9 @@ class WaylandClipboardObserver::Monitor {
 
 	void startPublication( ClipboardPublication&& operation ) {
 		const auto index = static_cast<size_t>( operation.selection );
-		if ( !utf8::is_valid( operation.text.begin(), operation.text.end() ) ) {
-			operation.complete( Err( PublishError::InvalidText ) );
+		auto content = PublishedContent::create( std::move( operation.content ) );
+		if ( !content ) {
+			operation.complete( Err( content.error() ) );
 			return;
 		}
 		const auto usable = [index]( const Seat& seat ) {
@@ -627,8 +631,7 @@ class WaylandClipboardObserver::Monitor {
 				static_cast<Source*>( data )->monitor.cancelled( *static_cast<Source*>( data ) );
 			},
 		};
-		auto text = std::make_shared<const PublishedText>( std::move( operation.text ) );
-		auto& source = mSources.emplace_back( *this, std::move( text ) );
+		auto& source = mSources.emplace_back( *this, std::move( content ).value() );
 		source.proxy = mApi.proxy_marshal_flags(
 			mManager, DataControlProtocol::Manager::CreateDataSource, &mProtocol->source,
 			mApi.proxy_get_version( mManager ), 0, nullptr );
@@ -644,11 +647,15 @@ class WaylandClipboardObserver::Monitor {
 			mApi.proxy_marshal_flags( source.proxy, DataControlProtocol::Source::Offer, nullptr,
 									  mApi.proxy_get_version( source.proxy ), 0, format );
 		};
-		// Wayland clients expect UTF-8 in text/plain too.
-		for ( const char* format : { "text/plain;charset=utf-8", "text/plain", "UTF8_STRING" } )
-			offer( format );
-		if ( source.text->latin1 )
-			offer( "STRING" );
+		if ( const auto& text = source.content->text ) {
+			// Wayland clients expect UTF-8 in text/plain too.
+			for ( const char* format : { "text/plain;charset=utf-8", "text/plain", "UTF8_STRING" } )
+				offer( format );
+			if ( text->latin1 )
+				offer( "STRING" );
+		}
+		for ( const auto& format : source.content->formats )
+			offer( format.name.c_str() );
 		offer( identifier.c_str() );
 		mApi.proxy_marshal_flags( seat->device,
 								  operation.selection == Selection::Primary
@@ -687,23 +694,26 @@ class WaylandClipboardObserver::Monitor {
 	}
 
 	void send( const Source& source, std::string_view format, FileDescriptor pipe ) {
-		if ( mTransfers.size() == MaxTransfers || !setNonBlocking( pipe.get() ) ||
-			 format.starts_with( PublicationPrefix ) )
+		if ( mTransfers.size() == MaxTransfers || !setNonBlocking( pipe.get() ) )
 			return;
-		std::string converted;
-		if ( format == "STRING" && !source.text->ascii ) {
-			if ( !source.text->latin1 )
-				return;
-			converted = source.text->toLatin1();
-		}
-		mTransfers.push_back( { std::move( pipe ), source.text, std::move( converted ), 0,
-								SteadyClock::now() + TransferTimeout } );
+		const auto& content = *source.content;
+		std::string_view bytes;
+		if ( const auto offered =
+				 std::ranges::find( content.formats, format, &ContentFormat::name );
+			 offered != content.formats.end() )
+			bytes = viewOf( offered->data );
+		else if ( !content.text || format.starts_with( PublicationPrefix ) )
+			return;
+		else
+			bytes = format == "STRING" ? content.text->asLatin1() : content.text->utf8;
+		mTransfers.push_back(
+			{ std::move( pipe ), source.content, bytes, SteadyClock::now() + TransferTimeout } );
 	}
 
 	/** @return Whether there is more to write. */
 	static bool write( Transfer& transfer ) {
 		for ( ;; ) {
-			const auto remaining = transfer.remaining();
+			auto& remaining = transfer.remaining;
 			if ( remaining.empty() )
 				return false;
 			const auto size = ::write( transfer.pipe.get(), remaining.data(), remaining.size() );
@@ -712,7 +722,7 @@ class WaylandClipboardObserver::Monitor {
 					continue;
 				return errno == EAGAIN || errno == EWOULDBLOCK;
 			}
-			transfer.offset += size;
+			remaining.remove_prefix( size );
 			transfer.deadline = SteadyClock::now() + TransferTimeout;
 		}
 	}
@@ -824,6 +834,8 @@ class WaylandClipboardObserver::Monitor {
 	Uint64 mPublicationCount{ 0 };
 	Uint32 mIdentity{ std::random_device{}() };
 	bool mReady{ false };
+	bool mPrimary{ false };
+	bool mManagerRequested{ false };
 	bool mHandled{ false };
 };
 

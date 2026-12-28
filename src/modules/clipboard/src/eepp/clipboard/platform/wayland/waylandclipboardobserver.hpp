@@ -1,12 +1,12 @@
 #ifndef EE_CLIPBOARD_WAYLANDCLIPBOARDOBSERVER_HPP
 #define EE_CLIPBOARD_WAYLANDCLIPBOARDOBSERVER_HPP
 
-#include <eepp/clipboard/platform/clipboardworker.hpp>
+#include <eepp/clipboard/platform/pipeclipboardworker.hpp>
 
 namespace EE::System::Clipboard::Private {
 
 /** Uses the data control protocols, which need no window or focus. */
-class WaylandClipboardObserver final : public ClipboardWorker {
+class WaylandClipboardObserver final : public PipeClipboardWorker {
   public:
 	WaylandClipboardObserver();
 
