@@ -350,13 +350,11 @@ UIWidget* UITreeView::updateCell( const Vector2<Int64>& posIndex, const ModelInd
 			tcell->setIndentation( indentation );
 		}
 
-		if ( hasChildren && mExpandersAsIcons && cell->hasIcon() ) {
-			cell->getIcon()->setVisible( false );
-			return widget;
-		}
-
 		bool isVisible = false;
-		Variant icon( getModel()->data( index, ModelRole::Icon ) );
+		// The expander takes the place of the model icon in branches.
+		Variant icon( hasChildren && mExpandersAsIcons
+						  ? Variant()
+						  : getModel()->data( index, ModelRole::Icon ) );
 		if ( icon.is( Variant::Type::Drawable ) && icon.asDrawable() ) {
 			isVisible = true;
 			cell->setIcon( icon.asDrawable() );

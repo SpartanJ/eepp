@@ -570,7 +570,7 @@ void FileTableView::releaseThumbnailIcons( size_t firstPooledRow ) {
 	for ( size_t i = firstPooledRow; i < mWidgets.size(); ++i ) {
 		for ( const auto& item : mWidgets[i] ) {
 			if ( auto* cell = item.second->asType<UITableCell>();
-				 cell->getIcon()->hasClass( "image_thumbnail" ) ) {
+				 cell->hasIcon() && cell->getIcon()->hasClass( "image_thumbnail" ) ) {
 				cell->setIcon( DrawablePtr{} );
 				cell->getIcon()->removeClass( "image_thumbnail" );
 			}

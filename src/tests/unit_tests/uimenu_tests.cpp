@@ -24,6 +24,86 @@ using namespace EE::Graphics;
 using namespace EE::UI;
 using namespace EE::Window;
 
+UTEST( UIPushButton, TintWaitsForAnIcon ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Deferred Button Icon Test", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* ui = app.getUI();
+	auto* button = UIPushButton::New();
+	button->setParent( ui->getRoot() );
+	button->setText( "Button" );
+	ui->flushDirtyStyleAndLayout();
+	EXPECT_FALSE( button->hasIcon() );
+	EXPECT_EQ( button->getTextView()->getNextNode(), nullptr );
+
+	ui->setStyleSheet( "pushbutton { tint: #123456; } "
+					   "pushbutton:pressed { tint: #654321; } "
+					   "pushbutton:disabled > pushbutton::icon { tint: #987654; }" );
+	ui->flushDirtyStyleAndLayout();
+	EXPECT_FALSE( button->hasIcon() );
+	EXPECT_TRUE( static_cast<UIWidget*>( button )->getPropertyString( "tint" ) ==
+				 Color( 0x12, 0x34, 0x56 ).toHexString() );
+
+	button->pushState( UIState::StatePressed );
+	ui->flushDirtyStyleAndLayout();
+	EXPECT_FALSE( button->hasIcon() );
+	button->setIcon( DrawablePtr( RectangleDrawable::New( {}, Sizef( 12, 12 ) ) ) );
+	ui->flushDirtyStyleAndLayout();
+	ASSERT_TRUE( button->hasIcon() );
+	EXPECT_TRUE( button->getIcon()->getColor() == Color( 0x65, 0x43, 0x21 ) );
+
+	button->popState( UIState::StatePressed );
+	ui->flushDirtyStyleAndLayout();
+	EXPECT_TRUE( button->getIcon()->getColor() == Color( 0x12, 0x34, 0x56 ) );
+	button->setEnabled( false );
+	ui->flushDirtyStyleAndLayout();
+	EXPECT_TRUE( button->getIcon()->getColor() == Color( 0x98, 0x76, 0x54 ) );
+
+	// The rules of an icon added in a state win over the tint of the button, which returns after
+	// it.
+	auto* disabled = UIPushButton::New();
+	disabled->setParent( ui->getRoot() );
+	disabled->setText( "Disabled" );
+	disabled->setEnabled( false );
+	ui->flushDirtyStyleAndLayout();
+	ASSERT_FALSE( disabled->hasIcon() );
+	disabled->setIcon( DrawablePtr( RectangleDrawable::New( {}, Sizef( 12, 12 ) ) ) );
+	ui->flushDirtyStyleAndLayout();
+	EXPECT_TRUE( disabled->getIcon()->getColor() == Color( 0x98, 0x76, 0x54 ) );
+	disabled->setEnabled( true );
+	ui->flushDirtyStyleAndLayout();
+	EXPECT_TRUE( disabled->getIcon()->getColor() == Color( 0x12, 0x34, 0x56 ) );
+}
+
+UTEST( UIMenu, ContextMenuReservesAnIconSlotForTextOnlyRows ) {
+	UIApplication app(
+		WindowSettings( 640, 480, "eepp - Context Menu Icon Slot Test", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* ui = app.getUI();
+	auto* popup = UIPopUpMenu::New();
+	popup->setParent( ui->getRoot() );
+	popup->setIconMinimumSize( { 16, 16 } );
+	auto* plain = popup->add( "Item", {}, "Ctrl+P" );
+	auto* illustrated = popup->add(
+		"Item", DrawablePtr( RectangleDrawable::New( {}, Sizef( 16, 16 ) ) ), "Ctrl+P" );
+	ASSERT_TRUE( plain->hasIcon() );
+	ASSERT_TRUE( illustrated->hasIcon() );
+	popup->showAtScreenPosition( { 40, 40 } );
+
+	for ( const auto direction : { UIDirection::LeftToRight, UIDirection::RightToLeft } ) {
+		popup->setDirection( direction );
+		ui->flushDirtyStyleAndLayout();
+		EXPECT_EQ( plain->getIcon()->getPixelsSize().getWidth(),
+				   illustrated->getIcon()->getPixelsSize().getWidth() );
+		EXPECT_EQ( plain->getTextView()->getPixelsPosition().x,
+				   illustrated->getTextView()->getPixelsPosition().x );
+		EXPECT_EQ( plain->getShortcutView()->getPixelsPosition().x,
+				   illustrated->getShortcutView()->getPixelsPosition().x );
+	}
+}
+
 UTEST( UIMenu, SemanticActivationLifecycleAndRoles ) {
 	UIApplication app(
 		WindowSettings( 320, 240, "eepp - UIMenu Test", WindowStyle::Default,

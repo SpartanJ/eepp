@@ -6,6 +6,7 @@
 #include <eepp/ui/uiwidget.hpp>
 
 #include <array>
+#include <optional>
 
 namespace EE { namespace UI {
 
@@ -152,6 +153,9 @@ class EE_API UIPushButton : public UIWidget {
 	bool mustBeVisible() const;
 
 	void updateIconFromName( bool force = false );
+
+  private:
+	std::optional<Color> mDeferredIconTint;
 };
 
 }} // namespace EE::UI

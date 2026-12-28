@@ -118,6 +118,53 @@ void renderRows( UIApplication& app ) {
 
 } // namespace
 
+UTEST( UITreeView, BranchExpanderReplacesTheModelIcon ) {
+	class BranchIconModel : public IconRowHeightModel {
+	  public:
+		size_t rowCount( const ModelIndex& parent = {} ) const override {
+			if ( !parent.isValid() )
+				return 2;
+			return parent.internalData() == nullptr && parent.row() == 0 ? 1 : 0;
+		}
+
+		ModelIndex index( int row, int column = 0, const ModelIndex& parent = {} ) const override {
+			return createIndex( row, column, parent.isValid() ? this : nullptr );
+		}
+
+		ModelIndex parentIndex( const ModelIndex& index ) const override {
+			return index.internalData() ? createIndex( 0, 0 ) : ModelIndex{};
+		}
+	};
+
+	UIApplication app(
+		WindowSettings( 640, 480, "Tree branch icons" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto model = std::make_shared<BranchIconModel>();
+	auto* tree = UITreeView::New();
+	tree->setParent( app.getUI() );
+	tree->setPixelsSize( 360, 180 );
+	tree->setExpandersAsIcons( true );
+	tree->setSelectionType( UIAbstractView::SelectionType::Cell );
+	bool branchUpdated = false;
+	tree->setOnUpdateCellCb( [&]( UITableCell* cell, Model* ) {
+		branchUpdated |= cell->getCurIndex() == model->index( 0 );
+	} );
+	tree->setModel( model );
+	tree->getSelection().set( model->index( 0 ) );
+	renderRows( app );
+	EXPECT_TRUE( branchUpdated );
+
+	auto* branch = tree->getCellFromIndex( model->index( 0 ) );
+	ASSERT_TRUE( branch && branch->isType( UI_TYPE_TREEVIEW_CELL ) );
+	EXPECT_TRUE( branch->asType<UITreeViewCell>()->getImage()->isVisible() );
+	EXPECT_TRUE( !branch->hasIcon() || !branch->getIcon()->isVisible() );
+	EXPECT_TRUE( branch->hasPseudoClass( StyleSheetSelectorRule::PseudoClasses::Selected ) );
+	auto* leaf = tree->getCellFromIndex( model->index( 1 ) );
+	ASSERT_TRUE( leaf && leaf->hasIcon() );
+	EXPECT_TRUE( leaf->getIcon()->isVisible() );
+}
+
 UTEST( TableRowHeight, GlyphIconsFollowTextSizeInsteadOfTheLargerIconBox ) {
 	for ( Float density : { 1.f, 2.f } ) {
 		UIApplication app( WindowSettings( 800, 600, "Glyph icon sizing" ),

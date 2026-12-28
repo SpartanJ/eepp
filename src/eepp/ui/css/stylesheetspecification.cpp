@@ -1056,7 +1056,8 @@ void StyleSheetSpecification::registerDefaultNodeSelectors() {
 	};
 	mNodeSelectors["first-child"] = []( const UIWidget* node, int, int,
 										const FunctionString& ) -> bool {
-		return NULL != node->getParent() && node->getElementIndex() == 0;
+		// A previous element rules this out immediately, even in a large list of siblings.
+		return node->getParent() && !node->getStyleSheetPreviousSiblingElement();
 	};
 	mNodeSelectors["enabled"] = []( const UIWidget* node, int, int,
 									const FunctionString& ) -> bool { return node->isEnabled(); };

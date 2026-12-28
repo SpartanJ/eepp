@@ -480,6 +480,11 @@ UIImage* UIPushButton::getIcon() {
 		auto cb = [this]( const Event* ) { onSizeChange(); };
 
 		mIcon = UIImage::NewWithTag( mTag + "::icon" );
+		// Attaching the icon styles it: its own rules must find the button's tint already set.
+		if ( mDeferredIconTint ) {
+			mIcon->setColor( *mDeferredIconTint );
+			mDeferredIconTint.reset();
+		}
 		mIcon->setScaleType( UIScaleType::FitInside )
 			->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed )
 			->setFlags( UI_VALIGN_CENTER | UI_HALIGN_CENTER )
@@ -497,6 +502,10 @@ UIImage* UIPushButton::getIcon() {
 			mIconMinSize = Sizei{ -1, -1 }; // force refresh
 			setIconMinimumSize( iconMinSize );
 		}
+
+		// Style may size the image before its listeners are attached. A drawable that fits
+		// those bounds then emits no size event, so lay out the newly added child here.
+		onSizeChange();
 	}
 	return mIcon;
 }
@@ -528,6 +537,8 @@ void UIPushButton::onAlphaChange() {
 
 	if ( mIcon )
 		mIcon->setAlpha( mAlpha );
+	else if ( mDeferredIconTint )
+		mDeferredIconTint->a = static_cast<Uint8>( mAlpha );
 	mTextBox->setAlpha( mAlpha );
 
 	if ( NULL != getExtraInnerWidget() ) {
@@ -685,11 +696,10 @@ std::string UIPushButton::getPropertyString( const PropertyDefinition* propertyD
 			return UIHorizontalAlignmentHelper::toString( getTextAlignment() );
 		case PropertyId::TextAsFallback:
 			return mTextAsFallback ? "true" : "false";
-		case PropertyId::Tint: {
+		case PropertyId::Tint:
 			if ( mIcon )
 				return mIcon->getColor().toHexString();
-			return Color::Transparent.toHexString();
-		}
+			return mDeferredIconTint.value_or( Color::Transparent ).toHexString();
 		case PropertyId::Color:
 		case PropertyId::TextShadowColor:
 		case PropertyId::TextShadowOffset:
@@ -784,7 +794,10 @@ bool UIPushButton::applyProperty( const StyleSheetProperty& attribute ) {
 			setTextAsFallback( attribute.asBool() );
 			break;
 		case PropertyId::Tint:
-			getIcon()->setColor( attribute.asColor() );
+			if ( mIcon )
+				getIcon()->setColor( attribute.asColor() );
+			else
+				mDeferredIconTint = attribute.asColor();
 			break;
 		case PropertyId::ExpandText:
 			setExpandTextView( attribute.asBool() );

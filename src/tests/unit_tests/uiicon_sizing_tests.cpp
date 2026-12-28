@@ -1,4 +1,5 @@
 #include "utest.h"
+#include <eepp/graphics/rectangledrawable.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/uiapplication.hpp>
@@ -83,4 +84,28 @@ UTEST( UIIconSizing, PushButtonIconSizeIsAppliedAndReadable ) {
 	button->setIcon( DrawablePtr{} );
 	EXPECT_TRUE( static_cast<UIWidget*>( button )->getPropertyString( std::string( "icon" ) ) ==
 				 "" );
+}
+
+UTEST( UIIconSizing, LateIconFitsBetweenPaddingAndCaption ) {
+	UIApplication app(
+		WindowSettings( 400, 300, "eepp - Late Icon Layout Test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* scene = app.getUI();
+	scene->setStyleSheet( "pushbutton { padding: 8dp; tint: #123456; } "
+						  "pushbutton::icon { min-size: 18dp 18dp; margin-right: 4dp; }" );
+	auto* button = UIPushButton::New();
+	button->unsetFlags( UI_AUTO_SIZE );
+	button->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	button->setSize( 200, 40 );
+	button->setHorizontalAlignment( UIHorizontalAlignment::Left );
+	button->setText( "Open" );
+	scene->flushDirtyStyleAndLayout();
+	ASSERT_FALSE( button->hasIcon() );
+
+	button->setIcon( DrawablePtr( Graphics::RectangleDrawable::New( {}, Sizef( 10, 10 ) ) ) );
+	auto* icon = button->getIcon();
+	EXPECT_EQ( icon->getPixelsSize().x, 18.f );
+	EXPECT_EQ( icon->getPixelsPosition().x, 8.f );
+	EXPECT_EQ( button->getTextView()->getPixelsPosition().x, 30.f );
 }
