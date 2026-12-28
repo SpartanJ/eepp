@@ -2584,7 +2584,7 @@ solution "eepp"
 			kind "ConsoleApp"
 			language "C++"
 			files { "src/examples/window_transparency/*.cpp" }
-			build_link_configuration( "eepp-window-transparency", true, false )
+			build_link_configuration( "eepp-window-transparency", true )
 	end
 
 	project "eepp-empty-window"
