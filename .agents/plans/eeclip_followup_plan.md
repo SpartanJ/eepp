@@ -1,19 +1,16 @@
 # eeclip Follow-up Plan
 
-Status: 2026-12-27. The X11 and Wayland backends and eeclip are implemented. The rest is proposed.
-
-## Goal
-
-Extend `eepp-clipboard` and eeclip past plain text on X11 and Wayland. The phases are independent
-and ordered by expected value. Each one has its own tests and can be committed on its own.
+Status: 2026-12-27. The four phases are implemented. The open points of each one remain.
 
 ## Current State
 
-- `src/modules/clipboard/` observes CLIPBOARD and PRIMARY, reads one format at a time with byte and
-  time limits, and publishes up to 1 MiB of text, on X11 and Wayland.
-- `src/tools/eeclip/` owns the history, storage, deduplication, UI and privacy policy. It keeps text
-  only.
-- `src/tests/clipboard/` drives both on private X servers and Wayland compositors.
+- `src/modules/clipboard/` observes the clipboard, captures several formats of one generation with a
+  limit for each one and for the total, and publishes up to 64 MiB. It has backends for X11,
+  Wayland, Windows, macOS and Haiku.
+- `src/tools/eeclip/` owns the history, storage, deduplication, UI and privacy policy, for text with
+  its styles, images and files.
+- `src/tests/clipboard/` drives both on private X servers and Wayland compositors, and on the other
+  systems with `run-native.py`.
 
 ## Rules for Every Backend
 
@@ -47,38 +44,42 @@ installed ones.
 Open points: GNOME, which has neither protocol; the tray and the shortcut portal in a complete
 Plasma session; the position of the menu, which only the compositor can choose.
 
-## Phase 2: Rich Formats and Files on X11
+## Phase 2: Rich Formats and Files (implemented)
 
-1. Capture a bundle of formats of one generation, with a limit for the total size. Keep the native
-   target name, property type and width of each.
-2. Publish a bundle. For files, keep `text/uri-list`, `x-special/gnome-copied-files` and
-   `application/x-kde-cutselection` together: the last two tell a cut from a copy.
-3. Send content over the maximum request size with INCR, then raise the 1 MiB limit.
-4. Decide how eeclip shows, stores and limits images and files before capturing them by default.
+- The formats keep their native names. A publication has a text and any number of formats, and the
+  X11 and Wayland backends serve them. X11 sends what does not fit in a request with INCR.
+- eeclip captures images and files by default, and both can be turned off. Images take up to
+  16 MiB, and the history up to 64 MiB.
+- Files are restored as a copy, also if they were cut. Restoring a cut would move them again, or
+  fail if they are gone.
+- The history file has the entries, and each image or style is a file named after its SHA-256.
 
-## Phase 3: Clipboard Manager Mode on X11
+## Phase 3: Clipboard Manager Mode on X11 (implemented)
 
-Lets content survive the exit of applications that hand it over. Opt-in, because only one manager
-can exist.
+`Observer::setManager()` takes `CLIPBOARD_MANAGER` if it is free, and waits for it otherwise. It is
+an option of eeclip, off by default. Tested with GTK 3 and Qt applications that quit.
 
-1. Take `CLIPBOARD_MANAGER` only if it is free, announce it with `MANAGER`, and handle its loss.
-2. On `SAVE_TARGETS`, use the requested targets, or `TARGETS` without a list. Skip targets with side
-   effects, such as `DELETE`.
-3. Transfer everything, take CLIPBOARD, and only then acknowledge: the application can exit at that
-   point.
-4. Test with real applications. Interoperability is unverified.
+Wayland has no such protocol, and the other systems keep the contents.
 
-## Phase 4: Other Platforms
+## Phase 4: Other Platforms (implemented)
 
-A test program confirmed each of these approaches without a window:
+| Platform | Backend |
+| --- | --- |
+| Windows | `AddClipboardFormatListener` with a message-only window. Converts bitmaps to and from PNG with WIC. |
+| macOS | Checks `changeCount` every 250 ms, as there is no notification. Reads TIFF as PNG. |
+| Haiku | `BClipboard::StartWatching` with a looper. Files use the format of Tracker. |
 
-| Platform | Approach | Open points |
-| --- | --- | --- |
-| Windows | `AddClipboardFormatListener` with a message-only window, and the sequence number to detect changes. | Retry when another process has the clipboard open. Files use `CF_HDROP` with `Preferred DropEffect`. |
-| macOS | Poll `changeCount` with a timer, and read the types only when it changes. | Tested with a named pasteboard. The general one and promised data are unmeasured. |
-| Haiku | `BClipboard::StartWatching` with a looper. | Tested with a named clipboard. |
+`run-native.py` passes on the three, with eeclip hidden.
 
-FreeBSD uses the X11 backend. It compiles there, but has not been run.
+Open points:
+
+- Nobody has used eeclip on the desktop of these systems yet: the position of the menu at the tray
+  icon, the focus of the menu, and the Dock icon on macOS.
+- Promised data on macOS and delayed rendering on Windows are read as any other content. They are
+  untested with real applications.
+- Haiku has no global shortcut backend.
+- eeclip has no installer or application bundle on these systems.
+- FreeBSD uses the X11 and Wayland backends. They compile there, but have not been run.
 
 Privacy hints to respect: `x-kde-passwordManagerHint` with the value `secret`,
 `org.nspasteboard.ConcealedType`, `TransientType` and `AutoGeneratedType`, and on Windows

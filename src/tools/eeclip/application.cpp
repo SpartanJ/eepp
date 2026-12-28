@@ -500,7 +500,12 @@ void Application::updateDesktopStatus() {
 	mShortcutStatus->setVisible( !shortcut.empty() );
 	String manager;
 	if ( const auto& status = mMonitor->status() ) {
-		if ( status->manager == System::Clipboard::ManagerState::Occupied ) {
+		auto& window = mPreferencesDialog->window();
+		window.find<UICheckBox>( "keep-contents" )->setVisible( !status->keepsContents );
+		window.find<UICheckBox>( "capture-selection" )->setVisible( status->primarySelection );
+		if ( status->keepsContents ) {
+			// There is nothing to report about an option that is not needed.
+		} else if ( status->manager == System::Clipboard::ManagerState::Occupied ) {
 			manager =
 				mScene.i18n( "eeclip_manager_occupied",
 							 "Another clipboard manager does this. eeclip will when it quits." );

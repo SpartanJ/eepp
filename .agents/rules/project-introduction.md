@@ -57,12 +57,14 @@ opens an unsupported-platform message.
 
 `eeclip` lives under `src/tools/eeclip/`. `Application` connects the other parts. `HistoryMenu` is
 the popup in the main window, created hidden at startup. `ClipboardMonitor` captures and restores
-text through the `eepp-clipboard` module (`src/modules/clipboard/`) and applies the privacy policy,
-`History` and `HistoryStore` hold and save the entries, and `DesktopControls` owns the tray icon and
+text, images and files through the `eepp-clipboard` module (`src/modules/clipboard/`) and applies the privacy policy,
+`History` and `HistoryStore` hold and save the entries, `Thumbnails` decodes the images for the
+menu, `Autostart` starts it with the session on each system, and `DesktopControls` owns the tray icon and
 the global shortcut. `Dialog` is a native window that is created hidden, then shown and hidden, as
 the preferences are. The interface settings are `src/tools/guipreferences.hpp`, shared with eemix.
-The module has backends for X11 and for the Wayland data control protocols, which share
-`ClipboardWorker`. The module and eeclip are built by default, eeclip only with SDL3, and
+The module has a backend for each system, all of them a `ClipboardWorker`. Those of X11 and the
+Wayland data control protocols serve the content they publish. Those of Windows, macOS and Haiku
+derive from `SnapshotClipboardWorker`, as the system keeps the content there. The module and eeclip are built by default, eeclip only with SDL3, and
 `--without-clipboard` leaves both out. XCB and libwayland-client are loaded at runtime, with their
 headers in `src/thirdparty/xcb/` and `src/thirdparty/wayland/`.
 

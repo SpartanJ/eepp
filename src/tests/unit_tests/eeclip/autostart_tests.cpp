@@ -3,6 +3,7 @@
 #include "../vfs_test_utils.hpp"
 
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/sys.hpp>
 
 using namespace EE;
 using namespace EE::System;
@@ -37,5 +38,28 @@ UTEST( EEClipAutostart, addsAndRemovesTheEntry ) {
 		setenv( "XDG_CONFIG_HOME", saved.c_str(), 1 );
 	else
 		unsetenv( "XDG_CONFIG_HOME" );
+}
+#elif EE_PLATFORM == EE_PLATFORM_MACOS || EE_PLATFORM == EE_PLATFORM_HAIKU
+UTEST( EEClipAutostart, addsAndRemovesTheEntry ) {
+	vfstest::TempDir home;
+	const std::string saved = Sys::getEnv( "HOME" );
+	setenv( "HOME", home.path.c_str(), 1 );
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+	const auto entry = home.path + "/Library/LaunchAgents/dev.ensoft.eeclip.plist";
+#else
+	const auto entry = home.path + "/config/settings/boot/launch/eeclip";
+#endif
+	EXPECT_FALSE( Autostart::isEnabled() );
+	EXPECT_TRUE( Autostart::setEnabled( false ) );
+	EXPECT_TRUE( Autostart::setEnabled( true ) );
+	EXPECT_TRUE( Autostart::isEnabled() );
+	EXPECT_TRUE( Autostart::setEnabled( true ) );
+	EXPECT_TRUE( FileSystem::fileExists( entry ) );
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+	EXPECT_EQ( system( ( "plutil -lint -s '" + entry + "'" ).c_str() ), 0 );
+#endif
+	EXPECT_TRUE( Autostart::setEnabled( false ) );
+	EXPECT_FALSE( FileSystem::fileExists( entry ) );
+	setenv( "HOME", saved.c_str(), 1 );
 }
 #endif
