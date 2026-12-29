@@ -37,9 +37,14 @@ case "$variant" in
 		sdk_check=$(mktemp -d)
 		trap 'rm -rf "$sdk_check"; bash "$ci/ccache-stats.sh"' EXIT
 		tar -xzf projects/haiku/sdk/eepp-sdk-haiku-x86_64-*.tar.gz -C "$sdk_check"
+		source projects/scripts/app-package.sh
 		for manifest in src/tools/*/assets.list; do
 			app=$(basename "$(dirname "$manifest")")
-			test -x "$sdk_check/eepp-sdk/bin/$app"
+			if package_supports_platform "$app" haiku; then
+				test -x "$sdk_check/eepp-sdk/bin/$app"
+			else
+				test ! -e "$sdk_check/eepp-sdk/bin/$app"
+			fi
 		done
 		test -f "$sdk_check/eepp-sdk/bin/libSDL3.so.0"
 		test -f "$sdk_check/eepp-sdk/libs/haiku/x86_64/libeepp.so"
