@@ -9,6 +9,7 @@
 #include <eepp/window/input.hpp>
 #include <eepp/window/inputevent.hpp>
 #include <eepp/window/window.hpp>
+#include <utility>
 
 using namespace EE;
 using namespace EE::Scene;
@@ -17,6 +18,12 @@ using namespace EE::UI;
 using namespace EE::Window;
 
 namespace {
+
+class HoverProbe : public UIWidget {
+  public:
+	using UIWidget::onMouseLeave;
+	using UIWidget::onMouseOver;
+};
 
 struct TooltipTest {
 	UIApplication app{
@@ -29,8 +36,8 @@ struct TooltipTest {
 		scene.getUIThemeManager()->setTooltipTimeToShow( Time::Zero );
 	}
 
-	UIWidget* add( const String& tooltip, Node* parent = nullptr ) {
-		auto* widget = UIWidget::New();
+	HoverProbe* add( const String& tooltip, Node* parent = nullptr ) {
+		auto* widget = eeNew( HoverProbe, () );
 		widget->setParent( parent ? parent : scene.getRoot() );
 		widget->setPixelsSize( 100, 40 );
 		widget->setTooltipText( tooltip );
@@ -133,4 +140,86 @@ UTEST( UITooltip, showCancelsAFadeOut ) {
 		test.update( 20 );
 	}
 	EXPECT_FALSE( tooltip->isVisible() );
+}
+
+UTEST( UITooltip, contentReplacesTheText ) {
+	TooltipTest test;
+	auto* host = test.add( "Text" );
+	auto* tooltip = test.open( host );
+	test.update();
+	const auto textSize = tooltip->getPixelsSize();
+	const auto& padding = tooltip->getPixelsPadding();
+	const auto expected = [&padding]( Float width, Float height ) {
+		return Sizef( width + padding.Left + padding.Right, height + padding.Top + padding.Bottom );
+	};
+
+	auto* content = UIWidget::New();
+	content->setPixelsSize( 200, 120 );
+	tooltip->setContent( content );
+	EXPECT_TRUE( tooltip->getPixelsSize() == expected( 200, 120 ) );
+	EXPECT_TRUE( content->getPixelsPosition() == Vector2f( padding.Left, padding.Top ) );
+	content->setPixelsSize( 300, 50 );
+	EXPECT_TRUE( tooltip->getPixelsSize() == expected( 300, 50 ) );
+
+	// The content is enough to stay open.
+	host->setTooltipText( "" );
+	EXPECT_TRUE( tooltip->isVisible() );
+	host->setTooltipText( "Text" );
+
+	// It stays inside of the scene when it grows.
+	tooltip->showAt( { 600, 440 } );
+	content->setPixelsSize( 400, 200 );
+	EXPECT_LE( tooltip->getPixelsPosition().x + tooltip->getPixelsSize().x, 640.f );
+	EXPECT_LE( tooltip->getPixelsPosition().y + tooltip->getPixelsSize().y, 480.f );
+
+	content->close();
+	test.update();
+	test.update();
+	EXPECT_TRUE( tooltip->getContent() == nullptr );
+	EXPECT_TRUE( tooltip->isVisible() );
+	EXPECT_TRUE( tooltip->getPixelsSize() == textSize );
+}
+
+UTEST( UITooltip, contentIsCreatedWhenItOpens ) {
+	TooltipTest test;
+	auto* host = test.add( "Text" );
+	int created = 0;
+	int closed = 0;
+	bool available = true;
+	host->setTooltipContent( [&]() -> UIWidget* {
+		if ( !available )
+			return nullptr;
+		++created;
+		auto* content = UIWidget::New();
+		content->setPixelsSize( 80, 60 );
+		content->on( Event::OnClose, [&closed]( const Event* ) { ++closed; } );
+		return content;
+	} );
+	EXPECT_EQ( created, 0 );
+	HoverProbe* hovered = nullptr;
+	const auto hover = [&]( HoverProbe* widget ) {
+		test.scene.getEventDispatcher()->setMouseOverNode( widget );
+		if ( auto* previous = std::exchange( hovered, widget ) )
+			previous->onMouseLeave( {}, 0 );
+		widget->onMouseOver( {}, 0 );
+	};
+	auto* other = test.add( "" );
+	for ( int i = 1; i <= 2; ++i ) {
+		hover( host );
+		ASSERT_TRUE( host->getTooltip() != nullptr );
+		EXPECT_TRUE( host->getTooltip()->isVisible() );
+		EXPECT_TRUE( host->getTooltip()->getContent() != nullptr );
+		EXPECT_EQ( created, i );
+		hover( other );
+		EXPECT_FALSE( host->getTooltip()->isVisible() );
+		EXPECT_TRUE( host->getTooltip()->getContent() == nullptr );
+		test.update();
+		test.update();
+		EXPECT_EQ( closed, i );
+	}
+	available = false;
+	hover( host );
+	EXPECT_TRUE( host->getTooltip()->isVisible() );
+	EXPECT_TRUE( host->getTooltip()->getContent() == nullptr );
+	EXPECT_EQ( created, 2 );
 }

@@ -4,6 +4,7 @@
 #include <eepp/graphics/texttransform.hpp>
 #include <eepp/ui/uifontstyleconfig.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <optional>
 
 namespace EE { namespace Graphics {
 class Text;
@@ -26,11 +27,12 @@ class EE_API UITooltip : public UIWidget {
 
 	virtual void setTheme( UITheme* Theme );
 
-	/** Shows the tooltip, if it has a text. An exclusive tooltip hides the other exclusive
-	 * tooltips of its scene. */
+	/** Shows the tooltip, if it has a text or a content. An exclusive tooltip hides the other
+	 * exclusive tooltips of its scene. */
 	void show();
 
-	/** Shows the tooltip next to a position of the pointer. */
+	/** Shows the tooltip next to a position of the pointer. It stays next to it when its content
+	 * changes its size. */
 	void showAt( const Vector2f& position );
 
 	void hide();
@@ -40,6 +42,16 @@ class EE_API UITooltip : public UIWidget {
 	bool isExclusive() const;
 
 	void setExclusive( bool exclusive );
+
+	/** Shows a widget instead of the text: a UIRichText, an image, a layout. The tooltip owns it,
+	 * takes its size, and closes the previous one. Null shows the text again.
+	 *
+	 * The content does not receive input. A size relative to its parent has no meaning, since the
+	 * tooltip follows the size of the content.
+	 * @param closeOnHide Close the content when the tooltip hides. */
+	void setContent( UIWidget* content, bool closeOnHide = false );
+
+	UIWidget* getContent() const;
 
 	virtual void draw();
 
@@ -160,12 +172,15 @@ class EE_API UITooltip : public UIWidget {
 	Vector2f mAlignOffset;
 	Time mTooltipTime;
 	UINode* mTooltipOf{ nullptr };
+	UIWidget* mContent{ nullptr };
+	std::optional<Vector2f> mShownAt;
 	String mStringBuffer;
 	TextTransform::Value mTextTransform{ TextTransform::None };
 	bool mDontAutoHideOnMouseMove{ false };
 	bool mUsingCustomStyling{ false };
 	bool mExclusive{ true };
 	bool mHiding{ false };
+	bool mCloseContentOnHide{ false };
 	Uint32 mTextHintsOverride{ 0 };
 	Uint32 mTextHintsOverrideMask{ 0 };
 
@@ -181,6 +196,8 @@ class EE_API UITooltip : public UIWidget {
 
 	virtual void onVisibilityChange();
 
+	virtual void onChildCountChange( Node* child, const bool& removed );
+
 	virtual void onAutoSize();
 
 	virtual void autoAlign();
@@ -190,6 +207,10 @@ class EE_API UITooltip : public UIWidget {
 	virtual void autoWrap();
 
 	void transformText();
+
+	bool hasSomethingToShow() const;
+
+	void onContentSizeChange();
 };
 
 }} // namespace EE::UI

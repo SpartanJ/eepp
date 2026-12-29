@@ -7,6 +7,7 @@
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uitooltip.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <utility>
 
 namespace EE { namespace UI {
 
@@ -135,8 +136,12 @@ void UITooltip::autoPadding() {
 	}
 }
 
+bool UITooltip::hasSomethingToShow() const {
+	return mContent || hasVisibleText( mTextCache->getString() );
+}
+
 void UITooltip::show() {
-	if ( !hasVisibleText( mTextCache->getString() ) ) {
+	if ( !hasSomethingToShow() ) {
 		clearActions();
 		setVisible( false );
 		return;
@@ -149,8 +154,10 @@ void UITooltip::show() {
 		setVisible( true );
 
 		if ( getUISceneNode()->getUIThemeManager()->getDefaultEffectsEnabled() ) {
+			// The content follows the alpha of the tooltip.
 			runAction( Actions::Fade::New(
-				from, 255.f, getUISceneNode()->getUIThemeManager()->getWidgetsFadeOutTime() ) );
+				from, 255.f, getUISceneNode()->getUIThemeManager()->getWidgetsFadeOutTime(),
+				Ease::Linear, false ) );
 		} else {
 			setAlpha( 255.f );
 		}
@@ -163,6 +170,7 @@ void UITooltip::show() {
 }
 
 void UITooltip::showAt( const Vector2f& position ) {
+	mShownAt = position;
 	setPixelsPosition( getTooltipPosition( position ) );
 	show();
 }
@@ -174,7 +182,8 @@ void UITooltip::hide() {
 			mHiding = true;
 			runAction( Actions::Sequence::New(
 				Actions::FadeOut::New(
-					getUISceneNode()->getUIThemeManager()->getWidgetsFadeOutTime() ),
+					getUISceneNode()->getUIThemeManager()->getWidgetsFadeOutTime(), Ease::Linear,
+					false ),
 				Actions::Visible::New( false ) ) );
 		} else {
 			setVisible( false );
@@ -184,8 +193,13 @@ void UITooltip::hide() {
 
 void UITooltip::onVisibilityChange() {
 	mHiding = false;
-	if ( !isVisible() && NULL != mUISceneNode )
-		mUISceneNode->onTooltipClosed( this );
+	if ( !isVisible() ) {
+		mShownAt.reset();
+		if ( NULL != mUISceneNode )
+			mUISceneNode->onTooltipClosed( this );
+		if ( mCloseContentOnHide )
+			setContent( nullptr );
+	}
 	UIWidget::onVisibilityChange();
 }
 
@@ -197,11 +211,53 @@ void UITooltip::setExclusive( bool exclusive ) {
 	mExclusive = exclusive;
 }
 
+void UITooltip::setContent( UIWidget* content, bool closeOnHide ) {
+	mCloseContentOnHide = content && closeOnHide;
+	if ( mContent == content )
+		return;
+	if ( auto* previous = std::exchange( mContent, content ) ) {
+		previous->setVisible( false );
+		previous->close();
+	}
+	if ( mContent ) {
+		mContent->setParent( this );
+		mContent->setAlpha( getAlpha() );
+		mContent->setChildrenAlpha( getAlpha() );
+		mContent->on( Event::OnSizeChange, [this]( const Event* event ) {
+			if ( event->getNode() == mContent )
+				onContentSizeChange();
+		} );
+	}
+	onContentSizeChange();
+}
+
+UIWidget* UITooltip::getContent() const {
+	return mContent;
+}
+
+void UITooltip::onContentSizeChange() {
+	onAutoSize();
+	if ( mShownAt )
+		setPixelsPosition( getTooltipPosition( *mShownAt ) );
+	invalidateDraw();
+}
+
+void UITooltip::onChildCountChange( Node* child, const bool& removed ) {
+	UIWidget::onChildCountChange( child, removed );
+	if ( removed && child == mContent ) {
+		mContent = nullptr;
+		mCloseContentOnHide = false;
+		onContentSizeChange();
+		if ( !hasSomethingToShow() )
+			setVisible( false );
+	}
+}
+
 void UITooltip::draw() {
-	if ( mVisible && 0.f != mAlpha && hasVisibleText( mTextCache->getString() ) ) {
+	if ( mVisible && 0.f != mAlpha && hasSomethingToShow() ) {
 		UINode::draw();
 
-		if ( mTextCache->getTextWidth() ) {
+		if ( !mContent && mTextCache->getTextWidth() ) {
 			mTextCache->setAlign( getHorizontalAlign() | getVerticalAlign() );
 			mTextCache->draw( std::trunc( mScreenPos.x ) + (int)mAlignOffset.x,
 							  std::trunc( mScreenPos.y ) + (int)mAlignOffset.y, Vector2f::One, 0.f,
@@ -235,7 +291,7 @@ const String& UITooltip::getText() {
 void UITooltip::setText( const String& text ) {
 	mStringBuffer = text;
 	mTextCache->setString( text );
-	if ( !hasVisibleText( text ) ) {
+	if ( !hasSomethingToShow() ) {
 		clearActions();
 		setVisible( false );
 	}
@@ -296,7 +352,12 @@ void UITooltip::setFontShadowOffset( const Vector2f& offset ) {
 }
 
 void UITooltip::onAutoSize() {
-	if ( mFlags & UI_AUTO_SIZE ) {
+	if ( mContent ) {
+		mContent->setPixelsPosition( mPaddingPx.Left, mPaddingPx.Top );
+		setInternalPixelsSize(
+			mContent->getPixelsSize() +
+			Sizef( mPaddingPx.Left + mPaddingPx.Right, mPaddingPx.Top + mPaddingPx.Bottom ) );
+	} else if ( mFlags & UI_AUTO_SIZE ) {
 		setInternalPixelsSize(
 			Sizef( (int)mTextCache->getTextWidth() + mPaddingPx.Left + mPaddingPx.Right,
 				   (int)mTextCache->getTextHeight() + mPaddingPx.Top + mPaddingPx.Bottom ) );
@@ -719,6 +780,11 @@ void UITooltip::onAlphaChange() {
 
 	Color outlineColor( mStyleConfig.OutlineColor );
 	outlineColor.a = mStyleConfig.OutlineColor.a * getAlpha() / 255.f;
+
+	if ( mContent ) {
+		mContent->setAlpha( getAlpha() );
+		mContent->setChildrenAlpha( getAlpha() );
+	}
 
 	mTextCache->setFillColor( color );
 	mTextCache->setShadowColor( shadowColor );

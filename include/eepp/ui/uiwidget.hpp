@@ -9,6 +9,7 @@
 #include <eepp/ui/css/stylesheetselector.hpp>
 #include <eepp/ui/layoutinvalidation.hpp>
 #include <eepp/ui/uinode.hpp>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -318,6 +319,13 @@ class EE_API UIWidget : public UINode {
 	 * @return The tooltip text string.
 	 */
 	String getTooltipText() const;
+
+	/** Shows a widget in the tooltip instead of the text (see UITooltip::setContent). The function
+	 * creates it each time the pointer opens the tooltip, which closes it when it hides. If it
+	 * returns null, the tooltip shows the text.
+	 *
+	 * Set the text too: it describes the widget to assistive technologies. */
+	UIWidget* setTooltipContent( std::function<UIWidget*()> createContent );
 
 	/**
 	 * @brief Updates the distances to parent borders for anchoring.
@@ -1694,6 +1702,8 @@ class EE_API UIWidget : public UINode {
 	SmallVector<std::string, 1> mClasses;
 	SmallVector<String::HashType, 1> mClassHashes;
 	String mTooltipText;
+	// Few widgets have it.
+	std::unique_ptr<std::function<UIWidget*()>> mTooltipContent;
 	mutable Float mMinIntrinsicWidth{ 0 };
 	mutable Float mMaxIntrinsicWidth{ 0 };
 	AccessibilityProperties* mAccessibilityProperties{ nullptr };

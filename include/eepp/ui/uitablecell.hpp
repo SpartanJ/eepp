@@ -6,6 +6,7 @@
 #include <eepp/ui/models/modelindex.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uitooltip.hpp>
 #include <eepp/window/window.hpp>
 
 using namespace EE::UI::Models;
@@ -35,6 +36,9 @@ class EE_API UITableCell : public UIPushButton {
 	void setCurIndex( const ModelIndex& curIndex ) {
 		if ( curIndex != mCurIndex ) {
 			mCurIndex = curIndex;
+			// Unlike the text, which is set for each index, it belongs to the previous one.
+			if ( mTooltip && mTooltip->getContent() )
+				mTooltip->hide();
 			onModelIndexChange();
 		}
 	}

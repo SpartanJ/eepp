@@ -1172,6 +1172,10 @@ void UIWidget::showTooltip() {
 	if ( NULL == getEventDispatcher() )
 		return;
 	createTooltip();
+	if ( mTooltipContent && !mTooltip->getContent() ) {
+		if ( auto* content = ( *mTooltipContent )() )
+			mTooltip->setContent( content, true );
+	}
 	mTooltip->showAt( getEventDispatcher()->getMousePosf() );
 }
 
@@ -1208,7 +1212,7 @@ Uint32 UIWidget::onMouseOver( const Vector2i& position, const Uint32& flags ) {
 			updateDebugData();
 		}
 
-		if ( mVisible && isTooltipEnabled() && !mTooltipText.empty() ) {
+		if ( mVisible && isTooltipEnabled() && ( !mTooltipText.empty() || mTooltipContent ) ) {
 			UIThemeManager* themeManager = getUISceneNode()->getUIThemeManager();
 
 			if ( NULL == themeManager )
@@ -1222,7 +1226,7 @@ Uint32 UIWidget::onMouseOver( const Vector2i& position, const Uint32& flags ) {
 						if ( isTooltipEnabled() &&
 							 getEventDispatcher()->getMouseOverNode() == this &&
 							 ( mTooltip == NULL || !mTooltip->isVisible() ) &&
-							 ( !mTooltipText.empty() ||
+							 ( !mTooltipText.empty() || mTooltipContent ||
 							   ( mTooltip && !mTooltip->getText().empty() ) ) )
 							showTooltip();
 					},
@@ -1263,6 +1267,13 @@ UIWidget* UIWidget::setTooltipText( const String& text ) {
 UIWidget* UIWidget::setTooltipTextIfNotEmpty( const String& text ) {
 	if ( !text.empty() )
 		setTooltipText( text );
+	return this;
+}
+
+UIWidget* UIWidget::setTooltipContent( std::function<UIWidget*()> createContent ) {
+	mTooltipContent =
+		createContent ? std::make_unique<std::function<UIWidget*()>>( std::move( createContent ) )
+					  : nullptr;
 	return this;
 }
 
