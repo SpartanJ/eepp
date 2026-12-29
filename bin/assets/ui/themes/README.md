@@ -92,7 +92,7 @@ configuration record its pinned source revision or published VSIX version and SH
 - [Gruvbox](https://github.com/jdinhify/vscode-theme-gruvbox): Gruvbox Dark Medium, Gruvbox Light Medium. [MIT license](../../colorschemes/gruvbox.LICENSE.txt).
 - [Nord](https://github.com/arcticicestudio/nord-visual-studio-code): Nord Official. [MIT license](../../colorschemes/nord.LICENSE.txt).
 - [Solarized](https://github.com/microsoft/vscode): Solarized Dark, Solarized Light (VS Code). [MIT license](../../colorschemes/solarized.LICENSE.txt).
-- [Rose Pine](https://github.com/rose-pine/vscode): Rosé Pine, Rosé Pine Moon, Rosé Pine Dawn. [MIT license](../../colorschemes/rose-pine.LICENSE.txt).
+- [Rose Pine](https://github.com/rose-pine/vscode): Rose Pine, Rose Pine Moon, Rose Pine Dawn. [MIT license](../../colorschemes/rose-pine.LICENSE.txt).
 - [Palenight](https://github.com/whizkydee/vscode-palenight-theme): Palenight. [MIT license](../../colorschemes/palenight.LICENSE.txt).
 - [One Monokai](https://github.com/azemoh/vscode-one-monokai): One Monokai. [MIT license](../../colorschemes/one-monokai.LICENSE.txt).
 - [Visual Studio Cpp](https://github.com/Microsoft/vscode-cpptools): Visual Studio C++ Dark, Visual Studio C++ 2017 Dark, Visual Studio C++ Light, Visual Studio C++ 2017 Light. [MIT license](../../colorschemes/visual-studio-cpp.LICENSE.txt).
