@@ -2103,6 +2103,9 @@ class EE_API UIWidget : public UINode {
 	 */
 	Vector2f getTooltipPosition();
 
+	/** Opens the tooltip next to the pointer. */
+	void showTooltip();
+
 	/**
 	 * @brief Creates the style object.
 	 *

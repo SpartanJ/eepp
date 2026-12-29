@@ -1,5 +1,6 @@
 #include <eepp/graphics/text.hpp>
 #include <eepp/scene/actions/actions.hpp>
+#include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -64,7 +65,8 @@ Vector2f UITooltip::getTooltipPosition( UIWidget* toolip, const Vector2f& reques
 					 eemax( 0.f, uiSceneNode->getPixelsSize().getWidth() -
 									 toolip->getPixelsSize().getWidth() ) );
 
-	return pos;
+	// Half a pixel would blur the content, or cut its last row.
+	return pos.trunc();
 }
 
 UITooltip::UITooltip() :
@@ -102,6 +104,9 @@ UITooltip::UITooltip() :
 }
 
 UITooltip::~UITooltip() {
+	if ( !SceneManager::isShuttingDown() && NULL != mUISceneNode )
+		mUISceneNode->onTooltipClosed( this );
+
 	eeSAFE_DELETE( mTextCache );
 
 	if ( NULL != mTooltipOf && mTooltipOf->isWidget() ) {
@@ -136,24 +141,37 @@ void UITooltip::show() {
 		setVisible( false );
 		return;
 	}
-	if ( !isVisible() || 0 == mAlpha ) {
+	if ( !isVisible() || 0 == mAlpha || mHiding ) {
+		// A tooltip that was fading out would still hide when that ends.
+		clearActions();
+		const Float from = 255.f == mAlpha && !mHiding ? 0.f : mAlpha;
+		mHiding = false;
 		setVisible( true );
 
 		if ( getUISceneNode()->getUIThemeManager()->getDefaultEffectsEnabled() ) {
-			runAction( Actions::Sequence::New(
-				Actions::Fade::New(
-					255.f == mAlpha ? 0.f : mAlpha, 255.f,
-					getUISceneNode()->getUIThemeManager()->getWidgetsFadeOutTime() ),
-				Actions::Visible::New( true ) ) );
+			runAction( Actions::Fade::New(
+				from, 255.f, getUISceneNode()->getUIThemeManager()->getWidgetsFadeOutTime() ) );
+		} else {
+			setAlpha( 255.f );
 		}
 	}
+
+	if ( NULL != mUISceneNode )
+		mUISceneNode->onTooltipOpened( this );
 
 	toFront();
 }
 
+void UITooltip::showAt( const Vector2f& position ) {
+	setPixelsPosition( getTooltipPosition( position ) );
+	show();
+}
+
 void UITooltip::hide() {
-	if ( isVisible() ) {
+	if ( isVisible() && !mHiding ) {
 		if ( getUISceneNode()->getUIThemeManager()->getDefaultEffectsEnabled() ) {
+			clearActions();
+			mHiding = true;
 			runAction( Actions::Sequence::New(
 				Actions::FadeOut::New(
 					getUISceneNode()->getUIThemeManager()->getWidgetsFadeOutTime() ),
@@ -162,6 +180,21 @@ void UITooltip::hide() {
 			setVisible( false );
 		}
 	}
+}
+
+void UITooltip::onVisibilityChange() {
+	mHiding = false;
+	if ( !isVisible() && NULL != mUISceneNode )
+		mUISceneNode->onTooltipClosed( this );
+	UIWidget::onVisibilityChange();
+}
+
+bool UITooltip::isExclusive() const {
+	return mExclusive;
+}
+
+void UITooltip::setExclusive( bool exclusive ) {
+	mExclusive = exclusive;
 }
 
 void UITooltip::draw() {

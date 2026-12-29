@@ -19,6 +19,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <vector>
 
 namespace EE { namespace System {
 class ThreadPool;
@@ -52,6 +53,7 @@ class UIImage;
 class UINode;
 class UIDensityReflow;
 class UINodeDrawable;
+class UITooltip;
 class UIWindow;
 class UILayout;
 class UIIcon;
@@ -1101,6 +1103,12 @@ class EE_API UISceneNode : public SceneNode {
 								  Uint64 generation, AsyncResourceMainThreadFunc func,
 								  const Time& delay = Seconds( 0 ) );
 
+	/** The tooltips that are visible, from the first to the last opened. */
+	const std::vector<UITooltip*>& getOpenTooltips() const;
+
+	/** Hides every open tooltip. It also happens when the window loses the keyboard focus. */
+	void hideTooltips();
+
   protected:
 	friend class EE::UI::UIWindow;
 	friend class EE::UI::UIWidget;
@@ -1109,6 +1117,7 @@ class EE_API UISceneNode : public SceneNode {
 	friend class EE::UI::UINode;
 	friend class EE::UI::UIDensityReflow;
 	friend class EE::UI::UINodeDrawable;
+	friend class EE::UI::UITooltip;
 	friend class EE::UI::AccessibilityManager;
 	friend class DrawableResolver;
 	friend class EE::Window::Engine;
@@ -1182,6 +1191,7 @@ class EE_API UISceneNode : public SceneNode {
 	ColorSchemePreference mColorSchemePreference{ ColorSchemePreference::Dark };
 	ContrastPreference mContrastPreference{ ContrastPreference::NoPreference };
 	Uint32 mDefaultTextHints{ 0 };
+	std::vector<UITooltip*> mOpenTooltips;
 	Uint32 mMaxInvalidationDepth{ 3 };
 	Node* mCurParent{ nullptr };
 	UISceneNode* mHostUISceneNode{ nullptr };
@@ -1477,6 +1487,14 @@ class EE_API UISceneNode : public SceneNode {
 	 * @param node The node to reset tooltips for.
 	 */
 	void resetTooltips( Node* node );
+
+	void onTooltipOpened( UITooltip* tooltip );
+
+	void onTooltipClosed( UITooltip* tooltip );
+
+	/** Hides the tooltips of widgets that are no longer in view: hidden, in a hidden parent such as
+	 * the content of another tab, or removed from the scene. */
+	void hideOrphanTooltips();
 
 	/**
 	 * @brief Applies a borrowed theme to the widgets below a node.

@@ -1168,6 +1168,13 @@ Vector2f UIWidget::getTooltipPosition() {
 	return mTooltip->getTooltipPosition( getEventDispatcher()->getMousePosf() );
 }
 
+void UIWidget::showTooltip() {
+	if ( NULL == getEventDispatcher() )
+		return;
+	createTooltip();
+	mTooltip->showAt( getEventDispatcher()->getMousePosf() );
+}
+
 void UIWidget::createStyle() {
 	if ( NULL == mStyle && NULL != mUISceneNode ) {
 		mStyle = UIStyle::New( this );
@@ -1179,11 +1186,11 @@ Uint32 UIWidget::onMouseMove( const Vector2i& position, const Uint32& flags ) {
 	EventDispatcher* eventDispatcher = getEventDispatcher();
 
 	if ( NULL != eventDispatcher && eventDispatcher->getMouseOverNode() == this ) {
-		if ( mVisible && NULL != mTooltip && !mTooltip->getText().empty() ) {
+		if ( mVisible && NULL != mTooltip && mTooltip->isVisible() ) {
 			UIThemeManager* themeManager = getUISceneNode()->getUIThemeManager();
 
 			if ( themeManager->getTooltipFollowMouse() ) {
-				mTooltip->setPixelsPosition( getTooltipPosition() );
+				mTooltip->showAt( eventDispatcher->getMousePosf() );
 			} else if ( !mTooltip->dontAutoHideOnMouseMove() ) {
 				mTooltip->hide();
 			}
@@ -1208,10 +1215,7 @@ Uint32 UIWidget::onMouseOver( const Vector2i& position, const Uint32& flags ) {
 				return UINode::onMouseOver( position, flags );
 
 			if ( Time::Zero == themeManager->getTooltipTimeToShow() ) {
-				createTooltip();
-				if ( !mTooltip->isVisible() || themeManager->getTooltipFollowMouse() )
-					mTooltip->setPosition( getTooltipPosition() );
-				mTooltip->show();
+				showTooltip();
 			} else {
 				runAction( Actions::Runnable::New(
 					[this] {
@@ -1219,17 +1223,10 @@ Uint32 UIWidget::onMouseOver( const Vector2i& position, const Uint32& flags ) {
 							 getEventDispatcher()->getMouseOverNode() == this &&
 							 ( mTooltip == NULL || !mTooltip->isVisible() ) &&
 							 ( !mTooltipText.empty() ||
-							   ( mTooltip && !mTooltip->getText().empty() ) ) ) {
-							createTooltip();
-							mTooltip->setPixelsPosition( getTooltipPosition() );
-							mTooltip->show();
-						}
+							   ( mTooltip && !mTooltip->getText().empty() ) ) )
+							showTooltip();
 					},
 					themeManager->getTooltipTimeToShow() ) );
-			}
-
-			if ( mTooltip && themeManager->getTooltipFollowMouse() ) {
-				mTooltip->setPixelsPosition( getTooltipPosition() );
 			}
 		}
 	}

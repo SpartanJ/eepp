@@ -36,6 +36,8 @@ void UIEventDispatcher::inputCallback( InputEvent* event ) {
 				mJustGainedFocus = true;
 			} else if ( event->window.type == InputEvent::WindowKeyboardFocusLost ) {
 				mJustLostFocus = true;
+				if ( mSceneNode->isUISceneNode() )
+					static_cast<UISceneNode*>( mSceneNode )->hideTooltips();
 			}
 			break;
 		case InputEvent::KeyDown:

@@ -26,9 +26,20 @@ class EE_API UITooltip : public UIWidget {
 
 	virtual void setTheme( UITheme* Theme );
 
+	/** Shows the tooltip, if it has a text. An exclusive tooltip hides the other exclusive
+	 * tooltips of its scene. */
 	void show();
 
+	/** Shows the tooltip next to a position of the pointer. */
+	void showAt( const Vector2f& position );
+
 	void hide();
+
+	/** Whether only one of them can be open in a scene, as is the default. Otherwise the tooltip
+	 * does not hide the others, and they do not hide it. */
+	bool isExclusive() const;
+
+	void setExclusive( bool exclusive );
 
 	virtual void draw();
 
@@ -153,6 +164,8 @@ class EE_API UITooltip : public UIWidget {
 	TextTransform::Value mTextTransform{ TextTransform::None };
 	bool mDontAutoHideOnMouseMove{ false };
 	bool mUsingCustomStyling{ false };
+	bool mExclusive{ true };
+	bool mHiding{ false };
 	Uint32 mTextHintsOverride{ 0 };
 	Uint32 mTextHintsOverrideMask{ 0 };
 
@@ -165,6 +178,8 @@ class EE_API UITooltip : public UIWidget {
 	virtual void onAlphaChange();
 
 	virtual void onSizeChange();
+
+	virtual void onVisibilityChange();
 
 	virtual void onAutoSize();
 

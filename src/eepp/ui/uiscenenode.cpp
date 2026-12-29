@@ -582,6 +582,47 @@ void UISceneNode::resetTooltips( Node* node ) {
 	}
 }
 
+const std::vector<UITooltip*>& UISceneNode::getOpenTooltips() const {
+	return mOpenTooltips;
+}
+
+void UISceneNode::hideTooltips() {
+	// Without effects they close at once, which changes the list.
+	const auto tooltips = mOpenTooltips;
+	for ( auto* tooltip : tooltips )
+		tooltip->hide();
+}
+
+void UISceneNode::onTooltipOpened( UITooltip* tooltip ) {
+	onTooltipClosed( tooltip );
+	if ( tooltip->isExclusive() ) {
+		const auto tooltips = mOpenTooltips;
+		for ( auto* other : tooltips ) {
+			if ( other->isExclusive() )
+				other->hide();
+		}
+	}
+	mOpenTooltips.push_back( tooltip );
+}
+
+void UISceneNode::onTooltipClosed( UITooltip* tooltip ) {
+	std::erase( mOpenTooltips, tooltip );
+}
+
+void UISceneNode::hideOrphanTooltips() {
+	const auto tooltips = mOpenTooltips;
+	for ( auto* tooltip : tooltips ) {
+		const Node* node = tooltip->getTooltipOf();
+		if ( !node )
+			continue;
+		while ( node->isVisible() && node->getParent() )
+			node = node->getParent();
+		// The top of the tree is a scene, unless the widget was removed from it.
+		if ( !node->isVisible() || !node->isSceneNode() )
+			tooltip->setVisible( false );
+	}
+}
+
 void UISceneNode::onDrawDebugDataChange() {
 	if ( !mDrawDebugData ) {
 		resetTooltips( mRoot );
@@ -1683,6 +1724,9 @@ void UISceneNode::update( const Time& elapsed ) {
 	}
 
 	updateScene( elapsed );
+
+	if ( !mOpenTooltips.empty() )
+		hideOrphanTooltips();
 
 	if ( mFirstUpdate && mVerbose ) {
 		Log::debug( "UISceneNode::update first SceneNode::update update took: %.2f ms",
