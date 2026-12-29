@@ -496,6 +496,7 @@ void UIApplication::tick( FrameWait wait ) {
 	SceneManager::instance()->update();
 
 	bool presented = false;
+	bool presentedVisible = false;
 	for ( auto& entry : mWindows ) {
 		// A retained close may still be leaving native fullscreen. Draw until it is hidden,
 		// including when AppKit rejects that transition and leaves the window visible.
@@ -509,9 +510,12 @@ void UIApplication::tick( FrameWait wait ) {
 		entry.window->display( false, false );
 		presented = true;
 		// A frame nobody can see is not activity (a spinner in a hidden window).
-		if ( EE::Window::Private::IdleWindowVisibility::isVisible( *entry.window ) &&
-			 !entry.window->isMinimized() )
+		if ( ( mIdleWaiter.getSettings().hiddenWindowsKeepActive ||
+			   EE::Window::Private::IdleWindowVisibility::isVisible( *entry.window ) ) &&
+			 !entry.window->isMinimized() ) {
+			presentedVisible = true;
 			mIdleWaiter.markActive();
+		}
 	}
 
 	// A window closed during the update or the draw (a timer, a callback, a draw() override): the
@@ -530,7 +534,11 @@ void UIApplication::tick( FrameWait wait ) {
 			!mWindows.empty() ? mWindows.front().window : Engine::instance()->getCurrentWindow();
 		if ( !mWindows.empty() )
 			Engine::instance()->setCurrentWindow( window );
-		mIdleWaiter.wait( window, presented, SceneManager::instance()->getNextUpdateTime(),
+		// Without a frame-rate limit only the buffer swap paces the frames, and the swap of a
+		// hidden window may not wait: poll as if nothing was presented.
+		const bool paced =
+			presented && ( presentedVisible || ( window && window->getFrameRateLimit() > 0 ) );
+		mIdleWaiter.wait( window, paced, SceneManager::instance()->getNextUpdateTime(),
 						  wait == FrameWait::Frame );
 	}
 #else

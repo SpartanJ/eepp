@@ -20,7 +20,8 @@ class Window;
  *
  * While the application is active the loop polls at a bounded rate: at most focusedWait (or the
  * window frame-rate limit after a presented frame) when an application window has focus, at most
- * unfocusedWait otherwise. After idleGrace without activity it enters sleep mode: it waits only
+ * unfocusedWait otherwise. A window with a zero frame-rate limit proceeds immediately after
+ * presenting while active. After idleGrace without activity it enters sleep mode: it waits only
  * for input, an Input::tryWakeUpEventLoop() wake-up and the next deadline the loop reports
  * (SceneManager::getNextUpdateTime()), at most Settings::maxSleep. Any activity leaves sleep
  * mode.
@@ -71,6 +72,11 @@ class EE_API IdleWaiter {
 		/** Whether a held mouse button counts as activity (drag autoscroll and resize poll while
 		 * the pointer is still). */
 		bool heldButtonKeepsActive{ true };
+		/** Whether UIApplication treats the frames of a hidden window as those of a visible one:
+		 * they keep the loop active and, with a zero frame-rate limit, follow each other without
+		 * waiting. For work that renders without showing the window, such as a benchmark. A
+		 * minimized window never draws. */
+		bool hiddenWindowsKeepActive{ false };
 	};
 
 	IdleWaiter();
@@ -92,7 +98,8 @@ class EE_API IdleWaiter {
 	 * @param window The window whose event queue the loop pumps; with none, a bounded sleep that
 	 * nothing can interrupt.
 	 * @param presented Whether this frame presented: the wait then completes the frame interval of
-	 * the window frame-rate limit.
+	 * the window frame-rate limit. A zero frame-rate limit skips this wait while active: pass
+	 * false then for a frame of a hidden window, whose buffer swap may not wait for anything.
 	 * @param schedule When the loop must update again (SceneManager::getNextUpdateTime()): work
 	 * that needs frames gets the frame interval, and a timer due earlier shortens the wait to it.
 	 * @param atMostOneFrame Never waits longer than the frame interval of an active loop, in sleep

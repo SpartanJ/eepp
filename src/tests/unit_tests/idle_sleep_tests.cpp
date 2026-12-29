@@ -22,6 +22,7 @@
 #include <eepp/window/idlewaiter.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/window.hpp>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -440,6 +441,81 @@ UTEST( IdleSleep, dueTimersRunWithoutWaitingAndFramesKeepTheirRate ) {
 		sawSeven |= *frameWait == Milliseconds( 7 );
 	}
 	EXPECT_TRUE( sawSeven );
+
+	// A synchronized buffer swap can own the cadence while rendering. Without a presented
+	// frame, the active loop still waits for input or the next update.
+	window->setFrameRateLimit( 0 );
+	EXPECT_TRUE( waiter.wait( window, true, UpdateSchedule() ) == Time::Zero );
+	auto pollWait = waiter.wait( window, false, UpdateSchedule() );
+	ASSERT_TRUE( pollWait.has_value() );
+	EXPECT_GT( pollWait->asMicroseconds(), Time::Zero.asMicroseconds() );
+}
+
+UTEST( IdleSleep, uncappedFramesOfHiddenWindowsWaitUnlessTheyKeepTheLoopActive ) {
+	if ( sleepOverriddenByEnvironment() )
+		UTEST_SKIP( "EEPP_IDLE_SLEEP overrides the settings under test" );
+	auto settings = idleSettings( Seconds( 30 ) );
+	settings.idle.focusedWait = settings.idle.unfocusedWait = Milliseconds( 100 );
+	UIApplication app( WindowSettings( 320, 240, "eepp - Idle hidden frames", WindowStyle::Hidden ),
+					   settings );
+	ASSERT_TRUE( app.getUI() != nullptr );
+	auto* window = app.getWindow();
+	window->setFrameRateLimit( 0 );
+	// Wakes and slow machines only disturb some frames: look at the one that shows the wait.
+	Int64 shortestMs = 0;
+	Int64 longestMs = 0;
+	const auto drawFrames = [&] {
+		app.getUI()->invalidate( nullptr );
+		app.runFrame();
+		shortestMs = std::numeric_limits<Int64>::max();
+		longestMs = 0;
+		for ( int i = 0; i < 5; ++i ) {
+			app.getUI()->invalidate( nullptr );
+			const auto start = SteadyClock::now();
+			app.runFrame();
+			const auto elapsed = msSince( start );
+			shortestMs = eemin( shortestMs, elapsed );
+			longestMs = eemax( longestMs, elapsed );
+		}
+	};
+
+	// The buffer swap of a hidden window may not wait for anything.
+	drawFrames();
+	EXPECT_GE( longestMs, 80 );
+
+	{
+		IdleWindowVisibility visible( *window );
+		drawFrames();
+		EXPECT_LT( shortestMs, 80 );
+	}
+
+	auto idle = app.getIdleWaiter().getSettings();
+	idle.hiddenWindowsKeepActive = true;
+	app.getIdleWaiter().setSettings( idle );
+	drawFrames();
+	EXPECT_LT( shortestMs, 80 );
+	// Without a frame to draw, it waits as any active loop.
+	longestMs = 0;
+	for ( int i = 0; i < 5; ++i ) {
+		const auto start = SteadyClock::now();
+		app.runFrame();
+		longestMs = eemax( longestMs, msSince( start ) );
+	}
+	EXPECT_GE( longestMs, 80 );
+
+	// The frames of the hidden window are activity only with the option.
+	idle.idleGrace = Milliseconds( 50 );
+	app.getIdleWaiter().setSettings( idle );
+	Sys::sleep( Milliseconds( 60 ) );
+	app.getUI()->invalidate( nullptr );
+	app.runFrame();
+	EXPECT_FALSE( app.getIdleWaiter().isSleeping() );
+	idle.hiddenWindowsKeepActive = false;
+	app.getIdleWaiter().setSettings( idle );
+	Sys::sleep( Milliseconds( 60 ) );
+	app.getUI()->invalidate( nullptr );
+	app.runFrame();
+	EXPECT_TRUE( app.getIdleWaiter().isSleeping() );
 }
 
 UTEST( IdleSleep, hostedFramesWaitAtMostOneFrame ) {

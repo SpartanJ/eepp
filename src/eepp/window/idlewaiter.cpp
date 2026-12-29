@@ -310,12 +310,19 @@ std::optional<Time> IdleWaiter::wait( Window* window, bool presented,
 	}
 
 	Time frameWait = focused ? mSettings.focusedWait : mSettings.unfocusedWait;
-	if ( presented && window && window->getFrameRateLimit() > 0 ) {
-		// In microseconds: the wait is rounded to the nearest whole millisecond below, as backends
-		// wait, so the rate averages out at the limit instead of always overshooting it.
-		const Time frame = Microseconds( 1000000 / window->getFrameRateLimit() );
-		const Time elapsed = mFrameClock.getElapsedTime();
-		frameWait = elapsed < frame ? frame - elapsed : Time::Zero;
+	if ( presented && window ) {
+		const Uint32 frameRateLimit = window->getFrameRateLimit();
+		if ( frameRateLimit > 0 ) {
+			// In microseconds: the wait is rounded to the nearest whole millisecond below, as
+			// backends wait, so the rate averages out at the limit instead of always overshooting
+			// it.
+			const Time frame = Microseconds( 1000000 / frameRateLimit );
+			const Time elapsed = mFrameClock.getElapsedTime();
+			frameWait = elapsed < frame ? frame - elapsed : Time::Zero;
+		} else if ( !mSleeping ) {
+			// An uncapped window can pace itself through a synchronized buffer swap.
+			frameWait = Time::Zero;
+		}
 	}
 
 	std::optional<Time> waitTime;
