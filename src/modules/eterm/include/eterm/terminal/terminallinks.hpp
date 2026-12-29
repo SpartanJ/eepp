@@ -33,10 +33,15 @@ class EE_ETERM_API TerminalLinks {
 	 * file or directory. Relative paths resolve against @p workingDirectory, and leading `~/`
 	 * and `$VAR/` expand; a trailing `:line` or `:line:column` is dropped when only the file
 	 * without it exists. A sentence's final period is also dropped if the full path does not exist.
-	 * @p path receives the local path of a file link. Returns an empty
-	 * string when the link does not resolve. */
+	 * @p path receives the local path of a file link, and @p location the `:line` or
+	 * `:line:column` dropped from it. Returns an empty string when the link does not resolve. */
 	static std::string resolve( std::string_view link, const std::string& workingDirectory,
-								std::string* path = nullptr );
+								std::string* path = nullptr, std::string* location = nullptr );
+
+	/** Opens a local file at a resolved `:line` or `:line:column` when its default application
+	 * is known to accept one (ecode). Returns false, without opening it, for any other. It queries
+	 * the desktop's associations: call it off the UI thread. */
+	static bool openAtLocation( const std::string& path, const std::string& location );
 };
 
 }} // namespace eterm::Terminal

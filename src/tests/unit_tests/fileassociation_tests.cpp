@@ -4,8 +4,11 @@
 #include <algorithm>
 #include <array>
 #include <eepp/system/applications.hpp>
+#include <eepp/system/clock.hpp>
 #include <eepp/system/fileassociation.hpp>
+#include <eepp/system/mimetypes.hpp>
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
+#include <eterm/terminal/terminallinks.hpp>
 
 using namespace EE;
 using namespace EE::System;
@@ -17,6 +20,16 @@ UTEST( FileAssociation, normalizesExtensions ) {
 	EXPECT_STDSTREQ( "c++", FileAssociation::normalizeExtension( "c++" ) );
 	EXPECT_TRUE( FileAssociation::normalizeExtension( "bad/ext" ).empty() );
 	EXPECT_TRUE( FileAssociation::normalizeExtension( "." ).empty() );
+}
+
+UTEST( MimeTypes, findsTypesByName ) {
+	EXPECT_STDSTREQ( "text/markdown", MimeTypes::forName( "Notes.MD" ) );
+	EXPECT_STDSTREQ( MimeTypes::Unknown, MimeTypes::forName( "name.eepp-unknown-suffix" ) );
+	EXPECT_STDSTREQ( "tar.GZ", MimeTypes::suffixForName( "backup.tar.GZ" ) );
+	EXPECT_TRUE( MimeTypes::suffixForName( ".hidden" ).empty() );
+	const auto types = MimeTypes::withParents( "text/markdown" );
+	EXPECT_STDSTREQ( "text/markdown", types.front() );
+	EXPECT_TRUE( std::find( types.begin(), types.end(), "text/plain" ) != types.end() );
 }
 
 UTEST( FileAssociation, rejectsMissingDefaultApplication ) {
@@ -339,6 +352,36 @@ UTEST( FileAssociation, invalidMimeTypesLeaveRegistrationUntouched ) {
 	EXPECT_STDSTREQ( desktop, actual );
 	ASSERT_TRUE( FileSystem::fileGet( preferencesPath, actual ) );
 	EXPECT_STDSTREQ( preferences, actual );
+}
+
+UTEST( TerminalLinks, opensAtTheLocationOnlyWhenEcodeIsTheDefault ) {
+	XdgAssociationEnvironment environment;
+	ASSERT_TRUE( environment.initialize() );
+	const auto script = environment.root.path + "capture.sh";
+	const auto output = environment.root.path + "arguments";
+	const auto file = environment.root.path + "a b.txt";
+	ASSERT_TRUE( FileSystem::fileWrite( file, std::string( "text" ) ) );
+	ASSERT_TRUE( FileSystem::fileWrite( script, "printf '%s\\n' \"$2\" >> \"$1\"\n" ) );
+	const auto setDefault = [&]( const std::string& name ) {
+		return FileSystem::fileWrite( environment.data + "/applications/editor.desktop",
+									  "[Desktop Entry]\nType=Application\nName=" + name +
+										  "\nExec=/bin/sh \"" + script + "\" \"" + output +
+										  "\" %F\nMimeType=text/plain;\n" );
+	};
+	ASSERT_TRUE( setDefault( "Other" ) );
+	EXPECT_FALSE( eterm::Terminal::TerminalLinks::openAtLocation( file, ":12:3" ) );
+	// The change is noticed without restarting.
+	ASSERT_TRUE( setDefault( "ecode" ) );
+	EXPECT_FALSE( eterm::Terminal::TerminalLinks::openAtLocation( file, "" ) );
+	EXPECT_TRUE( eterm::Terminal::TerminalLinks::openAtLocation( file, ":12:3" ) );
+	const std::string expected = file + ":12:3\n";
+	std::string actual;
+	Clock clock;
+	while ( actual != expected && clock.getElapsedTime() < Seconds( 2 ) ) {
+		FileSystem::fileGet( output, actual );
+		Sys::sleep( Milliseconds( 5 ) );
+	}
+	EXPECT_STDSTREQ( expected, actual );
 }
 
 #endif

@@ -252,9 +252,8 @@ bool App::needsRedirectToRunningProcess( std::string file, bool readOnly ) {
 	if ( mConfig.ui.openFilesInNewWindow || file.empty() )
 		return false;
 
-	bool hasPosition = pathHasPosition( file );
 	TextPosition position;
-	if ( hasPosition ) {
+	if ( pathHasPosition( file ) && !FileSystem::fileExists( file ) ) {
 		auto pathAndPosition = getPathAndPosition( file );
 		file = pathAndPosition.first;
 		position = pathAndPosition.second;

@@ -168,7 +168,9 @@ opened truncated. Relative paths resolve against the shell's
 reported directory (OSC 7), or else the directory the terminal started in, and `~/` and a leading
 `$VAR/` expand. A path is a link only if the file or directory exists; a trailing `:line` or
 `:line:column`, as printed by compilers and `grep -n`, is ignored when needed to find it. URLs and
-files open with the system's default application. A sentence period immediately after a path is
+files open with the system's default application. When that is `ecode`, it also receives the line and
+column; other applications only receive the file. Terminals inside `ecode` open text files in its own
+editor. A sentence period immediately after a path is
 ignored if the full path does not exist; an existing filename ending in a period takes precedence.
 
 Full-screen programs often break long lines themselves, which leaves no wrap to follow. A path broken

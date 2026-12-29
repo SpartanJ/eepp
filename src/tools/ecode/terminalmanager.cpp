@@ -1,7 +1,11 @@
 #include "terminalmanager.hpp"
 #include "ecode.hpp"
 #include "keybindingscontroller.hpp"
+#include "pathhelper.hpp"
+#include <eepp/audio/soundfilefactory.hpp>
+#include <eepp/graphics/image.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/ui/doc/textdocument.hpp>
 #include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
 
@@ -76,6 +80,7 @@ void TerminalManager::connectTerminal( UITerminal* terminal, const char* default
 	if ( !terminal )
 		return;
 
+	openLinksInEditor( terminal, mApp );
 	const auto& preferences = mApp->termConfig();
 	mProgramStatus.watch( terminal, preferences.programStatus, defaultIcon );
 	terminal->getTerm()->setKeepAlive( !preferences.closeTerminalTabOnExit );
@@ -89,6 +94,28 @@ void TerminalManager::connectTerminal( UITerminal* terminal, const char* default
 					tabs->removeTab( tab );
 			}
 		} );
+}
+
+void TerminalManager::openLinksInEditor( UITerminal* terminal, PluginContextProvider* context ) {
+	terminal->setLinkOpener( [context]( const TerminalDisplay::Link& link ) {
+		const auto& path = link.address;
+		if ( !link.detected || !String::startsWith( link.uri, "file://" ) ||
+			 !FileSystem::fileExists( path ) )
+			return false;
+		// A line means text, even in formats that also open as an image (SVG).
+		if ( ( link.location.empty() && Image::isImageExtension( path ) ) ||
+			 EE::Audio::SoundFileFactory::isKnownFileExtension( path ) ||
+			 PathHelper::isOpenExternalExtension( FileSystem::fileExtension( path ) ) ||
+			 TextDocument::fileMightBeBinary( path ) )
+			return false;
+		TextRange range;
+		if ( !link.location.empty() ) {
+			const auto position = getPathAndPosition( path + link.location ).second;
+			range = { position, position };
+		}
+		context->focusOrLoadFile( path, range, false );
+		return true;
+	} );
 }
 
 UITerminal* TerminalManager::getCurrentTerminal() const {

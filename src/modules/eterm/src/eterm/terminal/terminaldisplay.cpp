@@ -2464,7 +2464,8 @@ bool TerminalDisplay::detectLinkInRows( const Vector2i& cell, int first, int las
 	}
 	const std::string_view linkText( text.data() + start, end - start );
 	std::string path;
-	std::string uri = TerminalLinks::resolve( linkText, linkWorkingDirectory(), &path );
+	std::string location;
+	std::string uri = TerminalLinks::resolve( linkText, linkWorkingDirectory(), &path, &location );
 	// Only an existing path confirms that guess; nothing does it for a URL.
 	if ( uri.empty() || ( hardWrapped && path.empty() ) )
 		return false;
@@ -2491,13 +2492,14 @@ bool TerminalDisplay::detectLinkInRows( const Vector2i& cell, int first, int las
 			spans.push_back( { row, column, column + 1 } );
 	}
 	mLinkDetection.link =
-		Link{ std::move( uri ), path.empty() ? std::string( linkText ) : std::move( path ), true };
+		Link{ std::move( uri ), path.empty() ? std::string( linkText ) : std::move( path ),
+			  std::move( location ), true };
 	return true;
 }
 
 std::optional<TerminalDisplay::Link> TerminalDisplay::getLinkAt( const Vector2i& pos ) {
 	if ( const auto* link = findHyperlinkAt( pos ) )
-		return Link{ *link->uri, *link->uri, false };
+		return Link{ *link->uri, *link->uri, {}, false };
 	return detectLinkAt( pos, nullptr );
 }
 

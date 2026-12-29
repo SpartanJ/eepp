@@ -36,6 +36,7 @@
 #include <eepp/system/logfilefamily.hpp>
 #include <eepp/system/luapattern.hpp>
 #include <eepp/system/md5.hpp>
+#include <eepp/system/mimetypes.hpp>
 #include <eepp/system/monotonicclock.hpp>
 #include <eepp/system/mutex.hpp>
 #include <eepp/system/notification.hpp>
@@ -61,8 +62,8 @@
 #include <eepp/system/threadlocalptr.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/system/time.hpp>
-#include <eepp/system/updateschedule.hpp>
 #include <eepp/system/translator.hpp>
+#include <eepp/system/updateschedule.hpp>
 #include <eepp/system/uuid.hpp>
 #include <eepp/system/zip.hpp>
 

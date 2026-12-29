@@ -9,6 +9,7 @@
 #include <eepp/audio/music.hpp>
 #include <eepp/audio/soundfilefactory.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/mimetypes.hpp>
 #include <eepp/ui/doc/languagessyntaxhighlighting.hpp>
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
 #include <eepp/ui/tools/uiaudioplayer.hpp>
@@ -347,7 +348,7 @@ void PreviewPanel::loadApplication( std::string mime ) {
 	// Discovery can query native file metadata; isolate network mounts as other VFS reads do.
 	auto discover = [uri = *mURI, mime = std::move( mime )]() {
 		return VFSResult<std::optional<Application>>(
-			Ok( Applications::defaultFor( uri, MimeDatabase::instance().withParents( mime ) ) ) );
+			Ok( Applications::defaultFor( uri, MimeTypes::withParents( mime ) ) ) );
 	};
 	auto task = mURI->getScheme() == "file"
 					? mApp.vfs()->localIO().submitResolved<std::optional<Application>>(
@@ -396,7 +397,7 @@ void PreviewPanel::measureFolder() {
 void PreviewPanel::load() {
 	std::string name = mURI->getLastPathSegment();
 	if ( mWindow )
-		loadApplication( MimeDatabase::instance().typeForName( name ) );
+		loadApplication( MimeTypes::forName( name ) );
 	const PreviewKind kind = kindForName( name );
 	const Uint64 limit = kind == PreviewKind::Text ? MaxTextSize : MaxMediaSize;
 	if ( mSize > limit ) {

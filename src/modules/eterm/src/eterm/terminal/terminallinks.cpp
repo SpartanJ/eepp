@@ -3,9 +3,12 @@
 #include <cstdlib>
 #include <eepp/core/string.hpp>
 #include <eepp/core/uri.hpp>
+#include <eepp/system/applications.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/mimetypes.hpp>
 #include <eepp/system/regex.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/ui/doc/textdocument.hpp>
 
 using namespace EE;
 using namespace EE::System;
@@ -161,7 +164,9 @@ static std::string_view withoutLocation( std::string_view path ) {
 }
 
 std::string TerminalLinks::resolve( std::string_view link, const std::string& workingDirectory,
-									std::string* resolvedPath ) {
+									std::string* resolvedPath, std::string* resolvedLocation ) {
+	if ( resolvedLocation )
+		resolvedLocation->clear();
 	if ( link.empty() )
 		return {};
 	if ( isSchemeUrl( link ) )
@@ -205,9 +210,12 @@ std::string TerminalLinks::resolve( std::string_view link, const std::string& wo
 		const auto trimmed = withoutLocation( path );
 		if ( trimmed.size() == path.size() )
 			return {};
+		std::string location = path.substr( trimmed.size() );
 		path.resize( trimmed.size() );
 		if ( !exists( path ) )
 			return {};
+		if ( resolvedLocation )
+			*resolvedLocation = std::move( location );
 	}
 	if ( resolvedPath )
 		*resolvedPath = path;
@@ -222,6 +230,41 @@ std::string TerminalLinks::resolve( std::string_view link, const std::string& wo
 	}
 	URI::encode( path, "?#", uri ); // A path keeps its slashes; ? and # would end it.
 	return uri;
+}
+
+bool TerminalLinks::openAtLocation( const std::string& path, const std::string& location ) {
+	if ( path.empty() || location.empty() || !FileSystem::fileExists( path ) )
+		return false;
+	std::string mime = MimeTypes::forName( FileSystem::fileNameFromPath( path ) );
+	// Desktops look into files whose name says nothing (LICENSE).
+	if ( mime == MimeTypes::Unknown && !UI::Doc::TextDocument::fileMightBeBinary( path ) )
+		mime = "text/plain";
+	// Terminals run for days: follow the preferences as they are now.
+	Applications::invalidateCache();
+	const auto app =
+		Applications::defaultFor( URI::fromFSPath( path ), MimeTypes::withParents( mime ) );
+	if ( !app )
+		return false;
+	const std::string target = path + location;
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	// The Shell only opens existing files: start the handler's executable, which is its id.
+	constexpr std::string_view HandlerPrefix( "handler:" );
+	if ( !app->id.starts_with( HandlerPrefix ) )
+		return false;
+	const std::string executable = app->id.substr( HandlerPrefix.size() );
+	return String::iequals( FileSystem::fileNameFromPath( executable ), "ecode.exe" ) &&
+		   FileSystem::fileExists( executable ) && Applications::spawn( { executable, target } );
+#else
+	if ( !String::iequals( app->name, "ecode" ) )
+		return false;
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+	// Launch Services only opens existing files too. The new process hands the file over to the
+	// running ecode.
+	return Applications::spawn( { "/usr/bin/open", "-n", "-a", app->exec, "--args", target } );
+#else
+	return Applications::launch( *app, { target } );
+#endif
+#endif
 }
 
 }} // namespace eterm::Terminal

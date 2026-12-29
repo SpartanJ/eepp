@@ -5,6 +5,7 @@
 #include <eepp/graphics/pixeldensity.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/luapattern.hpp>
+#include <eepp/system/threadpool.hpp>
 #include <eepp/ui/uidensityreflow.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
 #include <eepp/ui/uiicon.hpp>
@@ -14,6 +15,7 @@
 #include <eepp/window/engine.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/runtime.hpp>
+#include <eterm/terminal/terminallinks.hpp>
 #include <eterm/ui/uiterminalfind.hpp>
 
 using namespace EE::Scene;
@@ -112,6 +114,7 @@ void UITerminal::registerNewTerminal() {
 
 UITerminal::UITerminal( const std::shared_ptr<TerminalDisplay>& terminalDisplay ) :
 	UITouchDraggableWidget( "terminal" ),
+	mLifetime( this, this ),
 	mKeyBindings( getInput() ),
 	mVScroll( UIScrollBar::NewVertical() ),
 	mTerm( terminalDisplay ),
@@ -158,17 +161,16 @@ UITerminal::UITerminal( const std::shared_ptr<TerminalDisplay>& terminalDisplay 
 	setCommand( "terminal-open-link",
 				[this] { Engine::instance()->openURI( mTerm->getSelection() ); } );
 	setCommand( "terminal-open-hyperlink", [this] {
-		if ( mContextLinkDetected ? mTerm->getLinkDetectionEnabled() && !mContextHyperlink.empty()
-								  : mTerm->getOsc8HyperlinksEnabled() &&
-										TerminalDisplay::isHyperlinkAllowed( mContextHyperlink ) )
-			Engine::instance()->openURI( mContextHyperlink );
+		if ( mContextLink.detected ? mTerm->getLinkDetectionEnabled()
+								   : mTerm->getOsc8HyperlinksEnabled() &&
+										 TerminalDisplay::isHyperlinkAllowed( mContextLink.uri ) )
+			openLink( mContextLink );
 	} );
 	setCommand( "terminal-copy-hyperlink", [this] {
-		if ( mContextLinkDetected
+		if ( mContextLink.detected
 				 ? mTerm->getLinkDetectionEnabled()
-				 : mTerm->getOsc8HyperlinksEnabled() && !mContextHyperlink.empty() )
-			getUISceneNode()->getWindow()->getClipboard()->setText(
-				mContextLinkDetected ? mContextLinkAddress : mContextHyperlink );
+				 : mTerm->getOsc8HyperlinksEnabled() && !mContextLink.uri.empty() )
+			getUISceneNode()->getWindow()->getClipboard()->setText( mContextLink.address );
 	} );
 	subscribeScheduledUpdate();
 }
@@ -645,6 +647,25 @@ void UITerminal::updateHyperlinkHover( const Vector2i& position ) {
 		invalidateDraw();
 }
 
+void UITerminal::setLinkOpener( LinkOpener opener ) {
+	mLinkOpener = std::move( opener );
+}
+
+void UITerminal::openLink( const TerminalDisplay::Link& link ) {
+	if ( mLinkOpener && mLinkOpener( link ) )
+		return;
+	auto threadPool = getUISceneNode()->getThreadPool();
+	if ( link.location.empty() || !threadPool ) {
+		Engine::instance()->openURI( link.uri );
+		return;
+	}
+	// Finding the default application reads the desktop's associations from disk.
+	threadPool->run( [link, lifetime = mLifetime.weakHandle()] {
+		if ( !TerminalLinks::openAtLocation( link.address, link.location ) )
+			lifetime.run( [uri = link.uri]( UITerminal* ) { Engine::instance()->openURI( uri ); } );
+	} );
+}
+
 Uint32 UITerminal::onMouseDown( const Vector2i& position, const Uint32& flags ) {
 	// The precise wheel path retains magnitude and fractions; legacy button bits do neither.
 	if ( flags && !( flags & ~( EE_BUTTONS_WUWD | EE_BUTTONS_WLWR ) ) )
@@ -684,7 +705,7 @@ Uint32 UITerminal::onMouseUp( const Vector2i& position, const Uint32& flags ) {
 		mPressedHyperlink.clear();
 		getInput()->captureMouse( false );
 		if ( auto link = mTerm->getLinkAt( position ); link && link->uri == pressed )
-			Engine::instance()->openURI( pressed );
+			openLink( *link );
 		return 1;
 	}
 	if ( flags & EE_BUTTON_LMASK )
@@ -855,15 +876,15 @@ void UITerminal::createDefaultContextMenuOptions( UIPopUpMenu* menu ) {
 	menuAdd( menu, i18n( "uiterminal_paste", "Paste" ), "paste", "terminal-paste" )
 		->setEnabled( !getUISceneNode()->getWindow()->getClipboard()->getText().empty() );
 
-	if ( mContextLinkDetected ) {
+	if ( mContextLink.detected ) {
 		menuAdd( menu, i18n( "uiterminal_open_link", "Open Link" ), "earth",
 				 "terminal-open-hyperlink" );
 		menuAdd( menu, i18n( "uiterminal_copy_link_address", "Copy Link Address" ), "copy",
 				 "terminal-copy-hyperlink" );
-	} else if ( !mContextHyperlink.empty() ) {
+	} else if ( !mContextLink.uri.empty() ) {
 		menuAdd( menu, i18n( "uiterminal_open_hyperlink", "Open Hyperlink" ), "earth",
 				 "terminal-open-hyperlink" )
-			->setEnabled( TerminalDisplay::isHyperlinkAllowed( mContextHyperlink ) );
+			->setEnabled( TerminalDisplay::isHyperlinkAllowed( mContextLink.uri ) );
 		menuAdd( menu, i18n( "uiterminal_copy_hyperlink", "Copy Hyperlink Address" ), "copy",
 				 "terminal-copy-hyperlink" );
 	}
@@ -901,18 +922,14 @@ bool UITerminal::onCreateContextMenu( const Vector2i& position, const Uint32& fl
 	UIPopUpMenu* menu = UIPopUpMenu::New();
 
 	auto link = mTerm->getLinkAt( position );
-	mContextHyperlink = link ? std::move( link->uri ) : std::string{};
-	mContextLinkAddress = link && link->detected ? std::move( link->address ) : std::string{};
-	mContextLinkDetected = link && link->detected;
+	mContextLink = link ? std::move( *link ) : TerminalDisplay::Link{};
 	createDefaultContextMenuOptions( menu );
 
 	ContextMenuEvent event( this, menu, Event::OnCreateContextMenu, position, flags );
 	sendEvent( &event );
 
 	if ( menu->getCount() == 0 ) {
-		mContextHyperlink.clear();
-		mContextLinkAddress.clear();
-		mContextLinkDetected = false;
+		mContextLink = {};
 		menu->close();
 		return false;
 	}
@@ -940,9 +957,7 @@ bool UITerminal::onCreateContextMenu( const Vector2i& position, const Uint32& fl
 	menu->show();
 	menu->on( Event::OnClose, [this]( const Event* ) {
 		mCurrentMenu = nullptr;
-		mContextHyperlink.clear();
-		mContextLinkAddress.clear();
-		mContextLinkDetected = false;
+		mContextLink = {};
 	} );
 	mCurrentMenu = menu;
 	return true;

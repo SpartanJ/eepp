@@ -3,6 +3,7 @@
 
 #include <eterm/config.hpp>
 
+#include <eepp/scene/mainthreadlifetime.hpp>
 #include <eepp/ui/keyboardshortcut.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
@@ -10,6 +11,7 @@
 #include <eterm/terminal/terminaldisplay.hpp>
 #include <vector>
 
+using namespace EE::Scene;
 using namespace EE::UI;
 using namespace eterm::Terminal;
 
@@ -28,6 +30,9 @@ class EE_ETERM_API UITerminal : public UITouchDraggableWidget {
 							bool keepAlive = true );
 
 	typedef std::function<void()> TerminalCommand;
+
+	/** Opens a link in the host application. Returns false to leave it to the default one. */
+	typedef std::function<bool( const TerminalDisplay::Link& )> LinkOpener;
 
 	static UITerminal* New( const std::shared_ptr<TerminalDisplay>& terminalDisplay );
 
@@ -84,6 +89,9 @@ class EE_ETERM_API UITerminal : public UITouchDraggableWidget {
 
 	bool hasCommand( const std::string& command );
 
+	/** Offers every link the user opens to @p opener first. */
+	void setLinkOpener( LinkOpener opener );
+
 	std::vector<std::string> getCommandList() const;
 
 	static KeyBindings::ShortcutMap getDefaultKeybindings();
@@ -129,9 +137,9 @@ class EE_ETERM_API UITerminal : public UITouchDraggableWidget {
 
   protected:
 	std::string mTitle;
-	std::string mContextHyperlink;	 // The URI the context menu opens.
-	std::string mContextLinkAddress; // A detected link's address (URL or local path).
-	bool mContextLinkDetected{ false };
+	TerminalDisplay::Link mContextLink; // What the context menu opens; no URI without a link.
+	LinkOpener mLinkOpener;
+	MainThreadLifetime<UITerminal> mLifetime;
 	std::string mPressedHyperlink;
 	bool mIsCustomTitle{ false };
 	bool mForwardedLeftButton{ false };
@@ -178,6 +186,8 @@ class EE_ETERM_API UITerminal : public UITouchDraggableWidget {
 	bool isHyperlinkModifierPressed() const;
 
 	void updateHyperlinkHover( const Vector2i& position );
+
+	void openLink( const TerminalDisplay::Link& link );
 
 	virtual Uint32 onMouseWheel( const Vector2f& offset, bool flipped );
 

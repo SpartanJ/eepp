@@ -216,6 +216,7 @@ class EE_ETERM_API TerminalDisplay {
 	struct Link {
 		std::string uri;	 // What opens.
 		std::string address; // What the preview shows and copying copies.
+		std::string location; // The ":line" or ":line:column" after a detected path, if any.
 		bool detected{ false };
 	};
 

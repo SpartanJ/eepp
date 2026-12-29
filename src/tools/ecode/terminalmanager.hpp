@@ -13,6 +13,7 @@ using namespace EE::UI;
 namespace ecode {
 
 class App;
+class PluginContextProvider;
 
 class TerminalManager {
   public:
@@ -38,6 +39,10 @@ class TerminalManager {
 	UITerminal* getCurrentTerminal() const;
 
 	void connectTerminal( UITerminal* terminal, const char* defaultIcon );
+
+	/** Opens the links to text files in this ecode, at their line if they have one. Any other link
+	 * goes to the system's default application. */
+	static void openLinksInEditor( UITerminal* terminal, PluginContextProvider* context );
 
 	ProgramStatusUI& programStatus() { return mProgramStatus; }
 

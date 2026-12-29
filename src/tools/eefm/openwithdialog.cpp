@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <eepp/system/fileassociation.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/mimetypes.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/ui/models/model.hpp>
 #include <eepp/ui/uicheckbox.hpp>
@@ -197,10 +198,10 @@ void OpenWithDialog::loadFileType() {
 				type.description = database.description( "inode/directory", names.front() );
 				return type;
 			}
-			type.mimeType = database.typeForName( names.front() );
+			type.mimeType = MimeTypes::forName( names.front() );
 			type.extension = FileAssociation::normalizeExtension(
 				FileSystem::fileNameSplitExtension( names.front() ).second );
-			const bool known = type.mimeType != "application/octet-stream";
+			const bool known = type.mimeType != MimeTypes::Unknown;
 			if ( known )
 				type.description = database.description( type.mimeType, names.front() );
 #if EE_PLATFORM == EE_PLATFORM_MACOS || EE_PLATFORM == EE_PLATFORM_WIN
@@ -212,10 +213,10 @@ void OpenWithDialog::loadFileType() {
 							   FileSystem::fileNameSplitExtension( name ).second );
 				} );
 #else
-		type.canSetDefault = known &&
-			std::all_of( names.begin(), names.end(), [&]( const std::string& name ) {
-				return type.mimeType == database.typeForName( name );
-			} );
+			type.canSetDefault =
+				known && std::all_of( names.begin(), names.end(), [&]( const std::string& name ) {
+					return type.mimeType == MimeTypes::forName( name );
+				} );
 #endif
 			if ( !type.canSetDefault && names.size() > 1 )
 				type.description.clear();

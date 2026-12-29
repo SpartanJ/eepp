@@ -3135,7 +3135,7 @@ class HyperlinkTestWidget : public eterm::UI::UITerminal {
 	using UITerminal::onMouseUp;
 	using UITerminal::updateHyperlinkHover;
 
-	const std::string& contextHyperlink() const { return mContextHyperlink; }
+	const std::string& contextHyperlink() const { return mContextLink.uri; }
 
 	EE::UI::UIPopUpMenu* getContextMenu() const { return mCurrentMenu; }
 
@@ -5381,7 +5381,10 @@ UTEST( eterm, implicit_links_resolve_urls_and_existing_paths ) {
 					 TerminalLinks::resolve( "https://example.com/x", root, &path ) );
 	EXPECT_TRUE( path.empty() );
 	// Relative paths resolve against the directory; a trailing location is dropped.
-	const auto uri = TerminalLinks::resolve( "dir with space/main.cpp:12:3", root, &path );
+	std::string location;
+	const auto uri =
+		TerminalLinks::resolve( "dir with space/main.cpp:12:3", root, &path, &location );
+	EXPECT_STDSTREQ( ":12:3", location );
 	EXPECT_STDSTREQ( root + "dir with space/main.cpp", path );
 	EXPECT_TRUE( String::startsWith( uri, "file://" ) );
 	EXPECT_NE( std::string::npos, uri.find( "dir%20with%20space/main.cpp" ) );
@@ -5414,8 +5417,11 @@ UTEST( eterm, implicit_links_resolve_urls_and_existing_paths ) {
 			EXPECT_STDSTREQ( expectedPath, path );
 		}
 		EXPECT_STDSTREQ( TerminalLinks::resolve( relative, root ),
-						 TerminalLinks::resolve( relative + ":12:3.", root, &path ) );
+						 TerminalLinks::resolve( relative + ":12:3.", root, &path, &location ) );
 		EXPECT_STDSTREQ( root + relative, path );
+		EXPECT_STDSTREQ( ":12:3", location );
+		TerminalLinks::resolve( relative, root, &path, &location );
+		EXPECT_TRUE( location.empty() );
 	}
 	EXPECT_TRUE( TerminalLinks::resolve( "dir with space/missing.md.", root ).empty() );
 #if EE_PLATFORM != EE_PLATFORM_WIN
@@ -5469,6 +5475,7 @@ UTEST( eterm_display, implicit_links_are_detected_across_wrapped_rows ) {
 	ASSERT_TRUE( file.has_value() );
 	EXPECT_TRUE( file->detected );
 	EXPECT_STDSTREQ( root + "src/main.cpp", file->address );
+	EXPECT_STDSTREQ( ":12", file->location );
 	EXPECT_TRUE( String::startsWith( file->uri, "file://" ) );
 	const auto url = display.getLinkAt( at( 25, 0 ) );
 	ASSERT_TRUE( url.has_value() );

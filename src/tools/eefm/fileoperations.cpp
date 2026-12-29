@@ -17,6 +17,7 @@
 #include <atomic>
 #include <eepp/system/applications.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/mimetypes.hpp>
 #include <eepp/system/sha1.hpp>
 #include <eepp/ui/uimessagebox.hpp>
 #include <eepp/ui/uisplitter.hpp>
@@ -488,10 +489,9 @@ void FileOperations::openDocuments( const std::vector<URI>& uris ) {
 	withLocalFiles( uris, [this]( std::vector<std::string> paths ) {
 		for ( const auto& path : paths ) {
 #if EE_PLATFORM != EE_PLATFORM_MACOS && EE_PLATFORM != EE_PLATFORM_WIN
-			const std::string& mime =
-				MimeDatabase::instance().typeForName( FileSystem::fileNameFromPath( path ) );
-			auto app = Applications::defaultFor( URI::fromFSPath( path ),
-												 MimeDatabase::instance().withParents( mime ) );
+			const std::string& mime = MimeTypes::forName( FileSystem::fileNameFromPath( path ) );
+			auto app =
+				Applications::defaultFor( URI::fromFSPath( path ), MimeTypes::withParents( mime ) );
 			if ( app && Applications::launch( *app, { path } ) )
 				continue;
 #endif
@@ -591,8 +591,7 @@ void FileOperations::showContextMenu( FileTab* tab, bool background ) {
 		// Windows association discovery takes a filename extension.
 		if ( !folders )
 #endif
-			apps.registered =
-				Applications::forFile( uri, MimeDatabase::instance().withParents( mime ) );
+			apps.registered = Applications::forFile( uri, MimeTypes::withParents( mime ) );
 		if ( folders && std::none_of( apps.registered.begin(), apps.registered.end(),
 									  []( const Application& app ) {
 										  return String::iequals( app.name, "ecode" );

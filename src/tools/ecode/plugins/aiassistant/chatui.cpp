@@ -2,6 +2,7 @@
 #include "../../appconfig.hpp"
 #include "../../notificationcenter.hpp"
 #include "../../projectdirectorytree.hpp"
+#include "../../terminalmanager.hpp"
 #include "../../widgetcommandexecuter.hpp"
 #include "aiassistantplugin.hpp"
 #include "chathistory.hpp"
@@ -2080,6 +2081,7 @@ void LLMChatUI::setupAgentSession() {
 				return;
 			display->setLinkDetectionEnabled( config.detectLinks );
 			auto* uiTerm = eterm::UI::UITerminal::New( display );
+			TerminalManager::openLinksInEditor( uiTerm, getPlugin()->getPluginContext() );
 			uiTerm->setClass( "eterm" );
 			uiTerm->setParent( bubble );
 			uiTerm->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );

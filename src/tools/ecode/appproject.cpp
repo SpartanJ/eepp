@@ -514,9 +514,8 @@ void App::initProjectTreeView( std::vector<std::string>&& paths, bool openClean,
 	initProjectTreeViewUI();
 
 	const auto getInitialPosition = []( std::string& path ) -> TextPosition {
-		bool hasPosition = pathHasPosition( path );
 		TextPosition initialPosition;
-		if ( hasPosition ) {
+		if ( pathHasPosition( path ) && !FileSystem::fileExists( path ) ) {
 			auto pathAndPosition = getPathAndPosition( path );
 			path = pathAndPosition.first;
 			initialPosition = pathAndPosition.second;
@@ -545,6 +544,17 @@ void App::initProjectTreeView( std::vector<std::string>&& paths, bool openClean,
 										  editor->setLocked( true );
 								  } );
 			} else {
+				// Before anything uses the path: it removes the position from it.
+				auto initialPosition = getInitialPosition( path );
+				auto forcePosition = getForcePositionFn( initialPosition );
+				auto onLoaded = [this, forcePosition, readOnly]( UICodeEditor* codeEditor,
+																 const std::string& path ) {
+					if ( readOnly )
+						codeEditor->setLocked( true );
+					if ( forcePosition )
+						forcePosition( codeEditor, path );
+					syncProjectTreeWithEditor( mSplitter->getCurEditor() );
+				};
 				std::string rpath( FileSystem::getRealPath( path ) );
 				std::string folderPath( FileSystem::fileRemoveFileName( rpath ) );
 
@@ -568,17 +578,6 @@ void App::initProjectTreeView( std::vector<std::string>&& paths, bool openClean,
 					if ( mFileSystemListener )
 						mFileSystemListener->setFileSystemModel( mFileSystemModel );
 
-					auto initialPosition = getInitialPosition( path );
-					auto forcePosition = getForcePositionFn( initialPosition );
-					auto onLoaded = [this, forcePosition, readOnly]( UICodeEditor* codeEditor,
-																	 const std::string& path ) {
-						if ( readOnly )
-							codeEditor->setLocked( true );
-						if ( forcePosition )
-							forcePosition( codeEditor, path );
-						syncProjectTreeWithEditor( mSplitter->getCurEditor() );
-					};
-
 					if ( FileSystem::fileExists( rpath ) ||
 						 FileSystem::fileCanWrite( folderPath ) ) {
 						loadFileFromPath( rpath, false, nullptr, onLoaded,
@@ -591,17 +590,6 @@ void App::initProjectTreeView( std::vector<std::string>&& paths, bool openClean,
 
 					mSettings->updateProjectSettingsMenu();
 				} else {
-					auto initialPosition = getInitialPosition( path );
-					auto forcePosition = getForcePositionFn( initialPosition );
-					auto onLoaded = [this, forcePosition, readOnly]( UICodeEditor* codeEditor,
-																	 const std::string& path ) {
-						if ( readOnly )
-							codeEditor->setLocked( true );
-						if ( forcePosition )
-							forcePosition( codeEditor, path );
-						syncProjectTreeWithEditor( mSplitter->getCurEditor() );
-					};
-
 					if ( FileSystem::fileExists( rpath ) ||
 						 FileSystem::fileCanWrite( folderPath ) ) {
 						loadFileFromPath( rpath, inNewTab, nullptr, onLoaded,

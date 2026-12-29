@@ -6,6 +6,7 @@
 #include "panemanager.hpp"
 #include <algorithm>
 #include <eepp/core/containers.hpp>
+#include <eepp/system/mimetypes.hpp>
 #include <eepp/ui/uidropdownlist.hpp>
 #include <eepp/ui/uispinbox.hpp>
 #include <eepp/ui/uitextinput.hpp>
@@ -109,8 +110,7 @@ void BulkRenameDialog::populate( FileTab& tab ) {
 	mApp.pool()
 		->submit( [items = std::move( mItems ), files = std::move( files )]() mutable {
 			for ( size_t index : files )
-				items[index].extension =
-					MimeDatabase::instance().suffixForName( items[index].name );
+				items[index].extension = MimeTypes::suffixForName( items[index].name );
 			return std::move( items );
 		} )
 		.thenDroppable( mApp.executor(),
