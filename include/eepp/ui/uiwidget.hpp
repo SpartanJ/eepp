@@ -321,11 +321,14 @@ class EE_API UIWidget : public UINode {
 	String getTooltipText() const;
 
 	/** Shows a widget in the tooltip instead of the text (see UITooltip::setContent). The function
-	 * creates it each time the pointer opens the tooltip, which closes it when it hides. If it
-	 * returns null, the tooltip shows the text.
+	 * creates it when the pointer opens the tooltip. If it returns null, the tooltip shows the
+	 * text. For a content that the pointer can use, see UITooltip::setInteractive.
 	 *
-	 * Set the text too: it describes the widget to assistive technologies. */
-	UIWidget* setTooltipContent( std::function<UIWidget*()> createContent );
+	 * Set the text too: it describes the widget to assistive technologies.
+	 * @param keep Create the content only once and keep it while the tooltip is hidden, for one
+	 * that does not change and is expensive to create. Otherwise it is closed when the tooltip
+	 * hides, and created again the next time. */
+	UIWidget* setTooltipContent( std::function<UIWidget*()> createContent, bool keep = false );
 
 	/**
 	 * @brief Updates the distances to parent borders for anchoring.
@@ -1703,7 +1706,11 @@ class EE_API UIWidget : public UINode {
 	SmallVector<String::HashType, 1> mClassHashes;
 	String mTooltipText;
 	// Few widgets have it.
-	std::unique_ptr<std::function<UIWidget*()>> mTooltipContent;
+	struct TooltipContent {
+		std::function<UIWidget*()> create;
+		bool keep{ false };
+	};
+	std::unique_ptr<TooltipContent> mTooltipContent;
 	mutable Float mMinIntrinsicWidth{ 0 };
 	mutable Float mMaxIntrinsicWidth{ 0 };
 	AccessibilityProperties* mAccessibilityProperties{ nullptr };
@@ -2115,6 +2122,8 @@ class EE_API UIWidget : public UINode {
 
 	/** Opens the tooltip next to the pointer. */
 	void showTooltip();
+
+	bool hasTooltipToShow() const;
 
 	/**
 	 * @brief Creates the style object.

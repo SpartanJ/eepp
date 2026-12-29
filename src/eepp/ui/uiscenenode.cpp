@@ -598,7 +598,9 @@ void UISceneNode::onTooltipOpened( UITooltip* tooltip ) {
 	if ( tooltip->isExclusive() ) {
 		const auto tooltips = mOpenTooltips;
 		for ( auto* other : tooltips ) {
-			if ( other->isExclusive() )
+			// A widget inside of an interactive tooltip can have a tooltip.
+			const auto* widget = tooltip->getTooltipOf();
+			if ( other->isExclusive() && !( widget && other->isParentOf( widget ) ) )
 				other->hide();
 		}
 	}

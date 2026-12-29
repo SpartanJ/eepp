@@ -1172,11 +1172,20 @@ void UIWidget::showTooltip() {
 	if ( NULL == getEventDispatcher() )
 		return;
 	createTooltip();
+	// The pointer came back from it.
+	if ( mTooltip->isInteractive() && mTooltip->isVisible() ) {
+		mTooltip->show();
+		return;
+	}
 	if ( mTooltipContent && !mTooltip->getContent() ) {
-		if ( auto* content = ( *mTooltipContent )() )
-			mTooltip->setContent( content, true );
+		if ( auto* content = mTooltipContent->create() )
+			mTooltip->setContent( content, !mTooltipContent->keep );
 	}
 	mTooltip->showAt( getEventDispatcher()->getMousePosf() );
+}
+
+bool UIWidget::hasTooltipToShow() const {
+	return !mTooltipText.empty() || mTooltipContent || ( mTooltip && mTooltip->getContent() );
 }
 
 void UIWidget::createStyle() {
@@ -1190,7 +1199,7 @@ Uint32 UIWidget::onMouseMove( const Vector2i& position, const Uint32& flags ) {
 	EventDispatcher* eventDispatcher = getEventDispatcher();
 
 	if ( NULL != eventDispatcher && eventDispatcher->getMouseOverNode() == this ) {
-		if ( mVisible && NULL != mTooltip && mTooltip->isVisible() ) {
+		if ( mVisible && NULL != mTooltip && mTooltip->isVisible() && !mTooltip->isInteractive() ) {
 			UIThemeManager* themeManager = getUISceneNode()->getUIThemeManager();
 
 			if ( themeManager->getTooltipFollowMouse() ) {
@@ -1212,7 +1221,7 @@ Uint32 UIWidget::onMouseOver( const Vector2i& position, const Uint32& flags ) {
 			updateDebugData();
 		}
 
-		if ( mVisible && isTooltipEnabled() && ( !mTooltipText.empty() || mTooltipContent ) ) {
+		if ( mVisible && isTooltipEnabled() && hasTooltipToShow() ) {
 			UIThemeManager* themeManager = getUISceneNode()->getUIThemeManager();
 
 			if ( NULL == themeManager )
@@ -1226,7 +1235,7 @@ Uint32 UIWidget::onMouseOver( const Vector2i& position, const Uint32& flags ) {
 						if ( isTooltipEnabled() &&
 							 getEventDispatcher()->getMouseOverNode() == this &&
 							 ( mTooltip == NULL || !mTooltip->isVisible() ) &&
-							 ( !mTooltipText.empty() || mTooltipContent ||
+							 ( hasTooltipToShow() ||
 							   ( mTooltip && !mTooltip->getText().empty() ) ) )
 							showTooltip();
 					},
@@ -1243,7 +1252,7 @@ Uint32 UIWidget::onMouseLeave( const Vector2i& Pos, const Uint32& Flags ) {
 
 	if ( NULL != eventDispatcher && eventDispatcher->getMouseOverNode() != this && mVisible &&
 		 NULL != mTooltip && !mTooltip->dontAutoHideOnMouseMove() ) {
-		mTooltip->hide();
+		mTooltip->hideOnMouseLeave();
 	}
 	return UINode::onMouseLeave( Pos, Flags );
 }
@@ -1270,10 +1279,14 @@ UIWidget* UIWidget::setTooltipTextIfNotEmpty( const String& text ) {
 	return this;
 }
 
-UIWidget* UIWidget::setTooltipContent( std::function<UIWidget*()> createContent ) {
+UIWidget* UIWidget::setTooltipContent( std::function<UIWidget*()> createContent, bool keep ) {
+	// What the previous function created.
+	if ( mTooltipContent && mTooltip )
+		mTooltip->setContent( nullptr );
 	mTooltipContent =
-		createContent ? std::make_unique<std::function<UIWidget*()>>( std::move( createContent ) )
-					  : nullptr;
+		createContent
+			? std::make_unique<TooltipContent>( TooltipContent{ std::move( createContent ), keep } )
+			: nullptr;
 	return this;
 }
 

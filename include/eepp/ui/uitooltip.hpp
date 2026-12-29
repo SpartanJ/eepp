@@ -2,6 +2,7 @@
 #define EE_UICUITOOLTIP_HPP
 
 #include <eepp/graphics/texttransform.hpp>
+#include <eepp/scene/eventconnection.hpp>
 #include <eepp/ui/uifontstyleconfig.hpp>
 #include <eepp/ui/uiwidget.hpp>
 #include <optional>
@@ -43,11 +44,22 @@ class EE_API UITooltip : public UIWidget {
 
 	void setExclusive( bool exclusive );
 
+	/** Whether the pointer can enter the tooltip, for a content with links, buttons or text to
+	 * select. It stays in place while the pointer moves over its widget, and hides a moment after
+	 * the pointer left both. Off by default: the tooltip and its content receive no input. */
+	bool isInteractive() const;
+
+	void setInteractive( bool interactive );
+
+	/** Hides the tooltip because the pointer left its widget. An interactive one waits first, and
+	 * stays if the pointer went into it. */
+	void hideOnMouseLeave();
+
 	/** Shows a widget instead of the text: a UIRichText, an image, a layout. The tooltip owns it,
 	 * takes its size, and closes the previous one. Null shows the text again.
 	 *
-	 * The content does not receive input. A size relative to its parent has no meaning, since the
-	 * tooltip follows the size of the content.
+	 * The content receives input only if the tooltip is interactive. A size relative to its parent
+	 * has no meaning, since the tooltip follows the size of the content.
 	 * @param closeOnHide Close the content when the tooltip hides. */
 	void setContent( UIWidget* content, bool closeOnHide = false );
 
@@ -89,6 +101,9 @@ class EE_API UITooltip : public UIWidget {
 
 	UINode* getTooltipOf() const;
 
+	/** Sets the widget that the tooltip describes: it hides when that widget goes out of view. A
+	 * widget can have more tooltips than its own (UIWidget::createTooltip()). Whoever creates one
+	 * shows and closes it; when the widget is destroyed it only hides. */
 	void setTooltipOf( UINode* tooltipOf );
 
 	const UIFontStyleConfig& getFontStyleConfig() const;
@@ -181,6 +196,8 @@ class EE_API UITooltip : public UIWidget {
 	bool mExclusive{ true };
 	bool mHiding{ false };
 	bool mCloseContentOnHide{ false };
+	bool mInteractive{ false };
+	EventConnection mTooltipOfClosed;
 	Uint32 mTextHintsOverride{ 0 };
 	Uint32 mTextHintsOverrideMask{ 0 };
 
@@ -196,6 +213,8 @@ class EE_API UITooltip : public UIWidget {
 
 	virtual void onVisibilityChange();
 
+	virtual Uint32 onMouseLeave( const Vector2i& position, const Uint32& flags );
+
 	virtual void onChildCountChange( Node* child, const bool& removed );
 
 	virtual void onAutoSize();
@@ -209,6 +228,8 @@ class EE_API UITooltip : public UIWidget {
 	void transformText();
 
 	bool hasSomethingToShow() const;
+
+	bool isTooltipOwnedByItsWidget() const;
 
 	void onContentSizeChange();
 };

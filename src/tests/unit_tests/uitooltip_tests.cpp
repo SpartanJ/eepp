@@ -50,6 +50,18 @@ struct TooltipTest {
 		return tooltip;
 	}
 
+	/** Moves the pointer between widgets, as the event dispatcher does. */
+	void hover( Node* node ) {
+		auto* dispatcher = scene.getEventDispatcher();
+		auto* previous = std::exchange( hovered, node );
+		dispatcher->setMouseOverNode( node );
+		if ( previous )
+			static_cast<HoverProbe*>( previous )->onMouseLeave( {}, 0 );
+		static_cast<HoverProbe*>( node )->onMouseOver( {}, 0 );
+	}
+
+	Node* hovered{ nullptr };
+
 	void update( Float milliseconds = 1 ) { scene.update( Milliseconds( milliseconds ) ); }
 };
 
@@ -196,21 +208,14 @@ UTEST( UITooltip, contentIsCreatedWhenItOpens ) {
 		return content;
 	} );
 	EXPECT_EQ( created, 0 );
-	HoverProbe* hovered = nullptr;
-	const auto hover = [&]( HoverProbe* widget ) {
-		test.scene.getEventDispatcher()->setMouseOverNode( widget );
-		if ( auto* previous = std::exchange( hovered, widget ) )
-			previous->onMouseLeave( {}, 0 );
-		widget->onMouseOver( {}, 0 );
-	};
 	auto* other = test.add( "" );
 	for ( int i = 1; i <= 2; ++i ) {
-		hover( host );
+		test.hover( host );
 		ASSERT_TRUE( host->getTooltip() != nullptr );
 		EXPECT_TRUE( host->getTooltip()->isVisible() );
 		EXPECT_TRUE( host->getTooltip()->getContent() != nullptr );
 		EXPECT_EQ( created, i );
-		hover( other );
+		test.hover( other );
 		EXPECT_FALSE( host->getTooltip()->isVisible() );
 		EXPECT_TRUE( host->getTooltip()->getContent() == nullptr );
 		test.update();
@@ -218,8 +223,179 @@ UTEST( UITooltip, contentIsCreatedWhenItOpens ) {
 		EXPECT_EQ( closed, i );
 	}
 	available = false;
-	hover( host );
+	test.hover( host );
 	EXPECT_TRUE( host->getTooltip()->isVisible() );
 	EXPECT_TRUE( host->getTooltip()->getContent() == nullptr );
 	EXPECT_EQ( created, 2 );
+}
+
+UTEST( UITooltip, contentCanBeKeptWhileHidden ) {
+	TooltipTest test;
+	auto* host = test.add( "" );
+	auto* other = test.add( "" );
+	int created = 0;
+	const auto create = [&created]() -> UIWidget* {
+		++created;
+		auto* content = UIWidget::New();
+		content->setPixelsSize( 80, 60 );
+		return content;
+	};
+	host->setTooltipContent( create, true );
+	test.hover( host );
+	auto* tooltip = host->getTooltip();
+	ASSERT_TRUE( tooltip != nullptr );
+	auto* content = tooltip->getContent();
+	ASSERT_TRUE( content != nullptr );
+	test.hover( other );
+	EXPECT_FALSE( tooltip->isVisible() );
+	test.update();
+	test.hover( host );
+	EXPECT_TRUE( tooltip->isVisible() );
+	EXPECT_TRUE( tooltip->getContent() == content );
+	EXPECT_EQ( created, 1 );
+
+	// Another function replaces it, and an empty tooltip does not stay open.
+	host->setTooltipContent( create );
+	EXPECT_TRUE( tooltip->getContent() == nullptr );
+	EXPECT_FALSE( tooltip->isVisible() );
+	test.hover( other );
+	test.hover( host );
+	EXPECT_EQ( created, 2 );
+	test.hover( other );
+	host->setTooltipContent( nullptr );
+	test.hover( host );
+	EXPECT_FALSE( tooltip->isVisible() );
+
+	// A content set in the tooltip is enough for the pointer to open it.
+	test.hover( other );
+	tooltip->setContent( create() );
+	test.hover( host );
+	EXPECT_TRUE( tooltip->isVisible() );
+	test.hover( other );
+	EXPECT_TRUE( tooltip->getContent() != nullptr );
+}
+
+UTEST( UITooltip, interactiveContentReceivesThePointer ) {
+	TooltipTest test;
+	auto* host = test.add( "" );
+	auto* other = test.add( "" );
+	host->setPixelsPosition( 10, 10 );
+	other->setPixelsPosition( 500, 400 );
+	int clicks = 0;
+	host->setTooltipContent( [&]() -> UIWidget* {
+		auto* content = eeNew( HoverProbe, () );
+		content->setPixelsSize( 200, 120 );
+		content->setTooltipText( "Nested" );
+		content->onClick( [&clicks]( const MouseEvent* ) { ++clicks; } );
+		return content;
+	} );
+	host->createTooltip()->setInteractive( true );
+	auto* tooltip = host->getTooltip();
+
+	auto* input = test.app.getWindow()->getInput();
+	Vector2f pointer;
+	const auto send = [&]( InputEvent::EventType type ) {
+		InputEvent event{};
+		event.Type = type;
+		event.WinID = test.app.getWindow()->getWindowID();
+		if ( type == InputEvent::MouseMotion ) {
+			event.motion.x = pointer.x;
+			event.motion.y = pointer.y;
+		} else {
+			event.button.button = EE_BUTTON_LEFT;
+			event.button.x = pointer.x;
+			event.button.y = pointer.y;
+		}
+		input->cleanStates();
+		input->processEventForWindow( &event );
+		test.update();
+	};
+	const auto moveTo = [&]( Node* node ) {
+		pointer = node->getScreenPos() + node->getPixelsSize() * 0.5f;
+		send( InputEvent::MouseMotion );
+	};
+
+	// Delayed actions measure real time. Longer than the time that it waits for the pointer.
+	const auto wait = [&] {
+		Sys::sleep( Milliseconds( 350 ) );
+		test.update();
+	};
+
+	moveTo( other );
+	EXPECT_FALSE( tooltip->isVisible() );
+	moveTo( host );
+	ASSERT_TRUE( tooltip->isVisible() );
+	auto* content = tooltip->getContent();
+	ASSERT_TRUE( content != nullptr );
+	const auto position = tooltip->getPixelsPosition();
+
+	// It does not follow the pointer, and waits for it to come.
+	pointer += Vector2f( 5, 3 );
+	send( InputEvent::MouseMotion );
+	EXPECT_TRUE( tooltip->getPixelsPosition() == position );
+	moveTo( other );
+	EXPECT_TRUE( tooltip->isVisible() );
+	moveTo( content );
+	wait();
+	EXPECT_TRUE( tooltip->isVisible() );
+	EXPECT_TRUE( tooltip->getContent() == content );
+	// The tooltip of its content does not hide it.
+	ASSERT_TRUE( content->getTooltip() != nullptr );
+	EXPECT_TRUE( content->getTooltip()->isVisible() );
+
+	send( InputEvent::MouseButtonDown );
+	send( InputEvent::MouseButtonUp );
+	EXPECT_EQ( clicks, 1 );
+	EXPECT_TRUE( tooltip->isVisible() );
+
+	// Back in the widget it stays where it was.
+	moveTo( host );
+	wait();
+	EXPECT_TRUE( tooltip->isVisible() );
+	EXPECT_TRUE( tooltip->getPixelsPosition() == position );
+
+	// A drag from its content can leave it.
+	moveTo( content );
+	send( InputEvent::MouseButtonDown );
+	moveTo( other );
+	wait();
+	EXPECT_TRUE( tooltip->isVisible() );
+	send( InputEvent::MouseButtonUp );
+	wait();
+	wait();
+	EXPECT_FALSE( tooltip->isVisible() );
+
+	// The others receive nothing.
+	tooltip->setInteractive( false );
+	moveTo( host );
+	EXPECT_TRUE( tooltip->isVisible() );
+	moveTo( tooltip->getContent() );
+	EXPECT_FALSE( tooltip->isVisible() );
+}
+
+UTEST( UITooltip, aWidgetCanHaveTooltipsOfOthers ) {
+	TooltipTest test;
+	auto* host = test.add( "Own" );
+	auto* own = host->createTooltip();
+	auto* first = UITooltip::New();
+	first->setVisible( false );
+	first->setText( "First" );
+	first->setTooltipOf( host );
+	first->showAt( { 10, 10 } );
+	first->close();
+	test.update();
+	test.update();
+	EXPECT_TRUE( host->getTooltip() == own );
+
+	auto* second = UITooltip::New();
+	second->setText( "Second" );
+	second->setTooltipOf( host );
+	second->showAt( { 10, 10 } );
+	EXPECT_TRUE( second->isVisible() );
+	host->close();
+	test.update();
+	test.update();
+	EXPECT_FALSE( second->isVisible() );
+	EXPECT_TRUE( second->getTooltipOf() == nullptr );
+	EXPECT_TRUE( test.scene.getOpenTooltips().empty() );
 }

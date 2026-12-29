@@ -13,6 +13,9 @@ namespace EE { namespace UI {
 
 namespace {
 
+// Enough to move the pointer from the widget to an interactive tooltip.
+const Time InteractiveHideDelay = Milliseconds( 300 );
+
 bool hasVisibleText( const String& text ) {
 	return !String::trim( text.view(), String::View{ U" \t\n\r\f\v" } ).empty();
 }
@@ -110,9 +113,8 @@ UITooltip::~UITooltip() {
 
 	eeSAFE_DELETE( mTextCache );
 
-	if ( NULL != mTooltipOf && mTooltipOf->isWidget() ) {
+	if ( isTooltipOwnedByItsWidget() )
 		mTooltipOf->asType<UIWidget>()->tooltipRemove();
-	}
 }
 
 Uint32 UITooltip::getType() const {
@@ -191,6 +193,50 @@ void UITooltip::hide() {
 	}
 }
 
+bool UITooltip::isInteractive() const {
+	return mInteractive;
+}
+
+void UITooltip::setInteractive( bool interactive ) {
+	mInteractive = interactive;
+	setEnabled( interactive );
+}
+
+void UITooltip::hideOnMouseLeave() {
+	if ( !mInteractive ) {
+		hide();
+		return;
+	}
+	if ( !isVisible() || mHiding )
+		return;
+	debounce(
+		[this] {
+			auto* dispatcher = getEventDispatcher();
+			if ( !dispatcher )
+				return;
+			const auto* over = dispatcher->getMouseOverNode();
+			const auto isOver = [over]( const Node* node ) {
+				return over && node && ( node == over || node->isParentOf( over ) );
+			};
+			if ( isOver( this ) || isOver( mTooltipOf ) )
+				return;
+			// A drag that started in the content, such as a text selection, can leave it.
+			if ( const auto* down = dispatcher->getMouseDownNode();
+				 down && dispatcher->getPressTrigger() && ( down == this || isParentOf( down ) ) ) {
+				setTimeout( [this] { hideOnMouseLeave(); }, InteractiveHideDelay );
+				return;
+			}
+			hide();
+		},
+		InteractiveHideDelay, String::hash( "tooltip-hide-on-mouse-leave" ) );
+}
+
+Uint32 UITooltip::onMouseLeave( const Vector2i& position, const Uint32& flags ) {
+	if ( mInteractive )
+		hideOnMouseLeave();
+	return UIWidget::onMouseLeave( position, flags );
+}
+
 void UITooltip::onVisibilityChange() {
 	mHiding = false;
 	if ( !isVisible() ) {
@@ -229,6 +275,8 @@ void UITooltip::setContent( UIWidget* content, bool closeOnHide ) {
 		} );
 	}
 	onContentSizeChange();
+	if ( isVisible() && !hasSomethingToShow() )
+		setVisible( false );
 }
 
 UIWidget* UITooltip::getContent() const {
@@ -459,7 +507,22 @@ UINode* UITooltip::getTooltipOf() const {
 }
 
 void UITooltip::setTooltipOf( UINode* tooltipOf ) {
+	if ( mTooltipOf == tooltipOf )
+		return;
 	mTooltipOf = tooltipOf;
+	mTooltipOfClosed.disconnect();
+	// The widget deletes its own tooltip.
+	if ( mTooltipOf && !isTooltipOwnedByItsWidget() ) {
+		mTooltipOfClosed = mTooltipOf->connect( Event::OnClose, [this]( const Event* ) {
+			mTooltipOf = nullptr;
+			setVisible( false );
+		} );
+	}
+}
+
+bool UITooltip::isTooltipOwnedByItsWidget() const {
+	return mTooltipOf && mTooltipOf->isWidget() &&
+		   mTooltipOf->asType<UIWidget>()->getTooltip() == this;
 }
 
 const UIFontStyleConfig& UITooltip::getFontStyleConfig() const {
