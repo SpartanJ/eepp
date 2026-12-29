@@ -1,0 +1,61 @@
+/*
+ * Nord Official adapted from Nord (MIT).
+ * https://github.com/arcticicestudio/nord-visual-studio-code
+ * Marketplace arcticicestudio.nord-visual-studio-code v0.19.0, VSIX SHA256 6b06ea16fe98b98234b7333f41b1d14d4978076bcd51dcb9d85e273e6bfe7515
+ * License: ../../colorschemes/nord.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #88c0d0;
+	--back: #2e3440;
+	--font: #d8dee9;
+	--font-highlight: #88c0d0;
+	--font-hint: #c7cdd8;
+	--font-selected-pressed: #2e3440;
+	--button-back: #3b4252;
+	--check-border: #898e97;
+	--check-disabled-border: #646a76;
+	--button-border: #3b4252;
+	--list-back: #2e3440;
+	--list-back-alt: #363c48;
+	--separator: #3b4252;
+	--item-hover: #3b4252;
+	--slider-back: #434c5e99;
+	--slider-button: #88c0d0;
+	--slider-border: #3b4252;
+	--scrollbar-border: #3b4252;
+	--scrollbar-button: #434c5e99;
+	--scrollbar-hback-hover: #434c5eaa;
+	--tab-back: #2e3440;
+	--tab-line: #3b4252;
+	--tab-active: #3b4252;
+	--tab-hover: #383f4e;
+	--tab-close: #c7cdd8;
+	--tab-close-hover: #bf616a;
+	--tab-font-active: #d8dee9;
+	--tab-font-inactive: #a6aab2;
+	--icon: #d8dee9;
+	--icon-active: #88c0d0;
+	--icon-back-hover: #3b4252;
+	--icon-line: #c7cdd8;
+	--icon-line-hover: #88c0d0;
+	--icon-back-alert: #bf616a;
+	--menu-back: #2e3440;
+	--menu-font: #d8dee9;
+	--menu-border: #3b4252;
+	--menu-font-active: #2e3440;
+	--menu-font-disabled: #c7cdd8;
+	--floating-icon: #c7cdd8;
+	--term-back-color: #2e3440;
+	--term-font-color: #d8dee9;
+	--highlight-primary: #88c0d064;
+	--disabled-color: #c9cfda;
+	--disabled-border: #3b4252;
+	--theme-error: #bf616a;
+	--theme-warning: #ebcb8b;
+	--theme-success: #a3be8c;
+}

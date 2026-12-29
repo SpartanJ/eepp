@@ -248,7 +248,6 @@ Dateipfad: </string>
 	<string name="debugger_step_over">Debugger: Schritt darüber</string>
 	<string name="debugger_stop">Debugger: Stop</string>
 	<string name="debugger_value_viewer">Wert-Inspektor</string>
-	<string name="default_theme">Standard-Thema</string>
 	<string name="del_custom_output_parser">Angewählten individuellen Output-Parser löschen</string>
 	<string name="del_custom_variable">Angewählte Umgebungsvariable löschen</string>
 	<string name="delete">Löschen</string>

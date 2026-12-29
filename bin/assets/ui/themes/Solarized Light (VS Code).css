@@ -1,0 +1,61 @@
+/*
+ * Solarized Light (VS Code) adapted from solarized-light (MIT).
+ * https://github.com/microsoft/vscode
+ * revision 5a56265bc564145b0f4ca5a774abff090fe89144
+ * License: ../../colorschemes/solarized.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: light;
+	--primary: #b49471;
+	--back: #fdf6e3;
+	--font: #586b72;
+	--font-highlight: #7a654d;
+	--font-hint: #616969;
+	--font-selected-pressed: #000000;
+	--button-back: #eee8d5;
+	--check-border: #9a8062;
+	--check-disabled-border: #cba881;
+	--button-border: #d3af86;
+	--list-back: #eee8d5;
+	--list-back-alt: #e7e2d1;
+	--separator: #d3af86;
+	--item-hover: #eae0c0;
+	--slider-back: #d9d8c9;
+	--slider-button: #b49471;
+	--slider-border: #d3af86;
+	--scrollbar-border: #d3af86;
+	--scrollbar-button: #657b8330;
+	--scrollbar-hback-hover: #657b834b;
+	--tab-back: #d9d2c2;
+	--tab-line: #d3af86;
+	--tab-active: #fdf6e3;
+	--tab-hover: #eae0c0;
+	--tab-close: #616969;
+	--tab-close-hover: #dc322f;
+	--tab-font-active: #586b72;
+	--tab-font-inactive: #4b5e63;
+	--icon: #586b72;
+	--icon-active: #7a654d;
+	--icon-back-hover: #eae0c0;
+	--icon-line: #616969;
+	--icon-line-hover: #7a654d;
+	--icon-back-alert: #dc322f;
+	--menu-back: #eee8d5;
+	--menu-font: #586b72;
+	--menu-border: #d3af86;
+	--menu-font-active: #000000;
+	--menu-font-disabled: #7b8685;
+	--floating-icon: #616969;
+	--term-back-color: #fdf6e3;
+	--term-font-color: #586b72;
+	--highlight-primary: #b4947164;
+	--disabled-color: #7b8685;
+	--disabled-border: #d3af86;
+	--theme-error: #dc322f;
+	--theme-warning: #b58900;
+	--theme-success: #859900;
+}

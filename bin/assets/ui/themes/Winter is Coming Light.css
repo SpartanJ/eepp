@@ -1,0 +1,61 @@
+/*
+ * Winter is Coming Light adapted from Winter is Coming (Light) (MIT).
+ * https://github.com/johnpapa/vscode-winteriscoming
+ * Marketplace johnpapa.winteriscoming v1.5.1, VSIX SHA256 ad743f5c82357e2fe8563f998e88810034a73369bdeff02d0fcfde04ccd0b76f
+ * License: ../../colorschemes/winter-is-coming.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: light;
+	--primary: #2f86d2;
+	--back: #ffffff;
+	--font: #236dbd;
+	--font-highlight: #236ebf;
+	--font-hint: #546f85;
+	--font-selected-pressed: #000000;
+	--button-back: #eeeeee;
+	--check-border: #2f86d2;
+	--check-disabled-border: #2f86d2;
+	--button-border: #2f86d2;
+	--list-back: #f3f3f3;
+	--list-back-alt: #eaedf1;
+	--separator: #2f86d2;
+	--item-hover: #cccccc;
+	--slider-back: #084d8180;
+	--slider-button: #2f86d2;
+	--slider-border: #2f86d2;
+	--scrollbar-border: #2f86d2;
+	--scrollbar-button: #084d8180;
+	--scrollbar-hback-hover: #084d8180;
+	--tab-back: #ffffff;
+	--tab-line: #2f86d2;
+	--tab-active: #ffffff;
+	--tab-hover: #cccccc;
+	--tab-close: #546f85;
+	--tab-close-hover: #ef5350;
+	--tab-font-active: #236dbd;
+	--tab-font-inactive: #43596a;
+	--icon: #1857a4;
+	--icon-active: #236ebf;
+	--icon-back-hover: #cccccc;
+	--icon-line: #546f85;
+	--icon-line-hover: #236ebf;
+	--icon-back-alert: #ef5350;
+	--menu-back: #dddddd;
+	--menu-font: #1857a4;
+	--menu-border: #2f86d2;
+	--menu-font-active: #000000;
+	--menu-font-disabled: #5f7e97;
+	--floating-icon: #546f85;
+	--term-back-color: #ffffff;
+	--term-font-color: #403f53;
+	--highlight-primary: #2f86d264;
+	--disabled-color: #5f7e97;
+	--disabled-border: #2f86d2;
+	--theme-error: #ef5350;
+	--theme-warning: #c5a332;
+	--theme-success: #08916a;
+}

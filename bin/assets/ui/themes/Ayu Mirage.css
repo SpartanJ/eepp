@@ -1,0 +1,61 @@
+/*
+ * Ayu Mirage adapted from Ayu Mirage (MIT).
+ * https://github.com/ayu-theme/vscode-ayu
+ * Marketplace teabyii.ayu v1.6.0, VSIX SHA256 695520fa9e60eb3e49574f5e886e2b39d01f72e419f674b1bceb8bc681d8aba7
+ * License: ../../colorschemes/ayu.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #ffcc66;
+	--back: #242936;
+	--font: #cccac2;
+	--font-highlight: #ffcc66;
+	--font-hint: #8e96a4;
+	--font-selected-pressed: #000000;
+	--button-back: #282e3b;
+	--check-border: #76787e;
+	--check-disabled-border: #53565d;
+	--button-border: #171b24;
+	--list-back: #1f2430;
+	--list-back-alt: #272b37;
+	--separator: #171b24;
+	--item-hover: #293040;
+	--slider-back: #d3e3fc2e;
+	--slider-button: #ffcc66;
+	--slider-border: #171b24;
+	--scrollbar-border: #171b24;
+	--scrollbar-button: #d3e3fc2e;
+	--scrollbar-hback-hover: #d3e3fc45;
+	--tab-back: #242936;
+	--tab-line: #ffcc66;
+	--tab-active: #242936;
+	--tab-hover: #293040;
+	--tab-close: #8e96a4;
+	--tab-close-hover: #ff6666;
+	--tab-font-active: #cccac2;
+	--tab-font-inactive: #9098a7;
+	--icon: #737d8f;
+	--icon-active: #ffcc66;
+	--icon-back-hover: #293040;
+	--icon-line: #8e96a4;
+	--icon-line-hover: #ffcc66;
+	--icon-back-alert: #ff6666;
+	--menu-back: #1c212c;
+	--menu-font: #808898;
+	--menu-border: #171b24;
+	--menu-font-active: #000000;
+	--menu-font-disabled: #6f788a;
+	--floating-icon: #8e96a4;
+	--term-back-color: #1f2430;
+	--term-font-color: #cac8c1;
+	--highlight-primary: #ffcc6664;
+	--disabled-color: #758092;
+	--disabled-border: #171b24;
+	--theme-error: #ff6666;
+	--theme-warning: #ffcc66;
+	--theme-success: #87d96c;
+}

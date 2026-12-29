@@ -1,0 +1,61 @@
+/*
+ * Visual Studio C++ 2017 Dark adapted from 2017 Dark (Visual Studio - C/C++) (MIT).
+ * https://github.com/Microsoft/vscode-cpptools
+ * Marketplace ms-vscode.cpptools-themes v2.0.0, VSIX SHA256 61603952c03e720bc8ebab81f5df6c9b08219aca9fdef64f14da5208af832717
+ * License: ../../colorschemes/visual-studio-cpp.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #007acc;
+	--back: #1e1e1e;
+	--font: #d4d4d4;
+	--font-highlight: #218bd3;
+	--font-hint: #a6a6a6;
+	--font-selected-pressed: #000000;
+	--button-back: #1e1e1e;
+	--check-border: #6a6a6a;
+	--check-disabled-border: #484848;
+	--button-border: #424242;
+	--list-back: #1e1e1e;
+	--list-back-alt: #262626;
+	--separator: #424242;
+	--item-hover: #303030;
+	--slider-back: #393939;
+	--slider-button: #007acc;
+	--slider-border: #424242;
+	--scrollbar-border: #424242;
+	--scrollbar-button: #d4d4d430;
+	--scrollbar-hback-hover: #d4d4d44b;
+	--tab-back: #1e1e1e;
+	--tab-line: #424242;
+	--tab-active: #1e1e1e;
+	--tab-hover: #303030;
+	--tab-close: #a6a6a6;
+	--tab-close-hover: #df5151;
+	--tab-font-active: #d4d4d4;
+	--tab-font-inactive: #a6a6a6;
+	--icon: #d4d4d4;
+	--icon-active: #218bd3;
+	--icon-back-hover: #303030;
+	--icon-line: #a6a6a6;
+	--icon-line-hover: #218bd3;
+	--icon-back-alert: #df5151;
+	--menu-back: #303031;
+	--menu-font: #cccccc;
+	--menu-border: #424242;
+	--menu-font-active: #000000;
+	--menu-font-disabled: #a6a6a6;
+	--floating-icon: #a6a6a6;
+	--term-back-color: #1e1e1e;
+	--term-font-color: #d4d4d4;
+	--highlight-primary: #007acc64;
+	--disabled-color: #a6a6a6;
+	--disabled-border: #424242;
+	--theme-error: #df5151;
+	--theme-warning: #e0af68;
+	--theme-success: #7bb66a;
+}

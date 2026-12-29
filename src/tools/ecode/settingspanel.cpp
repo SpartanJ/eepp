@@ -1006,7 +1006,7 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 					  "Always use the light interface color scheme." ),
 		  mApp->i18n( "prefers_color_scheme_dark_tooltip",
 					  "Always use the dark interface color scheme." ) } );
-	std::vector<String> themeNames{ mApp->i18n( "default_theme", "Default Theme" ),
+	std::vector<String> themeNames{ "Breeze",
 									mApp->i18n( "syntax_color_scheme", "Syntax Color Scheme" ) };
 	std::vector<std::string> themeIds{ "default_theme", "syntax_color_scheme" };
 	for ( auto& name : mApp->getUIThemes() ) {

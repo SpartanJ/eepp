@@ -171,7 +171,6 @@
 	<string name="debug_draw_highlight">高亮焦点和悬停</string>
 	<string name="debug_draw_highlight_toggle">调试绘制高亮切换</string>
 	<string name="debug_widget_tree_view">调试组件树视图</string>
-	<string name="default_theme">默认主题</string>
 	<string name="del_custom_output_parser">删除选定的自定义输出解析器</string>
 	<string name="del_custom_variable">删除选定的环境变量</string>
 	<string name="delete">删除</string>

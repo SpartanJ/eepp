@@ -1,0 +1,61 @@
+/*
+ * GitHub Dark Default adapted from GitHub Dark Default (MIT).
+ * https://github.com/primer/github-vscode-theme
+ * Marketplace GitHub.github-vscode-theme v6.8.0, VSIX SHA256 1c51016e739fed1981e409d8d5d799483c2fa31bf517e5c45c4dcded5618e707
+ * License: ../../colorschemes/github-theme.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #1f6feb;
+	--back: #0d1117;
+	--font: #f0f6fc;
+	--font-highlight: #4493f8;
+	--font-hint: #9198a1;
+	--font-selected-pressed: #ffffff;
+	--button-back: #010409;
+	--check-border: #5c6269;
+	--check-disabled-border: #3d444d;
+	--button-border: #3d444d;
+	--list-back: #010409;
+	--list-back-alt: #0c0f14;
+	--separator: #3d444d;
+	--item-hover: #15191f;
+	--slider-back: #9198a133;
+	--slider-button: #1f6feb;
+	--slider-border: #3d444d;
+	--scrollbar-border: #3d444d;
+	--scrollbar-button: #9198a133;
+	--scrollbar-hback-hover: #9198a13d;
+	--tab-back: #010409;
+	--tab-line: #f78166;
+	--tab-active: #0d1117;
+	--tab-hover: #0d1117;
+	--tab-close: #9198a1;
+	--tab-close-hover: #f85149;
+	--tab-font-active: #f0f6fc;
+	--tab-font-inactive: #9198a1;
+	--icon: #9198a1;
+	--icon-active: #4493f8;
+	--icon-back-hover: #15191f;
+	--icon-line: #9198a1;
+	--icon-line-hover: #4493f8;
+	--icon-back-alert: #f85149;
+	--menu-back: #010409;
+	--menu-font: #f0f6fc;
+	--menu-border: #3d444d;
+	--menu-font-active: #ffffff;
+	--menu-font-disabled: #9198a1;
+	--floating-icon: #9198a1;
+	--term-back-color: #0d1117;
+	--term-font-color: #f0f6fc;
+	--highlight-primary: #1f6feb64;
+	--disabled-color: #9198a1;
+	--disabled-border: #3d444d;
+	--theme-error: #f85149;
+	--theme-warning: #d29922;
+	--theme-success: #3fb950;
+}

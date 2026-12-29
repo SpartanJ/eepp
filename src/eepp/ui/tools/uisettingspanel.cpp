@@ -668,14 +668,14 @@ void UISettingsPanel::addUIThemeSettings( const std::string& category, UIApplica
 		  scene->i18n( "prefers_color_scheme_dark_tooltip",
 					   "Always use the dark interface color scheme." ) } );
 
-	// The first entry is the default theme, stored as an empty name.
+	// The first entry is the default theme, Breeze, stored as an empty name.
 	auto themes = app.getUIThemes();
 	std::vector<std::string> themeIds;
 	std::vector<String> themeNames;
 	themeIds.reserve( themes.size() + 1 );
 	themeNames.reserve( themes.size() + 1 );
 	themeIds.emplace_back();
-	themeNames.emplace_back( scene->i18n( "default_theme", "Default Theme" ) );
+	themeNames.emplace_back( "Breeze" );
 	for ( auto& name : themes ) {
 		themeNames.emplace_back( String::fromUtf8( name ) );
 		themeIds.emplace_back( std::move( name ) );

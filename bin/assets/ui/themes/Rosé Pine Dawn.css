@@ -1,0 +1,61 @@
+/*
+ * Rosé Pine Dawn adapted from Rosé Pine Dawn (MIT).
+ * https://github.com/rose-pine/vscode
+ * Marketplace mvllow.rose-pine v2.15.2, VSIX SHA256 e635e508593ff3a04bd72a234d1ba14734b75ea730702a65fe0980a5c4dd941c
+ * License: ../../colorschemes/rose-pine.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: light;
+	--primary: #907aa9;
+	--back: #faf4ed;
+	--font: #575279;
+	--font-highlight: #7a6890;
+	--font-hint: #716d89;
+	--font-selected-pressed: #000000;
+	--button-back: #fffaf3;
+	--check-border: #8f8c89;
+	--check-disabled-border: #bab6b3;
+	--button-border: #efe9e5;
+	--list-back: #faf4ed;
+	--list-back-alt: #f3ede8;
+	--separator: #efe9e5;
+	--item-hover: #f3ede8;
+	--slider-back: #6e6a8614;
+	--slider-button: #907aa9;
+	--slider-border: #efe9e5;
+	--scrollbar-border: #efe9e5;
+	--scrollbar-button: #6e6a8614;
+	--scrollbar-hback-hover: #6e6a8626;
+	--tab-back: #faf4ed;
+	--tab-line: #efe9e5;
+	--tab-active: #f3ede8;
+	--tab-hover: #efe9e5;
+	--tab-close: #716d89;
+	--tab-close-hover: #b4637a;
+	--tab-font-active: #575279;
+	--tab-font-inactive: #6a6781;
+	--icon: #797593;
+	--icon-active: #7a6890;
+	--icon-back-hover: #f3ede8;
+	--icon-line: #716d89;
+	--icon-line-hover: #7a6890;
+	--icon-back-alert: #b4637a;
+	--menu-back: #fffaf3;
+	--menu-font: #575279;
+	--menu-border: #efe9e5;
+	--menu-font-active: #000000;
+	--menu-font-disabled: #797593;
+	--floating-icon: #716d89;
+	--term-back-color: #faf4ed;
+	--term-font-color: #575279;
+	--highlight-primary: #907aa964;
+	--disabled-color: #797593;
+	--disabled-border: #efe9e5;
+	--theme-error: #b4637a;
+	--theme-warning: #ea9d34;
+	--theme-success: #56949f;
+}

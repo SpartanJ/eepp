@@ -1,0 +1,61 @@
+/*
+ * Ayu Light adapted from Ayu Light (MIT).
+ * https://github.com/ayu-theme/vscode-ayu
+ * Marketplace teabyii.ayu v1.6.0, VSIX SHA256 695520fa9e60eb3e49574f5e886e2b39d01f72e419f674b1bceb8bc681d8aba7
+ * License: ../../colorschemes/ayu.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: light;
+	--primary: #f29718;
+	--back: #fcfcfc;
+	--font: #5c6166;
+	--font-highlight: #a26510;
+	--font-hint: #6a7380;
+	--font-selected-pressed: #000000;
+	--button-back: #fafafa;
+	--check-border: #8f9192;
+	--check-disabled-border: #b9bbbd;
+	--button-border: #eaedef;
+	--list-back: #f8f9fa;
+	--list-back-alt: #f1f2f3;
+	--separator: #eaedef;
+	--item-hover: #e4e7eb;
+	--slider-back: #021a3c31;
+	--slider-button: #f29718;
+	--slider-border: #eaedef;
+	--scrollbar-border: #eaedef;
+	--scrollbar-button: #021a3c31;
+	--scrollbar-hback-hover: #021a3c49;
+	--tab-back: #fcfcfc;
+	--tab-line: #f29718;
+	--tab-active: #fcfcfc;
+	--tab-hover: #e4e7eb;
+	--tab-close: #6a7380;
+	--tab-close-hover: #e65050;
+	--tab-font-active: #5c6166;
+	--tab-font-inactive: #5f6873;
+	--icon: #8490a0;
+	--icon-active: #a26510;
+	--icon-back-hover: #e4e7eb;
+	--icon-line: #6a7380;
+	--icon-line-hover: #a26510;
+	--icon-back-alert: #e65050;
+	--menu-back: #ffffff;
+	--menu-font: #6e7785;
+	--menu-border: #eaedef;
+	--menu-font-active: #000000;
+	--menu-font-disabled: #8691a2;
+	--floating-icon: #6a7380;
+	--term-back-color: #f8f9fa;
+	--term-font-color: #5b6066;
+	--highlight-primary: #f2971864;
+	--disabled-color: #838f9f;
+	--disabled-border: #eaedef;
+	--theme-error: #e65050;
+	--theme-warning: #f29718;
+	--theme-success: #6cbf43;
+}

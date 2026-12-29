@@ -1,0 +1,61 @@
+/*
+ * Gruvbox Light Medium adapted from Gruvbox Light Medium (MIT).
+ * https://github.com/jdinhify/vscode-theme-gruvbox
+ * Marketplace jdinhlife.gruvbox v1.29.2, VSIX SHA256 46ae16f8ba2c21252ee1def07fb763548d159d7d6474b5ca501e416c6650afe9
+ * License: ../../colorschemes/gruvbox.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: light;
+	--primary: #076678;
+	--back: #fbf1c7;
+	--font: #3c3836;
+	--font-highlight: #076678;
+	--font-hint: #736d5c;
+	--font-selected-pressed: #ffffff;
+	--button-back: #fbf1c7;
+	--check-border: #948a70;
+	--check-disabled-border: #c1b492;
+	--button-border: #ebdbb2;
+	--list-back: #fbf1c7;
+	--list-back-alt: #f2e9c0;
+	--separator: #ebdbb2;
+	--item-hover: #f3e6bc;
+	--slider-back: #d5c4a199;
+	--slider-button: #076678;
+	--slider-border: #ebdbb2;
+	--scrollbar-border: #ebdbb2;
+	--scrollbar-button: #d5c4a199;
+	--scrollbar-hback-hover: #bdae93;
+	--tab-back: #fbf1c7;
+	--tab-line: #689d6a;
+	--tab-active: #ebdbb2;
+	--tab-hover: #f3e6bc;
+	--tab-close: #736d5c;
+	--tab-close-hover: #9d0006;
+	--tab-font-active: #3c3836;
+	--tab-font-inactive: #71655b;
+	--icon: #3c3836;
+	--icon-active: #076678;
+	--icon-back-hover: #f3e6bc;
+	--icon-line: #736d5c;
+	--icon-line-hover: #076678;
+	--icon-back-alert: #9d0006;
+	--menu-back: #fbf1c7;
+	--menu-font: #3c3836;
+	--menu-border: #ebdbb2;
+	--menu-font-active: #ffffff;
+	--menu-font-disabled: #918b75;
+	--floating-icon: #736d5c;
+	--term-back-color: #fbf1c7;
+	--term-font-color: #3c3836;
+	--highlight-primary: #07667864;
+	--disabled-color: #918b75;
+	--disabled-border: #ebdbb2;
+	--theme-error: #9d0006;
+	--theme-warning: #d79921;
+	--theme-success: #98971a;
+}

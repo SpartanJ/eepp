@@ -128,8 +128,8 @@ static SyntaxColorScheme createDefaultLightSyntaxColorScheme() {
 		  { "suggestion_scrollbar"_sst, { Color( "#3daee9" ) } },
 		  { "suggestion_selected"_sst, { Color( "#222533" ), Color( "#ffffff" ), Text::Regular } },
 		  { "error"_sst, { Color( "#990000FF" ) } },
-		  { "warning"_sst, { Color( "#999900FF" ) } },
-		  { "notice"_sst, Color( "#8abdff" ) },
+		  { "warning"_sst, { Color( "#7a6a00" ) } },
+		  { "notice"_sst, Color( "#1a66c2" ) },
 		  { "selection_region"_sst, Color( "#b7dce877" ) },
 		  // minimap colors
 		  { "minimap_background"_sst, Color( "#fbfbfbAA" ) },

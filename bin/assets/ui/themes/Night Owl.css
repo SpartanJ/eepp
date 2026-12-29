@@ -1,0 +1,61 @@
+/*
+ * Night Owl adapted from Night Owl (MIT).
+ * https://github.com/sdras/night-owl-vscode-theme
+ * Marketplace sdras.night-owl v2.1.1, VSIX SHA256 993be7530ff4d7ca7fd652538def6b6752495eae0d89a23477852746d86766d8
+ * License: ../../colorschemes/night-owl.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #654aa3;
+	--back: #011627;
+	--font: #d6deeb;
+	--font-highlight: #8874b8;
+	--font-hint: #64829a;
+	--font-selected-pressed: #e0dbed;
+	--button-back: #011627;
+	--check-border: #5f7e97;
+	--check-disabled-border: #5f7e97;
+	--button-border: #5f7e97;
+	--list-back: #011627;
+	--list-back-alt: #0b1f30;
+	--separator: #5f7e97;
+	--item-hover: #011627;
+	--slider-back: #084d8180;
+	--slider-button: #654aa3;
+	--slider-border: #5f7e97;
+	--scrollbar-border: #5f7e97;
+	--scrollbar-button: #084d8180;
+	--scrollbar-hback-hover: #084d8180;
+	--tab-back: #011627;
+	--tab-line: #262a39;
+	--tab-active: #0b2942;
+	--tab-hover: #011627;
+	--tab-close: #64829a;
+	--tab-close-hover: #ef5350;
+	--tab-font-active: #d2dee7;
+	--tab-font-inactive: #64829a;
+	--icon: #d6deeb;
+	--icon-active: #8874b8;
+	--icon-back-hover: #011627;
+	--icon-line: #64829a;
+	--icon-line-hover: #8874b8;
+	--icon-back-alert: #ef5350;
+	--menu-back: #021320;
+	--menu-font: #d6deeb;
+	--menu-border: #5f7e97;
+	--menu-font-active: #e0dbed;
+	--menu-font-disabled: #5f7e97;
+	--floating-icon: #64829a;
+	--term-back-color: #011627;
+	--term-font-color: #d6deeb;
+	--highlight-primary: #654aa364;
+	--disabled-color: #5f7e97;
+	--disabled-border: #5f7e97;
+	--theme-error: #ef5350;
+	--theme-warning: #b39554;
+	--theme-success: #22da6e;
+}

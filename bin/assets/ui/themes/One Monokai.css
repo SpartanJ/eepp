@@ -1,0 +1,61 @@
+/*
+ * One Monokai adapted from One Monokai (MIT).
+ * https://github.com/azemoh/vscode-one-monokai
+ * Marketplace azemoh.one-monokai v1.3.0, VSIX SHA256 8354d84497700bbbad7aa815d076f2898a9e345438ff3b6ed4f3913f6876630c
+ * License: ../../colorschemes/one-monokai.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #528bff;
+	--back: #282c34;
+	--font: #d4d4d4;
+	--font-highlight: #61afef;
+	--font-hint: #8e939c;
+	--font-selected-pressed: #000000;
+	--button-back: #1d1f23;
+	--check-border: #747679;
+	--check-disabled-border: #525357;
+	--button-border: #181a1f;
+	--list-back: #21252b;
+	--list-back-alt: #292d33;
+	--separator: #181a1f;
+	--item-hover: #292d35;
+	--slider-back: #4e566680;
+	--slider-button: #528bff;
+	--slider-border: #181a1f;
+	--scrollbar-border: #181a1f;
+	--scrollbar-button: #4e566680;
+	--scrollbar-hback-hover: #5a637580;
+	--tab-back: #1d1f23;
+	--tab-line: #181a1f;
+	--tab-active: #383e4a;
+	--tab-hover: #2c313a;
+	--tab-close: #8e939c;
+	--tab-close-hover: #e06c75;
+	--tab-font-active: #d7dae0;
+	--tab-font-inactive: #9da5b4;
+	--icon: #d4d4d4;
+	--icon-active: #61afef;
+	--icon-back-hover: #292d35;
+	--icon-line: #8e939c;
+	--icon-line-hover: #61afef;
+	--icon-back-alert: #e06c75;
+	--menu-back: #21252b;
+	--menu-font: #abb2bf;
+	--menu-border: #181a1f;
+	--menu-font-active: #000000;
+	--menu-font-disabled: #7f848e;
+	--floating-icon: #8e939c;
+	--term-back-color: #282c34;
+	--term-font-color: #abb2bf;
+	--highlight-primary: #528bff64;
+	--disabled-color: #7f848e;
+	--disabled-border: #181a1f;
+	--theme-error: #e06c75;
+	--theme-warning: #e5c07b;
+	--theme-success: #98c379;
+}

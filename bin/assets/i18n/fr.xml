@@ -233,7 +233,6 @@ Le chemin du fichier est : </string>
 	<string name="debugger_step_over">Débogueur : pas au-dessus</string>
 	<string name="debugger_stop">Arrêter le débogueur</string>
 	<string name="debugger_value_viewer">Visualiseur de valeurs</string>
-	<string name="default_theme">Thème par défaut</string>
 	<string name="del_custom_output_parser">Supprimer l'analyseur de sortie personnalisé sélectionné</string>
 	<string name="del_custom_variable">Supprimer la variable d'environnement sélectionnée</string>
 	<string name="delete">Supprimer</string>

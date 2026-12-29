@@ -1,0 +1,61 @@
+/*
+ * Dracula Official adapted from Dracula Theme (MIT).
+ * https://github.com/dracula/visual-studio-code
+ * Marketplace dracula-theme.theme-dracula v2.25.1, VSIX SHA256 8a319b762a9b0d0999615a990b1d97e16eca44d57750375d5afcfef71fef7dc0
+ * License: ../../colorschemes/dracula.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #6272a4;
+	--back: #282a36;
+	--font: #f8f8f2;
+	--font-highlight: #8be9fd;
+	--font-hint: #96a1c2;
+	--font-selected-pressed: #ffffff;
+	--button-back: #343746;
+	--check-border: #808185;
+	--check-disabled-border: #5e5f64;
+	--button-border: #191a21;
+	--list-back: #21222c;
+	--list-back-alt: #2b2c35;
+	--separator: #191a21;
+	--item-hover: #313341;
+	--slider-back: #41424a;
+	--slider-button: #6272a4;
+	--slider-border: #191a21;
+	--scrollbar-border: #191a21;
+	--scrollbar-button: #f8f8f230;
+	--scrollbar-hback-hover: #f8f8f24b;
+	--tab-back: #191a21;
+	--tab-line: #ff79c680;
+	--tab-active: #282a36;
+	--tab-hover: #313341;
+	--tab-close: #96a1c2;
+	--tab-close-hover: #ff5555;
+	--tab-font-active: #f8f8f2;
+	--tab-font-inactive: #909bbe;
+	--icon: #f8f8f2;
+	--icon-active: #8be9fd;
+	--icon-back-hover: #313341;
+	--icon-line: #96a1c2;
+	--icon-line-hover: #8be9fd;
+	--icon-back-alert: #ff5555;
+	--menu-back: #21222c;
+	--menu-font: #f8f8f2;
+	--menu-border: #191a21;
+	--menu-font-active: #ffffff;
+	--menu-font-disabled: #6272a4;
+	--floating-icon: #96a1c2;
+	--term-back-color: #282a36;
+	--term-font-color: #f8f8f2;
+	--highlight-primary: #6272a464;
+	--disabled-color: #7280ad;
+	--disabled-border: #191a21;
+	--theme-error: #ff5555;
+	--theme-warning: #8be9fd;
+	--theme-success: #50fa7b;
+}

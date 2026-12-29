@@ -237,7 +237,6 @@ File path is: </string>
 	<string name="debugger_step_over">Debugger Step Over</string>
 	<string name="debugger_stop">Debugger Stop</string>
 	<string name="debugger_value_viewer">Value Viewer</string>
-	<string name="default_theme">Default Theme</string>
 	<string name="del_custom_output_parser">Delete Selected Custom Output Parser</string>
 	<string name="del_custom_variable">Delete Selected Environment Variable</string>
 	<string name="delete">Delete</string>

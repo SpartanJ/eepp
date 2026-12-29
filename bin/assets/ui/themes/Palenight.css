@@ -1,0 +1,61 @@
+/*
+ * Palenight adapted from Palenight Theme (MIT).
+ * https://github.com/whizkydee/vscode-palenight-theme
+ * Marketplace whizkydee.material-palenight-theme v2.0.5, VSIX SHA256 1ae1cfc9c13db98cf6042c137dfa48fe2e0fa67630a2fd9beb1f1f02bcfb9680
+ * License: ../../colorschemes/palenight.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #6d4fa8;
+	--back: #292d3e;
+	--font: #bfc7d5;
+	--font-highlight: #9f8bc6;
+	--font-hint: #aaaabb;
+	--font-selected-pressed: #e2dcee;
+	--button-back: #292d3e;
+	--check-border: #8763c6;
+	--check-disabled-border: #7e57c2;
+	--button-border: #7e57c2;
+	--list-back: #292d3e;
+	--list-back-alt: #303445;
+	--separator: #7e57c2;
+	--item-hover: #252838;
+	--slider-back: #694ca466;
+	--slider-button: #6d4fa8;
+	--slider-border: #7e57c2;
+	--scrollbar-border: #7e57c2;
+	--scrollbar-button: #694ca466;
+	--scrollbar-hback-hover: #694ca4cc;
+	--tab-back: #31364a;
+	--tab-line: #262a39;
+	--tab-active: #292d3e;
+	--tab-hover: #252838;
+	--tab-close: #aaaabb;
+	--tab-close-hover: #ef5350;
+	--tab-font-active: #eeffff;
+	--tab-font-inactive: #959dcb;
+	--icon: #ffffff;
+	--icon-active: #9f8bc6;
+	--icon-back-hover: #252838;
+	--icon-line: #aaaabb;
+	--icon-line-hover: #9f8bc6;
+	--icon-back-alert: #ef5350;
+	--menu-back: #31364a;
+	--menu-font: #ffffff;
+	--menu-border: #7e57c2;
+	--menu-font-active: #e2dcee;
+	--menu-font-disabled: #aaaabb;
+	--floating-icon: #aaaabb;
+	--term-back-color: #292d3e;
+	--term-font-color: #bfc7d5;
+	--highlight-primary: #6d4fa864;
+	--disabled-color: #aaaabb;
+	--disabled-border: #7e57c2;
+	--theme-error: #ef5350;
+	--theme-warning: #ffca28;
+	--theme-success: #a9c77d;
+}

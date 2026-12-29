@@ -73,3 +73,26 @@ for a search field. Tabs that can be closed look like those of a Finder window a
 bar; the others are the segments of a tab view. Focus rings straddle the edge of their control
 instead of surrounding it, because layouts clip what their children draw outside. To change the
 accent, override the variables of the "Accent" and "Selected rows" groups in both schemes.
+
+## Additional editor and workbench palettes
+
+The following matching UI and editor palettes use the upstream color-theme definitions.
+Older bundled scheme names and values are retained; explicit names such as Dracula Official
+and Nord Official distinguish the new upstream adaptations. Shared UI text and hint colors
+are adjusted for contrast only where needed. TextMate scopes are reduced to the closest eepp
+syntax categories, and UI widgets retain Breeze geometry. Each CSS file and the syntax
+configuration record its pinned source revision or published VSIX version and SHA256.
+
+- [Github Theme](https://github.com/primer/github-vscode-theme): GitHub Light Default, GitHub Dark Default, GitHub Dark Dimmed. [MIT license](../../colorschemes/github-theme.LICENSE.txt).
+- [Ayu](https://github.com/ayu-theme/vscode-ayu): Ayu Light, Ayu Mirage, Ayu Dark. [MIT license](../../colorschemes/ayu.LICENSE.txt).
+- [Night Owl](https://github.com/sdras/night-owl-vscode-theme): Night Owl, Night Owl Light. [MIT license](../../colorschemes/night-owl.LICENSE.txt).
+- [Winter Is Coming](https://github.com/johnpapa/vscode-winteriscoming): Winter is Coming Dark Blue, Winter is Coming Light, Winter is Coming Dark Black. [MIT license](../../colorschemes/winter-is-coming.LICENSE.txt).
+- [One Dark Pro](https://github.com/Binaryify/OneDark-Pro): One Dark Pro, One Dark Pro Flat, One Dark Pro Darker, One Dark Pro Mix, One Dark Pro Night Flat. [MIT license](../../colorschemes/one-dark-pro.LICENSE.txt).
+- [Dracula](https://github.com/dracula/visual-studio-code): Dracula Official, Dracula Soft. [MIT license](../../colorschemes/dracula.LICENSE.txt).
+- [Gruvbox](https://github.com/jdinhify/vscode-theme-gruvbox): Gruvbox Dark Medium, Gruvbox Light Medium. [MIT license](../../colorschemes/gruvbox.LICENSE.txt).
+- [Nord](https://github.com/arcticicestudio/nord-visual-studio-code): Nord Official. [MIT license](../../colorschemes/nord.LICENSE.txt).
+- [Solarized](https://github.com/microsoft/vscode): Solarized Dark, Solarized Light (VS Code). [MIT license](../../colorschemes/solarized.LICENSE.txt).
+- [Rose Pine](https://github.com/rose-pine/vscode): Rosé Pine, Rosé Pine Moon, Rosé Pine Dawn. [MIT license](../../colorschemes/rose-pine.LICENSE.txt).
+- [Palenight](https://github.com/whizkydee/vscode-palenight-theme): Palenight. [MIT license](../../colorschemes/palenight.LICENSE.txt).
+- [One Monokai](https://github.com/azemoh/vscode-one-monokai): One Monokai. [MIT license](../../colorschemes/one-monokai.LICENSE.txt).
+- [Visual Studio Cpp](https://github.com/Microsoft/vscode-cpptools): Visual Studio C++ Dark, Visual Studio C++ 2017 Dark, Visual Studio C++ Light, Visual Studio C++ 2017 Light. [MIT license](../../colorschemes/visual-studio-cpp.LICENSE.txt).

@@ -1,0 +1,61 @@
+/*
+ * One Dark Pro Night Flat adapted from One Dark Pro Night Flat (MIT).
+ * https://github.com/Binaryify/OneDark-Pro
+ * Marketplace zhuangtongfa.Material-theme v3.20.7, VSIX SHA256 3f1c43d5295fae3d1b88931ac8dc91443e04f3cd9ee0a594d626b2cda780a231
+ * License: ../../colorschemes/one-dark-pro.LICENSE.txt
+ *
+ * Palette only: widgets and layout inherit Breeze. Shared controls map upstream
+ * workbench surfaces; foreground and hint contrast is adjusted where needed.
+ */
+:root {
+	--inherit-base-theme: true;
+	--color-scheme: dark;
+	--primary: #3e4452;
+	--back: #16191d;
+	--font: #abb2bf;
+	--font-highlight: #61afef;
+	--font-hint: #abb2bf;
+	--font-selected-pressed: #d7dae0;
+	--button-back: #1e2227;
+	--check-border: #6a6d70;
+	--check-disabled-border: #494c50;
+	--button-border: #1e2227;
+	--list-back: #16191d;
+	--list-back-alt: #1d2024;
+	--separator: #1e2227;
+	--item-hover: #2c313a;
+	--slider-back: #4e566660;
+	--slider-button: #3e4452;
+	--slider-border: #1e2227;
+	--scrollbar-border: #1e2227;
+	--scrollbar-button: #4e566660;
+	--scrollbar-hback-hover: #5a637580;
+	--tab-back: #16191d;
+	--tab-line: #b4b4b4;
+	--tab-active: #23272e;
+	--tab-hover: #323842;
+	--tab-close: #abb2bf;
+	--tab-close-hover: #c24038;
+	--tab-font-active: #dcdcdc;
+	--tab-font-inactive: #abb2bf;
+	--icon: #abb2bf;
+	--icon-active: #61afef;
+	--icon-back-hover: #2c313a;
+	--icon-line: #abb2bf;
+	--icon-line-hover: #61afef;
+	--icon-back-alert: #c24038;
+	--menu-back: #1e2227;
+	--menu-font: #abb2bf;
+	--menu-border: #1e2227;
+	--menu-font-active: #d7dae0;
+	--menu-font-disabled: #abb2bf;
+	--floating-icon: #abb2bf;
+	--term-back-color: #16191d;
+	--term-font-color: #abb2bf;
+	--highlight-primary: #3e445264;
+	--disabled-color: #abb2bf;
+	--disabled-border: #1e2227;
+	--theme-error: #c24038;
+	--theme-warning: #d19a66;
+	--theme-success: #8cc265;
+}
