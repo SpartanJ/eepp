@@ -713,6 +713,11 @@ void LinterPlugin::onRegister( UICodeEditor* editor ) {
 
 	std::vector<Uint32> listeners;
 
+	// It would stay in place while its match moves.
+	listeners.push_back( editor->on( Event::OnScrollChange, [this, editor]( const Event* ) {
+		tryHideHoveringMatch( editor );
+	} ) );
+
 	listeners.push_back( editor->on( Event::OnDocumentLoaded, [this, editor]( const Event* event ) {
 		Lock l( mDocMutex );
 		const DocEvent* docEvent = static_cast<const DocEvent*>( event );
@@ -1291,12 +1296,13 @@ void LinterPlugin::minimapDrawBefore( UICodeEditor* editor, const DocumentLineRa
 }
 
 void LinterPlugin::tryHideHoveringMatch( UICodeEditor* editor ) {
-	if ( mHoveringMatch && editor->getTooltip() && editor->getTooltip()->isVisible() ) {
+	if ( mHoveringMatch == editor && editor->getTooltip() ) {
 		editor->setTooltipText( "" );
 		editor->getTooltip()->hide();
 		editor->getTooltip()->setWordWrap( mOldWordWrap );
 		editor->getTooltip()->setMaxWidthEq( mOldMaxWidth );
-		mHoveringMatch = false;
+		editor->getTooltip()->setDontAutoHideOnMouseMove( mOldDontAutoHideOnMouseMove );
+		mHoveringMatch = nullptr;
 	}
 }
 
@@ -1481,16 +1487,19 @@ bool LinterPlugin::onMouseMove( UICodeEditor* editor, const Vector2i& pos, const
 					 match.lensBox[editor].contains( localPos ) ) {
 					if ( match.text.empty() )
 						return false;
-					mHoveringMatch = true;
 					editor->setTooltipText( match.text );
 					UITooltip* tooltip = editor->createTooltip();
 					if ( tooltip == nullptr )
 						return false;
+					if ( mHoveringMatch != editor ) {
+						mOldWordWrap = tooltip->isWordWrap();
+						mOldMaxWidth = tooltip->getMaxWidthEq();
+						mOldDontAutoHideOnMouseMove = tooltip->dontAutoHideOnMouseMove();
+						mHoveringMatch = editor;
+					}
 					tooltip->setHorizontalAlign( UI_HALIGN_LEFT );
 					tooltip->setDontAutoHideOnMouseMove( true );
 					tooltip->setPixelsPosition( tooltip->getTooltipPosition( pos.asFloat() ) );
-					mOldWordWrap = tooltip->isWordWrap();
-					mOldMaxWidth = tooltip->getMaxWidthEq();
 					tooltip->setWordWrap( true );
 					tooltip->setMaxWidthEq( "50vw" );
 					if ( !tooltip->isVisible() )
@@ -1507,6 +1516,10 @@ bool LinterPlugin::onMouseMove( UICodeEditor* editor, const Vector2i& pos, const
 bool LinterPlugin::onMouseLeave( UICodeEditor* editor, const Vector2i&, const Uint32& ) {
 	tryHideHoveringMatch( editor );
 	return false;
+}
+
+void LinterPlugin::onFocusLoss( UICodeEditor* editor ) {
+	tryHideHoveringMatch( editor );
 }
 
 Linter LinterPlugin::supportsLinter( std::shared_ptr<TextDocument> doc ) {

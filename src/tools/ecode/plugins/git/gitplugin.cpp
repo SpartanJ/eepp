@@ -1012,9 +1012,14 @@ FileSystemListenerOptions GitPlugin::getFileSystemListenerOptions() const {
 void GitPlugin::displayTooltip( UICodeEditor* editor, const Git::Blame& blame,
 								const Vector2f& position ) {
 	// HACK: Gets the old font style to restore it when the tooltip is hidden
+	// Its text would open with the pointer later, when nobody asks for it.
+	if ( !editor->hasFocus() )
+		return;
 	UITooltip* tooltip = editor->createTooltip();
 	if ( tooltip == nullptr )
 		return;
+	// A second blame finds the state that the first one changed.
+	hideTooltip( editor );
 
 	String str( blame.error.empty()
 					? String::format( "%s: %s (%s)\n%s: %s (%s)\n%s: %s\n\n%s",
@@ -1069,14 +1074,14 @@ void GitPlugin::displayTooltip( UICodeEditor* editor, const Git::Blame& blame,
 
 	tooltip->notifyTextChangedFromTextCache();
 
-	if ( editor->hasFocus() && !tooltip->isVisible() )
-		tooltip->show();
+	tooltip->show();
 }
 
 void GitPlugin::hideTooltip( UICodeEditor* editor ) {
 	mTooltipInfoShowing = false;
 	UITooltip* tooltip = nullptr;
-	if ( editor && ( tooltip = editor->getTooltip() ) && tooltip->isVisible() &&
+	// The scene can have hidden it already: its text and state are restored anyway.
+	if ( editor && ( tooltip = editor->getTooltip() ) &&
 		 tooltip->getData() == String::hash( "git" ) ) {
 		editor->setTooltipText( "" );
 		tooltip->hide();
@@ -1090,9 +1095,21 @@ void GitPlugin::hideTooltip( UICodeEditor* editor ) {
 	}
 }
 
+bool GitPlugin::onMouseOver( UICodeEditor* editor, const Vector2i&, const Uint32& ) {
+	// The scene hides the tooltip when the window loses the focus. Without this, the pointer would
+	// open the old blame again.
+	if ( editor->getTooltip() && !editor->getTooltip()->isVisible() )
+		hideTooltip( editor );
+	return false;
+}
+
 bool GitPlugin::onMouseLeave( UICodeEditor* editor, const Vector2i&, const Uint32& ) {
 	hideTooltip( editor );
 	return false;
+}
+
+void GitPlugin::onFocusLoss( UICodeEditor* editor ) {
+	hideTooltip( editor );
 }
 
 std::string GitPlugin::gitBranch() {
@@ -1103,6 +1120,11 @@ std::string GitPlugin::gitBranch() {
 
 void GitPlugin::onRegisterListeners( UICodeEditor* editor, std::vector<Uint32>& listeners ) {
 	listeners.push_back( editor->on( Event::OnCursorPosChange, [this, editor]( const Event* ) {
+		if ( mTooltipInfoShowing )
+			hideTooltip( editor );
+	} ) );
+	// It would stay in place while its line moves.
+	listeners.push_back( editor->on( Event::OnScrollChange, [this, editor]( const Event* ) {
 		if ( mTooltipInfoShowing )
 			hideTooltip( editor );
 	} ) );
@@ -1597,11 +1619,20 @@ void GitPlugin::blame( UICodeEditor* editor ) {
 				  "Git binary not found.\nPlease check that git is accessible via PATH" ) );
 		return;
 	}
-	mThreadPool->run( [this, editor]() {
-		auto blame = mGit->blame( editor->getDocument().getFilePath(),
-								  editor->getDocument().getSelection().start().line() + 1 );
-		editor->runOnMainThread( [this, editor, blame] {
-			displayTooltip(
+	if ( !mGit || !editor->hasDocument() )
+		return;
+	const auto lifetime = mLifetime.weakHandle();
+	const auto git = mGit;
+	const auto& doc = editor->getDocument();
+	mThreadPool->run( [lifetime, git, editor, path = doc.getFilePath(),
+					   line = doc.getSelection().start().line() + 1] {
+		auto blame = git->blame( path, line );
+		lifetime.run( [editor, path, blame = std::move( blame )]( GitPlugin* plugin ) {
+			// The editor can have been closed, or have opened another file, while git was running.
+			if ( !plugin->editorExists( editor ) || !editor->hasDocument() ||
+				 editor->getDocument().getFilePath() != path )
+				return;
+			plugin->displayTooltip(
 				editor, blame,
 				editor->getScreenPosition( editor->getDocument().getSelection().start() )
 					.getPosition() );

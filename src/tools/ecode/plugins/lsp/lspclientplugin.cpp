@@ -1656,6 +1656,12 @@ void LSPClientPlugin::onRegister( UICodeEditor* editor ) {
 		updateCurrentSymbol( editor->getDocument() );
 	} ) );
 
+	// It would stay in place while its symbol moves.
+	listeners.push_back( editor->on( Event::OnScrollChange, [this, editor]( const Event* ) {
+		if ( mSymbolInfoShowing )
+			hideTooltip( editor );
+	} ) );
+
 	listeners.push_back(
 		editor->on( Event::OnDocumentChanged, [this, editor]( const Event* event ) {
 			const DocChangedEvent* docChangedEvent = static_cast<const DocChangedEvent*>( event );
@@ -1841,7 +1847,8 @@ bool LSPClientPlugin::onCreateContextMenu( UICodeEditor* editor, UIPopUpMenu* me
 void LSPClientPlugin::hideTooltip( UICodeEditor* editor ) {
 	mSymbolInfoShowing = false;
 	UITooltip* tooltip = nullptr;
-	if ( editor && ( tooltip = editor->getTooltip() ) && tooltip->isVisible() &&
+	// The scene can have hidden it already: its text and state are restored anyway.
+	if ( editor && ( tooltip = editor->getTooltip() ) &&
 		 tooltip->getData() == String::hash( "lsp" ) ) {
 		editor->setTooltipText( "" );
 		tooltip->hide();
@@ -1875,20 +1882,23 @@ void LSPClientPlugin::displayTooltip( UICodeEditor* editor, const LSPHover& resp
 	UITooltip* tooltip = editor->createTooltip();
 	if ( tooltip == nullptr )
 		return;
-	mOldWordWrap = tooltip->isWordWrap();
-	mOldMaxWidth = tooltip->getMaxWidthEq();
+	// A new response can replace an open tooltip, which already has the changed state.
+	if ( tooltip->getData() != String::hash( "lsp" ) ) {
+		mOldWordWrap = tooltip->isWordWrap();
+		mOldMaxWidth = tooltip->getMaxWidthEq();
+		mOldTextStyle = tooltip->getFontStyle();
+		mOldTextAlign = tooltip->getHorizontalAlign();
+		mOldDontAutoHideOnMouseMove = tooltip->dontAutoHideOnMouseMove();
+		mOldUsingCustomStyling = tooltip->getUsingCustomStyling();
+		mOldBackgroundColor = tooltip->getBackgroundColor();
+		if ( Color::Transparent == mOldBackgroundColor ) {
+			tooltip->reloadStyle( true, true, true, true );
+			mOldBackgroundColor = tooltip->getBackgroundColor();
+		}
+	}
 	tooltip->setWordWrap( true );
 	tooltip->setMaxWidthEq( "50vw" );
 	editor->setTooltipText( resp.contents[0].value );
-	mOldTextStyle = tooltip->getFontStyle();
-	mOldTextAlign = tooltip->getHorizontalAlign();
-	mOldDontAutoHideOnMouseMove = tooltip->dontAutoHideOnMouseMove();
-	mOldUsingCustomStyling = tooltip->getUsingCustomStyling();
-	mOldBackgroundColor = tooltip->getBackgroundColor();
-	if ( Color::Transparent == mOldBackgroundColor ) {
-		tooltip->reloadStyle( true, true, true, true );
-		mOldBackgroundColor = tooltip->getBackgroundColor();
-	}
 	tooltip->setHorizontalAlign( UI_HALIGN_LEFT );
 	tooltip->setPixelsPosition( tooltip->getTooltipPosition( position ) );
 	tooltip->setDontAutoHideOnMouseMove( true );

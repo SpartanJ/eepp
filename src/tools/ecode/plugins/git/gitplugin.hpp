@@ -107,7 +107,11 @@ class GitPlugin : public PluginBase {
 
 	bool onKeyDown( UICodeEditor*, const KeyEvent& ) override;
 
+	bool onMouseOver( UICodeEditor*, const Vector2i&, const Uint32& ) override;
+
 	bool onMouseLeave( UICodeEditor*, const Vector2i&, const Uint32& ) override;
+
+	void onFocusLoss( UICodeEditor* editor ) override;
 
 	std::string gitBranch();
 

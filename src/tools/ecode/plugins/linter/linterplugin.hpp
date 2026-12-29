@@ -101,6 +101,8 @@ class LinterPlugin : public Plugin {
 
 	bool onMouseLeave( UICodeEditor*, const Vector2i&, const Uint32& );
 
+	void onFocusLoss( UICodeEditor* editor );
+
 	bool onMouseClick( UICodeEditor*, const Vector2i&, const Uint32& flags );
 
 	const Time& getDelayTime() const;
@@ -150,11 +152,13 @@ class LinterPlugin : public Plugin {
 														const std::string& file )>>
 		mNativeLinters;
 
-	bool mHoveringMatch{ false };
+	/** The editor that shows the tooltip of a match. Never dereferenced. */
+	UICodeEditor* mHoveringMatch{ nullptr };
 	bool mEnableLSPDiagnostics{ true };
 	bool mErrorLens{ true };
 	bool mGoToIgnoreWarnings{ false };
 	bool mOldWordWrap{ false };
+	bool mOldDontAutoHideOnMouseMove{ false };
 	bool mBrokenUserConfigFile{ false };
 	std::string mConfigFileError;
 	std::set<std::string> mLanguagesDisabled;
