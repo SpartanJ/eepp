@@ -11,6 +11,7 @@
 #include "operationspopup.hpp"
 #include "panemanager.hpp"
 #include "placescontroller.hpp"
+#include "previewpanel.hpp"
 #include "propertiesdialog.hpp"
 #include "trash.hpp"
 #include <atomic>
@@ -763,6 +764,11 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 		}
 		if ( !anyFolder || ( allFolders && local ) )
 			addOpenWithMenu( menu, uris, allFolders, std::move( applications ) );
+		if ( !anyFolder && rows.size() == 1 ) {
+			menu->add( mUI->i18n( "eefm_quick_look", "Quick Look" ), mApp.menuIcon( "eye" ),
+					   mApp.getKeybind( "quick-look" ) )
+				->setId( "quick-look" );
+		}
 		if ( rows.size() == 1 && tab->model->entry( rows[0] ).isSymlink() ) {
 			menu->add( mUI->i18n( "eefm_show_target", "Show Target" ), mApp.menuIcon( "go-parent" ),
 					   mApp.getKeybind( "show-target" ) )
@@ -972,6 +978,8 @@ void FileOperations::buildContextMenu( FileTab* tab, bool background, Vector2f p
 		} else if ( id == "open-app" ) {
 			if ( defaultApp )
 				openWith( uris, *defaultApp );
+		} else if ( id == "quick-look" ) {
+			mApp.quickPreview().show( true );
 		} else if ( id == "open-tab" ) {
 			openSelectionInNewTabs( tab );
 		} else if ( id == "show-target" ) {

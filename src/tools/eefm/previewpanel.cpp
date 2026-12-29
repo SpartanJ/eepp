@@ -304,7 +304,7 @@ void PreviewPanel::syncSelection() {
 	mRevision = info.revision;
 	mSize = info.size().value_or( 0 );
 	mName->setText( String::fromUtf8( info.name ) );
-	mName->setTooltipText( Location::text( *mURI ) );
+	mName->setTooltipText( String::fromUtf8( Location::clipboardText( *mURI ) ) );
 	mType =
 		String::fromUtf8( MimeDatabase::instance().describe( info, &mApp.ui()->getTranslator() ) );
 	// The size a listing reports for a folder is that of its own metadata, not of its contents.
