@@ -467,7 +467,7 @@ MixerView::MixerView( UISceneNode& scene, MixerController& controller,
 	mPage( page ) {
 	mScroll = scene
 				  .loadLayoutFromString( R"xml(
-		<ScrollView lw="mp" lh="mp" hscrollbar_mode="always-off">
+		<ScrollView lw="mp" lh="mp" hscroll-mode="off">
 			<vbox id="content" lw="mp" lh="wc">
 				<TextView id="empty" class="mixer-empty" lw="mp" lh="wc" />
 			</vbox>

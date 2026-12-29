@@ -9,6 +9,12 @@ package_error() {
 	exit 1
 }
 
+# An application with a platforms.list is only distributed for the platforms in it.
+package_supports_platform() {
+	local list="$PACKAGE_ROOT/src/tools/$1/platforms.list"
+	[ ! -f "$list" ] || tr -d '\r' < "$list" | grep -Fx "${2/mingw32/windows}" >/dev/null
+}
+
 package_init() {
 	if [ $# -eq 0 ] || [ "$1" = --help ]; then
 		echo "Usage: build.app.sh <app> [--version <label>] [--arch <arch>] [--backend SDL2|SDL3]"
@@ -22,6 +28,7 @@ package_init() {
 	[[ "$APP" =~ ^[a-z][a-z0-9_-]*$ ]] || package_error "Invalid application name: $APP"
 	APP_DIR="$PACKAGE_ROOT/src/tools/$APP"
 	[ -f "$APP_DIR/assets.list" ] || package_error "Missing $APP_DIR/assets.list"
+	package_supports_platform "$APP" "$PLATFORM" || package_error "$APP is not packaged for ${PLATFORM/mingw32/windows}"
 	ARCH=$(uname -m)
 	VERSION=
 	BACKEND=SDL3

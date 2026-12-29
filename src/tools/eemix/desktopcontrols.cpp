@@ -416,7 +416,7 @@ void DesktopControls::updateOsd() {
 			auto current = mOsd->makeCurrent();
 			auto* view = mOsd->loadLayoutFromString( R"xml(
 				<vbox lw="mp" lh="mp" padding="12dp">
-					<TextView id="level" class="mixer-name" lw="mp" lh="wc" text_overflow="ellipsis" />
+					<TextView id="level" class="mixer-name" lw="mp" lh="wc" text-overflow="ellipsis" />
 					<ProgressBar id="volume" lw="mp" lh="12dp" layout_margin_top="8dp" />
 				</vbox>)xml" );
 			mOsdText = view->querySelector<UITextView>( "#level" );

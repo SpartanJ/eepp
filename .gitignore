@@ -102,6 +102,8 @@ ecode.dmg
 /projects/*/*/eeiv/
 /projects/*/*/eproc/
 /projects/*/*/eefm/
+/projects/*/*/eemix/
+/projects/*/*/eeclip/
 .ci-cache/
 .ci-metrics/
 

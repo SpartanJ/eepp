@@ -66,7 +66,7 @@ jobs:
     - name: Application packaging tests
       shell: pwsh
       env:
-        EEPP_TEST_WINDOWS_APPS: eproc
+        EEPP_TEST_WINDOWS_APPS: eproc,eeclip
       run: |
         python projects/scripts/tests/test_app_packaging.py
     - name: Set SDK version

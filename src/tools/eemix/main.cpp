@@ -49,6 +49,13 @@ using namespace Audio;
 
 namespace {
 
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+// The Dock shows it while the application runs: its margins match those of the bundle's icon.
+constexpr auto WindowIcon = "assets/icon/eemix-macos.png";
+#else
+constexpr auto WindowIcon = "assets/eemix/eemix.svg";
+#endif
+
 constexpr Uint32 DispatchTimer = 0x65656d44;
 constexpr Uint32 TrayStartupTimer = 0x65656d54;
 constexpr unsigned PreferencesTab = 5;
@@ -192,7 +199,7 @@ std::unique_ptr<UIApplication> createUI( Preferences& settings, Launch launch, b
 			( supported && startsHidden( settings.desktop, launch ) ? WindowStyle::Hidden : 0u ),
 		WindowBackend::Default,
 		32,
-		Sys::getResourcePath() + "assets/eemix/eemix.svg" };
+		Sys::getResourcePath() + WindowIcon };
 	UIApplication::Settings app;
 	if ( supported ) {
 		settings.gui.configureWindow( window );
@@ -444,8 +451,8 @@ void Application::layout() {
 					id="status" class="mixer-status" /></RichText>
 				<PushButton id="reconnect" lw="wc" lh="wc" layout_gravity="center_vertical" />
 			</hbox>
-			<TabWidget id="tabs" lw="mp" lh="0dp" layout_weight="1" tabs_closable="false" />
-			<TextView id="feedback" class="mixer-footer" lw="mp" lh="wc" text_overflow="ellipsis" />
+			<TabWidget id="tabs" lw="mp" lh="0dp" layout_weight="1" tab-closable="false" />
+			<TextView id="feedback" class="mixer-footer" lw="mp" lh="wc" text-overflow="ellipsis" />
 		</vbox>)xml" );
 	mTabs = layout->querySelector<UITabWidget>( "#tabs" );
 	mStatus = layout->querySelector<UITextSpan>( "#status" );
@@ -473,7 +480,7 @@ void Application::layout() {
 
 void Application::preferences() {
 	auto* panel = mScene.loadLayoutFromString( R"xml(
-		<ScrollView lw="mp" lh="mp" hscrollbar_mode="always-off">
+		<ScrollView lw="mp" lh="mp" hscroll-mode="off">
 			<vbox class="mixer-settings" lw="mp" lh="wc">
 				<PushButton id="interface-settings" lw="wc" lh="wc" layout_gravity="right"
 					margin-bottom="12dp" />

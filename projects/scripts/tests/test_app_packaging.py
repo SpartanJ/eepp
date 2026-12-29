@@ -434,6 +434,27 @@ fi
         with tarfile.open(self.output / "sample-haiku-1.2.3-x86_64.tar.gz") as package:
             self.assertEqual(package.extractfile("sample/lib/libSDL3.so.0").read(), b"selected SDL3")
 
+    def test_haiku_packages_tray_addon_beside_executable(self):
+        self.command("pkg-config", "exit 1")
+        self.command("findpaths", f'echo "{Path(self.runtime.name) / "libSDL3.so.0"}"')
+        addon = "libeepp-systray-deskbar.so"
+        archive = self.output / "sample-haiku-1.2.3-x86_64.tar.gz"
+        self.package("haiku")
+        with tarfile.open(archive) as package:
+            self.assertNotIn(f"sample/{addon}", package.getnames())
+        with open(self.source / "sample", "ab") as executable:
+            executable.write(b"\0" + addon.encode() + b"\0")
+        result = self.package("haiku", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"Missing {addon}", result.stdout)
+        libraries = self.root / "libs/haiku"
+        libraries.mkdir(parents=True)
+        for directory in (libraries, self.source):
+            (directory / addon).write_text(str(directory))
+            self.package("haiku")
+            with tarfile.open(archive) as package:
+                self.assertEqual(package.extractfile(f"sample/{addon}").read(), str(directory).encode())
+
     def test_native_sdl_lookup_drains_ldd_output(self):
         finished = self.root / "ldd-finished"
         for backend, name in (("SDL2", "libSDL2-2.0.so.0"), ("SDL3", "libSDL3.so.0")):
@@ -540,6 +561,26 @@ touch "{finished}"
                                          ("import " + module).encode())
                         (libraries / name).unlink()
 
+    def test_platforms_list_limits_packages(self):
+        self.command("file", "echo PE32")
+        self.prepare_sdk_headers()
+        (self.root / "docs/articles").mkdir(parents=True)
+        (self.root / "libs/windows/x86_64").mkdir(parents=True)
+        for name in ("sample.exe", "eepp.dll", "SDL3.dll"):
+            (self.source / name).write_text(name)
+        sdk = self.root / "projects/windows/sdk/eepp-sdk-windows-x86_64-mingw-nightly.zip"
+        for platforms, packaged in (("linux\r\nfreebsd\r\n", False), ("# Comment\nwindows\n", True)):
+            with self.subTest(platforms=platforms):
+                (self.app / "platforms.list").write_bytes(platforms.encode())
+                for target, supported in (("mingw32", packaged), ("freebsd", not packaged)):
+                    result = self.package(target, check=False)
+                    self.assertEqual(result.returncode == 0, supported, result.stdout)
+                    if not supported:
+                        self.assertIn("sample is not packaged for", result.stdout)
+                self.run_script("scripts/package_sdk.sh", "windows", "x86_64")
+                with zipfile.ZipFile(sdk) as package:
+                    self.assertEqual("eepp-sdk/bin/sample.exe" in package.namelist(), packaged)
+
     def test_invalid_cli_and_version(self):
         for args in (("--version",), ("--arch", "invalid"), ("--unknown",), ("--version", "../bad")):
             self.assertNotEqual(self.package("linux", *args, check=False).returncode, 0)
@@ -591,7 +632,7 @@ printf complete > "$image"
         options = ["--skip-build", "--output-dir", str(self.output), "--version", "nightly"]
         for selection, expected in (
             (["eproc", "ecode", "eeiv"], ["eproc", "ecode", "eeiv"]),
-            (["all"], ["ecode", "eefm", "eeiv", "eproc"]),
+            (["all"], ["ecode", "eefm", "eeiv", "eproc", "eeclip"]),
             (["eeiv"], ["eeiv"]),
         ):
             with self.subTest(selection=selection):
@@ -746,6 +787,32 @@ printf complete > "$image"
             self.assertIn("eepp-sdk/Applications/second.app/Contents/MacOS/second", package.getnames())
 
 
+class RegisteredApplications(unittest.TestCase):
+    """The packagers find the tools by their manifests: check that each has what they need."""
+
+    def manifest(self, path):
+        for line in path.read_text().splitlines():
+            if line.startswith("@include "):
+                yield from self.manifest(path.parent / line[len("@include "):])
+            elif line and not line.startswith("#"):
+                yield line.split("|")[0]
+
+    def test_icons_and_assets(self):
+        manifests = sorted((ROOT / "src/tools").glob("*/assets.list"))
+        self.assertTrue(manifests)
+        for path in manifests:
+            app = path.parent.name
+            with self.subTest(app=app):
+                self.assertTrue((path.parent / "version.hpp").is_file())
+                assets = list(self.manifest(path))
+                macos = list(self.manifest(path.parent / "assets.macos.list"))
+                self.assertIn(f"assets/icon/{app}.png", assets)
+                self.assertIn(f"assets/icon/{app}.icns", macos)
+                windows = [f"assets/icon/{app}{suffix}" for suffix in (".rc", ".ico", ".res", ".x64.res")]
+                for asset in assets + macos + windows:
+                    self.assertTrue((ROOT / "bin" / asset).exists(), f"Missing {asset}")
+
+
 @unittest.skipUnless(
     POWERSHELL and (os.name == "nt" or os.environ.get("EEPP_TEST_POWERSHELL")),
     "Windows PowerShell checks require Windows or an explicit EEPP_TEST_POWERSHELL executable",
@@ -805,6 +872,27 @@ class PowerShellPackaging(PackagingFixture):
                           package.read("eepp-sdk/include/amalgamate/eepp.hpp"))
             self.assertIn("eepp-sdk/include/eterm/config.hpp", package.namelist())
             self.assertIn("eepp-sdk/include/eepp/vfs/path.hpp", package.namelist())
+
+    def test_windows_platforms_list_limits_packages(self):
+        self.prepare_sdk_headers()
+        (self.root / "docs/articles").mkdir(parents=True)
+        sdk = self.root / "projects/windows/sdk/eepp-sdk-windows-x86_64-msvc-nightly.zip"
+        for platforms, packaged in (("linux\nfreebsd\n", False), ("linux\nwindows\n", True)):
+            with self.subTest(platforms=platforms):
+                (self.app / "platforms.list").write_text(platforms)
+                result = self.package_windows(check=False)
+                self.assertEqual(result.returncode == 0, packaged, result.stdout)
+                if not packaged:
+                    self.assertIn("sample is not packaged for windows", result.stdout)
+                result = subprocess.run(
+                    [POWERSHELL, "-NoProfile", "-NonInteractive", "-File",
+                     str(self.root / "projects/scripts/package_sdk.ps1")],
+                    env=self.env, cwd=self.root, encoding="utf-8", errors="replace",
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout)
+                with zipfile.ZipFile(sdk) as package:
+                    self.assertEqual("eepp-sdk/bin/sample.exe" in package.namelist(), packaged)
 
     def test_windows_zip_assets_and_fresh_staging(self):
         self.package_windows()

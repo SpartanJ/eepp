@@ -62,7 +62,7 @@ jobs:
       run: |
         bash projects/scripts/ci/time.sh "Package SDK" bash projects/scripts/package_sdk.sh macos arm64 --version ${{ steps.sdk_version.outputs.version }}
         version="${{ steps.sdk_version.outputs.version }}"
-        for app in ecode eefm eeiv eproc; do
+        for app in ecode eefm eeiv eproc eeclip; do
           test -f "projects/macos/sdk/$app-macos-${version#eepp-}-arm64.dmg"
         done
     - name: Upload SDK package

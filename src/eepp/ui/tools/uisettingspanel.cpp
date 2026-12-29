@@ -712,7 +712,8 @@ void UISettingsPanel::addUIScaleSettings( const std::string& category, EE::Windo
 		Float lastDensity;
 		bool updating{ false };
 	};
-	auto factorState = std::make_shared<ScaleFactorState>( window->getPixelDensity() );
+	auto factorState =
+		std::make_shared<ScaleFactorState>( ScaleFactorState{ window->getPixelDensity() } );
 	auto refreshFactor = [this, window, weakState = std::weak_ptr<ScaleFactorState>( factorState )](
 							 bool onlyIfChanged = false ) {
 		auto state = weakState.lock();

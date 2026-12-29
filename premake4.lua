@@ -2967,6 +2967,9 @@ solution "eepp"
 		project "eemix"
 			set_kind()
 			language "C++"
+			if os.is("windows") and not is_vs() then
+				link_windows_icon("eemix")
+			end
 			files { "src/tools/eemix/*.cpp", "src/tools/guipreferences.cpp" }
 			add_systemaudio()
 			eepp_module_systray_add()
@@ -2988,6 +2991,9 @@ solution "eepp"
 		project "eeclip"
 			set_kind()
 			language "C++"
+			if os.is("windows") and not is_vs() then
+				link_windows_icon("eeclip")
+			end
 			files { "src/tools/eeclip/*.cpp", "src/tools/guipreferences.cpp" }
 			includedirs { "src/thirdparty" }
 			eepp_module_clipboard_add()

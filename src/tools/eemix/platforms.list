@@ -1,0 +1,3 @@
+# Its audio backend only exists for these platforms.
+linux
+freebsd

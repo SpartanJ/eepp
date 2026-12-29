@@ -825,7 +825,7 @@ ClipboardPublication::Result X11ClipboardObserver::Monitor::acquire( Selection k
 	const auto& selection = mSelections[static_cast<size_t>( kind )];
 	content.acquiredAt = *time;
 	const auto acquire = mXcb.set_selection_owner( mConnection, mWindow, selection.atom, *time );
-	mAcquisition.emplace( std::move( content ), kind, acquire.sequence );
+	mAcquisition.emplace( Acquisition{ std::move( content ), kind, acquire.sequence } );
 	const auto request = mXcb.get_selection_owner( mConnection, selection.atom );
 	const XcbReply<xcb_get_selection_owner_reply_t> owner(
 		mXcb.get_selection_owner_reply( mConnection, request, nullptr ), &std::free );

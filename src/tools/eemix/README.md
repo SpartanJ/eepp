@@ -4,7 +4,7 @@ eemix controls outputs, inputs, per-application playback and recording, device r
 
 ## Build and run
 
-Build eemix with the normal eepp SDL3 configuration. Linux and FreeBSD builds use the bundled PulseAudio client headers. Builds for other platforms show an unsupported-platform message.
+Build eemix with the normal eepp SDL3 configuration. Linux and FreeBSD builds use the bundled PulseAudio client headers. Builds for other platforms show an unsupported-platform message and are not packaged.
 
 ```sh
 premake5 --disable-static-build --with-debug-symbols --with-backend=SDL3 ninja

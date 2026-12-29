@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=eeclip
+GenericName=Clipboard Manager
+GenericName[es]=Gestor del portapapeles
+Comment=Search and restore copied text
+Comment[es]=Busca y recupera texto copiado
+Exec=eeclip
+Icon=eeclip
+Terminal=false
+Categories=Utility;
+Keywords=Clipboard;Copy;Paste;History;
+Actions=Preferences;
+
+[Desktop Action Preferences]
+Name=Preferences
+Name[es]=Preferencias
+Exec=eeclip --preferences

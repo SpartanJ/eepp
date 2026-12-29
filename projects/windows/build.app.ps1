@@ -12,6 +12,9 @@ $RepoRoot = (Resolve-Path "$PSScriptRoot/../..").Path
 if ($App -cnotmatch '^[a-z][a-z0-9_-]*$') { throw "Invalid application: $App" }
 $AppDir = Join-Path $RepoRoot "src/tools/$App"
 if (-not (Test-Path "$AppDir/assets.list")) { throw "Missing application manifest: $App" }
+if ((Test-Path "$AppDir/platforms.list") -and (Get-Content "$AppDir/platforms.list") -cnotcontains "windows") {
+  throw "$App is not packaged for windows"
+}
 $header = Get-Content "$AppDir/version.hpp" -Raw
 $parts = foreach ($part in @("MAJOR_VERSION", "MINOR_VERSION", "PATCH_LEVEL")) {
   $pattern = '(?m)^#define\s+' + $App.ToUpper().Replace('-', '_') + '_' + $part + '\s+([0-9]+)\s*$'

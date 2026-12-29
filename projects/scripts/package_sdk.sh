@@ -81,6 +81,7 @@ CANONPATH=$(readlink -f "$0")
 DIRPATH="$(dirname "$CANONPATH")"
 cd "$DIRPATH/../.." || exit 1
 ROOT="$PWD"
+source projects/scripts/app-package.sh
 
 SDK_DIRNAME="eepp-sdk"
 ARCHIVE_VARIANT=mingw
@@ -277,6 +278,7 @@ done
 # Manifests define the distributable tool set; new tools need no SDK script edits.
 for manifest in src/tools/*/assets.list; do
 	app=$(basename "$(dirname "$manifest")")
+	package_supports_platform "$app" "$PLATFORM" || continue
 	suffix=
 	[ "$PLATFORM" != windows ] || suffix=.exe
 	if [ "$PLATFORM" = macos ] && [ ! -f "bin/$app" ] && [ -f "bin/$app.app/Contents/MacOS/$app" ]; then

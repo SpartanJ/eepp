@@ -5,7 +5,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 if [ $# -eq 0 ] || [ "$1" = --help ]; then
 	echo "Usage: $0 <app> [<app> ...] [build.app.sh options]"
 	echo "       $0 all [build.app.sh options]"
-	echo "all packages ecode, eefm, eeiv and eproc. Options apply to every app."
+	echo "all packages ecode, eefm, eeiv, eproc and eeclip. Options apply to every app."
 	[ $# -gt 0 ] && exit 0
 	exit 1
 fi
@@ -13,7 +13,7 @@ fi
 APPS=()
 while [ $# -gt 0 ] && [[ "$1" != -* ]]; do
 	if [ "$1" = all ]; then
-		APPS+=(ecode eefm eeiv eproc)
+		APPS+=(ecode eefm eeiv eproc eeclip)
 	else
 		APPS+=("$1")
 	fi

@@ -49,6 +49,15 @@ SDL_NAME=libSDL2-2.0.so.0
 [ "$BACKEND" != SDL3 ] || SDL_NAME=libSDL3.so.0
 if [ "$PLATFORM" = haiku ]; then
 	cp "$SOURCE_DIR/$APP" "$STAGING/$APP"
+	# Deskbar loads the tray icon from an add-on, which the application, linked with the
+	# static tray module, looks for beside its executable.
+	TRAY_ADDON=libeepp-systray-deskbar.so
+	if grep -qF "$TRAY_ADDON" "$SOURCE_DIR/$APP"; then
+		TRAY_SOURCE="$SOURCE_DIR/$TRAY_ADDON"
+		[ -f "$TRAY_SOURCE" ] || TRAY_SOURCE="$LIB_DIR/$TRAY_ADDON"
+		[ -f "$TRAY_SOURCE" ] || package_error "Missing $TRAY_ADDON"
+		cp -L "$TRAY_SOURCE" "$STAGING/"
+	fi
 	# Use the same installation as Premake when SDL3 comes from a custom prefix.
 	SDL_LIBDIR=
 	if [ "$BACKEND" = SDL3 ]; then

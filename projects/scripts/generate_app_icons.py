@@ -100,6 +100,12 @@ APPS = {
     'eefm': { 'svg': 'eefm-icon.svg', 'ico': [16, 24, 32, 48, 64, 72, 96, 128, 256], 'icns': True, 'res': True,
               'artwork_scale': 58 / 52 },
     'eproc': { 'svg': 'eproc-icon.svg', 'ico': [16, 24, 32, 48, 64, 72, 96, 128, 256], 'icns': True, 'res': True },
+    # These load their SVG at runtime too, so it stays with their resources. The artwork
+    # fills 60 of the 64 units of the view box, which the scale compensates.
+    'eemix': { 'svg': '../eemix/eemix.svg', 'ico': [16, 24, 32, 48, 64, 72, 96, 128, 256], 'icns': True, 'res': True,
+               'artwork_scale': 64 / 60 },
+    'eeclip': { 'svg': '../eeclip/eeclip.svg', 'ico': [16, 24, 32, 48, 64, 72, 96, 128, 256], 'icns': True, 'res': True,
+                'artwork_scale': 64 / 60 },
 }
 
 

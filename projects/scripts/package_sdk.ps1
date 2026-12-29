@@ -74,12 +74,15 @@ try {
 		Copy-Item -Path $Source -Destination "$Staging\bin\$Name"
 	}
 
-	$Binaries = @(Get-ChildItem "bin" -File | Where-Object { $_.Extension -eq ".exe" -and $_.Name -like "eepp-*" -and $_.Name -notlike "*-debug.exe" -and $_.Name -notlike "eepp-native-dnd-tests*" } | Select-Object -ExpandProperty Name)
+	$Binaries = @(Get-ChildItem "bin" -File | Where-Object { $_.Extension -eq ".exe" -and $_.Name -like "eepp-*" -and $_.Name -notlike "*-debug.exe" -and $_.Name -notlike "eepp-native-dnd-tests*" -and $_.Name -notlike "eepp-globalshortcuts-*-tests*" -and $_.Name -notlike "eepp-systray-tests*" -and $_.Name -notlike "eepp-clipboard-*" } | Select-Object -ExpandProperty Name)
 	foreach ($Name in $Binaries) {
 		Add-Binary -Name $Name
 	}
 	Get-ChildItem "src/tools/*/assets.list" | ForEach-Object {
-		Add-Binary -Name "$($_.Directory.Name).exe"
+		$Platforms = Join-Path $_.Directory.FullName "platforms.list"
+		if (-not (Test-Path $Platforms) -or (Get-Content $Platforms) -ccontains "windows") {
+			Add-Binary -Name "$($_.Directory.Name).exe"
+		}
 	}
 
 	if (Test-Path -LiteralPath "$Staging/bin/ecode.exe") {

@@ -18,6 +18,13 @@ using namespace EE::System;
 
 namespace {
 
+#if EE_PLATFORM == EE_PLATFORM_MACOS
+// The Dock shows it while the application runs: its margins match those of the bundle's icon.
+constexpr auto WindowIcon = "assets/icon/eeclip-macos.png";
+#else
+constexpr auto WindowIcon = "assets/eeclip/eeclip.svg";
+#endif
+
 struct CommandName {
 	std::string_view name;
 	Command command;
@@ -90,7 +97,7 @@ int run( Command command, bool listening, Instance& instance ) {
 						   WindowStyle::Borderless | WindowStyle::Utility | WindowStyle::Hidden,
 						   WindowBackend::Default,
 						   32,
-						   Sys::getResourcePath() + "assets/eeclip/eeclip.svg" };
+						   Sys::getResourcePath() + WindowIcon };
 	UI::UIApplication::Settings settings;
 	settings.idle.idleGrace = Milliseconds( 250 );
 	settings.idle.maxSleep = std::nullopt;

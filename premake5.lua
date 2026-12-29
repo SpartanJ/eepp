@@ -2945,6 +2945,14 @@ workspace "eepp"
 		project "eemix"
 			set_kind()
 			language "C++"
+			filter { "system:windows", "action:vs*" }
+				files { "bin/assets/icon/eemix.rc", "bin/assets/icon/eemix.ico" }
+				vpaths { ['Resources/*'] = { "eemix.rc", "eemix.ico" } }
+			filter { "system:windows", "action:not vs*", "architecture:x86" }
+				linkoptions { _MAIN_SCRIPT_DIR .. "/bin/assets/icon/eemix.res" }
+			filter { "system:windows", "action:not vs*", "architecture:x86_64" }
+				linkoptions { _MAIN_SCRIPT_DIR .. "/bin/assets/icon/eemix.x64.res" }
+			filter {}
 			files { "src/tools/eemix/*.cpp", "src/tools/guipreferences.cpp" }
 			add_systemaudio()
 			eepp_module_systray_add()
@@ -2966,6 +2974,14 @@ workspace "eepp"
 		project "eeclip"
 			set_kind()
 			language "C++"
+			filter { "system:windows", "action:vs*" }
+				files { "bin/assets/icon/eeclip.rc", "bin/assets/icon/eeclip.ico" }
+				vpaths { ['Resources/*'] = { "eeclip.rc", "eeclip.ico" } }
+			filter { "system:windows", "action:not vs*", "architecture:x86" }
+				linkoptions { _MAIN_SCRIPT_DIR .. "/bin/assets/icon/eeclip.res" }
+			filter { "system:windows", "action:not vs*", "architecture:x86_64" }
+				linkoptions { _MAIN_SCRIPT_DIR .. "/bin/assets/icon/eeclip.x64.res" }
+			filter {}
 			files { "src/tools/eeclip/*.cpp", "src/tools/guipreferences.cpp" }
 			incdirs { "src/thirdparty" }
 			eepp_module_clipboard_add()

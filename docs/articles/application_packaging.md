@@ -17,13 +17,17 @@ On Windows with MSVC:
 projects/windows/build.app.ps1 -App eterm -Arch x64
 ```
 
-The registered applications are `ecode`, `eterm`, `eeiv`, `eproc`, `eefm`, and `eemix`. Outputs go to
-`projects/<platform>/<app>/`. Linux produces an AppImage and a tar.gz, FreeBSD and Haiku produce
+The registered applications are `ecode`, `eterm`, `eeiv`, `eproc`, `eefm`, `eemix`, and `eeclip`.
+eemix is only packaged for Linux and FreeBSD, the platforms with an audio backend.
+Outputs go to `projects/<platform>/<app>/`. Linux produces an AppImage and a tar.gz, FreeBSD and Haiku produce
 a tar.gz, Windows produces a zip, and macOS produces an app bundle with an optional DMG. The
 MinGW platform directory is `mingw32`, while its archives use the name `windows`.
 The existing `projects/<platform>/ecode/` entry points forward to these packagers.
 Application packages default to SDL3. The ecode and SDK workflows use the upstream SDL3
 release pinned in `premake5.lua`. The SDK README includes the platform build steps.
+
+On Haiku, applications with a tray icon load `libeepp-systray-deskbar.so` from the directory of their
+executable. The packager adds it for the executables that refer to it.
 
 On Linux and FreeBSD, eemix loads the system's `libpulse.so.0` at runtime and needs a running
 PulseAudio server or PipeWire's PulseAudio service. See the [eemix README](../../src/tools/eemix/README.md)
@@ -214,6 +218,10 @@ come from the header. This lets SDK release labels differ from individual tool v
 The SDK packagers discover tools through `src/tools/*/assets.list`. Adding a manifest registers
 the tool for SDK packaging; the executable must also have been built for that platform.
 
+A tool that only works on some platforms lists them in `src/tools/<app>/platforms.list`, one per
+line: `linux`, `freebsd`, `haiku`, `macos` or `windows`. The SDKs of other platforms leave it out,
+and their application packagers reject it. Without the file, a tool is packaged for all of them.
+
 ## macOS bundles and DMGs
 
 ```sh
@@ -260,7 +268,7 @@ DMG creation uses macOS's built-in `hdiutil` and includes the app and an Applica
 signing/notarization sequence.
 
 To build and create DMGs for several applications in sequence, pass their names before any
-shared packaging options. `all` selects ecode, eefm, eeiv and eproc:
+shared packaging options. `all` selects ecode, eefm, eeiv, eproc and eeclip:
 
 ```sh
 projects/macos/build.and.create.dmg.sh eproc ecode eeiv
@@ -319,7 +327,8 @@ the manifests; exercise features that load those resources when checking the pac
 `EEPP_TEST_WINDOWS_APPS` accepts a comma-separated list. To add a built tool to the Windows CI
 check, append its identifier to this variable in the **Application packaging tests** step of
 `.github/workflows/eepp-windows-build-check.yml`, for example `eproc,myapp`. The step reuses the
-existing build, and reports failures per application. It currently selects `eproc`.
+existing build, and reports failures per application. It currently selects `eproc`
+and `eeclip`.
 
 Optional environment variables select other inputs:
 
