@@ -224,12 +224,11 @@ UTEST( eterm_display, cache_is_filled_whole_when_the_pane_is_clipped ) {
 	display->setPosition( pane.getPosition() );
 	display->update( false );
 	// An inverted first row differs from the plain background painted behind the cache.
-	const auto generation = display->getSession()->snapshot()->generation;
 	display->getSession()->write( "\033[41m\033[2K", true );
-	ASSERT_TRUE(
-		waitForSnapshot( display->getSession(), [generation]( const TerminalSnapshot& next ) {
-			return next.generation > generation;
-		} ) != nullptr );
+	// Wait for the row itself: the new color scheme publishes a snapshot of its own.
+	ASSERT_TRUE( waitForSnapshot( display->getSession(), []( const TerminalSnapshot& next ) {
+					 return !next.cells.empty() && next.cells.front().bg == 1;
+				 } ) != nullptr );
 	display->update( false );
 	window->clear();
 	auto* clippingMask = GLi->getClippingMask();
