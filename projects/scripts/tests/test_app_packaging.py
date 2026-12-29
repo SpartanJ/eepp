@@ -136,6 +136,13 @@ if [ "$1" = -u ]; then update_info=$2; shift 2; fi
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Missing asset", result.stdout)
 
+    def test_non_ascii_asset_name_fails(self):
+        (self.source / "assets/ui/Ros\u00e9 Pine.css").write_text("")
+        result = self.run_script("scripts/copy_app_assets.sh", "sample", self.source, self.output, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Asset file names must be ASCII", result.stdout)
+        self.assertIn("Pine.css", result.stdout)
+
     def test_linux_archives_and_launcher(self):
         self.command("uname", "echo x86_64")
         self.package("linux", "--backend", "SDL3", "--version", "nightly")

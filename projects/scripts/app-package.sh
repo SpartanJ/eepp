@@ -136,6 +136,15 @@ package_copy_manifest() {
 	done < "$manifest"
 }
 
+# The macOS images use HFS+, which decomposes accented names: the app signature then no longer
+# matches its files, and notarization fails blaming the executable. Checked for any
+# platform, to notice it before a macOS build.
+package_check_asset_names() {
+	local names
+	names=$(cd "$1" && find . | LC_ALL=C grep '[^ -~]') || return 0
+	package_error "Asset file names must be ASCII, rename:"$'\n'"$names"
+}
+
 package_copy_assets() {
 	local asset_platform=$PLATFORM
 	[ "$asset_platform" != mingw32 ] || asset_platform=windows
@@ -152,6 +161,7 @@ package_copy_assets() {
 			bash "$PACKAGE_ROOT/projects/scripts/stage_ecode_manual.sh" "$1/assets/manual"
 		fi
 	fi
+	package_check_asset_names "$1"
 }
 
 package_premake() {
