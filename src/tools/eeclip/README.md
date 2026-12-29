@@ -46,7 +46,7 @@ A right click on the tray icon shows only the options.
 
 **Interface Settings…** in the preferences sets the theme, fonts, scale and renderer, with the same options as eemix. Your own themes go in the `themes` directory of the preferences.
 
-Text keeps its styles, from HTML and RTF, and images show a thumbnail. Files are restored as a copy, also if they were cut: the history keeps their paths and not their contents.
+Text keeps its styles, from HTML and RTF, and images show a thumbnail, with a larger preview under the pointer. Files are restored as a copy, also if they were cut: the history keeps their paths and not their contents.
 
 On X11 and Wayland, eeclip serves the content it restores, and quitting eeclip empties the clipboard if it still holds a restored entry. The other systems keep it.
 

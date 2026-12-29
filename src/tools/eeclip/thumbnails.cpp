@@ -49,9 +49,13 @@ void Thumbnails::setSize( const Sizei& size ) {
 	mThumbnails.clear();
 }
 
+bool Thumbnails::supports( const HistoryContent& content ) {
+	return content.kind == EntryKind::Image &&
+		   Int64{ content.size.x } * content.size.y <= MaxPixels;
+}
+
 DrawablePtr Thumbnails::get( const HistoryContentPtr& content ) {
-	if ( !mCurrent || content->kind != EntryKind::Image ||
-		 Int64{ content->size.x } * content->size.y > MaxPixels )
+	if ( !mCurrent || !supports( *content ) )
 		return {};
 	const auto [thumbnail, added] = mThumbnails.try_emplace( content );
 	if ( !added )

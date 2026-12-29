@@ -23,6 +23,9 @@ class Thumbnails {
 	/** Largest size in pixels. A new one discards the thumbnails. */
 	void setSize( const Math::Sizei& size );
 
+	/** Whether an entry is an image that is not too large to decode. */
+	static bool supports( const HistoryContent& content );
+
 	/** Returns null if the thumbnail is not ready, or the image cannot be decoded. */
 	Graphics::DrawablePtr get( const HistoryContentPtr& content );
 

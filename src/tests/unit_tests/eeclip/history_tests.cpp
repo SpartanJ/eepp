@@ -462,8 +462,9 @@ UTEST( EEClipHistory, modelDescribesImagesAndFiles ) {
 	EXPECT_TRUE( model.describe( *history.entries()[1].content ).starts_with( "Image 30 × 20, " ) );
 	model.refresh( "image" );
 	ASSERT_EQ( model.rowCount(), size_t( 1 ) );
-	EXPECT_TRUE( model.hasImages() );
+	EXPECT_TRUE( model.content( model.index( 0 ) ) == history.entries()[1].content );
 	model.refresh( "b.TXT" );
 	ASSERT_EQ( model.rowCount(), size_t( 1 ) );
-	EXPECT_FALSE( model.hasImages() );
+	EXPECT_TRUE( model.content( model.index( 0 ) ) == history.entries()[0].content );
+	EXPECT_TRUE( model.content( {} ) == nullptr );
 }

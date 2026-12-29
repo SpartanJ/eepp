@@ -85,7 +85,6 @@ std::string HistoryModel::describe( const HistoryContent& content ) const {
 
 void HistoryModel::refresh( std::string_view filter ) {
 	mRows.clear();
-	mHasImages = false;
 	const auto today = Sys::epochToString( Sys::getUnixTimestamp(), "%Y-%m-%d" );
 	for ( const auto& entry : mHistory.entries() ) {
 		const auto& content = *entry.content;
@@ -93,7 +92,6 @@ void HistoryModel::refresh( std::string_view filter ) {
 		if ( !filter.empty() && !String::icontains( std::string_view( content.text ), filter ) &&
 			 ( content.kind != EntryKind::Image || !String::icontains( description, filter ) ) )
 			continue;
-		mHasImages = mHasImages || content.kind == EntryKind::Image;
 		auto info = Sys::epochToString( entry.time, "%Y-%m-%d" );
 		if ( info == today )
 			info = Sys::epochToString( entry.time, "%H:%M" );
@@ -110,6 +108,12 @@ Uint64 HistoryModel::entryId( const ModelIndex& index ) const {
 	return index.row() >= 0 && static_cast<size_t>( index.row() ) < mRows.size()
 			   ? mRows[index.row()].id
 			   : 0;
+}
+
+HistoryContentPtr HistoryModel::content( const ModelIndex& index ) const {
+	return index.row() >= 0 && static_cast<size_t>( index.row() ) < mRows.size()
+			   ? mRows[index.row()].content
+			   : nullptr;
 }
 
 Variant HistoryModel::data( const ModelIndex& index, ModelRole role ) const {

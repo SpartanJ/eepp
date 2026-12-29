@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uiimage.hpp>
+#include <eepp/ui/uilinearlayout.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -11,6 +13,7 @@
 #include <eepp/ui/uitableview.hpp>
 #include <eepp/ui/uitextinput.hpp>
 #include <eepp/ui/uitextview.hpp>
+#include <eepp/ui/uitooltip.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/inputevent.hpp>
 #include <eepp/window/window.hpp>
@@ -34,10 +37,11 @@ constexpr int Width = 440;
 constexpr int LargeWidth = 600;
 constexpr unsigned LargeRows = 10;
 constexpr int MinRows = 3;
-/** Of the thumbnails, in dp. */
-constexpr int ThumbnailWidth = 64;
-constexpr int ThumbnailHeight = 36;
+/** Around the thumbnails, in dp. */
 constexpr int ThumbnailMargin = 2;
+/** Of the largest preview, in dp. */
+constexpr int PreviewWidth = 400;
+constexpr int PreviewHeight = 300;
 
 } // namespace
 
@@ -48,6 +52,7 @@ HistoryMenu::HistoryMenu( UIApplication& app, Executor& executor, const History&
 	mHistory( history ),
 	mCallbacks( std::move( callbacks ) ),
 	mThumbnails( mScene, executor, [this] { mList->invalidateDraw(); } ),
+	mPreviews( mScene, executor, [this] { updatePreview(); } ),
 	mModel( std::make_shared<HistoryModel>(
 		history, [this]( const auto& content ) { return mThumbnails.get( content ); } ) ) {
 	mModel->setLabels( { mScene.i18n( "eeclip_image", "Image" ).toUtf8(),
@@ -57,7 +62,7 @@ HistoryMenu::HistoryMenu( UIApplication& app, Executor& executor, const History&
 		.eeclip-bar { padding: 4dp; }
 		#history tableview::cell::icon {
 			max-width: 64dp;
-			max-height: 36dp;
+			max-height: 100%;
 			tint: white;
 			margin-right: 6dp;
 		}
@@ -98,9 +103,10 @@ HistoryMenu::HistoryMenu( UIApplication& app, Executor& executor, const History&
 	mList->setSingleClickNavigation( true );
 	// The keyboard focus stays in the search field, which moves the selection.
 	mList->setFocusOnSelection( false );
-	mList->setSetupCellCb( []( UITableCell* cell ) {
+	mList->setSetupCellCb( [this]( UITableCell* cell ) {
 		cell->setExpandTextView( true );
 		cell->getTextView()->setTextOverflow( "ellipsis" );
+		cell->setTooltipContent( [this, cell] { return createPreview( cell->getCurIndex() ); } );
 	} );
 	mList->setModel( mModel );
 	setPaused( false );
@@ -225,6 +231,8 @@ void HistoryMenu::update() {
 }
 
 void HistoryMenu::refresh() {
+	// The rows under the pointer can change.
+	closeTooltips();
 	mSearch->setHint( mHistory.entries().empty()
 						  ? mScene.i18n( "eeclip_empty", "The history is empty" )
 						  : mScene.i18n( "eeclip_search", "Type to search" ) );
@@ -234,7 +242,7 @@ void HistoryMenu::refresh() {
 	mList->getSelection().clear();
 	mThumbnails.keepOnly( mHistory.entries() );
 	mModel->refresh( mSearch->getText().toUtf8() );
-	updateRowHeight();
+	updateThumbnailSize();
 	const int count = static_cast<int>( mModel->rowCount() );
 	for ( int i = 0; id && i < count; ++i ) {
 		if ( mModel->entryId( mModel->index( i ) ) == id ) {
@@ -262,6 +270,7 @@ void HistoryMenu::setStatus( const String& status ) {
 bool HistoryMenu::close() {
 	if ( !std::exchange( mOpen, false ) )
 		return false;
+	closeTooltips();
 	mWindow.hide();
 	return true;
 }
@@ -271,11 +280,61 @@ void HistoryMenu::copy( Uint64 id, Selection selection, bool onlyText ) {
 		mCallbacks.copy( id, selection, onlyText );
 }
 
-void HistoryMenu::updateRowHeight() {
-	const auto pixels = []( int dp ) { return static_cast<int>( PixelDensity::dpToPxI( dp ) ); };
-	mThumbnails.setSize( { pixels( ThumbnailWidth ), pixels( ThumbnailHeight ) } );
-	mList->setRowHeight( mModel->hasImages() ? pixels( ThumbnailHeight + 2 * ThumbnailMargin )
-											 : 0 );
+void HistoryMenu::updateThumbnailSize() {
+	const auto height =
+		std::max( 1, static_cast<int>( mList->getRowHeight() -
+									   2 * PixelDensity::dpToPxI( ThumbnailMargin ) ) );
+	mThumbnails.setSize( { height * 16 / 9, height } );
+}
+
+UIWidget* HistoryMenu::createPreview( const ModelIndex& index ) {
+	const auto content = mModel->content( index );
+	if ( !content || !Thumbnails::supports( *content ) )
+		return nullptr;
+	const auto scene = mScene.getPixelsSize();
+	const Sizef room( std::min( PixelDensity::dpToPx( PreviewWidth ), scene.x * 0.9f ),
+					  std::min( PixelDensity::dpToPx( PreviewHeight ), scene.y * 0.6f ) );
+	const Sizef size( content->size.x, content->size.y );
+	const auto scale = std::min( { room.x / size.x, room.y / size.y, 1.f } );
+
+	auto* layout = UILinearLayout::NewVertical();
+	auto* image = UIImage::New();
+	image->setScaleType( UIScaleType::FitInside );
+	image->setPixelsSize( std::max( 1.f, std::floor( size.x * scale ) ),
+						  std::max( 1.f, std::floor( size.y * scale ) ) );
+	image->setParent( layout );
+	auto* text = UITextView::New();
+	text->setText( mModel->describe( *content ) );
+	text->setLayoutMarginTop( 4 );
+	text->setParent( layout );
+	layout->setLayoutSizePolicy( SizePolicy::WrapContent, SizePolicy::WrapContent );
+
+	mPreview = image;
+	mPreviewed = content;
+	image->on( Event::OnClose, [this, image]( const Event* ) {
+		// Another one can be open already.
+		if ( mPreview != image )
+			return;
+		mPreview = nullptr;
+		mPreviewed.reset();
+		mPreviews.keepOnly( {} );
+	} );
+	mPreviews.setSize( room.asInt() );
+	updatePreview();
+	return layout;
+}
+
+void HistoryMenu::updatePreview() {
+	if ( !mPreview )
+		return;
+	if ( auto drawable = mPreviews.get( mPreviewed ) )
+		mPreview->setDrawable( std::move( drawable ) );
+}
+
+void HistoryMenu::closeTooltips() {
+	const auto tooltips = mScene.getOpenTooltips();
+	for ( auto* tooltip : tooltips )
+		tooltip->setVisible( false );
 }
 
 Uint64 HistoryMenu::selected() const {

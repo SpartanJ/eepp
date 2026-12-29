@@ -14,6 +14,7 @@
 
 namespace EE::UI {
 class UIApplication;
+class UIImage;
 class UIPushButton;
 class UISceneNode;
 class UITableView;
@@ -89,12 +90,16 @@ class HistoryMenu {
 	const History& mHistory;
 	Callbacks mCallbacks;
 	Thumbnails mThumbnails;
+	/** Of the open tooltip only. */
+	Thumbnails mPreviews;
 	std::shared_ptr<HistoryModel> mModel;
 	UI::UIWidget* mLayout{};
 	UI::UITextInput* mSearch{};
 	UI::UITableView* mList{};
 	UI::UITextView* mStatus{};
 	UI::UIPushButton* mPause{};
+	UI::UIImage* mPreview{};
+	HistoryContentPtr mPreviewed;
 	Clock::time_point mClosedOnFocusLoss{};
 	Uint32 mInputCallback{};
 	bool mOpen{};
@@ -110,8 +115,16 @@ class HistoryMenu {
 
 	void copy( Uint64 id, Selection selection, bool onlyText = false );
 
-	/** Makes the rows taller if they show images. */
-	void updateRowHeight();
+	/** Makes the thumbnails fit the rows. */
+	void updateThumbnailSize();
+
+	/** The content of the tooltip of an image, or null for the other entries. */
+	UI::UIWidget* createPreview( const UI::Models::ModelIndex& index );
+
+	void updatePreview();
+
+	/** Without a fade, so that the next menu does not open with them. */
+	void closeTooltips();
 
 	Uint64 selected() const;
 

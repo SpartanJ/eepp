@@ -32,8 +32,8 @@ class HistoryModel final : public UI::Models::Model {
 	/** Zero when the index is not valid. */
 	Uint64 entryId( const UI::Models::ModelIndex& index ) const;
 
-	/** Whether any of the entries is an image. */
-	bool hasImages() const { return mHasImages; }
+	/** Null when the index is not valid. */
+	HistoryContentPtr content( const UI::Models::ModelIndex& index ) const;
 
 	size_t rowCount( const UI::Models::ModelIndex& = {} ) const { return mRows.size(); }
 
@@ -62,7 +62,6 @@ class HistoryModel final : public UI::Models::Model {
 	const History& mHistory;
 	ThumbnailOf mThumbnailOf;
 	Labels mLabels;
-	bool mHasImages{};
 	std::vector<Row> mRows;
 };
 
