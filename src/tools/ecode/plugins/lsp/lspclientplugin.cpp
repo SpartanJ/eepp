@@ -334,6 +334,7 @@ LSPClientPlugin::~LSPClientPlugin() {
 
 void LSPClientPlugin::unregisterEditors() {
 	mLifetime.invalidate();
+	mHoverTooltip.close();
 	if ( mOutlineSortMenu ) {
 		mOutlineSortMenu->setOwnerNode( nullptr );
 		mOutlineSortMenu->close();
@@ -1651,16 +1652,13 @@ void LSPClientPlugin::onRegister( UICodeEditor* editor ) {
 	} ) );
 
 	listeners.push_back( editor->on( Event::OnCursorPosChange, [this, editor]( const Event* ) {
-		if ( mSymbolInfoShowing )
-			hideTooltip( editor );
+		mHoverTooltip.hide( editor );
 		updateCurrentSymbol( editor->getDocument() );
 	} ) );
 
 	// It would stay in place while its symbol moves.
-	listeners.push_back( editor->on( Event::OnScrollChange, [this, editor]( const Event* ) {
-		if ( mSymbolInfoShowing )
-			hideTooltip( editor );
-	} ) );
+	listeners.push_back( editor->on(
+		Event::OnScrollChange, [this, editor]( const Event* ) { mHoverTooltip.hide( editor ); } ) );
 
 	listeners.push_back(
 		editor->on( Event::OnDocumentChanged, [this, editor]( const Event* event ) {
@@ -1844,26 +1842,6 @@ bool LSPClientPlugin::onCreateContextMenu( UICodeEditor* editor, UIPopUpMenu* me
 	return false;
 }
 
-void LSPClientPlugin::hideTooltip( UICodeEditor* editor ) {
-	mSymbolInfoShowing = false;
-	UITooltip* tooltip = nullptr;
-	// The scene can have hidden it already: its text and state are restored anyway.
-	if ( editor && ( tooltip = editor->getTooltip() ) &&
-		 tooltip->getData() == String::hash( "lsp" ) ) {
-		editor->setTooltipText( "" );
-		tooltip->hide();
-		// Restore old tooltip state
-		tooltip->setData( 0 );
-		tooltip->setFontStyle( mOldTextStyle );
-		tooltip->setHorizontalAlign( mOldTextAlign );
-		tooltip->setUsingCustomStyling( mOldUsingCustomStyling );
-		tooltip->setDontAutoHideOnMouseMove( mOldDontAutoHideOnMouseMove );
-		tooltip->setBackgroundColor( mOldBackgroundColor );
-		tooltip->setWordWrap( mOldWordWrap );
-		tooltip->setMaxWidthEq( mOldMaxWidth );
-	}
-}
-
 static TextPosition currentMouseTextPosition( UICodeEditor* editor ) {
 	return editor->resolveScreenPosition( editor->getInput()->getMousePos().asFloat() );
 }
@@ -1873,43 +1851,16 @@ void LSPClientPlugin::tryHideTooltip( UICodeEditor* editor, const Vector2i& posi
 		 !mCurrentHover.range.isValid() ||
 		 ( mCurrentHover.range.isValid() &&
 		   !mCurrentHover.range.contains( editor->resolveScreenPosition( position.asFloat() ) ) ) )
-		hideTooltip( editor );
+		mHoverTooltip.hide( editor );
 }
 
 void LSPClientPlugin::displayTooltip( UICodeEditor* editor, const LSPHover& resp,
 									  const Vector2f& position ) {
-	// HACK: Gets the old font style to restore it when the tooltip is hidden
-	UITooltip* tooltip = editor->createTooltip();
-	if ( tooltip == nullptr )
-		return;
-	// A new response can replace an open tooltip, which already has the changed state.
-	if ( tooltip->getData() != String::hash( "lsp" ) ) {
-		mOldWordWrap = tooltip->isWordWrap();
-		mOldMaxWidth = tooltip->getMaxWidthEq();
-		mOldTextStyle = tooltip->getFontStyle();
-		mOldTextAlign = tooltip->getHorizontalAlign();
-		mOldDontAutoHideOnMouseMove = tooltip->dontAutoHideOnMouseMove();
-		mOldUsingCustomStyling = tooltip->getUsingCustomStyling();
-		mOldBackgroundColor = tooltip->getBackgroundColor();
-		if ( Color::Transparent == mOldBackgroundColor ) {
-			tooltip->reloadStyle( true, true, true, true );
-			mOldBackgroundColor = tooltip->getBackgroundColor();
-		}
-	}
+	mHoverTooltip.useEditorColors( editor );
+	auto* tooltip = mHoverTooltip.get( editor );
 	tooltip->setWordWrap( true );
 	tooltip->setMaxWidthEq( "50vw" );
-	editor->setTooltipText( resp.contents[0].value );
-	tooltip->setHorizontalAlign( UI_HALIGN_LEFT );
-	tooltip->setPixelsPosition( tooltip->getTooltipPosition( position ) );
-	tooltip->setDontAutoHideOnMouseMove( true );
-	tooltip->setUsingCustomStyling( true );
-	tooltip->setFontStyle( Text::Regular );
-	tooltip->setData( String::hash( "lsp" ) );
-	tooltip->setBackgroundColor( editor->getColorScheme().getEditorColor( "background"_sst ) );
-	tooltip->getUIStyle()->setStyleSheetProperty( StyleSheetProperty(
-		"background-color",
-		editor->getColorScheme().getEditorColor( "background"_sst ).toHexString(), true,
-		StyleSheetSelectorRule::SpecificityImportant ) );
+	tooltip->setText( resp.contents[0].value );
 
 	if ( tooltip->getText().empty() )
 		return;
@@ -1923,9 +1874,8 @@ void LSPClientPlugin::displayTooltip( UICodeEditor* editor, const LSPHover& resp
 
 	tooltip->notifyTextChangedFromTextCache();
 
-	if ( editor->hasFocus() && !tooltip->isVisible() &&
-		 !tooltip->getTextCache()->getString().empty() )
-		tooltip->show();
+	if ( editor->hasFocus() )
+		mHoverTooltip.showAt( position );
 }
 
 void LSPClientPlugin::tryDisplayTooltip( UICodeEditor* editor, const LSPHover& resp,
@@ -1968,9 +1918,8 @@ void LSPClientPlugin::onDocumentHoverResponse( UICodeEditor* editor, const LSPHo
 	auto errResp = mManager->sendRequest( PluginMessageType::GetErrorOrWarning,
 										  PluginMessageFormat::JSON, &j );
 	if ( !resp.contents.empty() && !resp.contents[0].value.empty() ) {
-		editor->runOnMainThread( [editor, resp, errResp, this, screenPos, displayTooltipFn,
+		editor->runOnMainThread( [editor, resp, errResp, screenPos, displayTooltipFn,
 								  getFinalPosFn]() {
-			mSymbolInfoShowing = true;
 			auto pos =
 				screenPos
 					? *screenPos
@@ -1991,8 +1940,7 @@ void LSPClientPlugin::onDocumentHoverResponse( UICodeEditor* editor, const LSPHo
 			TextRange::fromString( errResp.getResponse().data["range"].get<std::string>() );
 		tresp.contents.push_back(
 			{ LSPMarkupKind::MarkDown, errResp.getResponse().data["text"].get<std::string>() } );
-		editor->runOnMainThread( [editor, tresp, this, displayTooltipFn, getFinalPosFn]() {
-			mSymbolInfoShowing = true;
+		editor->runOnMainThread( [editor, tresp, displayTooltipFn, getFinalPosFn]() {
 			displayTooltipFn( editor, tresp, getFinalPosFn( editor ) );
 		} );
 	} else {
@@ -2055,7 +2003,7 @@ bool LSPClientPlugin::onMouseMove( UICodeEditor* editor, const Vector2i& positio
 		},
 		mHoverDelay, getMouseMoveHash( editor ) );
 	tryHideTooltip( editor, position );
-	return editor->getTooltip() && editor->getTooltip()->isVisible() && mSymbolInfoShowing;
+	return mHoverTooltip.isShowing( editor );
 }
 
 bool LSPClientPlugin::onMouseLeave( UICodeEditor* editor, const Vector2i&, const Uint32& ) {
@@ -2068,14 +2016,12 @@ bool LSPClientPlugin::onMouseLeave( UICodeEditor* editor, const Vector2i&, const
 }
 
 void LSPClientPlugin::onFocusLoss( UICodeEditor* editor ) {
-	hideTooltip( editor );
+	mHoverTooltip.hide( editor );
 }
 
 bool LSPClientPlugin::onKeyDown( UICodeEditor* editor, const KeyEvent& event ) {
-	if ( event.getSanitizedMod() == 0 && event.getKeyCode() == KEY_ESCAPE && editor->getTooltip() &&
-		 editor->getTooltip()->isVisible() ) {
-		hideTooltip( editor );
-	}
+	if ( event.getSanitizedMod() == 0 && event.getKeyCode() == KEY_ESCAPE )
+		mHoverTooltip.hide( editor );
 
 	return false;
 }

@@ -100,6 +100,7 @@ LinterPlugin::~LinterPlugin() {
 }
 
 void LinterPlugin::unregisterEditors() {
+	mMatchTooltip.close();
 	while ( !mEditors.empty() )
 		mEditors.begin()->first->unregisterPlugin( this );
 }
@@ -714,9 +715,8 @@ void LinterPlugin::onRegister( UICodeEditor* editor ) {
 	std::vector<Uint32> listeners;
 
 	// It would stay in place while its match moves.
-	listeners.push_back( editor->on( Event::OnScrollChange, [this, editor]( const Event* ) {
-		tryHideHoveringMatch( editor );
-	} ) );
+	listeners.push_back( editor->on(
+		Event::OnScrollChange, [this, editor]( const Event* ) { mMatchTooltip.hide( editor ); } ) );
 
 	listeners.push_back( editor->on( Event::OnDocumentLoaded, [this, editor]( const Event* event ) {
 		Lock l( mDocMutex );
@@ -1295,17 +1295,6 @@ void LinterPlugin::minimapDrawBefore( UICodeEditor* editor, const DocumentLineRa
 	}
 }
 
-void LinterPlugin::tryHideHoveringMatch( UICodeEditor* editor ) {
-	if ( mHoveringMatch == editor && editor->getTooltip() ) {
-		editor->setTooltipText( "" );
-		editor->getTooltip()->hide();
-		editor->getTooltip()->setWordWrap( mOldWordWrap );
-		editor->getTooltip()->setMaxWidthEq( mOldMaxWidth );
-		editor->getTooltip()->setDontAutoHideOnMouseMove( mOldDontAutoHideOnMouseMove );
-		mHoveringMatch = nullptr;
-	}
-}
-
 void LinterPlugin::goToNextError( UICodeEditor* editor ) {
 	if ( nullptr == editor || !editor->hasDocument() )
 		return;
@@ -1464,7 +1453,7 @@ bool LinterPlugin::onMouseMove( UICodeEditor* editor, const Vector2i& pos, const
 		return true;
 	}
 	if ( flags != 0 ) {
-		tryHideHoveringMatch( editor );
+		mMatchTooltip.hide( editor );
 		return false;
 	}
 
@@ -1487,39 +1476,27 @@ bool LinterPlugin::onMouseMove( UICodeEditor* editor, const Vector2i& pos, const
 					 match.lensBox[editor].contains( localPos ) ) {
 					if ( match.text.empty() )
 						return false;
-					editor->setTooltipText( match.text );
-					UITooltip* tooltip = editor->createTooltip();
-					if ( tooltip == nullptr )
-						return false;
-					if ( mHoveringMatch != editor ) {
-						mOldWordWrap = tooltip->isWordWrap();
-						mOldMaxWidth = tooltip->getMaxWidthEq();
-						mOldDontAutoHideOnMouseMove = tooltip->dontAutoHideOnMouseMove();
-						mHoveringMatch = editor;
-					}
-					tooltip->setHorizontalAlign( UI_HALIGN_LEFT );
-					tooltip->setDontAutoHideOnMouseMove( true );
-					tooltip->setPixelsPosition( tooltip->getTooltipPosition( pos.asFloat() ) );
+					auto* tooltip = mMatchTooltip.get( editor );
 					tooltip->setWordWrap( true );
 					tooltip->setMaxWidthEq( "50vw" );
-					if ( !tooltip->isVisible() )
-						tooltip->show();
+					tooltip->setText( match.text );
+					mMatchTooltip.showAt( pos.asFloat() );
 					return true;
 				}
 			}
 		}
-		tryHideHoveringMatch( editor );
+		mMatchTooltip.hide( editor );
 	}
 	return false;
 }
 
 bool LinterPlugin::onMouseLeave( UICodeEditor* editor, const Vector2i&, const Uint32& ) {
-	tryHideHoveringMatch( editor );
+	mMatchTooltip.hide( editor );
 	return false;
 }
 
 void LinterPlugin::onFocusLoss( UICodeEditor* editor ) {
-	tryHideHoveringMatch( editor );
+	mMatchTooltip.hide( editor );
 }
 
 Linter LinterPlugin::supportsLinter( std::shared_ptr<TextDocument> doc ) {

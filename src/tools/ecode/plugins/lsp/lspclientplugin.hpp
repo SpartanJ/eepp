@@ -3,6 +3,7 @@
 
 #include "../plugin.hpp"
 #include "../pluginmanager.hpp"
+#include "../plugintooltip.hpp"
 #include "lspclientservermanager.hpp"
 #include <eepp/config.hpp>
 #include <eepp/scene/mainthreadlifetime.hpp>
@@ -126,10 +127,6 @@ class LSPClientPlugin : public Plugin {
 	Uint64 mNextDocSymbolRequest{ 0 };
 	UnorderedMap<UICodeEditor*, TextDocument*> mEditorDocs;
 	LSPClientServerManager mClientManager;
-	bool mOldDontAutoHideOnMouseMove{ false };
-	bool mOldUsingCustomStyling{ false };
-	bool mOldWordWrap{ false };
-	bool mSymbolInfoShowing{ false };
 	bool mSemanticHighlighting{ true };
 	bool mSilence{ false };
 	bool mTrimLogs{ false };
@@ -143,14 +140,11 @@ class LSPClientPlugin : public Plugin {
 	UnorderedMap<TextDocument*, std::shared_ptr<TextDocument>> mDelayedDocs;
 	Uint32 mHoverWaitCb{ 0 };
 	LSPHover mCurrentHover;
+	PluginTooltip mHoverTooltip;
 	Time mHoverDelay{ Seconds( 1.f ) };
-	Uint32 mOldTextStyle{ 0 };
-	Uint32 mOldTextAlign{ 0 };
 	LSPDiagnosticsCodeAction mQuickFix;
 	UnorderedSet<std::string> mSemanticHighlightingDisabledLangs;
 	String::HashType mConfigHash{ 0 };
-	Color mOldBackgroundColor;
-	std::string mOldMaxWidth;
 	Float mPluginTopSpace{ 0 };
 	struct DisplaySymbolInfo {
 		String name;
@@ -193,8 +187,6 @@ class LSPClientPlugin : public Plugin {
 	PluginRequestHandle processWorkspaceDiagnostic( const PluginMessage& msg );
 
 	void tryHideTooltip( UICodeEditor* editor, const Vector2i& position );
-
-	void hideTooltip( UICodeEditor* editor );
 
 	void tryDisplayTooltip( UICodeEditor* editor, const LSPHover& resp, const Vector2i& position );
 

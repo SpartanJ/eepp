@@ -295,6 +295,7 @@ GitPlugin::~GitPlugin() {
 
 void GitPlugin::unregisterEditors() {
 	mLifetime.invalidate();
+	mBlameTooltip.close();
 	mCommitDetails.cancelDiffPreparation();
 	mDetachedHistory.details.cancelDiffPreparation();
 	mConflictViewCloseConnection.disconnect();
@@ -1011,15 +1012,10 @@ FileSystemListenerOptions GitPlugin::getFileSystemListenerOptions() const {
 
 void GitPlugin::displayTooltip( UICodeEditor* editor, const Git::Blame& blame,
 								const Vector2f& position ) {
-	// HACK: Gets the old font style to restore it when the tooltip is hidden
-	// Its text would open with the pointer later, when nobody asks for it.
 	if ( !editor->hasFocus() )
 		return;
-	UITooltip* tooltip = editor->createTooltip();
-	if ( tooltip == nullptr )
-		return;
-	// A second blame finds the state that the first one changed.
-	hideTooltip( editor );
+	mBlameTooltip.useEditorColors( editor );
+	auto* tooltip = mBlameTooltip.get( editor );
 
 	String str( blame.error.empty()
 					? String::format( "%s: %s (%s)\n%s: %s (%s)\n%s: %s\n\n%s",
@@ -1033,28 +1029,7 @@ void GitPlugin::displayTooltip( UICodeEditor* editor, const Git::Blame& blame,
 	Text::hardWrapText( str, PixelDensity::dpToPx( 400 ), tooltip->getFontStyleConfig(),
 						editor->getTabWidth() );
 
-	editor->setTooltipText( str );
-
-	mTooltipInfoShowing = true;
-	mOldBackgroundColor = tooltip->getBackgroundColor();
-	if ( Color::Transparent == mOldBackgroundColor ) {
-		tooltip->reloadStyle( true, true, true, true );
-		mOldBackgroundColor = tooltip->getBackgroundColor();
-	}
-	mOldTextStyle = tooltip->getFontStyle();
-	mOldTextAlign = tooltip->getHorizontalAlign();
-	mOldDontAutoHideOnMouseMove = tooltip->dontAutoHideOnMouseMove();
-	mOldUsingCustomStyling = tooltip->getUsingCustomStyling();
-	tooltip->setHorizontalAlign( UI_HALIGN_LEFT );
-	tooltip->setPixelsPosition( tooltip->getTooltipPosition( position ) );
-	tooltip->setDontAutoHideOnMouseMove( true );
-	tooltip->setUsingCustomStyling( true );
-	tooltip->setData( String::hash( "git" ) );
-	tooltip->setBackgroundColor( editor->getColorScheme().getEditorColor( "background"_sst ) );
-	tooltip->getUIStyle()->setStyleSheetProperty( StyleSheetProperty(
-		"background-color",
-		editor->getColorScheme().getEditorColor( "background"_sst ).toHexString(), true,
-		StyleSheetSelectorRule::SpecificityImportant ) );
+	tooltip->setText( str );
 
 	if ( !mTooltipCustomSyntaxDef.has_value() ) {
 		static std::vector<SyntaxPattern> patterns;
@@ -1074,42 +1049,16 @@ void GitPlugin::displayTooltip( UICodeEditor* editor, const Git::Blame& blame,
 
 	tooltip->notifyTextChangedFromTextCache();
 
-	tooltip->show();
-}
-
-void GitPlugin::hideTooltip( UICodeEditor* editor ) {
-	mTooltipInfoShowing = false;
-	UITooltip* tooltip = nullptr;
-	// The scene can have hidden it already: its text and state are restored anyway.
-	if ( editor && ( tooltip = editor->getTooltip() ) &&
-		 tooltip->getData() == String::hash( "git" ) ) {
-		editor->setTooltipText( "" );
-		tooltip->hide();
-		// Restore old tooltip state
-		tooltip->setData( 0 );
-		tooltip->setFontStyle( mOldTextStyle );
-		tooltip->setHorizontalAlign( mOldTextAlign );
-		tooltip->setUsingCustomStyling( mOldUsingCustomStyling );
-		tooltip->setDontAutoHideOnMouseMove( mOldDontAutoHideOnMouseMove );
-		tooltip->setBackgroundColor( mOldBackgroundColor );
-	}
-}
-
-bool GitPlugin::onMouseOver( UICodeEditor* editor, const Vector2i&, const Uint32& ) {
-	// The scene hides the tooltip when the window loses the focus. Without this, the pointer would
-	// open the old blame again.
-	if ( editor->getTooltip() && !editor->getTooltip()->isVisible() )
-		hideTooltip( editor );
-	return false;
+	mBlameTooltip.showAt( position );
 }
 
 bool GitPlugin::onMouseLeave( UICodeEditor* editor, const Vector2i&, const Uint32& ) {
-	hideTooltip( editor );
+	mBlameTooltip.hide( editor );
 	return false;
 }
 
 void GitPlugin::onFocusLoss( UICodeEditor* editor ) {
-	hideTooltip( editor );
+	mBlameTooltip.hide( editor );
 }
 
 std::string GitPlugin::gitBranch() {
@@ -1120,14 +1069,11 @@ std::string GitPlugin::gitBranch() {
 
 void GitPlugin::onRegisterListeners( UICodeEditor* editor, std::vector<Uint32>& listeners ) {
 	listeners.push_back( editor->on( Event::OnCursorPosChange, [this, editor]( const Event* ) {
-		if ( mTooltipInfoShowing )
-			hideTooltip( editor );
+		mBlameTooltip.hide( editor );
 	} ) );
 	// It would stay in place while its line moves.
-	listeners.push_back( editor->on( Event::OnScrollChange, [this, editor]( const Event* ) {
-		if ( mTooltipInfoShowing )
-			hideTooltip( editor );
-	} ) );
+	listeners.push_back( editor->on(
+		Event::OnScrollChange, [this, editor]( const Event* ) { mBlameTooltip.hide( editor ); } ) );
 	if ( !mDiffGutterEnabled )
 		return;
 	listeners.push_back( editor->on( Event::OnTextChanged, [this, editor]( const Event* ) {
@@ -1614,9 +1560,16 @@ void GitPlugin::minimapDrawBefore( UICodeEditor* editor, const DocumentLineRange
 
 void GitPlugin::blame( UICodeEditor* editor ) {
 	if ( !mGitFound ) {
-		editor->setTooltipText(
-			i18n( "git_not_found",
-				  "Git binary not found.\nPlease check that git is accessible via PATH" ) );
+		if ( editor->hasDocument() ) {
+			displayTooltip(
+				editor,
+				Git::Blame(
+					i18n( "git_not_found",
+						  "Git binary not found.\nPlease check that git is accessible via PATH" )
+						.toUtf8() ),
+				editor->getScreenPosition( editor->getDocument().getSelection().start() )
+					.getPosition() );
+		}
 		return;
 	}
 	if ( !mGit || !editor->hasDocument() )
@@ -3174,10 +3127,8 @@ bool GitPlugin::onCreateContextMenu( UICodeEditor* editor, UIPopUpMenu* menu,
 }
 
 bool GitPlugin::onKeyDown( UICodeEditor* editor, const KeyEvent& event ) {
-	if ( event.getSanitizedMod() == 0 && event.getKeyCode() == KEY_ESCAPE && editor->getTooltip() &&
-		 editor->getTooltip()->isVisible() ) {
-		hideTooltip( editor );
-	}
+	if ( event.getSanitizedMod() == 0 && event.getKeyCode() == KEY_ESCAPE )
+		mBlameTooltip.hide( editor );
 
 	return false;
 }

@@ -3,6 +3,7 @@
 
 #include "../plugin.hpp"
 #include "../pluginmanager.hpp"
+#include "../plugintooltip.hpp"
 #include "git.hpp"
 #include "gitdiff.hpp"
 #include "githistorymodel.hpp"
@@ -107,7 +108,6 @@ class GitPlugin : public PluginBase {
 
 	bool onKeyDown( UICodeEditor*, const KeyEvent& ) override;
 
-	bool onMouseOver( UICodeEditor*, const Vector2i&, const Uint32& ) override;
 
 	bool onMouseLeave( UICodeEditor*, const Vector2i&, const Uint32& ) override;
 
@@ -142,20 +142,14 @@ class GitPlugin : public PluginBase {
 	Time mRefreshFreq{ Seconds( 5 ) };
 	Time mDiffGutterDebounceDelay{ Milliseconds( 750 ) };
 	bool mGitFound{ false };
-	bool mTooltipInfoShowing{ false };
 	bool mStatusBarDisplayBranch{ true };
 	bool mStatusBarDisplayModifications{ true };
 	bool mStatusRecurseSubmodules{ true };
 	bool mFileTreeHighlightChanges{ true };
 	static constexpr bool DEFAULT_DIFF_GUTTER_ENABLED = false;
 	bool mDiffGutterEnabled{ DEFAULT_DIFF_GUTTER_ENABLED };
-	bool mOldDontAutoHideOnMouseMove{ false };
-	bool mOldUsingCustomStyling{ false };
 	bool mInitialized{ false };
 	bool mSilent{ true };
-	Uint32 mOldTextStyle{ 0 };
-	Uint32 mOldTextAlign{ 0 };
-	Color mOldBackgroundColor;
 	Color mBranchHintColor;
 	UITabWidget* mSidePanel{ nullptr };
 	UITab* mTab{ nullptr };
@@ -290,6 +284,7 @@ class GitPlugin : public PluginBase {
 	};
 	std::optional<CustomTokenizer> mStatusCustomTokenizer;
 	std::optional<SyntaxDefinition> mTooltipCustomSyntaxDef;
+	PluginTooltip mBlameTooltip;
 	Uint32 mModelChangedId{ 0 };
 	Uint32 mModelStylerId{ 0 };
 
@@ -324,7 +319,6 @@ class GitPlugin : public PluginBase {
 
 	void displayTooltip( UICodeEditor* editor, const Git::Blame& blame, const Vector2f& position );
 
-	void hideTooltip( UICodeEditor* editor );
 
 	void onRegisterListeners( UICodeEditor*, std::vector<Uint32>& listeners ) override;
 

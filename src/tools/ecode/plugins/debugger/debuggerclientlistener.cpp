@@ -281,10 +281,8 @@ void DebuggerClientListener::debuggeeExited( int /*exitCode*/, const SessionId& 
 void DebuggerClientListener::debuggeeStopped( const StoppedEvent& event, const SessionId& ) {
 	Log::debug( "DebuggerClientListener::debuggeeStopped: reason %s", event.reason );
 
-	for ( auto& [editor, _] : mPlugin->mEditors ) {
-		if ( editor->getTooltip() )
-			editor->getTooltip()->hide();
-	}
+	if ( auto* scene = mPlugin->getUISceneNode() )
+		scene->runOnMainThread( [scene] { scene->hideTooltips(); } );
 
 	if ( "exception" == event.reason ) {
 		if ( event.description ) {

@@ -2548,8 +2548,7 @@ void DebuggerPlugin::displayTooltip( UICodeEditor* editor, const std::string& ex
 		mHoverTooltip = win;
 	}
 
-	if ( editor->getTooltip() )
-		editor->getTooltip()->hide();
+	editor->getUISceneNode()->hideTooltips();
 
 	mHoverTooltip->find( "debugger_hover_treeview" )->asType<UITreeView>()->clearViewMetadata();
 	mHoverExpressionsHolder->clear( true );
@@ -2582,8 +2581,7 @@ bool DebuggerPlugin::onMouseMove( UICodeEditor* editor, const Vector2i& position
 	if ( localPos.x <= editor->getGutterWidth() )
 		return false;
 
-	if ( editor->getTooltip() )
-		editor->getTooltip()->hide();
+	editor->getUISceneNode()->hideTooltips();
 
 	editor->debounce(
 		[this, editor, position]() {

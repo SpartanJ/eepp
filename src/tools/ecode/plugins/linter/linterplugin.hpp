@@ -3,6 +3,7 @@
 
 #include "../plugin.hpp"
 #include "../pluginmanager.hpp"
+#include "../plugintooltip.hpp"
 #include <eepp/config.hpp>
 #include <eepp/system/mutex.hpp>
 #include <eepp/system/process.hpp>
@@ -152,13 +153,10 @@ class LinterPlugin : public Plugin {
 														const std::string& file )>>
 		mNativeLinters;
 
-	/** The editor that shows the tooltip of a match. Never dereferenced. */
-	UICodeEditor* mHoveringMatch{ nullptr };
+	PluginTooltip mMatchTooltip;
 	bool mEnableLSPDiagnostics{ true };
 	bool mErrorLens{ true };
 	bool mGoToIgnoreWarnings{ false };
-	bool mOldWordWrap{ false };
-	bool mOldDontAutoHideOnMouseMove{ false };
 	bool mBrokenUserConfigFile{ false };
 	std::string mConfigFileError;
 	std::set<std::string> mLanguagesDisabled;
@@ -167,7 +165,6 @@ class LinterPlugin : public Plugin {
 	UIIcon* mLightbulbIcon{ nullptr };
 	std::string mErrorMsg;
 	Rectf mQuickFixRect;
-	std::string mOldMaxWidth;
 	Clock mClock;
 
 	LinterPlugin( PluginManager* pluginManager, bool sync );
@@ -210,7 +207,6 @@ class LinterPlugin : public Plugin {
 	void setMatches( TextDocument* doc, const MatchOrigin& origin,
 					 std::map<Int64, std::vector<LinterMatch>>& matches );
 
-	void tryHideHoveringMatch( UICodeEditor* editor );
 
 	void goToNextError( UICodeEditor* editor );
 
