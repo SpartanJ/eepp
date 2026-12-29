@@ -5498,6 +5498,79 @@ UTEST( eterm_display, implicit_links_are_detected_across_wrapped_rows ) {
 	std::filesystem::remove_all( root, removeError );
 }
 
+UTEST( eterm_display, implicit_links_are_detected_across_hard_wrapped_rows ) {
+	EE::UI::UIApplication app(
+		WindowSettings( 640, 480, "eterm hard wrapped links", WindowStyle::Hidden ),
+		EE::UI::UIApplication::Settings( Sys::getProcessPath() + "../", 1 ) );
+	std::string root =
+		Sys::getTempPath() + "eterm-links-hard-" + std::to_string( Sys::getProcessID() );
+	FileSystem::dirAddSlashAtEnd( root );
+	const std::string name = "docs/eepp_ui_qt-gtk_gap_roadmap.md";
+	const std::string longName = "docs/" + std::string( 100, 'n' ) + ".md";
+	ASSERT_TRUE( FileSystem::makeDir( root + "docs", true ) );
+	ASSERT_TRUE( FileSystem::fileWrite( root + name, std::string( "x" ) ) );
+	ASSERT_TRUE( FileSystem::fileWrite( root + longName, std::string( "x" ) ) );
+	ASSERT_TRUE( FileSystem::fileWrite( root + "docs/list.md", std::string( "x" ) ) );
+	std::string rootUri = root;
+	String::replaceAll( rootUri, "\\", "/" );
+	if ( rootUri.front() != '/' )
+		rootUri = "/" + rootUri;
+
+	auto pty = std::make_unique<MockPty>();
+	const auto fill = []( size_t count ) { return std::string( count - 1, 'x' ) + " "; };
+	pty->mBuffer = "\033]7;file://localhost" + rootUri + "\a" +
+				   // Rows 0-1: the terminal wraps the path.
+				   fill( 60 ) + name + "\r\n" +
+				   // Rows 2-3: the application wraps it at the last column.
+				   fill( 60 ) + name.substr( 0, 20 ) + "\r\n" + name.substr( 20 ) + " end\r\n" +
+				   // Rows 4-5: it wraps short of the last column and indents the continuation.
+				   fill( 58 ) + name.substr( 0, 20 ) + "\r\n  " + name.substr( 20 ) + ".\r\n" +
+				   // Rows 6-8: a path over three rows, positioned with the cursor.
+				   fill( 60 ) + longName.substr( 0, 18 ) + "\033[8;3H" + longName.substr( 18, 76 ) +
+				   "\033[9;3H" + longName.substr( 94 ) + "\r\n" +
+				   // Rows 9-10: a listing below a directory: the name would have fit after it.
+				   "ls ./docs/\r\nlist.md\r\n" +
+				   // Rows 11-12: prose that ends and starts at the wrap; both paths stand alone.
+				   fill( 68 ) + "docs/list.md\r\ndocs/list.md\r\nZ";
+	auto session =
+		TerminalSession::create( std::move( pty ), std::make_unique<MockProcess>(), 100 );
+	ASSERT_TRUE( waitForSnapshot( session, []( const TerminalSnapshot& snapshot ) {
+					 return snapshot.cells.size() > 13 * 80 && snapshot.cells[13 * 80].u == 'Z';
+				 } ) != nullptr );
+	SelectionTestDisplay display( app.getWindow(),
+								  app.getUI()->getUIThemeManager()->getDefaultFont(), session );
+	display.setPosition( { 100, 100 } );
+	const auto cell = display.getCellPixelSize();
+	const auto at = [&]( int column, int row ) {
+		return Vector2i( 110 + column * cell.getWidth() + cell.getWidth() / 2,
+						 110 + row * cell.getHeight() + cell.getHeight() / 2 );
+	};
+	const auto address = [&]( int column, int row ) {
+		const auto link = display.getLinkAt( at( column, row ) );
+		return link ? link->address : std::string();
+	};
+
+	for ( const auto& point : { Vector2i( 70, 0 ), Vector2i( 5, 1 ), Vector2i( 70, 2 ),
+								Vector2i( 5, 3 ), Vector2i( 70, 4 ), Vector2i( 5, 5 ) } )
+		EXPECT_STDSTREQ( root + name, address( point.x, point.y ) );
+	for ( const auto& point : { Vector2i( 70, 6 ), Vector2i( 40, 7 ), Vector2i( 5, 8 ) } )
+		EXPECT_STDSTREQ( root + longName, address( point.x, point.y ) );
+	// The indentation and the text around the path are not part of the link.
+	EXPECT_STDSTREQ( "", address( 0, 5 ) );
+	EXPECT_STDSTREQ( "", address( 1, 7 ) );
+	EXPECT_STDSTREQ( "", address( 16, 3 ) );
+	EXPECT_STDSTREQ( "", address( 10, 2 ) );
+	EXPECT_STDSTREQ( root + "./docs/", address( 5, 9 ) );
+	EXPECT_STDSTREQ( "", address( 2, 10 ) );
+	EXPECT_STDSTREQ( root + "docs/list.md", address( 70, 11 ) );
+	EXPECT_STDSTREQ( root + "docs/list.md", address( 5, 12 ) );
+
+	// Without the trailing slash, which Haiku refuses to remove; failing cleanup is not a failure.
+	FileSystem::dirRemoveSlashAtEnd( root );
+	std::error_code removeError;
+	std::filesystem::remove_all( root, removeError );
+}
+
 UTEST( eterm_display, implicit_links_longer_than_the_match_window_are_rejected ) {
 	EE::UI::UIApplication app(
 		WindowSettings( 640, 480, "eterm long links", WindowStyle::Hidden ),

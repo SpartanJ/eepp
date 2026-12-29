@@ -2259,6 +2259,51 @@ std::string TerminalDisplay::linkWorkingDirectory() const {
 	return !mWorkingDir.empty() ? mWorkingDir : FileSystem::getCurrentWorkingDirectory();
 }
 
+static bool isBlankCell( const TerminalGlyph& glyph ) {
+	return !( glyph.mode & ATTR_WDUMMY ) &&
+		   ( glyph.u == 0 || glyph.u == ' ' || glyph.u == 0x10EEEE /* kitty placeholder */ );
+}
+
+/* The terminal wrapped this row into the next one. */
+static bool isSoftWrapped( const TerminalSnapshot& snapshot, int row ) {
+	return ( snapshot.cells[( row + 1 ) * snapshot.columns - 1].mode & ATTR_WRAP ) != 0;
+}
+
+/* The columns [first, second) between a row's indentation and its trailing blanks. */
+static std::pair<int, int> rowTextBounds( const TerminalSnapshot& snapshot, int row ) {
+	const auto* cells = snapshot.cells.data() + row * snapshot.columns;
+	int begin = 0;
+	int end = snapshot.columns;
+	while ( end > 0 && isBlankCell( cells[end - 1] ) )
+		--end;
+	while ( begin < end && isBlankCell( cells[begin] ) )
+		++begin;
+	return { begin, end };
+}
+
+/* The first blank column in [begin, end), or end. */
+static int findBlankColumn( const TerminalSnapshot& snapshot, int row, int begin, int end ) {
+	const auto* cells = snapshot.cells.data() + row * snapshot.columns;
+	while ( begin < end && !isBlankCell( cells[begin] ) )
+		++begin;
+	return begin;
+}
+
+/* Whether the application may have broken a word between this row and the next: full-screen
+ * programs lay out their own lines, so nothing marks the wrap. Only a word that would not have fit
+ * after this row's text qualifies, allowing for the margin such programs keep on the right. */
+static bool mayBeHardWrapped( const TerminalSnapshot& snapshot, int row ) {
+	constexpr int RightMargin = 4;
+	if ( row + 1 >= snapshot.rows || isSoftWrapped( snapshot, row ) )
+		return false;
+	const int textEnd = rowTextBounds( snapshot, row ).second;
+	const auto [begin, end] = rowTextBounds( snapshot, row + 1 );
+	if ( textEnd == 0 || begin == end )
+		return false;
+	const int wordLength = findBlankColumn( snapshot, row + 1, begin, end ) - begin;
+	return textEnd + wordLength > snapshot.columns - RightMargin;
+}
+
 std::optional<TerminalDisplay::Link>
 TerminalDisplay::detectLinkAt( const Vector2i& pos, SmallVector<LinkSpan, 4>* spans ) {
 	Vector2i cell;
@@ -2279,26 +2324,85 @@ TerminalDisplay::detectLinkAt( const Vector2i& pos, SmallVector<LinkSpan, 4>* sp
 
 void TerminalDisplay::detectLink( const Vector2i& cell ) {
 	// Match within the logical line: the rows soft-wrapped into the hovered one.
-	const int columns = mSnapshot->columns;
-	const auto& cells = mSnapshot->cells;
-	const auto wraps = [&]( int row ) {
-		return ( cells[row * columns + columns - 1].mode & ATTR_WRAP ) != 0;
+	const auto& snapshot = *mSnapshot;
+	const auto firstRowOf = [&]( int row ) {
+		while ( row > 0 && isSoftWrapped( snapshot, row - 1 ) )
+			--row;
+		return row;
 	};
-	int first = cell.y;
-	int last = cell.y;
-	while ( first > 0 && wraps( first - 1 ) )
-		--first;
-	while ( last + 1 < mSnapshot->rows && wraps( last ) )
-		++last;
+	const auto lastRowOf = [&]( int row ) {
+		while ( row + 1 < snapshot.rows && isSoftWrapped( snapshot, row ) )
+			++row;
+		return row;
+	};
+	const auto isSingleWord = [&]( int first, int last ) {
+		for ( int row = first; row <= last; ++row ) {
+			const auto [begin, end] = rowTextBounds( snapshot, row );
+			if ( findBlankColumn( snapshot, row, begin, end ) != end )
+				return false;
+		}
+		return true;
+	};
+
+	// The application may have wrapped the lines around it too. A path continues past a neighbor
+	// line only when that line is a single word, which keeps the candidates few in prose.
+	constexpr std::size_t MaxHardWraps = 3;
+	SmallVector<int, MaxHardWraps + 1> firsts;
+	SmallVector<int, MaxHardWraps + 1> lasts;
+	firsts.push_back( firstRowOf( cell.y ) );
+	lasts.push_back( lastRowOf( cell.y ) );
+	while ( firsts.size() <= MaxHardWraps && firsts.back() > 0 &&
+			mayBeHardWrapped( snapshot, firsts.back() - 1 ) ) {
+		const int last = firsts.back() - 1;
+		firsts.push_back( firstRowOf( last ) );
+		if ( !isSingleWord( firsts.back(), last ) )
+			break;
+	}
+	while ( lasts.size() <= MaxHardWraps && mayBeHardWrapped( snapshot, lasts.back() ) ) {
+		const int first = lasts.back() + 1;
+		lasts.push_back( lastRowOf( first ) );
+		if ( !isSingleWord( first, lasts.back() ) )
+			break;
+	}
+
+	// Longest first: the start of a wrapped path can be an existing directory by itself.
+	for ( std::size_t up = firsts.size(); up-- > 0; ) {
+		for ( std::size_t down = lasts.size(); down-- > 0; ) {
+			if ( detectLinkInRows( cell, firsts[up], lasts[down] ) )
+				return;
+		}
+	}
+}
+
+bool TerminalDisplay::detectLinkInRows( const Vector2i& cell, int first, int last ) {
+	const auto& snapshot = *mSnapshot;
+	const int columns = snapshot.columns;
+	const auto& cells = snapshot.cells;
+	// At a hard wrap, the trailing blanks and the next row's indentation are layout, not text.
+	const auto textBounds = [&]( int row ) {
+		std::pair<int, int> bounds( 0, columns );
+		if ( row > first && !isSoftWrapped( snapshot, row - 1 ) )
+			bounds.first = rowTextBounds( snapshot, row ).first;
+		if ( row < last && !isSoftWrapped( snapshot, row ) )
+			bounds.second = rowTextBounds( snapshot, row ).second;
+		return bounds;
+	};
+	const auto hoveredBounds = textBounds( cell.y );
+	if ( cell.x < hoveredBounds.first || cell.x >= hoveredBounds.second )
+		return false;
 
 	const std::size_t base = static_cast<std::size_t>( first ) * columns;
 	const std::size_t count = static_cast<std::size_t>( last - first + 1 ) * columns;
 	std::string text;
 	std::vector<std::size_t> offsets( count );
+	std::pair<int, int> bounds;
 	for ( std::size_t i = 0; i < count; ++i ) {
 		const auto& glyph = cells[base + i];
+		const int column = static_cast<int>( i % columns );
+		if ( column == 0 )
+			bounds = textBounds( first + static_cast<int>( i / columns ) );
 		offsets[i] = text.size();
-		if ( glyph.mode & ATTR_WDUMMY )
+		if ( column < bounds.first || column >= bounds.second || ( glyph.mode & ATTR_WDUMMY ) )
 			continue;
 		// A wide character that does not fit in the last column wraps and leaves that column
 		// blank: padding, not text.
@@ -2306,7 +2410,7 @@ void TerminalDisplay::detectLink( const Vector2i& cell ) {
 			 ( ATTR_WRAP | ATTR_WRAP_PADDING ) )
 			continue;
 		if ( isGlyphCluster( glyph ) ) {
-			if ( const auto* cluster = mSnapshot->findCluster( glyphClusterId( glyph ) ) ) {
+			if ( const auto* cluster = snapshot.findCluster( glyphClusterId( glyph ) ) ) {
 				String::appendUtf8( String::View( cluster->data(), cluster->size() ), text );
 				continue;
 			}
@@ -2338,27 +2442,42 @@ void TerminalDisplay::detectLink( const Vector2i& cell ) {
 	// was cut, more of it could have extended the match, even when it stops short of the cut
 	// (the pattern trims trailing punctuation): only whitespace before the cut ends a link.
 	const bool cutBefore = lo > 0;
-	const bool cutAfter = hi < count || wraps( last );
+	const bool cutAfter = hi < count || isSoftWrapped( snapshot, last );
 	auto match = TerminalLinks::findAt( window, offsets[hovered] - windowStart );
 	const auto separated = []( std::string_view text ) {
 		return text.find_first_of( " \t" ) != std::string_view::npos;
 	};
 	if ( !match || ( cutBefore && !separated( window.substr( 0, match->start ) ) ) ||
 		 ( cutAfter && !separated( window.substr( match->end ) ) ) )
-		return;
+		return false;
 	const std::size_t start = windowStart + match->start;
 	const std::size_t end = windowStart + match->end;
+	// Rows joined at a hard wrap are a guess: the link must cross every one of them.
+	bool hardWrapped = false;
+	for ( int row = first; row < last; ++row ) {
+		if ( isSoftWrapped( snapshot, row ) )
+			continue;
+		hardWrapped = true;
+		const std::size_t join = offsets[static_cast<std::size_t>( row + 1 - first ) * columns];
+		if ( start >= join || end <= join )
+			return false;
+	}
 	const std::string_view linkText( text.data() + start, end - start );
 	std::string path;
 	std::string uri = TerminalLinks::resolve( linkText, linkWorkingDirectory(), &path );
-	if ( uri.empty() )
-		return;
+	// Only an existing path confirms that guess; nothing does it for a URL.
+	if ( uri.empty() || ( hardWrapped && path.empty() ) )
+		return false;
 
 	auto& spans = mLinkDetection.spans;
 	bool previousInLink = false;
 	for ( std::size_t i = 0; i < count; ++i ) {
 		const int row = first + static_cast<int>( i / columns );
 		const int column = static_cast<int>( i % columns );
+		if ( column == 0 )
+			bounds = textBounds( row );
+		if ( column < bounds.first || column >= bounds.second )
+			continue;
 		// A wide character's dummy half belongs to the link with its first half.
 		const bool inLink = ( cells[base + i].mode & ATTR_WDUMMY )
 								? previousInLink && column > 0
@@ -2373,6 +2492,7 @@ void TerminalDisplay::detectLink( const Vector2i& cell ) {
 	}
 	mLinkDetection.link =
 		Link{ std::move( uri ), path.empty() ? std::string( linkText ) : std::move( path ), true };
+	return true;
 }
 
 std::optional<TerminalDisplay::Link> TerminalDisplay::getLinkAt( const Vector2i& pos ) {

@@ -171,6 +171,10 @@ reported directory (OSC 7), or else the directory the terminal started in, and `
 files open with the system's default application. A sentence period immediately after a path is
 ignored if the full path does not exist; an existing filename ending in a period takes precedence.
 
+Full-screen programs often break long lines themselves, which leaves no wrap to follow. A path broken
+that way is also joined, ignoring the indentation of the next row, when the rest of the word would not
+have fit on its row and the joined path exists. URLs are not joined, as nothing can confirm them.
+
 Turn off **Detect Links and Paths** to disable this in every open terminal.
 
 ## Working directories (OSC 7)

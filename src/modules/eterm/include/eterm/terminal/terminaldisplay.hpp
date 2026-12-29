@@ -522,6 +522,9 @@ class EE_ETERM_API TerminalDisplay {
 
 	void detectLink( const Vector2i& cell );
 
+	/* Stores the link at the cell when it is found in the joined text of rows [first, last]. */
+	bool detectLinkInRows( const Vector2i& cell, int first, int last );
+
 	/* The last detection, hit or miss: hovering asks again every frame, and a miss costs as
 	 * much as a hit. Valid for one snapshot generation and cell. */
 	struct LinkDetection {
