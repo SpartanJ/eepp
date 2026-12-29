@@ -5524,7 +5524,7 @@ UTEST( eterm_display, implicit_links_are_detected_across_hard_wrapped_rows ) {
 				   // Rows 2-3: the application wraps it at the last column.
 				   fill( 60 ) + name.substr( 0, 20 ) + "\r\n" + name.substr( 20 ) + " end\r\n" +
 				   // Rows 4-5: it wraps short of the last column and indents the continuation.
-				   fill( 58 ) + name.substr( 0, 20 ) + "\r\n  " + name.substr( 20 ) + ".\r\n" +
+				   fill( 58 ) + name.substr( 0, 20 ) + "\r\n  " + name.substr( 20 ) + " end\r\n" +
 				   // Rows 6-8: a path over three rows, positioned with the cursor.
 				   fill( 60 ) + longName.substr( 0, 18 ) + "\033[8;3H" + longName.substr( 18, 76 ) +
 				   "\033[9;3H" + longName.substr( 94 ) + "\r\n" +
