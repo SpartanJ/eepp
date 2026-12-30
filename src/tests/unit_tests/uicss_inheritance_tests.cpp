@@ -38,6 +38,7 @@
 #include <eepp/ui/uitooltip.hpp>
 #include <eepp/ui/uiwidget.hpp>
 #include <eepp/window/input.hpp>
+#include <random>
 
 using namespace EE;
 using namespace EE::UI;
@@ -1316,6 +1317,99 @@ UTEST( CSSVariables, InheritedFallbackRestoresWhenSourceDisappears ) {
 	sceneNode->update( Time::Zero );
 	child->popState( UIState::StateSelected );
 	EXPECT_TRUE( child->getFontColor() == Color::White );
+}
+
+// Widgets with values of their own, under stylesheets that declare random properties and are then
+// replaced: a property no longer declared goes back to the widget's own value, whichever others
+// were saved with it, and in whatever order they return.
+UTEST( UIStyle, OwnValuesReturnWhenRandomRulesAreReplaced ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - CSS Own Values Test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	UISceneNode* sceneNode = app.getUI();
+	struct Declared {
+		const char* name;
+		std::vector<std::string> values;
+	};
+	const std::vector<std::string> lengths{ "0dp", "3dp", "7.5dp", "120dp", "4px" };
+	const std::vector<std::string> colors{ "#ff0000", "#00ff0080", "#12345678", "#ffffff" };
+	// Without tint: the opacity of an image is the alpha of its color, so each changes the other.
+	const std::vector<Declared> properties{
+		{ "padding-left", lengths },
+		{ "padding-top", lengths },
+		{ "padding-right", lengths },
+		{ "padding-bottom", lengths },
+		{ "margin-left", lengths },
+		{ "margin-top", lengths },
+		{ "margin-right", lengths },
+		{ "margin-bottom", lengths },
+		{ "min-width", { "10dp", "33dp", "250dp" } },
+		{ "min-height", { "12dp", "44dp" } },
+		{ "background-color", colors },
+		{ "color", colors },
+		{ "opacity", { "0.25", "0.5", "1" } },
+		{ "text-transform", { "none", "uppercase", "lowercase" } },
+		{ "tooltip",
+		  { "short", "a much longer tooltip, which does not fit in a small string at all",
+			"with !important" } },
+	};
+	std::mt19937 random( 20261230 );
+	const auto pick = [&random]( const std::vector<std::string>& values ) {
+		return values[random() % values.size()];
+	};
+	std::vector<UIPushButton*> buttons;
+	std::vector<std::vector<std::string>> own;
+	const auto read = [&]( UIWidget* widget, const Declared& property ) {
+		return widget->getPropertyString(
+			StyleSheetSpecification::instance()->getProperty( std::string( property.name ) ) );
+	};
+	for ( int i = 0; i < 6; ++i ) {
+		auto* button = UIPushButton::New();
+		button->setParent( sceneNode->getRoot() );
+		button->setId( "own" + String::toString( i ) );
+		// Some keep the initial values.
+		for ( const auto& property : properties ) {
+			if ( i > 0 && random() % 3 )
+				button->applyProperty(
+					StyleSheetProperty( StyleSheetSpecification::instance()->getProperty(
+											std::string( property.name ) ),
+										property.name == std::string( "tooltip" )
+											? "\"" + pick( property.values ) + "\""
+											: pick( property.values ) ) );
+		}
+		buttons.push_back( button );
+		own.emplace_back();
+		for ( const auto& property : properties )
+			own.back().push_back( read( button, property ) );
+	}
+	for ( int round = 0; round < 60; ++round ) {
+		std::string css;
+		std::vector<std::vector<bool>> declared( buttons.size() );
+		for ( size_t i = 0; i < buttons.size(); ++i ) {
+			// Every few rounds no rule is left.
+			const Uint32 share = round % 5 == 4 ? 0 : random() % 4;
+			css += "#own" + String::toString( static_cast<Uint32>( i ) ) + " { ";
+			for ( const auto& property : properties ) {
+				declared[i].push_back( random() % 3 < share );
+				if ( declared[i].back() )
+					css += std::string( property.name ) + ": " +
+						   ( property.name == std::string( "tooltip" )
+								 ? "\"" + pick( property.values ) + "\""
+								 : pick( property.values ) ) +
+						   "; ";
+			}
+			css += "} ";
+		}
+		sceneNode->setStyleSheet( css );
+		sceneNode->flushDirtyStyleAndLayout();
+		for ( size_t i = 0; i < buttons.size(); ++i ) {
+			for ( size_t p = 0; p < properties.size(); ++p ) {
+				if ( !declared[i][p] )
+					ASSERT_STDSTREQ( own[i][p], read( buttons[i], properties[p] ) );
+			}
+		}
+	}
 }
 
 UTEST( CSSVariables, VolatileNativeFallbackRestores ) {

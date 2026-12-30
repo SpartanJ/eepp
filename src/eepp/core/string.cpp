@@ -365,6 +365,19 @@ std::string String::toShortestString( const double& value ) {
 
 std::string String::fromFloat( const Float& value, const std::string& append,
 							   const std::string& prepend, size_t digitsAfterComma ) {
+	// Most of the values converted are small whole numbers, as "0px": they need no decimals to be
+	// written and removed later. The negative zero, and what isn't a number, take the other path.
+	if ( value > -1000000.f && value < 1000000.f && !( value == 0.f && std::signbit( value ) ) ) {
+		const int whole = static_cast<int>( value );
+		if ( static_cast<Float>( whole ) == value ) {
+			char digits[8];
+			const auto end = std::to_chars( digits, digits + sizeof( digits ), whole ).ptr;
+			std::string result;
+			result.reserve( prepend.size() + ( end - digits ) + append.size() );
+			result.append( prepend ).append( digits, end ).append( append );
+			return result;
+		}
+	}
 	std::string val( _toString( value, digitsAfterComma ) );
 	numberCleanInPlace( val );
 	return prepend + val + append;

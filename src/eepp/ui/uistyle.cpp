@@ -864,11 +864,7 @@ void UIStyle::onStateChange() {
 				if ( restorePropertyFallbacks( prop, prevDefinition ) ) {
 					// The widget's own value is back: one captured before the state set it is no
 					// longer, and the application may change it before a rule declares it next.
-					mBaseValues.erase( std::remove_if( mBaseValues.begin(), mBaseValues.end(),
-													   [prop]( const BaseValue& base ) {
-														   return base.propertyId == prop;
-													   } ),
-									   mBaseValues.end() );
+					mBaseValues.eraseAll( prop );
 					continue;
 				}
 				// An inherited property takes an ancestor's value; with no ancestor declaring it,
@@ -1237,12 +1233,10 @@ void UIStyle::resetUndeclaredLayerProperty( const PropertyDefinition* definition
 						  } ) )
 			continue;
 		// The widget's own value for a layer it had, or the initial one.
-		auto base = std::find_if(
-			mBaseValues.begin(), mBaseValues.end(), [id, index]( const BaseValue& value ) {
-				return value.propertyId == id && value.index == static_cast<Uint32>( index );
-			} );
-		const std::string restored = base != mBaseValues.end() ? base->value : initial;
-		if ( base != mBaseValues.end() )
+		const auto* base = mBaseValues.find( id, static_cast<Uint32>( index ) );
+		const std::string restored( base ? mBaseValues.getText( *base )
+										 : std::string_view( initial ) );
+		if ( base )
 			mBaseValues.erase( base );
 		if ( mWidget->getPropertyString( definition, index ) == restored )
 			continue;
@@ -1351,6 +1345,52 @@ bool UIStyle::restorePropertyFallbacks( PropertyId propertyId,
 	return restored;
 }
 
+void UIStyle::BaseValues::reserve( size_t count ) {
+	mRecords.reserve( mRecords.size() + count );
+	// The common ones take from 3 ("0px") to 9 ("#00000000") characters.
+	mText.reserve( mText.size() + count * 8 );
+}
+
+const UIStyle::BaseValues::Record* UIStyle::BaseValues::find( PropertyId propertyId ) const {
+	for ( const auto& record : mRecords ) {
+		if ( record.propertyId == propertyId )
+			return &record;
+	}
+	return nullptr;
+}
+
+const UIStyle::BaseValues::Record* UIStyle::BaseValues::find( PropertyId propertyId,
+															  Uint32 index ) const {
+	for ( const auto& record : mRecords ) {
+		if ( record.propertyId == propertyId && record.index == index )
+			return &record;
+	}
+	return nullptr;
+}
+
+void UIStyle::BaseValues::add( PropertyId propertyId, std::string_view text, bool fromCode,
+							   Uint32 index ) {
+	mRecords.push_back( { propertyId, fromCode, index, static_cast<Uint32>( mText.size() ),
+						  static_cast<Uint32>( text.size() ) } );
+	mText.insert( mText.end(), text.begin(), text.end() );
+}
+
+void UIStyle::BaseValues::erase( const Record* record ) {
+	const Uint32 offset = record->textOffset;
+	const Uint32 length = record->textLength;
+	mText.erase( mText.begin() + offset, mText.begin() + offset + length );
+	mRecords.erase( mRecords.begin() + ( record - mRecords.data() ) );
+	for ( auto& other : mRecords ) {
+		if ( other.textOffset > offset )
+			other.textOffset -= length;
+	}
+}
+
+void UIStyle::BaseValues::eraseAll( PropertyId propertyId ) {
+	while ( const Record* record = find( propertyId ) )
+		erase( record );
+}
+
 void UIStyle::captureBaseValue( PropertyId propertyId ) {
 	if ( propertyId == PropertyId::Direction )
 		return;
@@ -1376,25 +1416,20 @@ void UIStyle::captureBaseValue( PropertyId propertyId ) {
 			break;
 	}
 
-	for ( const auto& base : mBaseValues ) {
-		if ( base.propertyId == propertyId )
-			return;
-	}
+	if ( mBaseValues.find( propertyId ) )
+		return;
 
 	// visible and visibility are one state: the second captured while a rule declares the first
 	// is what the widget was before that rule, not what the rule made it.
 	if ( propertyId == PropertyId::Visible || propertyId == PropertyId::Visibility ) {
 		const PropertyId other =
 			propertyId == PropertyId::Visible ? PropertyId::Visibility : PropertyId::Visible;
-		for ( const auto& base : mBaseValues ) {
-			if ( base.propertyId != other )
-				continue;
-			const bool visible =
-				other == PropertyId::Visible ? base.value == "true" : base.value != "hidden";
-			mBaseValues.push_back( { propertyId, definition,
-									 propertyId == PropertyId::Visible
-										 ? ( visible ? "true" : "false" )
-										 : ( visible ? "visible" : "hidden" ) } );
+		if ( const auto* base = mBaseValues.find( other ) ) {
+			const std::string_view value( mBaseValues.getText( *base ) );
+			const bool visible = other == PropertyId::Visible ? value == "true" : value != "hidden";
+			mBaseValues.add( propertyId, propertyId == PropertyId::Visible
+											 ? ( visible ? "true" : "false" )
+											 : ( visible ? "visible" : "hidden" ) );
 			return;
 		}
 	}
@@ -1406,8 +1441,7 @@ void UIStyle::captureBaseValue( PropertyId propertyId ) {
 		( propertyId == PropertyId::MinHeight && mWidget->getMinHeightEq().empty() );
 
 	// An edge a logical declaration holds has the widget's own value under it.
-	mBaseValues.push_back(
-		{ propertyId, definition, mWidget->getOwnEdgeValue( definition ), fromCode } );
+	mBaseValues.add( propertyId, mWidget->getOwnEdgeValue( definition ), fromCode );
 }
 
 void UIStyle::captureLayerBaseValues( const StyleSheetProperty& property ) {
@@ -1435,13 +1469,8 @@ void UIStyle::captureLayerBaseValues( const StyleSheetProperty& property ) {
 									  resolveProperty( images ).get()->getPropertyIndexCount() ) );
 	const Uint32 count = static_cast<Uint32>( property.getPropertyIndexCount() );
 	for ( Uint32 index = reached; index < count && layers->layerExists( index ); ++index ) {
-		const bool captured =
-			std::any_of( mBaseValues.begin(), mBaseValues.end(), [id, index]( const auto& base ) {
-				return base.propertyId == id && base.index == index;
-			} );
-		if ( !captured )
-			mBaseValues.push_back(
-				{ id, definition, mWidget->getPropertyString( definition, index ), false, index } );
+		if ( !mBaseValues.find( id, index ) )
+			mBaseValues.add( id, mWidget->getPropertyString( definition, index ), false, index );
 	}
 }
 
@@ -1452,44 +1481,38 @@ bool UIStyle::restoreBaseValue( PropertyId propertyId,
 	const PropertyDefinition* definition =
 		StyleSheetSpecification::instance()->getProperty( propertyId );
 	if ( definition && definition->isIndexed() ) {
-		mBaseValues.erase( std::remove_if( mBaseValues.begin(), mBaseValues.end(),
-										   [propertyId]( const BaseValue& base ) {
-											   return base.propertyId == propertyId;
-										   } ),
-						   mBaseValues.end() );
+		mBaseValues.eraseAll( propertyId );
 		return false;
 	}
-	for ( auto it = mBaseValues.begin(); it != mBaseValues.end(); ++it ) {
-		if ( it->propertyId == propertyId ) {
-			// The widget's own value, never CSS: a string is quoted, so it is read as it is.
-			StyleSheetProperty value( it->definition,
-									  it->definition->getType() == PropertyType::String
-										  ? CSS::CSSFunctionBounds::quoteString( it->value )
-										  : it->value );
-			const bool fromCode = it->fromCode;
-			// A container has no font, color or any other property of text: there is no value for
-			// its descendants to inherit.
-			const bool unsupported = it->value.empty();
-			// Restored, the value is the widget's own again, which the application may change
-			// before a rule declares the property next: that rule captures it anew.
-			mBaseValues.erase( it );
-			applyStyleSheetProperty( value, prevDefinition, false );
-			// A minimum from code keeps the size it sets, no longer as the style's.
-			if ( fromCode && propertyId == PropertyId::MinWidth )
-				mWidget->setMinWidthEq( "" );
-			else if ( fromCode && propertyId == PropertyId::MinHeight )
-				mWidget->setMinHeightEq( "" );
-			// Descendants that inherited the value going away inherit this one instead.
-			if ( value.getPropertyDefinition()->isInherited() ) {
-				if ( unsupported )
-					restoreDescendantsBaseValue( propertyId );
-				else
-					propagateAppliedProperty( value );
-			}
-			return true;
-		}
+	const auto* base = mBaseValues.find( propertyId );
+	if ( nullptr == base || nullptr == definition )
+		return false;
+	const std::string text( mBaseValues.getText( *base ) );
+	const bool fromCode = base->fromCode;
+	// A container has no font, color or any other property of text: there is no value for its
+	// descendants to inherit.
+	const bool unsupported = text.empty();
+	// Restored, the value is the widget's own again, which the application may change before a rule
+	// declares the property next: that rule captures it anew.
+	mBaseValues.erase( base );
+	// The widget's own value, never CSS: a string is quoted, so it is read as it is.
+	StyleSheetProperty value( definition, definition->getType() == PropertyType::String
+											  ? CSS::CSSFunctionBounds::quoteString( text )
+											  : text );
+	applyStyleSheetProperty( value, prevDefinition, false );
+	// A minimum from code keeps the size it sets, no longer as the style's.
+	if ( fromCode && propertyId == PropertyId::MinWidth )
+		mWidget->setMinWidthEq( "" );
+	else if ( fromCode && propertyId == PropertyId::MinHeight )
+		mWidget->setMinHeightEq( "" );
+	// Descendants that inherited the value going away inherit this one instead.
+	if ( value.getPropertyDefinition()->isInherited() ) {
+		if ( unsupported )
+			restoreDescendantsBaseValue( propertyId );
+		else
+			propagateAppliedProperty( value );
 	}
-	return false;
+	return true;
 }
 
 void UIStyle::restoreDescendantsBaseValue( PropertyId propertyId ) {

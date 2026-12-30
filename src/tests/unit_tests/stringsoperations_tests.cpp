@@ -246,6 +246,12 @@ UTEST( String, numberClean ) {
 
 	EXPECT_STDSTREQ( String::fromDouble( 140.0, "", "", 0 ), "140" );
 	EXPECT_STDSTREQ( String::fromFloat( 140.f, "", "", 0 ), "140" );
+	EXPECT_STDSTREQ( String::fromFloat( 0.f, "px" ), "0px" );
+	EXPECT_STDSTREQ( String::fromFloat( -0.f, "px" ), "-0px" );
+	EXPECT_STDSTREQ( String::fromFloat( -999999.f, "dp", "<" ), "<-999999dp" );
+	EXPECT_STDSTREQ( String::fromFloat( 1000000.f, "dp" ), "1000000dp" );
+	EXPECT_STDSTREQ( String::fromFloat( 7.5f, "dp" ), "7.5dp" );
+	EXPECT_STDSTREQ( String::fromFloat( 7.5f, "dp", "", 0 ), "8dp" );
 }
 
 UTEST( String, trim ) {

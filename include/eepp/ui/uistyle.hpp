@@ -12,6 +12,7 @@
 #include <eepp/ui/uistate.hpp>
 #include <memory>
 #include <span>
+#include <string_view>
 
 namespace EE { namespace Graphics {
 class Font;
@@ -240,17 +241,49 @@ class EE_API UIStyle : public UIState {
 	};
 	SmallVector<PropertyFallback, 0> mPropertyFallbacks;
 	/** The widget's own values of the properties stylesheets declare, as they were before the
-	 * first declaration applied, restored once no rule declares them, as after a theme change. */
-	struct EE_API BaseValue {
-		PropertyId propertyId;
-		const PropertyDefinition* definition;
-		std::string value;
-		// A minimum size given from code, not by the style: restored as one from code.
-		bool fromCode{ false };
-		// For a layer property, the layer: a layer the widget had of its own keeps it.
-		Uint32 index{ 0 };
+	 * first declaration applied, restored once no rule declares them, as after a theme change.
+	 * Every styled widget saves a couple dozen, nearly all as short as "0px" and never restored,
+	 * so their text is packed in one buffer. */
+	class EE_API BaseValues {
+	  public:
+		struct Record {
+			PropertyId propertyId;
+			// A minimum size given from code, not by the style: restored as one from code.
+			bool fromCode;
+			// For a layer property, the layer: a layer the widget had of its own keeps it.
+			Uint32 index;
+			Uint32 textOffset;
+			Uint32 textLength;
+		};
+
+		bool empty() const { return mRecords.empty(); }
+
+		/** Takes the room for @p count values more. */
+		void reserve( size_t count );
+
+		/** @return The value of a property, of its first saved layer if it has many, or null. Valid
+		 * until the next change. */
+		const Record* find( PropertyId propertyId ) const;
+
+		const Record* find( PropertyId propertyId, Uint32 index ) const;
+
+		std::string_view getText( const Record& record ) const {
+			return { mText.data() + record.textOffset, record.textLength };
+		}
+
+		void add( PropertyId propertyId, std::string_view text, bool fromCode = false,
+				  Uint32 index = 0 );
+
+		void erase( const Record* record );
+
+		/** Erases every layer of a property. */
+		void eraseAll( PropertyId propertyId );
+
+	  private:
+		SmallVector<Record, 0> mRecords;
+		SmallVector<char, 0> mText;
 	};
-	SmallVector<BaseValue, 0> mBaseValues;
+	BaseValues mBaseValues;
 	// For each layer property, how many layers the style last applied it to: the layers past a
 	// shorter declaration, or all of them once it leaves, go back to their initial value, and no
 	// layer it never reached does.
