@@ -1430,7 +1430,7 @@ UITableRow* UIAbstractTableView::createRow() {
 }
 
 UITableRow* UIAbstractTableView::updateRow( const int& rowIndex, const ModelIndex& index,
-											const Float& yOffset ) {
+											const double& yOffset ) {
 	if ( rowIndex >= (int)mRows.size() )
 		mRows.resize( rowIndex + 1, nullptr );
 	UITableRow* rowWidget = nullptr;
@@ -1442,8 +1442,8 @@ UITableRow* UIAbstractTableView::updateRow( const int& rowIndex, const ModelInde
 	}
 	rowWidget->setCurIndex( index );
 	rowWidget->setPixelsSize( getContentSize().getWidth(), getRowHeight() );
-	rowWidget->setPixelsPosition(
-		{ mRowHeaderWidth + -mScrollOffset.x, yOffset - mScrollOffset.y } );
+	rowWidget->setPixelsPosition( { static_cast<Float>( mRowHeaderWidth - mScrollOffset.x ),
+									static_cast<Float>( yOffset - mScrollOffset.y ) } );
 	if ( isRowSelection() ) {
 		if ( getSelection().contains( index ) ) {
 			rowWidget->pushState( UIState::StateSelected );
@@ -1455,7 +1455,7 @@ UITableRow* UIAbstractTableView::updateRow( const int& rowIndex, const ModelInde
 }
 
 UITableRow* UIAbstractTableView::getCellRow( const int& rowIndex, const ModelIndex& index,
-											 const Float& yOffset ) {
+											 const double& yOffset ) {
 	if ( rowIndex < (int)mRows.size() && mRows[rowIndex] != nullptr )
 		return mRows[rowIndex];
 	return updateRow( rowIndex, index, yOffset );
@@ -1556,7 +1556,7 @@ UIWidget* UIAbstractTableView::setupCell( UITableCell* widget, UIWidget* rowWidg
 }
 
 UIWidget* UIAbstractTableView::updateCell( const Vector2<Int64>& posIndex, const ModelIndex& index,
-										   const size_t&, const Float& yOffset ) {
+										   const size_t&, const double& yOffset ) {
 	if ( posIndex.y >= (int)mWidgets.size() )
 		mWidgets.resize( posIndex.y + 1 );
 	auto* widget = mWidgets[posIndex.y][posIndex.x];
@@ -1714,8 +1714,9 @@ void UIAbstractTableView::scrollToIndex( const ModelIndex& index ) {
 	if ( !getModel() || !getModel()->isValid( index ) )
 		return;
 	auto rowHeight = getRowHeight();
-	scrollToPosition( { { mScrollOffset.x, getHeaderHeight() + index.row() * rowHeight },
-						{ columnData( index.column() ).width, rowHeight } } );
+	scrollToPosition(
+		{ { static_cast<Float>( mScrollOffset.x ), getHeaderHeight() + index.row() * rowHeight },
+		  { columnData( index.column() ).width, rowHeight } } );
 }
 
 const size_t& UIAbstractTableView::getIconSize() const {

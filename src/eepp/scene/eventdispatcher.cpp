@@ -225,23 +225,27 @@ void EventDispatcher::update( const Time& time ) {
 						sendMsg( mOverNode, NodeMessage::MouseUp, mInput->getReleaseTrigger() );
 				}
 
-				if ( mInput->getClickTrigger() && mDownNode == mOverNode ) {
-					// Middle click should activate the hovered widget without changing keyboard
-					// focus.
-					Node* clickNode = ( mInput->getClickTrigger() & EE_BUTTON_MMASK )
-										  ? mOverNode
-										  : mLastFocusNode;
+				// The wheel scrolls, it never clicks: a wheel step must not activate a button.
+				// Widgets that step with the wheel use its MouseUp.
+				const Uint32 clickedButtons = mInput->getClickTrigger() & ~wheelButtons;
+				const Uint32 doubleClickedButtons = mInput->getDoubleClickTrigger() & ~wheelButtons;
+
+				if ( clickedButtons && mDownNode == mOverNode ) {
+					// Only the left and right buttons move the keyboard focus. The others activate
+					// the hovered widget without changing it.
+					const bool clicksFocused =
+						( clickedButtons & ( EE_BUTTON_LMASK | EE_BUTTON_RMASK ) ) &&
+						!( clickedButtons & EE_BUTTON_MMASK );
+					Node* clickNode = clicksFocused ? mLastFocusNode : mOverNode;
 					if ( clickNode ) {
-						clickNode->onMouseClick( mMousePosi, mInput->getClickTrigger() );
-						sendMsg( clickNode, NodeMessage::MouseClick, mInput->getClickTrigger() );
+						clickNode->onMouseClick( mMousePosi, clickedButtons );
+						sendMsg( clickNode, NodeMessage::MouseClick, clickedButtons );
 					}
 
-					if ( clickNode && mInput->getDoubleClickTrigger() &&
+					if ( clickNode && doubleClickedButtons &&
 						 mClickPos.distance( mMousePosi ) < 10 ) {
-						clickNode->onMouseDoubleClick( mMousePosi,
-													   mInput->getDoubleClickTrigger() );
-						sendMsg( clickNode, NodeMessage::MouseDoubleClick,
-								 mInput->getDoubleClickTrigger() );
+						clickNode->onMouseDoubleClick( mMousePosi, doubleClickedButtons );
+						sendMsg( clickNode, NodeMessage::MouseDoubleClick, doubleClickedButtons );
 					}
 
 					mClickPos = mMousePosi;

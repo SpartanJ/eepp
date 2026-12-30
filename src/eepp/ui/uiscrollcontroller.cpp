@@ -3,9 +3,13 @@
 
 namespace EE { namespace UI {
 
-static Vector2f clampScrollPosition( const Vector2f& position, const Vector2f& maxPosition ) {
-	return { eeclamp( position.x, 0.f, eemax( 0.f, maxPosition.x ) ),
-			 eeclamp( position.y, 0.f, eemax( 0.f, maxPosition.y ) ) };
+static Vector2d clampScrollPosition( const Vector2d& position, const Vector2f& maxPosition ) {
+	return { eeclamp<double>( position.x, 0.0, eemax( 0.f, maxPosition.x ) ),
+			 eeclamp<double>( position.y, 0.0, eemax( 0.f, maxPosition.y ) ) };
+}
+
+static Vector2d toDouble( const Vector2f& vector ) {
+	return { vector.x, vector.y };
 }
 
 static bool isNearlyZero( Float value, Float epsilon ) {
@@ -14,9 +18,15 @@ static bool isNearlyZero( Float value, Float epsilon ) {
 
 UIScrollController::UIScrollController() = default;
 
-void UIScrollController::setPosition( const Vector2f& position, const Vector2f& maxPosition ) {
-	mPosition = clampScrollPosition( position, maxPosition );
+void UIScrollController::syncPosition( const Vector2f& position, const Vector2f& maxPosition ) {
+	if ( mPosition.asFloat() != position )
+		mPosition = toDouble( position );
+	mPosition = clampScrollPosition( mPosition, maxPosition );
 	mTarget = mPosition;
+}
+
+void UIScrollController::setPosition( const Vector2f& position, const Vector2f& maxPosition ) {
+	syncPosition( position, maxPosition );
 	mVelocity = Vector2f::Zero;
 	mSmoothTweenCount = 0;
 	mMode = Mode::Idle;
@@ -24,20 +34,18 @@ void UIScrollController::setPosition( const Vector2f& position, const Vector2f& 
 
 bool UIScrollController::scrollBy( const Vector2f& delta, const Vector2f& currentPosition,
 								   const Vector2f& maxPosition, bool smooth, Float durationScale ) {
-	if ( mMode != Mode::Smooth ) {
-		mPosition = clampScrollPosition( currentPosition, maxPosition );
-		mTarget = mPosition;
-	}
+	if ( mMode != Mode::Smooth )
+		syncPosition( currentPosition, maxPosition );
 
-	const Vector2f oldTarget( mTarget );
-	mTarget = clampScrollPosition( mTarget + delta, maxPosition );
+	const Vector2d oldTarget( mTarget );
+	mTarget = clampScrollPosition( mTarget + toDouble( delta ), maxPosition );
 	mVelocity = Vector2f::Zero;
 
 	if ( oldTarget == mTarget )
 		return false;
 
 	if ( smooth ) {
-		const Vector2f effectiveDelta( mTarget - oldTarget );
+		const Vector2f effectiveDelta( ( mTarget - oldTarget ).asFloat() );
 		const Float requestedDistance = std::sqrt( delta.x * delta.x + delta.y * delta.y );
 		const Float effectiveDistance =
 			std::sqrt( effectiveDelta.x * effectiveDelta.x + effectiveDelta.y * effectiveDelta.y );
@@ -64,8 +72,7 @@ bool UIScrollController::scrollBy( const Vector2f& delta, const Vector2f& curren
 }
 
 void UIScrollController::beginDrag( const Vector2f& position, const Vector2f& maxPosition ) {
-	mPosition = clampScrollPosition( position, maxPosition );
-	mTarget = mPosition;
+	syncPosition( position, maxPosition );
 	mVelocity = Vector2f::Zero;
 	mSmoothTweenCount = 0;
 	mMode = Mode::Dragging;
@@ -74,15 +81,15 @@ void UIScrollController::beginDrag( const Vector2f& position, const Vector2f& ma
 bool UIScrollController::dragBy( const Vector2f& delta, const Time& elapsed,
 								 const Vector2f& maxPosition ) {
 	if ( mMode != Mode::Dragging )
-		beginDrag( mPosition, maxPosition );
+		beginDrag( mPosition.asFloat(), maxPosition );
 
-	const Vector2f oldPosition( mPosition );
-	mPosition = clampScrollPosition( mPosition + delta, maxPosition );
+	const Vector2d oldPosition( mPosition );
+	mPosition = clampScrollPosition( mPosition + toDouble( delta ), maxPosition );
 	mTarget = mPosition;
 
 	const Float seconds = eemax<Float>( 0.f, elapsed.asSeconds() );
 	if ( seconds > 0.f ) {
-		const Vector2f instantaneousVelocity( ( mPosition - oldPosition ) / seconds );
+		const Vector2f instantaneousVelocity( ( mPosition - oldPosition ).asFloat() / seconds );
 		const Float blend = 1.f - std::exp( -20.f * seconds );
 		mVelocity += ( instantaneousVelocity - mVelocity ) * blend;
 	}
@@ -109,7 +116,7 @@ bool UIScrollController::update( const Time& elapsed, const Vector2f& maxPositio
 	if ( seconds <= 0.f )
 		return false;
 
-	const Vector2f oldPosition( mPosition );
+	const Vector2d oldPosition( mPosition );
 	if ( mMode == Mode::Smooth ) {
 		mTarget = clampScrollPosition( mTarget, maxPosition );
 		Uint32 activeTweens = 0;
@@ -122,7 +129,7 @@ bool UIScrollController::update( const Time& elapsed, const Vector2f& maxPositio
 				tween.duration > 0.f ? eeclamp( tween.elapsed / tween.duration, 0.f, 1.f ) : 1.f;
 			const Float oldEased = 1.f - ( 1.f - oldProgress ) * ( 1.f - oldProgress );
 			const Float eased = 1.f - ( 1.f - progress ) * ( 1.f - progress );
-			mPosition += tween.delta * ( eased - oldEased );
+			mPosition += toDouble( tween.delta * ( eased - oldEased ) );
 
 			if ( progress < 1.f )
 				mSmoothTweens[activeTweens++] = tween;
@@ -139,7 +146,7 @@ bool UIScrollController::update( const Time& elapsed, const Vector2f& maxPositio
 							  std::exp( -mDragDeceleration.y * seconds ) );
 		const Vector2f displacement( mVelocity.x * ( 1.f - decay.x ) / mDragDeceleration.x,
 									 mVelocity.y * ( 1.f - decay.y ) / mDragDeceleration.y );
-		const Vector2f unclampedPosition( mPosition + displacement );
+		const Vector2d unclampedPosition( mPosition + toDouble( displacement ) );
 		mPosition = clampScrollPosition( unclampedPosition, maxPosition );
 		mTarget = mPosition;
 
@@ -179,12 +186,16 @@ bool UIScrollController::isDragging() const {
 	return mMode == Mode::Dragging;
 }
 
-const Vector2f& UIScrollController::getPosition() const {
+Vector2f UIScrollController::getPosition() const {
+	return mPosition.asFloat();
+}
+
+const Vector2d& UIScrollController::getPrecisePosition() const {
 	return mPosition;
 }
 
-const Vector2f& UIScrollController::getTarget() const {
-	return mTarget;
+Vector2f UIScrollController::getTarget() const {
+	return mTarget.asFloat();
 }
 
 const Vector2f& UIScrollController::getVelocity() const {

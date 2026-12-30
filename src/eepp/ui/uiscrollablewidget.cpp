@@ -194,7 +194,7 @@ Sizef UIScrollableWidget::getVisibleArea() const {
 }
 
 Rectf UIScrollableWidget::getVisibleRect() const {
-	return Rectf( mScrollOffset, getVisibleArea() );
+	return Rectf( mScrollOffset.asFloat(), getVisibleArea() );
 }
 
 bool UIScrollableWidget::shouldVerticalScrollBeVisible() const {
@@ -217,19 +217,34 @@ bool UIScrollableWidget::isScrollable() const {
 	return UIWidget::isScrollable() && getScrollableArea().y > 0;
 }
 
+static Float toScrollValue( double offset, Float area ) {
+	return area > 0.f ? static_cast<Float>( offset / area ) : 0.f;
+}
+
 void UIScrollableWidget::updateScroll() {
 	Sizef totalScroll = getScrollableArea();
-	Vector2f initScroll( mScrollOffset );
-	mScrollOffset = Vector2f::Zero;
+	const Vector2d initScroll( mScrollOffset );
+	const auto getOffset = []( Float area, Float value, double controllerOffset,
+							   Float controllerArea ) -> double {
+		if ( area == controllerArea && value == toScrollValue( controllerOffset, area ) )
+			return controllerOffset;
+		return area * value;
+	};
+	mScrollOffset = Vector2d( 0, 0 );
 
 	if ( mVScroll->isVisible() && totalScroll.y > 0 )
-		mScrollOffset.y = totalScroll.y * mVScroll->getValue();
+		mScrollOffset.y = getOffset( totalScroll.y, mVScroll->getValue(), mControllerOffset.y,
+									 mControllerArea.y );
 
 	if ( mHScroll->isVisible() && totalScroll.x > 0 )
-		mScrollOffset.x = totalScroll.x * mHScroll->getValue();
+		mScrollOffset.x = getOffset( totalScroll.x, mHScroll->getValue(), mControllerOffset.x,
+									 mControllerArea.x );
 
-	if ( initScroll != mScrollOffset )
+	if ( initScroll != mScrollOffset ) {
 		onScrollChange();
+		// A step can be too short to move the scroll bar, which would have asked for the draw.
+		invalidateDraw();
+	}
 }
 
 void UIScrollableWidget::onScrollChange() {}
@@ -409,7 +424,7 @@ bool UIScrollableWidget::supportsScrollController() const {
 }
 
 Vector2f UIScrollableWidget::getScrollControllerPosition() const {
-	return mScrollOffset;
+	return mScrollOffset.asFloat();
 }
 
 Vector2f UIScrollableWidget::getScrollControllerMaxPosition() const {
@@ -419,8 +434,13 @@ Vector2f UIScrollableWidget::getScrollControllerMaxPosition() const {
 
 void UIScrollableWidget::setScrollControllerPosition( const Vector2f& position ) {
 	const Vector2f maxPosition( getScrollControllerMaxPosition() );
-	mHScroll->setValue( maxPosition.x > 0.f ? position.x / maxPosition.x : 0.f );
-	mVScroll->setValue( maxPosition.y > 0.f ? position.y / maxPosition.y : 0.f );
+	mControllerArea = maxPosition;
+	mControllerOffset = mApplyingScrollController ? mScrollController.getPrecisePosition()
+												  : Vector2d( position.x, position.y );
+	mHScroll->setValue( toScrollValue( mControllerOffset.x, maxPosition.x ) );
+	mVScroll->setValue( toScrollValue( mControllerOffset.y, maxPosition.y ) );
+	// The scroll bars only report the steps that change their values.
+	updateScroll();
 }
 
 }} // namespace EE::UI

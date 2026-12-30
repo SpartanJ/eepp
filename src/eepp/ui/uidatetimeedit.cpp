@@ -1315,12 +1315,17 @@ Uint32 UIDateTimeEdit::onTextInput( const TextInputEvent& event ) {
 	return 0;
 }
 
-Uint32 UIDateTimeEdit::onMouseClick( const Vector2i& position, const Uint32& flags ) {
-	const Uint32 result = UITextInput::onMouseClick( position, flags );
+Uint32 UIDateTimeEdit::onMouseUp( const Vector2i& position, const Uint32& flags ) {
+	const Uint32 result = UITextInput::onMouseUp( position, flags );
 	if ( mWheelEditing && hasFocus() && isMouseOver() && ( flags & EE_BUTTONS_WUWD ) ) {
 		stepActiveSection( flags & EE_BUTTON_WUMASK ? 1 : -1 );
 		return 1;
 	}
+	return result;
+}
+
+Uint32 UIDateTimeEdit::onMouseClick( const Vector2i& position, const Uint32& flags ) {
+	const Uint32 result = UITextInput::onMouseClick( position, flags );
 	if ( hasValue() && ( flags & EE_BUTTON_LMASK ) &&
 		 !( getInput()->getModState() & KEYMOD_SHIFT ) ) {
 		// Focus and mouse-down handling can replace the document selection before this event.
@@ -1340,7 +1345,7 @@ Uint32 UIDateTimeEdit::onMouseClick( const Vector2i& position, const Uint32& fla
 Uint32 UIDateTimeEdit::onMouseWheel( const Vector2f& offset, bool flipped ) {
 	if ( !mWheelEditing || !hasFocus() || !isEditingAllowed() || offset.y == 0.f )
 		return UITextInput::onMouseWheel( offset, flipped );
-	// Whole-tick MouseClick events edit the value; consume fractional movement without stepping.
+	// Whole-tick MouseUp events edit the value; consume fractional movement without stepping.
 	return 1;
 }
 

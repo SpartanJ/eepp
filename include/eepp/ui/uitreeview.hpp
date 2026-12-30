@@ -156,7 +156,7 @@ class EE_API UITreeView : public UIAbstractTableView {
 	};
 
 	typedef std::function<IterationDecision( const int&, const ModelIndex&, const size_t&,
-											 const Float& )>
+											 const double& )>
 		TreeViewCallback;
 
 	mutable std::unordered_map<void*, MetadataForIndex> mViewMetadata;
@@ -173,7 +173,7 @@ class EE_API UITreeView : public UIAbstractTableView {
 	virtual void onModelIndexDeleted( const void* internalData );
 
 	virtual UIWidget* updateCell( const Vector2<Int64>& posIndex, const ModelIndex& index,
-								  const size_t& indentLevel, const Float& yOffset );
+								  const size_t& indentLevel, const double& yOffset );
 
 	virtual UIWidget* createCell( UIWidget* rowWidget, const ModelIndex& index );
 
@@ -192,7 +192,7 @@ class EE_API UITreeView : public UIAbstractTableView {
 		UITreeView::TreeViewCallback callback;
 		const Model& model;
 		int indentLevel = 0;
-		Float yOffset = 0;
+		double yOffset = 0;
 		int rowIndex = -1;
 		Float rowHeight = 0;
 	};

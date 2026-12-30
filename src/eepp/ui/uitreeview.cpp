@@ -284,7 +284,7 @@ UIWidget* UITreeView::createCell( UIWidget* rowWidget, const ModelIndex& index )
 }
 
 UIWidget* UITreeView::updateCell( const Vector2<Int64>& posIndex, const ModelIndex& index,
-								  const size_t& indentLevel, const Float& yOffset ) {
+								  const size_t& indentLevel, const double& yOffset ) {
 	if ( posIndex.y >= (int)mWidgets.size() )
 		mWidgets.resize( posIndex.y + 1 );
 	auto* widget = mWidgets[posIndex.y][index.column()];
@@ -409,7 +409,7 @@ void UITreeView::drawChildren() {
 	DrawTraverseTreeVars v{ this, 0, 0, getRowHeight() }; // To avoid allocating the lambda
 
 	traverseTree( [this, &v]( const int&, const ModelIndex& index, const size_t& indentLevel,
-							  const Float& yOffset ) {
+							  const double& yOffset ) {
 		if ( yOffset - mScrollOffset.y > mSize.getHeight() )
 			return IterationDecision::Stop;
 		if ( yOffset - mScrollOffset.y + v.rowHeight < 0 )
@@ -480,7 +480,7 @@ Node* UITreeView::overFind( const Vector2f& point ) {
 			Float rowHeight = getRowHeight();
 			OverFindTraverseTreeVars v{ this, realIndex, point, rowHeight };
 			traverseTree(
-				[&v, &pOver]( int, const ModelIndex& index, const size_t&, const Float& yOffset ) {
+				[&v, &pOver]( int, const ModelIndex& index, const size_t&, const double& yOffset ) {
 					if ( yOffset - v.tree->mScrollOffset.y > v.tree->mSize.getHeight() )
 						return IterationDecision::Stop;
 					if ( yOffset - v.tree->mScrollOffset.y + v.rowHeight < 0 )
@@ -603,7 +603,7 @@ Float UITreeView::getMaxColumnContentWidth( const size_t& colIndex, bool ) {
 	ScopedOp op( [this] { mUISceneNode->setIsLoading( true ); },
 				 [this] { mUISceneNode->setIsLoading( false ); } );
 	traverseTree( [this, &lWidth, colIndex]( const int&, const ModelIndex& index,
-											 const size_t& indentLevel, const Float& yOffset ) {
+											 const size_t& indentLevel, const double& yOffset ) {
 		UIWidget* widget = updateCell( { (Int64)0, (Int64)0 },
 									   getModel()->index( index.row(), colIndex, index.parent() ),
 									   indentLevel, yOffset );
@@ -651,7 +651,7 @@ Uint32 UITreeView::onKeyDown( const KeyEvent& event ) {
 			curY = deque.front().second - getHeaderHeight();
 			getSelection().set( deque.front().first );
 			scrollToPosition(
-				{ { mScrollOffset.x, curY },
+				{ { static_cast<Float>( mScrollOffset.x ), curY },
 				  { columnData( deque.front().first.column() ).width, getRowHeight() } } );
 			return 1;
 		}
@@ -687,7 +687,7 @@ Uint32 UITreeView::onKeyDown( const KeyEvent& event ) {
 			}
 			curY += getRowHeight();
 			getSelection().set( foundIndex );
-			scrollToPosition( { { mScrollOffset.x, curY },
+			scrollToPosition( { { static_cast<Float>( mScrollOffset.x ), curY },
 								{ columnData( foundIndex.column() ).width, getRowHeight() } } );
 			return 1;
 		}
@@ -958,7 +958,7 @@ void UITreeView::setSelection( const ModelIndex& index, bool scrollToSelection,
 				 curY > mScrollOffset.y + getPixelsSize().getHeight() - mPaddingPx.Top -
 							mPaddingPx.Bottom - getRowHeight() ) {
 				runOnMainThread( [this, curY] {
-					scrollToPosition( { { mScrollOffset.x, curY },
+					scrollToPosition( { { static_cast<Float>( mScrollOffset.x ), curY },
 										{ getPixelsSize().getWidth(), getRowHeight() } } );
 				} );
 			}

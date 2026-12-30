@@ -47,9 +47,16 @@ class EE_API UIScrollController {
 
 	bool isDragging() const;
 
-	const Vector2f& getPosition() const;
+	Vector2f getPosition() const;
 
-	const Vector2f& getTarget() const;
+	/** The position without rounding. Past 16 million pixels a Float only holds even positions, so
+	 * short steps would round away or grow. */
+	const Vector2d& getPrecisePosition() const;
+
+	/** Where a smooth wheel scroll will end. getPosition() gets there over a few frames, and a new
+	 * wheel step moves the target further from here, not from the position on screen. Without a
+	 * wheel scroll in progress it's the same as the position, also while dragging or in inertia. */
+	Vector2f getTarget() const;
 
 	const Vector2f& getVelocity() const;
 
@@ -63,6 +70,10 @@ class EE_API UIScrollController {
 	void setDragDeceleration( const Vector2f& deceleration );
 
   protected:
+	/** Moves to a position that a widget reports. Widgets hold it as Float: when it is only the
+	 * rounded current position, the precise one stays. */
+	void syncPosition( const Vector2f& position, const Vector2f& maxPosition );
+
 	enum class Mode : Uint8 { Idle, Smooth, Dragging, Momentum };
 	struct SmoothTween {
 		Vector2f delta;
@@ -70,8 +81,8 @@ class EE_API UIScrollController {
 		Float duration{ 0.f };
 	};
 
-	Vector2f mPosition;
-	Vector2f mTarget;
+	Vector2d mPosition;
+	Vector2d mTarget;
 	Vector2f mVelocity;
 	Vector2f mDragDeceleration{ 5.f, 5.f };
 	std::array<SmoothTween, 32> mSmoothTweens;

@@ -71,7 +71,12 @@ class EE_API UIScrollableWidget : public UITouchDraggableWidget {
 	UIScrollBar* mHScroll;
 	Uint32 mSizeChangeCb;
 	Uint32 mPosChangeCb;
-	Vector2f mScrollOffset;
+	// Double, to place content exactly in views that are millions of pixels tall.
+	Vector2d mScrollOffset;
+	// The position last set by the scroll controller and the area it was set for. The scroll bars
+	// hold it as a 0 to 1 Float, too coarse for a tall view, so it is used while they still match.
+	Vector2d mControllerOffset;
+	Vector2f mControllerArea;
 	bool mAutoSetClipStep{ true };
 
 	UIScrollableWidget( const std::string& tag );

@@ -197,6 +197,8 @@ class EE_API UIDateTimeEdit : public UITextInput {
 
 	virtual Uint32 onTextInput( const TextInputEvent& event ) override;
 
+	virtual Uint32 onMouseUp( const Vector2i& position, const Uint32& flags ) override;
+
 	virtual Uint32 onMouseClick( const Vector2i& position, const Uint32& flags ) override;
 
 	virtual Uint32 onMouseWheel( const Vector2f& offset, bool flipped ) override;

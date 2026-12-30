@@ -70,7 +70,7 @@ Uint32 UISpinBox::onKeyDown( const KeyEvent& event ) {
 }
 
 Uint32 UISpinBox::onMouseWheel( const Vector2f& offset, bool flipped ) {
-	// The input and buttons change the value through discrete MouseClick messages.
+	// The input and buttons change the value through the wheel's discrete MouseUp messages.
 	if ( offset.y != 0.f )
 		return 1;
 	return UIWidget::onMouseWheel( offset, flipped );
@@ -247,14 +247,17 @@ Uint32 UISpinBox::onMessage( const NodeMessage* Msg ) {
 				} else if ( Msg->getSender() == mPushDown ) {
 					addValue( -mClickStep );
 				}
-			} else if ( Msg->getFlags() & EE_BUTTONS_WUWD ) {
-				if ( Msg->getFlags() & EE_BUTTON_WUMASK )
-					addValue( mClickStep );
-				else
-					addValue( -mClickStep );
 			}
 
 			return 1;
+		}
+		case NodeMessage::MouseUp: {
+			// Only a focused field steps, so moving over one while scrolling keeps its value.
+			if ( ( Msg->getFlags() & EE_BUTTONS_WUWD ) && hasFocusWithin() ) {
+				addValue( Msg->getFlags() & EE_BUTTON_WUMASK ? mClickStep : -mClickStep );
+				return 1;
+			}
+			break;
 		}
 	}
 

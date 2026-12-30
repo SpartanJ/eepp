@@ -581,7 +581,7 @@ void FileTableView::releaseThumbnailIcons( size_t firstPooledRow ) {
 void FileTableView::drawChildren() {
 	size_t first = 0, end = 0;
 	if ( getModel() && getRowHeight() > 0 ) {
-		first = std::max( 0.f, mScrollOffset.y ) / getRowHeight();
+		first = std::max( 0.0, mScrollOffset.y ) / getRowHeight();
 		end = std::min(
 			getModel()->rowCount(),
 			size_t( std::ceil( ( mScrollOffset.y + getPixelsSize().y ) / getRowHeight() ) ) );

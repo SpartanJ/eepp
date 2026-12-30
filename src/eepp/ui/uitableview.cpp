@@ -40,15 +40,16 @@ void UITableView::drawChildren() {
 	if ( getModel() ) {
 		Float rowHeight = getRowHeight();
 		size_t start = mScrollOffset.y / rowHeight;
-		size_t end = eemin<size_t>(
-			(size_t)eeceil( ( mScrollOffset.y + mSize.getHeight() ) / rowHeight ), getItemCount() );
-		Float yOffset = 0;
+		size_t end =
+			eemin<size_t>( (size_t)std::ceil( ( mScrollOffset.y + mSize.getHeight() ) / rowHeight ),
+						   getItemCount() );
+		double yOffset = 0;
 		Float xOffset;
 		const auto& columnOrder = getColumnOrder();
 		auto headerHeight = getHeaderHeight();
 		for ( size_t i = start; i < end; i++ ) {
 			xOffset = 0;
-			yOffset = headerHeight + i * rowHeight;
+			yOffset = headerHeight + i * static_cast<double>( rowHeight );
 			ModelIndex rowIndex( getModel()->index( i ) );
 			if ( yOffset - mScrollOffset.y > mSize.getHeight() )
 				break;
@@ -87,7 +88,8 @@ void UITableView::drawChildren() {
 			rowNode->nodeDraw();
 			if ( mRowHeaderWidth ) {
 				updateRowHeader( realRowIndex, rowIndex,
-								 realRowIndex == 0 ? fmodf( -mScrollOffset.y, rowHeight ) : 0.f );
+								 realRowIndex == 0 ? std::fmod( -mScrollOffset.y, rowHeight )
+												   : 0.f );
 			}
 			realRowIndex++;
 		}
@@ -123,14 +125,14 @@ Node* UITableView::overFind( const Vector2f& point ) {
 			return pOver;
 		Float rowHeight = getRowHeight();
 		Float headerHeight = getHeaderHeight();
-		Float itemCount = getItemCount();
+		size_t itemCount = getItemCount();
 		int realIndex = 0;
-		Float yOffset;
+		double yOffset;
 		size_t start = mScrollOffset.y / rowHeight;
 		size_t end = eemin<size_t>(
-			(size_t)eeceil( ( mScrollOffset.y + mSize.getHeight() ) / rowHeight ), itemCount );
+			(size_t)std::ceil( ( mScrollOffset.y + mSize.getHeight() ) / rowHeight ), itemCount );
 		for ( size_t i = start; i < end; i++ ) {
-			yOffset = headerHeight + i * rowHeight;
+			yOffset = headerHeight + i * static_cast<double>( rowHeight );
 			ModelIndex index( getModel()->index( i ) );
 			if ( yOffset - mScrollOffset.y > mSize.getHeight() )
 				break;
@@ -480,7 +482,7 @@ Uint32 UITableView::onMouseDown( const Vector2i& position, const Uint32& flags )
 			Vector2f local( convertToNodeSpace( position.asFloat() ) );
 			if ( local.y >= getHeaderHeight() ) {
 				mRubberBandPressed = true;
-				mRubberBandStart = local + mScrollOffset;
+				mRubberBandStart = Vector2d( local.x, local.y ) + mScrollOffset;
 				Uint32 mod = getInput()->getSanitizedModState();
 				mRubberBandBase.clear();
 				if ( mod & ( KeyMod::getDefaultModifier() | KEYMOD_SHIFT ) )
@@ -502,7 +504,7 @@ void UITableView::scheduledUpdate( const Time& time ) {
 	}
 	Vector2f local( convertToNodeSpace( dispatcher->getMousePosf() ) );
 	if ( !mRubberBandDragged ) {
-		Vector2f moved = local + mScrollOffset - mRubberBandStart;
+		Vector2d moved = Vector2d( local.x, local.y ) + mScrollOffset - mRubberBandStart;
 		if ( std::abs( moved.x ) < PixelDensity::dpToPx( 4 ) &&
 			 std::abs( moved.y ) < PixelDensity::dpToPx( 4 ) )
 			return;
@@ -519,8 +521,8 @@ void UITableView::scheduledUpdate( const Time& time ) {
 		else if ( local.y > bottom )
 			delta = local.y - bottom;
 		if ( delta != 0 ) {
-			mVScroll->setValue(
-				std::clamp( ( mScrollOffset.y + delta * 0.5f ) / scrollable, 0.f, 1.f ) );
+			mVScroll->setValue( static_cast<Float>(
+				std::clamp( ( mScrollOffset.y + delta * 0.5 ) / scrollable, 0.0, 1.0 ) ) );
 		}
 	}
 	updateRubberBand( local );
@@ -529,10 +531,10 @@ void UITableView::scheduledUpdate( const Time& time ) {
 void UITableView::updateRubberBand( const Vector2f& localPosition ) {
 	if ( !getModel() )
 		return;
-	Vector2f current = localPosition + mScrollOffset;
-	Vector2f min( std::min( mRubberBandStart.x, current.x ),
+	Vector2d current = Vector2d( localPosition.x, localPosition.y ) + mScrollOffset;
+	Vector2d min( std::min( mRubberBandStart.x, current.x ),
 				  std::min( mRubberBandStart.y, current.y ) );
-	Vector2f max( std::max( mRubberBandStart.x, current.x ),
+	Vector2d max( std::max( mRubberBandStart.x, current.x ),
 				  std::max( mRubberBandStart.y, current.y ) );
 	// Rows touched by the band (row y in content coordinates starts below the header).
 	Float header = getHeaderHeight();
@@ -570,10 +572,12 @@ void UITableView::updateRubberBand( const Vector2f& localPosition ) {
 	}
 
 	// Drawn within the rows area: the band (in view coordinates) intersected with it.
-	Float left = std::max( min.x - mScrollOffset.x, 0.f );
-	Float top = std::max( min.y - mScrollOffset.y, header );
-	Float right = std::min( max.x - mScrollOffset.x, getPixelsSize().getWidth() );
-	Float bottom = std::min( max.y - mScrollOffset.y, getPixelsSize().getHeight() );
+	Float left = std::max( static_cast<Float>( min.x - mScrollOffset.x ), 0.f );
+	Float top = std::max( static_cast<Float>( min.y - mScrollOffset.y ), header );
+	Float right =
+		std::min( static_cast<Float>( max.x - mScrollOffset.x ), getPixelsSize().getWidth() );
+	Float bottom =
+		std::min( static_cast<Float>( max.y - mScrollOffset.y ), getPixelsSize().getHeight() );
 	Vector2f position( left, top );
 	Sizef size( std::max( left, right ) - left, std::max( top, bottom ) - top );
 	if ( !selectionChanged && mRubberBand->isVisible() &&

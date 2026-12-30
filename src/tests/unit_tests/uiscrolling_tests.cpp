@@ -14,10 +14,12 @@
 #include <eepp/ui/uiimage.hpp>
 #include <eepp/ui/uilistboxitem.hpp>
 #include <eepp/ui/uilistview.hpp>
+#include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
 #include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uispinbox.hpp>
+#include <eepp/ui/uitablerow.hpp>
 #include <eepp/ui/uitabwidget.hpp>
 #include <eepp/ui/uiwidgettable.hpp>
 #include <eepp/window/engine.hpp>
@@ -164,6 +166,185 @@ UTEST( UIScrolling, WheelButtonsArePressedOnceWithAndWithoutHeldButton ) {
 		if ( heldButton )
 			input->injectButtonRelease( EE_BUTTON_LEFT );
 	}
+}
+
+UTEST( UIScrolling, WheelNeverClicks ) {
+	WheelPropagationTest fixture;
+	auto* button = UIPushButton::New();
+	button->setText( "Scroll over me" );
+	fixture.add( button );
+	auto* other = UIWidget::New();
+	fixture.add( other );
+	other->setPixelsPosition( { 0.f, 60.f } );
+	fixture.app.getUI()->flushDirtyStyleAndLayout();
+	auto* input = fixture.app.getWindow()->getInput();
+	int clicks = 0;
+	int doubleClicks = 0;
+	int wheelReleases = 0;
+	button->on( Event::MouseClick, [&]( const Event* ) { ++clicks; } );
+	button->on( Event::MouseDoubleClick, [&]( const Event* ) { ++doubleClicks; } );
+	button->on( Event::MouseUp, [&]( const Event* event ) {
+		if ( event->asMouseEvent()->getFlags() & ( EE_BUTTONS_WUWD | EE_BUTTONS_WLWR ) )
+			++wheelReleases;
+	} );
+
+	// A click leaves the focus on the button.
+	fixture.hover( button );
+	input->cleanStates();
+	input->injectButtonPress( EE_BUTTON_LEFT );
+	fixture.app.getUI()->update( Milliseconds( 16 ) );
+	input->cleanStates();
+	input->injectButtonRelease( EE_BUTTON_LEFT );
+	fixture.app.getUI()->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( button->hasFocus() );
+	EXPECT_EQ( 1, clicks );
+
+	for ( Node* hovered : { static_cast<Node*>( button ), static_cast<Node*>( other ) } ) {
+		fixture.hover( hovered );
+		wheelReleases = 0;
+		// The page is at its top: scrolling down would move the button from under the pointer.
+		for ( const Vector2f& offset :
+			  { Vector2f( 0, 1 ), Vector2f( 1, 0 ), Vector2f( -1, 0 ), Vector2f( 0, 1 ) } )
+			fixture.wheel( offset );
+		EXPECT_TRUE( button->hasFocus() );
+		EXPECT_EQ( hovered == button ? 4 : 0, wheelReleases );
+		EXPECT_EQ( 1, clicks );
+		EXPECT_EQ( 0, doubleClicks );
+	}
+}
+
+UTEST( UIScrolling, SideButtonsClickTheHoveredWidget ) {
+	WheelPropagationTest fixture;
+	auto* focused = UIPushButton::New();
+	focused->setText( "Scroll over me" );
+	fixture.add( focused );
+	auto* hovered = UIPushButton::New();
+	hovered->setText( "Scroll over me" );
+	fixture.add( hovered );
+	hovered->setPixelsPosition( { 0.f, 60.f } );
+	fixture.app.getUI()->flushDirtyStyleAndLayout();
+	focused->setFocus();
+	int focusedClicks = 0;
+	int hoveredClicks = 0;
+	focused->on( Event::MouseClick, [&]( const Event* ) { ++focusedClicks; } );
+	hovered->on( Event::MouseClick, [&]( const Event* ) { ++hoveredClicks; } );
+	auto* input = fixture.app.getWindow()->getInput();
+	fixture.hover( hovered );
+	input->cleanStates();
+	input->injectButtonPress( EE_BUTTON_4 );
+	fixture.app.getUI()->update( Milliseconds( 16 ) );
+	input->cleanStates();
+	input->injectButtonRelease( EE_BUTTON_4 );
+	fixture.app.getUI()->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( focused->hasFocus() );
+	EXPECT_EQ( 0, focusedClicks );
+	EXPECT_EQ( 1, hoveredClicks );
+}
+
+UTEST( UIScrolling, FocusedSpinBoxOnlyStepsUnderThePointer ) {
+	WheelPropagationTest test;
+	auto* spin = UISpinBox::New();
+	spin->setMinValue( 0 );
+	spin->setMaxValue( 10 );
+	spin->setValue( 5 );
+	spin->setClickStep( 1 );
+	test.add( spin );
+	auto* other = UIWidget::New();
+	test.add( other );
+	other->setPixelsPosition( { 0.f, 60.f } );
+	test.hover( spin->getTextInput() );
+	test.wheel( { 0.f, -1.f } );
+	EXPECT_EQ( 5.0, spin->getValue() );
+	spin->getTextInput()->setFocus();
+	test.hover( other );
+	test.wheel( { 0.f, 1.f } );
+	EXPECT_TRUE( spin->hasFocusWithin() );
+	EXPECT_EQ( 5.0, spin->getValue() );
+	test.hover( spin->getTextInput() );
+	test.wheel( { 0.f, -1.f } );
+	EXPECT_EQ( 4.0, spin->getValue() );
+}
+
+namespace {
+
+class TallModel : public Model {
+  public:
+	size_t rowCount( const ModelIndex& parent ) const override {
+		return parent.isValid() ? 0 : 1000000;
+	}
+
+	size_t columnCount( const ModelIndex& ) const override { return 1; }
+
+	Variant data( const ModelIndex&, ModelRole ) const override { return {}; }
+};
+
+class TallListView : public UIListView {
+  public:
+	using UIScrollableWidget::getScrollControllerPosition;
+	using UITouchDraggableWidget::scrollBy;
+
+	// Where the content is on screen, relative to its first row.
+	double getContentTop() const {
+		const auto* row = mRows[0];
+		return row->getPixelsPosition().y -
+			   row->getCurIndex().row() * static_cast<double>( getRowHeight() );
+	}
+};
+
+} // namespace
+
+UTEST( UIScrolling, ShortStepsAreExactInAMillionRows ) {
+	UIApplication app(
+		WindowSettings{ 320, 240, "eepp - scrolling test" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* list = eeNew( TallListView, () );
+	list->setParent( app.getUI()->getRoot() );
+	list->setPixelsSize( 300, 200 );
+	// Not a multiple of the 4 pixels that a Float resolves at the end of the list.
+	list->setRowHeight( 43 );
+	list->setModel( std::make_shared<TallModel>() );
+	const auto step = [&] {
+		SceneManager::instance()->update( Milliseconds( 16 ) );
+		SceneManager::instance()->draw();
+	};
+	for ( bool smooth : { false, true } ) {
+		list->setSmoothScrollEnabled( smooth );
+		for ( Float start : { 0.f, 0.3f, 0.95f } ) {
+			list->getVerticalScrollBar()->setValue( start );
+			step();
+			const double top = list->getContentTop();
+			double last = top;
+			for ( int i = 1; i <= 100; i++ ) {
+				ASSERT_TRUE( list->scrollBy( { 0.f, 0.75f } ) );
+				step();
+				if ( !smooth )
+					EXPECT_NEAR( 0.75, last - list->getContentTop(), 0.001 );
+				last = list->getContentTop();
+			}
+			for ( int i = 0; i < 20; i++ )
+				step();
+			EXPECT_NEAR( 75.0, top - list->getContentTop(), 0.01 );
+			for ( int i = 0; i < 100; i++ )
+				list->scrollBy( { 0.f, -0.75f } );
+			for ( int i = 0; i < 20; i++ )
+				step();
+			EXPECT_NEAR( top, list->getContentTop(), 0.01 );
+		}
+	}
+
+	// The scroll bar still decides the position after the wheel moved it.
+	list->getVerticalScrollBar()->setValue( 0.5f );
+	step();
+	EXPECT_NEAR( list->getScrollableArea().getHeight() * 0.5f,
+				 list->getScrollControllerPosition().y, 4.f );
+	list->scrollToBottom();
+	step();
+	EXPECT_NEAR( list->getScrollableArea().getHeight(), list->getScrollControllerPosition().y,
+				 4.f );
+	list->scrollToTop();
+	step();
+	EXPECT_EQ( 0.f, list->getScrollControllerPosition().y );
+	EXPECT_NEAR( list->getHeaderHeight(), list->getContentTop(), 0.001 );
 }
 
 UTEST( UIScrolling, SceneSmoothScrollingDefaultsCanBeInheritedSnapshottedAndAppliedNow ) {

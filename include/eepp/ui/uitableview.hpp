@@ -44,7 +44,7 @@ class EE_API UITableView : public UIAbstractTableView {
 	bool mRubberBandPressed{ false };
 	bool mRubberBandDragged{ false };
 	/** Where the band started, in content coordinates (scrolling included). */
-	Vector2f mRubberBandStart;
+	Vector2d mRubberBandStart;
 	/** The selection kept when the band adds to it (Ctrl or Shift held at the press). */
 	std::vector<ModelIndex> mRubberBandBase;
 	UIWidget* mRubberBand{ nullptr };

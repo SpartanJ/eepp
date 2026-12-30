@@ -668,6 +668,11 @@ void MapEditor::createUIMap() {
 	mUIMap->on( Event::OnSizeChange, [this]( auto event ) { onMapSizeChange( event ); } );
 	mUIMap->on( Event::MouseDown, [this]( auto event ) { onMapMouseDown( event ); } );
 	mUIMap->on( Event::MouseClick, [this]( auto event ) { onMapMouseClick( event ); } );
+	// The wheel sends no clicks, and it mirrors and flips the hovered object.
+	mUIMap->on( Event::MouseUp, [this]( auto event ) {
+		if ( !( event->asMouseEvent()->getFlags() & ~EE_BUTTONS_WUWD ) )
+			onMapMouseClick( event );
+	} );
 	mUIMap->setLightSelectCb( [this]( auto event ) { onLightSelect( event ); } );
 	mUIMap->setLightRadiusChangeCb( [this]( auto event ) { onLightRadiusChange( event ); } );
 	mUIMap->setAddObjectCallback(
