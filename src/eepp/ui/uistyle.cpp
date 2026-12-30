@@ -68,7 +68,6 @@ UIStyle* UIStyle::New( UIWidget* widget ) {
 UIStyle::UIStyle( UIWidget* widget ) :
 	UIState(),
 	mWidget( widget ),
-	mElementStyle( std::make_shared<CSS::StyleSheetStyle>() ),
 	mGlobalDefinition( nullptr ),
 	mDefinition( nullptr ),
 	mChangingState( false ),
@@ -110,6 +109,12 @@ bool UIStyle::stateExists( const EE::Uint32& ) const {
 	return true;
 }
 
+StyleSheetStyle& UIStyle::ensureElementStyle() {
+	if ( !mElementStyle )
+		mElementStyle = std::make_unique<StyleSheetStyle>();
+	return *mElementStyle;
+}
+
 void UIStyle::setStyleSheetProperty( const StyleSheetProperty& property ) {
 	mCountedStateless = nullptr;
 	if ( StyleSheetSpecification::instance()->isShorthand( property.getName() ) ) {
@@ -123,13 +128,14 @@ void UIStyle::setStyleSheetProperty( const StyleSheetProperty& property ) {
 		for ( auto& prop : properties ) {
 			prop.setSpecificity( property.getSpecificity() );
 			prop.setDeclarationOrder( property.getDeclarationOrder() );
-			mElementStyle->setProperty( prop );
+			ensureElementStyle().setProperty( prop );
 		}
 	} else {
 		const PropertyId id = property.getPropertyId();
 		if ( ( id == PropertyId::LayoutWidth || id == PropertyId::LayoutHeight ) &&
 			 property.getSpecificity() == StyleSheetSelectorRule::SpecificityImportant ) {
-			const StyleSheetProperty* replaced = mElementStyle->getPropertyById( id );
+			const StyleSheetProperty* replaced =
+				mElementStyle ? mElementStyle->getPropertyById( id ) : nullptr;
 			if ( replaced &&
 				 replaced->getSpecificity() != StyleSheetSelectorRule::SpecificityImportant &&
 				 std::none_of( mReplacedLayoutSizes.begin(), mReplacedLayoutSizes.end(),
@@ -139,7 +145,7 @@ void UIStyle::setStyleSheetProperty( const StyleSheetProperty& property ) {
 				// The widget's own layout size, which it returns to when no rule sizes it.
 				captureBaseValue( id );
 		}
-		mElementStyle->setProperty( property );
+		ensureElementStyle().setProperty( property );
 		const auto kind = visibilityProperty( property.getPropertyId() );
 		if ( kind != VisibilityProperty::Untracked && !property.needsValueSubstitution() )
 			mResolvedVisibilityState[static_cast<size_t>( kind )] =
@@ -151,7 +157,7 @@ void UIStyle::setStyleSheetVariable( const StyleSheetVariable& variable ) {
 	mCountedStateless = nullptr;
 	StyleSheetVariable inlineVariable( variable );
 	inlineVariable.setSpecificity( StyleSheetSelectorRule::SpecificityInline );
-	mElementStyle->setVariable( inlineVariable, false );
+	ensureElementStyle().setVariable( inlineVariable, false );
 }
 
 void UIStyle::resetGlobalDefinition( bool force ) {
@@ -175,7 +181,8 @@ void UIStyle::resetGlobalDefinition( bool force ) {
 }
 
 void UIStyle::resetCachedProperties() {
-	mElementStyle->clearCachedProperties();
+	if ( mElementStyle )
+		mElementStyle->clearCachedProperties();
 }
 
 void UIStyle::load() {
@@ -197,11 +204,11 @@ void UIStyle::onDocumentDirectionChanged() {
 		return style && style->mGlobalDefinition && style->mGlobalDefinition->mUsesDirection;
 	};
 	auto* scene = mWidget->getUISceneNode();
-	if ( scene &&
-		 ( usesDirection( this ) || std::any_of( mRelatedWidgets.begin(), mRelatedWidgets.end(),
-												 [&]( const UIWidget* widget ) {
-													 return usesDirection( widget->getUIStyle() );
-												 } ) ) ) {
+	if ( scene && ( usesDirection( this ) ||
+					std::any_of( links().relatedWidgets.begin(), links().relatedWidgets.end(),
+								 [&]( const UIWidget* widget ) {
+									 return usesDirection( widget->getUIStyle() );
+								 } ) ) ) {
 		// Inheritance and related widgets must see the direction after propagation completes.
 		scene->invalidateStyleState( mWidget );
 	}
@@ -286,38 +293,38 @@ Color UIStyle::getColorVariable( const std::string& variable, Color fallback ) {
 }
 
 const StyleSheetVariable* UIStyle::getVariableRef( const std::string& variable ) {
-	if ( NULL != mWidget && NULL != mWidget->getUISceneNode() )
-		resetGlobalDefinition();
+	return getVariableRef( String::hash( variable ) );
+}
 
-	const auto nameHash = String::hash( variable );
-	const StyleSheetVariable* localVariable = nullptr;
-	if ( mElementStyle ) {
-		auto it = mElementStyle->getVariables().find( nameHash );
-		if ( it != mElementStyle->getVariables().end() )
-			localVariable = &it->second;
-	}
+const StyleSheetVariable* UIStyle::getVariableRef( String::HashType nameHash ) {
+	// A variable is usually declared several ancestors up, so this visits many styles that
+	// declare none.
+	for ( UIStyle* style = this; style; ) {
+		UIWidget* widget = style->mWidget;
+		if ( widget && widget->getUISceneNode() )
+			style->resetGlobalDefinition();
 
-	if ( NULL != mGlobalDefinition ) {
-		auto it = mGlobalDefinition->getVariables().find( nameHash );
+		const StyleSheetVariable* localVariable = nullptr;
+		if ( style->mElementStyle && !style->mElementStyle->getVariables().empty() ) {
+			const auto& variables = style->mElementStyle->getVariables();
+			if ( auto it = variables.find( nameHash ); it != variables.end() )
+				localVariable = &it->second;
+		}
 
-		if ( it != mGlobalDefinition->getVariables().end() ) {
-			if ( nullptr == localVariable ||
-				 it->second.getSpecificity() > localVariable->getSpecificity() )
+		if ( style->mGlobalDefinition && !style->mGlobalDefinition->getVariables().empty() ) {
+			const auto& variables = style->mGlobalDefinition->getVariables();
+			if ( auto it = variables.find( nameHash );
+				 it != variables.end() &&
+				 ( !localVariable ||
+				   it->second.getSpecificity() > localVariable->getSpecificity() ) )
 				return &it->second;
 		}
-	}
 
-	if ( nullptr != localVariable )
-		return localVariable;
+		if ( localVariable )
+			return localVariable;
 
-	Node* parentWidget = mWidget ? mWidget->getParentWidget() : nullptr;
-
-	if ( NULL != parentWidget ) {
-		UIStyle* style = parentWidget->asType<UIWidget>()->getUIStyle();
-
-		if ( NULL != style ) {
-			return style->getVariableRef( variable );
-		}
+		Node* parentWidget = widget ? widget->getParentWidget() : nullptr;
+		style = parentWidget ? parentWidget->asType<UIWidget>()->getUIStyle() : nullptr;
 	}
 
 	return nullptr;
@@ -352,17 +359,27 @@ void UIStyle::reloadFontFamily() {
 }
 
 void UIStyle::addStructurallyVolatileChild( UIWidget* widget ) {
-	if ( mStructurallyVolatileChildren.count( widget ) == 0 ) {
-		mStructurallyVolatileChildren.insert( widget );
-	}
+	ensureLinks().structurallyVolatileChildren.insert( widget );
 }
 
 void UIStyle::removeStructurallyVolatileChild( UIWidget* widget ) {
-	mStructurallyVolatileChildren.erase( widget );
+	if ( mLinks )
+		mLinks->structurallyVolatileChildren.erase( widget );
 }
 
-UnorderedSet<UIWidget*>& UIStyle::getStructurallyVolatileChildren() {
-	return mStructurallyVolatileChildren;
+const UnorderedSet<UIWidget*>& UIStyle::getStructurallyVolatileChildren() const {
+	return links().structurallyVolatileChildren;
+}
+
+const UIStyle::Links& UIStyle::links() const {
+	static const Links None;
+	return mLinks ? *mLinks : None;
+}
+
+UIStyle::Links& UIStyle::ensureLinks() {
+	if ( !mLinks )
+		mLinks = std::make_unique<Links>();
+	return *mLinks;
 }
 
 const CSS::StyleSheetProperty* UIStyle::getProperty( const CSS::PropertyId& id ) const {
@@ -445,11 +462,12 @@ CSS::StyleSheetProperty* UIStyle::getInheritedProperty( CSS::PropertyId propId,
 }
 
 void UIStyle::subscribeRelated( UIWidget* widget ) {
-	mRelatedWidgets.insert( widget );
+	ensureLinks().relatedWidgets.insert( widget );
 }
 
 void UIStyle::unsubscribeRelated( UIWidget* widget ) {
-	mRelatedWidgets.erase( widget );
+	if ( mLinks )
+		mLinks->relatedWidgets.erase( widget );
 }
 
 void UIStyle::applyLightDarkValue( std::string& value ) {
@@ -545,9 +563,11 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property, VariableInputs
 						changed = true;
 						break;
 					}
-					const StyleSheetVariable* variable = getVariableRef( val );
+					const auto nameHash = String::hash( val );
+					const StyleSheetVariable* variable = getVariableRef( nameHash );
 					if ( inputs ) {
-						inputs->push_back( { val, variable ? variable->getValue() : std::string(),
+						inputs->push_back( { nameHash,
+											 variable ? variable->getValue() : std::string(),
 											 variable != nullptr } );
 					}
 					if ( nullptr != variable ) {
@@ -650,7 +670,7 @@ UIStyle::TreeReloadScope::~TreeReloadScope() {
 }
 
 void UIStyle::updateRelatedWidgets() {
-	if ( mRelatedWidgets.empty() || ( sRelatedUpdate && sRelatedUpdate->wholeTree ) )
+	if ( links().relatedWidgets.empty() || ( sRelatedUpdate && sRelatedUpdate->wholeTree ) )
 		return;
 
 	// The related widgets have others of their own, usually the same ones: an ancestor is related
@@ -662,7 +682,7 @@ void UIStyle::updateRelatedWidgets() {
 		update.visited.insert( mWidget );
 		sRelatedUpdate = &update;
 	}
-	for ( UIWidget* related : mRelatedWidgets )
+	for ( UIWidget* related : links().relatedWidgets )
 		if ( sRelatedUpdate->visited.insert( related ).second )
 			sRelatedUpdate->pending.push_back( related );
 	if ( !outermost )
@@ -1038,9 +1058,10 @@ UIStyle::getStatelessStyleSheetProperty( const PropertyId& propertyId ) const {
 	if ( propertyId == PropertyId::Invalid )
 		return nullptr;
 
-	const StyleSheetProperty* winner = !mElementStyle->getSelector().hasPseudoClasses()
-										   ? mElementStyle->getPropertyById( propertyId )
-										   : nullptr;
+	const StyleSheetProperty* winner =
+		mElementStyle && !mElementStyle->getSelector().hasPseudoClasses()
+			? mElementStyle->getPropertyById( propertyId )
+			: nullptr;
 
 	if ( nullptr == mDefinition )
 		return winner;
@@ -1568,7 +1589,7 @@ void UIStyle::subscribeNonCacheableStyles() {
 					if ( NULL != widget && NULL != widget->getUIStyle() ) {
 						widget->getUIStyle()->subscribeRelated( mWidget );
 
-						mSubscribedWidgets.insert( widget );
+						ensureLinks().subscribedWidgets.insert( widget );
 					}
 				}
 			}
@@ -1577,27 +1598,34 @@ void UIStyle::subscribeNonCacheableStyles() {
 }
 
 void UIStyle::unsubscribeNonCacheableStyles() {
-	for ( auto& widget : mSubscribedWidgets ) {
+	if ( !mLinks )
+		return;
+
+	for ( auto& widget : mLinks->subscribedWidgets ) {
 		if ( NULL != widget->getUIStyle() ) {
 			widget->getUIStyle()->unsubscribeRelated( mWidget );
 		}
 	}
 
-	mSubscribedWidgets.clear();
+	mLinks->subscribedWidgets.clear();
 }
 
 void UIStyle::removeFromSubscribedWidgets( UIWidget* widget ) {
-	mSubscribedWidgets.erase( widget );
+	if ( mLinks )
+		mLinks->subscribedWidgets.erase( widget );
 }
 
 void UIStyle::removeRelatedWidgets() {
-	for ( auto& widget : mRelatedWidgets ) {
+	if ( !mLinks )
+		return;
+
+	for ( auto& widget : mLinks->relatedWidgets ) {
 		if ( NULL != widget->getUIStyle() ) {
 			widget->getUIStyle()->removeFromSubscribedWidgets( mWidget );
 		}
 	}
 
-	mRelatedWidgets.clear();
+	mLinks->relatedWidgets.clear();
 }
 
 void UIStyle::applyStyleSheetProperty( const StyleSheetProperty& originalProperty,
@@ -1762,8 +1790,8 @@ void UIStyle::stopTransition( const PropertyDefinition* definition, Uint32 index
 
 void UIStyle::updateAnimations() {
 	if ( !mDefinition || mDefinition->getAnimationProperties().empty() ) {
-		if ( !mAnimations.empty() ) {
-			mAnimations.clear();
+		if ( !links().animations.empty() ) {
+			mLinks->animations.clear();
 			removeAllAnimations();
 		}
 		return;
@@ -1791,16 +1819,17 @@ void UIStyle::updateAnimations() {
 		animations = AnimationDefinition::parseAnimationProperties( resolved );
 	}
 	const bool needsRestart =
-		animations.size() != mAnimations.size() ||
+		animations.size() != links().animations.size() ||
 		std::any_of( animations.begin(), animations.end(), [&]( const auto& entry ) {
-			const auto previous = mAnimations.find( entry.first );
-			return previous == mAnimations.end() ||
+			const auto previous = links().animations.find( entry.first );
+			return previous == links().animations.end() ||
 				   !hasEqualPlaybackParameters( previous->second, entry.second ) ||
 				   previous->second.getFillMode() != entry.second.getFillMode();
 		} );
 
 	if ( needsRestart ) {
-		mAnimations.clear();
+		if ( mLinks )
+			mLinks->animations.clear();
 		removeAllAnimations();
 		startAnimations( animations );
 		return;
@@ -1827,7 +1856,7 @@ void UIStyle::startAnimations( const CSS::AnimationsMap& animations ) {
 	if ( NULL == uiSceneNode )
 		return;
 
-	mAnimations = animations;
+	ensureLinks().animations = animations;
 
 	CSS::StyleSheet& styleSheet = uiSceneNode->getStyleSheet();
 	for ( auto& anim : animations ) {
@@ -1981,7 +2010,7 @@ UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
 		if ( kept.colorScheme != colorScheme )
 			return false;
 		return std::all_of( kept.inputs.begin(), kept.inputs.end(), [this]( const auto& input ) {
-			const StyleSheetVariable* variable = getVariableRef( input.name );
+			const StyleSheetVariable* variable = getVariableRef( input.nameHash );
 			return variable ? input.found && variable->getValue() == input.value : !input.found;
 		} );
 	};

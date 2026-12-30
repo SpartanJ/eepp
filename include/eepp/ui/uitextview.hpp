@@ -157,7 +157,8 @@ class EE_API UITextView : public UIWidget {
 	Uint32 mTextDrawHints{ 0 };
 	Uint32 mTextHintsOverride{ 0 };
 	Uint32 mTextHintsOverrideMask{ 0 };
-	SmallVector<Rectf> mSelRectsCache;
+	// Every text has this, and few have a selection.
+	SmallVector<Rectf, 1> mSelRectsCache;
 	Int32 mLastSelCurInit;
 	Int32 mLastSelCurEnd;
 	bool mSelecting;

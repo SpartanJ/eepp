@@ -52,7 +52,7 @@ class EE_API ElementDefinition : NonCopyable {
 	 * besides the property. Elements matching the same rules usually share it. */
 	struct ResolvedProperty {
 		struct Input {
-			std::string name;
+			String::HashType nameHash;
 			std::string value;
 			bool found;
 		};

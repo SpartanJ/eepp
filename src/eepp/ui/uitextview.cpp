@@ -682,7 +682,8 @@ void UITextView::drawSelection( Text& textCache ) {
 			mSelRectsCache.clear();
 			mLastSelCurInit = selCurInit();
 			mLastSelCurEnd = selCurEnd();
-			mSelRectsCache = textCache.getSelectionRects( { selCurInit(), selCurEnd() } );
+			const auto rects = textCache.getSelectionRects( { selCurInit(), selCurEnd() } );
+			mSelRectsCache.assign( rects.begin(), rects.end() );
 		}
 
 		if ( !mSelRectsCache.empty() ) {

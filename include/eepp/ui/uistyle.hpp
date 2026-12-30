@@ -85,7 +85,7 @@ class EE_API UIStyle : public UIState {
 
 	void removeStructurallyVolatileChild( UIWidget* widget );
 
-	UnorderedSet<UIWidget*>& getStructurallyVolatileChildren();
+	const UnorderedSet<UIWidget*>& getStructurallyVolatileChildren() const;
 
 	const StyleSheetProperty* getProperty( const PropertyId& id ) const;
 
@@ -125,6 +125,7 @@ class EE_API UIStyle : public UIState {
 	 * state. Borrowed pointers are valid only until the next style or tree change. */
 	PropertySource getPropertySource( PropertyId propId );
 
+	/** The inline declarations, or null when the widget has none. */
 	const StyleSheetStyle* getElementStyle() const { return mElementStyle.get(); }
 
 	/** Compares declarations of different IDs that map to the same computed edge. Rule order
@@ -132,7 +133,7 @@ class EE_API UIStyle : public UIState {
 	bool declarationWins( const StyleSheetProperty& candidate, const StyleSheetProperty& other );
 
 	/** @return Widgets whose styles are refreshed when this widget changes state. */
-	const UnorderedSet<UIWidget*>& getRelatedWidgets() const { return mRelatedWidgets; }
+	const UnorderedSet<UIWidget*>& getRelatedWidgets() const { return links().relatedWidgets; }
 
   private:
 	/** The related widgets reached by a change in progress. */
@@ -218,13 +219,19 @@ class EE_API UIStyle : public UIState {
 	};
 
 	UIWidget* mWidget;
-	std::shared_ptr<StyleSheetStyle> mElementStyle;
+	// Most widgets have no inline style: it's created with its first declaration.
+	std::unique_ptr<StyleSheetStyle> mElementStyle;
 	std::shared_ptr<ElementDefinition> mGlobalDefinition;
 	std::shared_ptr<ElementDefinition> mDefinition;
-	AnimationsMap mAnimations;
-	UnorderedSet<UIWidget*> mRelatedWidgets;
-	UnorderedSet<UIWidget*> mSubscribedWidgets;
-	UnorderedSet<UIWidget*> mStructurallyVolatileChildren;
+	// Few widgets have any of these, and the empty tables of all of them were over half of the size
+	// of a style: they're created together with the first one that is needed.
+	struct Links {
+		AnimationsMap animations;
+		UnorderedSet<UIWidget*> relatedWidgets;
+		UnorderedSet<UIWidget*> subscribedWidgets;
+		UnorderedSet<UIWidget*> structurallyVolatileChildren;
+	};
+	std::unique_ptr<Links> mLinks;
 	Uint32 mPropertyResolutionDepth{ 0 };
 	Uint64 mLoadedVersion{ 0 };
 	const StyleSheet* mLoadedStyleSheet{ nullptr };
@@ -314,7 +321,16 @@ class EE_API UIStyle : public UIState {
 
 	void applyLightDarkValue( std::string& newValue );
 
+	StyleSheetStyle& ensureElementStyle();
+
+	/** What the style holds, or an empty one that is shared. */
+	const Links& links() const;
+
+	Links& ensureLinks();
+
 	const StyleSheetVariable* getVariableRef( const std::string& variable );
+
+	const StyleSheetVariable* getVariableRef( String::HashType nameHash );
 
 	/** Filled with every variable read, in order. */
 	using VariableInputs = decltype( ElementDefinition::ResolvedProperty::inputs );
