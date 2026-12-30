@@ -6,14 +6,14 @@ namespace EE { namespace UI { namespace CSS {
 StyleSheetVariable::StyleSheetVariable() : mNameHash( 0 ), mSpecificity( 0 ) {}
 
 StyleSheetVariable::StyleSheetVariable( const std::string& name, const std::string& value ) :
-	mName( String::toLower( String::trim( name ) ) ),
+	mName( String::trim( name ) ),
 	mNameHash( String::hash( mName ) ),
 	mValue( String::trim( value ) ),
 	mSpecificity( 0 ) {}
 
 StyleSheetVariable::StyleSheetVariable( const std::string& name, const std::string& value,
 										const Int64& specificity ) :
-	mName( String::toLower( String::trim( name ) ) ),
+	mName( String::trim( name ) ),
 	mNameHash( String::hash( mName ) ),
 	mValue( String::trim( value ) ),
 	mSpecificity( specificity ) {}
@@ -43,7 +43,7 @@ bool StyleSheetVariable::isEmpty() const {
 }
 
 void StyleSheetVariable::setName( const std::string& name ) {
-	mName = name;
+	mName = String::trim( name );
 	mNameHash = String::hash( mName );
 }
 

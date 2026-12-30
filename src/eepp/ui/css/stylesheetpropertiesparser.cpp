@@ -144,8 +144,16 @@ int StyleSheetPropertiesParser::readPropertyValue( StyleSheetPropertiesParser::R
 }
 
 void StyleSheetPropertiesParser::addProperty( std::string name, std::string value ) {
-	String::toLowerInPlace( name );
 	String::trimInPlace( name );
+
+	// Unlike the names of properties, the names of variables are case-sensitive.
+	if ( String::startsWith( name, "--" ) ) {
+		StyleSheetVariable variable( name, value );
+		mVariables[variable.getNameHash()] = std::move( variable );
+		return;
+	}
+
+	String::toLowerInPlace( name );
 
 	if ( StyleSheetSpecification::instance()->isShorthand( name ) ) {
 		std::vector<StyleSheetProperty> properties =
@@ -158,13 +166,9 @@ void StyleSheetPropertiesParser::addProperty( std::string name, std::string valu
 			mProperties[property.getId()] = std::move( property );
 		}
 	} else {
-		if ( String::startsWith( name, "--" ) ) {
-			mVariables[String::hash( name )] = StyleSheetVariable( name, value );
-		} else {
-			StyleSheetProperty property( name, value );
-			property.assignNextDeclarationOrder();
-			mProperties[property.getId()] = std::move( property );
-		}
+		StyleSheetProperty property( name, value );
+		property.assignNextDeclarationOrder();
+		mProperties[property.getId()] = std::move( property );
 	}
 }
 

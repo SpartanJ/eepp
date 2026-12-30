@@ -566,6 +566,63 @@ UTEST( CSSVariables, VariableReferencesSimple ) {
 	EXPECT_TRUE( Color( "#FF0000" ) == div->getFontColor() );
 }
 
+// As in CSS, --primaryColor and --primarycolor are different variables.
+UTEST( CSSVariables, NamesAreCaseSensitive ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - CSS Var Case Test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+
+	UIWidget* root = app.getUI()->loadLayoutFromString( R"html(
+<html>
+	<head>
+		<style>
+		body {
+			--primaryColor: #FF0000;
+			--primarycolor: #0000FF;
+			--textColor: var(--primaryColor);
+			--textcolor: var(--primarycolor);
+		}
+		#camel { COLOR: var(--primaryColor); }
+		#lower { color: var(--primarycolor); }
+		#nestedcamel { color: var(--textColor); }
+		#nestedlower { color: var(--textcolor); }
+		#fallback { color: var(--PrimaryColor, var(--primaryColor)); }
+		</style>
+	</head>
+<body>
+	<div id="camel">Text</div>
+	<div id="lower">Text</div>
+	<div id="nestedcamel">Text</div>
+	<div id="nestedlower">Text</div>
+	<div id="fallback">Text</div>
+	<div id="inline" style="--inlineColor: #00FF00; --inlinecolor: #FF0000; color: var(--inlineColor)">Text</div>
+</body>
+</html>
+    )html" );
+	ASSERT_TRUE( root != nullptr );
+
+	const auto fontColor = [root]( const char* selector ) {
+		return root->querySelector( selector )->asType<UIRichText>()->getFontColor();
+	};
+	EXPECT_TRUE( Color( "#FF0000" ) == fontColor( "#camel" ) );
+	EXPECT_TRUE( Color( "#0000FF" ) == fontColor( "#lower" ) );
+	EXPECT_TRUE( Color( "#FF0000" ) == fontColor( "#nestedcamel" ) );
+	EXPECT_TRUE( Color( "#0000FF" ) == fontColor( "#nestedlower" ) );
+	EXPECT_TRUE( Color( "#FF0000" ) == fontColor( "#fallback" ) );
+	EXPECT_TRUE( Color( "#00FF00" ) == fontColor( "#inline" ) );
+
+	UIStyle* style = root->querySelector( "#camel" )->getUIStyle();
+	EXPECT_STDSTREQ( std::string( "#FF0000" ), style->getVariable( "--primaryColor" ).getValue() );
+	EXPECT_STDSTREQ( std::string( "#0000FF" ), style->getVariable( "--primarycolor" ).getValue() );
+	EXPECT_TRUE( style->getVariable( "--PrimaryColor" ).isEmpty() );
+
+	StyleSheetStyle rule;
+	rule.setVariable( StyleSheetVariable( " --primaryColor ", "red" ) );
+	EXPECT_STDSTREQ( std::string( "red" ), rule.getVariableByName( "--primaryColor" ).getValue() );
+	EXPECT_FALSE( rule.hasVariable( "--primarycolor" ) );
+}
+
 UTEST( CSSVariables, StyleSheetPropertyNeedsValueSubstitution ) {
 	EXPECT_FALSE( StyleSheetProperty( "width", "42dp" ).needsValueSubstitution() );
 	EXPECT_TRUE( StyleSheetProperty( "color", "var(--text)" ).needsValueSubstitution() );
