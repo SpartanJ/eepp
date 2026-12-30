@@ -563,6 +563,80 @@ UTEST( CSSVariables, StyleSheetPropertyNeedsValueSubstitution ) {
 					  .needsValueSubstitution() );
 }
 
+// Elements matching the same rules share resolved values: each must still get its own.
+UTEST( CSSVariables, SharedResolutionFollowsEachElementsVariables ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - CSS shared variable resolution", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* scene = app.getUI();
+	scene->setColorSchemePreference( ColorSchemePreference::Light );
+	UIWidget* root = scene->loadLayoutFromString( R"xml(
+		<vbox>
+			<style>
+			.red { --tone: #FF0000; }
+			.blue { --tone: #0000FF; }
+			.scheme { --tone: light-dark(#111111, #EEEEEE); }
+			.item { background-color: var(--missing, var(--tone)); }
+			</style>
+			<vbox class="red"><widget id="a" class="item" /><widget id="b" class="item" /></vbox>
+			<vbox class="blue"><widget id="c" class="item" /></vbox>
+			<vbox class="scheme"><widget id="d" class="item" /></vbox>
+			<vbox class="red"><widget id="e" class="item" /></vbox>
+		</vbox>
+	)xml" );
+	scene->flushDirtyStyleAndLayout();
+	const auto color = [root]( const char* selector ) {
+		return root->querySelector( selector )->getBackgroundColor().toHexString();
+	};
+	EXPECT_STDSTREQ( "#ff0000", color( "#a" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#b" ) );
+	EXPECT_STDSTREQ( "#0000ff", color( "#c" ) );
+	EXPECT_STDSTREQ( "#111111", color( "#d" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#e" ) );
+
+	scene->setColorSchemePreference( ColorSchemePreference::Dark );
+	scene->flushDirtyStyleAndLayout();
+	EXPECT_STDSTREQ( "#eeeeee", color( "#d" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#a" ) );
+
+	root->querySelector( "#a" )->getParent()->asType<UIWidget>()->setClass( "blue" );
+	scene->flushDirtyStyleAndLayout();
+	EXPECT_STDSTREQ( "#0000ff", color( "#a" ) );
+	EXPECT_STDSTREQ( "#0000ff", color( "#b" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#e" ) );
+}
+
+UTEST( CSSVariables, NestedVariableChangesReachEveryElement ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - CSS nested variable changes", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* scene = app.getUI();
+	UIWidget* root = scene->loadLayoutFromString( R"xml(
+		<vbox>
+			<style>
+			.level { --own: #FF0000; }
+			.blue .level { --own: #0000FF; }
+			.item { background-color: var(--own); }
+			</style>
+			<vbox id="first"><vbox class="level"><vbox class="level">
+				<widget id="a" class="item" /><widget id="b" style="background-color: var(--own)" />
+			</vbox></vbox></vbox>
+		</vbox>
+	)xml" );
+	scene->flushDirtyStyleAndLayout();
+	const auto color = [root]( const char* selector ) {
+		return root->querySelector( selector )->getBackgroundColor().toHexString();
+	};
+	EXPECT_STDSTREQ( "#ff0000", color( "#a" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#b" ) );
+	root->querySelector( "#first" )->setClass( "blue" );
+	scene->flushDirtyStyleAndLayout();
+	EXPECT_STDSTREQ( "#0000ff", color( "#a" ) );
+	EXPECT_STDSTREQ( "#0000ff", color( "#b" ) );
+}
+
 UTEST( CSSVariables, ResolutionStorageIsReentrantAndReusable ) {
 	ResolutionStorageTestStyle style;
 	style.setStyleSheetVariable( StyleSheetVariable( "--first", "#123456" ) );

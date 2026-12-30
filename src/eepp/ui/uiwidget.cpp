@@ -1594,6 +1594,7 @@ void UIWidget::onAfterPixelDensityLayout() {
 		{ mPhysicalGeometry & PhysicalPositionX ? mPosition.x : PixelDensity::dpToPx( mDpPos.x ),
 		  mPhysicalGeometry & PhysicalPositionY ? mPosition.y
 												: PixelDensity::dpToPx( mDpPos.y ) } );
+	invalidateParentSubtreeFit();
 	setDirty();
 	onPositionChange();
 }
@@ -2733,6 +2734,7 @@ bool UIWidget::checkPropertyDefinition( const StyleSheetProperty& property ) {
 }
 
 void UIWidget::reportStyleStateChangeRecursive( bool disableAnimations, bool forceReApplyStyles ) {
+	UIStyle::VariableWalkScope variableWalks;
 	Node* childLoop = getFirstChild();
 	while ( childLoop != NULL ) {
 		if ( childLoop->isWidget() )
@@ -3073,20 +3075,26 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 		case PropertyId::BorderBottomColor:
 			return ( mBorder ? mBorder->getColorBottom() : Color::Transparent ).toHexString();
 		case PropertyId::BorderLeftWidth:
-			return String::fromFloat( mBorder ? mBorder->getBorders().left.width : 0, "px" );
+			return String::fromFloat(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::LeftWidth ).left.width : 0, "px" );
 		case PropertyId::BorderRightWidth:
-			return String::fromFloat( mBorder ? mBorder->getBorders().right.width : 0, "px" );
+			return String::fromFloat(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::RightWidth ).right.width : 0,
+				"px" );
 		case PropertyId::BorderTopWidth:
-			return String::fromFloat( mBorder ? mBorder->getBorders().top.width : 0, "px" );
+			return String::fromFloat(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::TopWidth ).top.width : 0, "px" );
 		case PropertyId::BorderBottomWidth:
-			return String::fromFloat( mBorder ? mBorder->getBorders().bottom.width : 0, "px" );
+			return String::fromFloat(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::BottomWidth ).bottom.width : 0,
+				"px" );
 		case PropertyId::BorderLeftStyle:
 		case PropertyId::BorderRightStyle:
 		case PropertyId::BorderTopStyle:
 		case PropertyId::BorderBottomStyle: {
 			BorderStyle style = mFlags & UI_HTML_ELEMENT ? BorderStyle::None : BorderStyle::Solid;
 			if ( mBorder ) {
-				const auto& borders = mBorder->getBorders();
+				const auto& borders = mBorder->getBorders( 0 );
 				switch ( propertyDef->getPropertyId() ) {
 					case PropertyId::BorderLeftStyle:
 						style = borders.left.style;
@@ -3110,19 +3118,22 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 		case PropertyId::BorderBottomRightRadius: {
 			Sizef radius;
 			if ( mBorder ) {
-				const auto& radiuses = mBorder->getBorders().radius;
 				switch ( propertyDef->getPropertyId() ) {
 					case PropertyId::BorderTopLeftRadius:
-						radius = radiuses.topLeft;
+						radius =
+							mBorder->getBorders( UIBorderDrawable::TopLeftRadius ).radius.topLeft;
 						break;
 					case PropertyId::BorderTopRightRadius:
-						radius = radiuses.topRight;
+						radius =
+							mBorder->getBorders( UIBorderDrawable::TopRightRadius ).radius.topRight;
 						break;
 					case PropertyId::BorderBottomLeftRadius:
-						radius = radiuses.bottomLeft;
+						radius = mBorder->getBorders( UIBorderDrawable::BottomLeftRadius )
+									 .radius.bottomLeft;
 						break;
 					default:
-						radius = radiuses.bottomRight;
+						radius = mBorder->getBorders( UIBorderDrawable::BottomRightRadius )
+									 .radius.bottomRight;
 						break;
 				}
 			}

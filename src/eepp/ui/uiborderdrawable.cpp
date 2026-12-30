@@ -351,9 +351,9 @@ void UIBorderDrawable::setBottomRightRadius( const std::string& radius ) {
 	}
 }
 
-const Borders& UIBorderDrawable::getBorders() const {
-	if ( mNeedsUpdate )
-		updateBorders();
+const Borders& UIBorderDrawable::getBorders( Uint8 parts ) const {
+	if ( mNeedsUpdate && parts )
+		updateBorders( parts );
 	return mBorders;
 }
 
@@ -501,40 +501,47 @@ void UIBorderDrawable::update() {
 	mNeedsUpdate = false;
 }
 
-void UIBorderDrawable::updateBorders() const {
-	if ( !mBorderStr.width.left.empty() ) {
+void UIBorderDrawable::updateBorders( Uint8 parts ) const {
+	if ( ( parts & LeftWidth ) && !mBorderStr.width.left.empty() ) {
 		mBorders.left.width = mOwner->lengthFromValue(
 			mBorderStr.width.left, CSS::PropertyRelativeTarget::LocalBlockRadiusWidth );
 	}
 
-	if ( !mBorderStr.width.right.empty() ) {
+	if ( ( parts & RightWidth ) && !mBorderStr.width.right.empty() ) {
 		mBorders.right.width = mOwner->lengthFromValue(
 			mBorderStr.width.right, CSS::PropertyRelativeTarget::LocalBlockRadiusWidth );
 	}
 
-	if ( !mBorderStr.width.top.empty() ) {
+	if ( ( parts & TopWidth ) && !mBorderStr.width.top.empty() ) {
 		mBorders.top.width = mOwner->lengthFromValue(
 			mBorderStr.width.top, CSS::PropertyRelativeTarget::LocalBlockRadiusHeight );
 	}
 
-	if ( !mBorderStr.width.bottom.empty() ) {
+	if ( ( parts & BottomWidth ) && !mBorderStr.width.bottom.empty() ) {
 		mBorders.bottom.width = mOwner->lengthFromValue(
 			mBorderStr.width.bottom, CSS::PropertyRelativeTarget::LocalBlockRadiusHeight );
 	}
 
-	if ( !mBorderStr.radius.topLeft.empty() )
+	if ( ( parts & TopLeftRadius ) && !mBorderStr.radius.topLeft.empty() ) {
 		mBorders.radius.topLeft = Borders::radiusFromString( mOwner, mBorderStr.radius.topLeft );
+	}
 
-	if ( !mBorderStr.radius.topRight.empty() )
+	if ( ( parts & TopRightRadius ) && !mBorderStr.radius.topRight.empty() ) {
 		mBorders.radius.topRight = Borders::radiusFromString( mOwner, mBorderStr.radius.topRight );
+	}
 
-	if ( !mBorderStr.radius.bottomLeft.empty() )
+	if ( ( parts & BottomLeftRadius ) && !mBorderStr.radius.bottomLeft.empty() ) {
 		mBorders.radius.bottomLeft =
 			Borders::radiusFromString( mOwner, mBorderStr.radius.bottomLeft );
+	}
 
-	if ( !mBorderStr.radius.bottomRight.empty() )
+	if ( ( parts & BottomRightRadius ) && !mBorderStr.radius.bottomRight.empty() ) {
 		mBorders.radius.bottomRight =
 			Borders::radiusFromString( mOwner, mBorderStr.radius.bottomRight );
+	}
+
+	if ( parts != AllParts )
+		return;
 
 	auto visible = []( const Border& border ) {
 		return border.width > 0 && border.style != BorderStyle::None &&

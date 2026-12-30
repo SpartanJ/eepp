@@ -11,6 +11,102 @@ UILayout::UILayout( const std::string& tag ) : UIWidget( tag ) {
 	unsetFlags( UI_TAB_FOCUSABLE );
 }
 
+// The children from which drawing only a range of them pays off.
+static constexpr Uint32 MinRangeChildren = 16;
+
+void UILayout::drawChildren() {
+	if ( mSubtreeFit == SubtreeFit::Drawn ) {
+		// Nothing changed for a whole frame, so what is found out now is likely to last. Content
+		// that changes on every frame never gets here.
+		Uint32 count = 0;
+		for ( Node* child = mChild; child && count < MinRangeChildren;
+			  child = child->getNextNode() )
+			++count;
+		if ( count == MinRangeChildren )
+			subtreeFitsBounds();
+	}
+
+	if ( mSubtreeFit == SubtreeFit::Fits )
+		findChildrenOrder();
+
+	if ( drawChildrenInView() )
+		return;
+
+	if ( mSubtreeFit == SubtreeFit::Unknown )
+		mSubtreeFit = SubtreeFit::Drawn;
+	UIWidget::drawChildren();
+}
+
+void UILayout::findChildrenOrder() {
+	Uint32 count = 0;
+	bool inColumn = true;
+	bool inRow = true;
+	Vector2f lastStart;
+	Vector2f lastEnd;
+	for ( Node* child = mChild; child && ( inColumn || inRow ); child = child->getNextNode() ) {
+		if ( !child->isVisible() )
+			continue;
+		const auto* node = child->asType<UINode>();
+		const Vector2f& start = node->getPixelsPosition();
+		const Sizef& size = node->getPixelsSize();
+		const Vector2f end( start.x + size.getWidth(), start.y + size.getHeight() );
+		inColumn = inColumn && start.y >= lastStart.y && end.y >= lastEnd.y;
+		inRow = inRow && start.x >= lastStart.x && end.x >= lastEnd.x;
+		lastStart = start;
+		lastEnd = end;
+		++count;
+	}
+
+	if ( count < MinRangeChildren || !( inColumn || inRow ) ) {
+		mSubtreeFit = SubtreeFit::FitsUnordered;
+		return;
+	}
+	// Children in a single line pass both tests: the axis they spread along tells them apart.
+	mSubtreeFit = inRow && ( !inColumn || lastStart.x > lastStart.y ) ? SubtreeFit::DrawnInRow
+																	  : SubtreeFit::DrawnInColumn;
+	mFirstDrawn = mChild;
+}
+
+bool UILayout::drawChildrenInView() {
+	if ( mSubtreeFit < SubtreeFit::DrawnInColumn || isReverseDraw() || nullptr == mUISceneNode ||
+		 isMeOrParentTreeScaledOrRotatedOrFrameBuffer() )
+		return false;
+
+	const bool column = mSubtreeFit == SubtreeFit::DrawnInColumn;
+	const auto startOf = [column]( Node* node ) {
+		const Vector2f& pos = node->asType<UINode>()->getPixelsPosition();
+		return column ? pos.y : pos.x;
+	};
+	const auto endOf = [column, &startOf]( Node* node ) {
+		const Sizef& size = node->asType<UINode>()->getPixelsSize();
+		return startOf( node ) + ( column ? size.getHeight() : size.getWidth() );
+	};
+
+	// Wider than the view by more than any rounding: each child still tests its exact bounds.
+	const Rectf& view = mUISceneNode->getVisibleWorldBounds();
+	const Float viewStart = ( column ? view.Top - mScreenPos.y : view.Left - mScreenPos.x ) - 1.f;
+	const Float viewEnd = ( column ? view.Bottom - mScreenPos.y : view.Right - mScreenPos.x ) + 1.f;
+
+	// The bounds of hidden children say nothing: they are skipped, never compared.
+	Node* first = mFirstDrawn;
+	while ( first->getNextNode() && ( !first->isVisible() || endOf( first ) < viewStart ) )
+		first = first->getNextNode();
+	for ( Node* prev = first->getPrevNode();
+		  prev && ( !prev->isVisible() || endOf( prev ) >= viewStart ); prev = prev->getPrevNode() )
+		first = prev;
+
+	mFirstDrawn = first;
+
+	for ( Node* child = first; child; child = child->getNextNode() ) {
+		if ( !child->isVisible() )
+			continue;
+		if ( startOf( child ) > viewEnd )
+			break;
+		child->nodeDraw();
+	}
+	return true;
+}
+
 void UILayout::onChildCountChange( Node* child, const bool& removed ) {
 	if ( sMetricsEnabled )
 		sMetrics.childCountChanges++;

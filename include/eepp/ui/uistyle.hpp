@@ -133,7 +133,26 @@ class EE_API UIStyle : public UIState {
 	/** @return Widgets whose styles are refreshed when this widget changes state. */
 	const UnorderedSet<UIWidget*>& getRelatedWidgets() const { return mRelatedWidgets; }
 
+	/** While it lives, the elements below those whose variables change are updated once, at its
+	 * end: the changed elements of a tree are usually inside of each other. */
+	class EE_API VariableWalkScope {
+	  public:
+		VariableWalkScope();
+
+		~VariableWalkScope();
+
+		VariableWalkScope( const VariableWalkScope& ) = delete;
+
+		VariableWalkScope& operator=( const VariableWalkScope& ) = delete;
+
+	  private:
+		UnorderedSet<UIWidget*> mChanged;
+		bool mOutermost;
+	};
+
   protected:
+	static UnorderedSet<UIWidget*>* sVariableWalks;
+
 	// Saves a descendant's own value before an inherited one reaches it.
 	friend class UIWidget;
 	friend class UINode;
@@ -156,11 +175,19 @@ class EE_API UIStyle : public UIState {
 							Uint32 slot = NoSlot ) :
 			mOwner( owner ), mProperty( property ), mSlot( slot ) {}
 
+		PropertyResolution( std::shared_ptr<const ElementDefinition::ResolvedProperty> shared ) :
+			mOwner( nullptr ),
+			mProperty( &shared->property ),
+			mSlot( NoSlot ),
+			mShared( std::move( shared ) ) {}
+
 		void release();
 
 		UIStyle* mOwner;
 		const StyleSheetProperty* mProperty;
 		Uint32 mSlot;
+		/** Keeps a result shared through the definition alive while it is read. */
+		std::shared_ptr<const ElementDefinition::ResolvedProperty> mShared;
 	};
 
 	UIWidget* mWidget;
@@ -210,6 +237,7 @@ class EE_API UIStyle : public UIState {
 	bool mForceReapplyProperties;
 	bool mDisableAnimations;
 	bool mFirstState;
+	bool mReapplySubstituted{ false };
 	// Transitions of this style still running, counted by the transitions themselves, which can
 	// outlive the style: stopTransition() looks for them only while there are any.
 	std::shared_ptr<Uint32> mRunningTransitions;
@@ -230,7 +258,12 @@ class EE_API UIStyle : public UIState {
 
 	const StyleSheetVariable* getVariableRef( const std::string& variable );
 
-	void setVariableFromValue( StyleSheetProperty* property );
+	/** Filled with every variable read, in order. */
+	using VariableInputs = decltype( ElementDefinition::ResolvedProperty::inputs );
+
+	void setVariableFromValue( StyleSheetProperty* property, VariableInputs* inputs = nullptr );
+
+	void substituteVarValues( StyleSheetProperty* property, VariableInputs* inputs );
 
 	void updateState();
 
@@ -316,7 +349,16 @@ class EE_API UIStyle : public UIState {
 
 	PropertyResolution resolveProperty( const StyleSheetProperty* property );
 
+	/** @return @p property resolved through the result its definition keeps, or null when it isn't
+	 * a property of the current definition. */
+	std::shared_ptr<const ElementDefinition::ResolvedProperty>
+	resolveSharedProperty( const StyleSheetProperty* property );
+
 	PropertyResolution getResolvedLocalProperty( PropertyId propId );
+
+	/** Applies again the declarations of every widget below @p widget that use var(). Theirs stay
+	 * the same when an ancestor's variable changes, but what they resolve to doesn't. */
+	static void reapplySubstitutedBelow( UIWidget* widget );
 
 	void addStructurallyVolatileWidgetFromParent();
 

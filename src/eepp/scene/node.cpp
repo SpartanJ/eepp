@@ -128,6 +128,7 @@ Uint32 Node::onMessage( const NodeMessage* ) {
 
 void Node::setInternalPosition( const Vector2f& Pos ) {
 	Transformable::setPosition( Vector2f( Pos.x, Pos.y ) );
+	invalidateParentSubtreeFit();
 	setDirty();
 }
 
@@ -145,6 +146,7 @@ Node* Node::setPosition( const Float& x, const Float& y ) {
 
 void Node::setInternalSize( const Sizef& size ) {
 	mSize = size;
+	invalidateSubtreeFit();
 	mNodeFlags |= NODE_FLAG_POLYGON_DIRTY;
 	updateCenter();
 	onSizeChange();
@@ -176,6 +178,7 @@ void Node::setInternalHeight( const Float& height ) {
 Node* Node::setVisible( const bool& visible, bool emitEventNotification ) {
 	if ( mVisible != visible ) {
 		mVisible = visible;
+		invalidateParentSubtreeFit();
 		if ( emitEventNotification )
 			onVisibilityChange();
 	}
@@ -194,6 +197,7 @@ Node* Node::setChildrenVisibility( bool visible, bool emitEventNotification ) {
 			child->mVisible = visible;
 			child = child->mNext;
 		}
+		invalidateSubtreeFit();
 	}
 	return this;
 }
@@ -544,6 +548,35 @@ void Node::drawChildren() {
 	}
 }
 
+bool Node::subtreeFitsBounds() {
+	if ( mSubtreeFit > SubtreeFit::Drawn )
+		return mSubtreeFit >= SubtreeFit::Fits;
+
+	static constexpr Uint32 UnboundedFlags = NODE_FLAG_ROTATED | NODE_FLAG_SCALED |
+											 NODE_FLAG_FRAME_BUFFER | NODE_FLAG_SCENENODE |
+											 NODE_FLAG_WINDOW;
+	// Written so that a NaN doesn't fit. An out of view clipped node draws none of its children.
+	const auto fits = [this]( Node* child ) {
+		return ( child->mNodeFlags & NODE_FLAG_UINODE ) &&
+			   !( child->mNodeFlags & UnboundedFlags ) && child->mPosition.x >= 0.f &&
+			   child->mPosition.y >= 0.f && child->mSize.x >= 0.f && child->mSize.y >= 0.f &&
+			   child->mPosition.x + child->mSize.x <= mSize.x &&
+			   child->mPosition.y + child->mSize.y <= mSize.y &&
+			   !( child->mEventConnectionState &&
+				  child->mEventConnectionState->listeners( Event::OnUpdateScreenPosition ) ) &&
+			   ( child->isClipped() || child->subtreeFitsBounds() );
+	};
+
+	mSubtreeFit = SubtreeFit::Fits;
+	for ( Node* child = mChild; child; child = child->mNext ) {
+		if ( child->mVisible && !fits( child ) ) {
+			mSubtreeFit = SubtreeFit::Overflows;
+			break;
+		}
+	}
+	return mSubtreeFit == SubtreeFit::Fits;
+}
+
 void Node::nodeDraw() {
 	if ( mVisible ) {
 		if ( mNodeFlags & NODE_FLAG_POSITION_DIRTY )
@@ -601,7 +634,7 @@ void Node::clipEnd( bool needsClipPlanes ) {
 }
 
 void Node::matrixSet() {
-	if ( getScale() != 1.f || getRotation() != 0.f ) {
+	if ( mNodeFlags & ( NODE_FLAG_SCALED | NODE_FLAG_ROTATED ) ) {
 		GlobalBatchRenderer::instance()->draw();
 
 		GLi->pushMatrix();
@@ -619,7 +652,7 @@ void Node::matrixSet() {
 }
 
 void Node::matrixUnset() {
-	if ( getScale() != 1.f || getRotation() != 0.f ) {
+	if ( mNodeFlags & ( NODE_FLAG_SCALED | NODE_FLAG_ROTATED ) ) {
 		GlobalBatchRenderer::instance()->draw();
 
 		GLi->popMatrix();
@@ -646,6 +679,7 @@ void Node::childAdd( Node* node ) {
 	}
 
 	eeASSERT( !( NULL == mChildLast && NULL != mChild ) );
+	invalidateSubtreeFit();
 
 	onChildCountChange( node, false );
 }
@@ -721,6 +755,7 @@ void Node::childAddAt( Node* node, Uint32 index ) {
 	}
 
 	eeASSERT( !( NULL == mChildLast && NULL != mChild ) );
+	invalidateSubtreeFit();
 	if ( !reparenting )
 		SceneNode::notifyNodeParentChange( node, false );
 	onChildCountChange( node, false );
@@ -773,6 +808,7 @@ void Node::childRemove( Node* node ) {
 	}
 
 	eeASSERT( !( NULL == mChildLast && NULL != mChild ) );
+	invalidateSubtreeFit();
 
 	onChildCountChange( node, true );
 }
@@ -1224,6 +1260,8 @@ void Node::updateCenter() {
 Uint32 Node::addEventListener( const Uint32& eventType, const EventCallback& callback ) {
 	if ( !mEventConnectionState )
 		mEventConnectionState = std::make_shared<EventConnectionState>();
+	if ( eventType == Event::OnUpdateScreenPosition )
+		invalidateParentSubtreeFit();
 	return mEventConnectionState->add( eventType, callback );
 }
 
@@ -1234,6 +1272,8 @@ Uint32 Node::on( const Uint32& eventType, const EventCallback& callback ) {
 EventConnection Node::connect( const Uint32& eventType, EventCallback callback ) {
 	if ( !mEventConnectionState )
 		mEventConnectionState = std::make_shared<EventConnectionState>();
+	if ( eventType == Event::OnUpdateScreenPosition )
+		invalidateParentSubtreeFit();
 	auto callbackId = mEventConnectionState->add( eventType, std::move( callback ) );
 	return EventConnection( mEventConnectionState, eventType, callbackId );
 }
@@ -1596,6 +1636,7 @@ void Node::setRotation( float angle ) {
 		if ( mNodeFlags & NODE_FLAG_ROTATED )
 			mNodeFlags &= ~NODE_FLAG_ROTATED;
 	}
+	invalidateParentSubtreeFit();
 
 	setDirty();
 
@@ -1627,6 +1668,7 @@ void Node::setScale( const Vector2f& scale ) {
 		if ( mNodeFlags & NODE_FLAG_SCALED )
 			mNodeFlags &= ~NODE_FLAG_SCALED;
 	}
+	invalidateParentSubtreeFit();
 
 	setDirty();
 
@@ -1944,11 +1986,13 @@ Node* Node::center() {
 
 Node* Node::clipEnable() {
 	writeNodeFlag( NODE_FLAG_CLIP_ENABLE, 1 );
+	invalidateParentSubtreeFit();
 	return this;
 }
 
 Node* Node::clipDisable() {
 	writeNodeFlag( NODE_FLAG_CLIP_ENABLE, 0 );
+	invalidateParentSubtreeFit();
 	return this;
 }
 

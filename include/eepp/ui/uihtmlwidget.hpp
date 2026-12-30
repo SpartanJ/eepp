@@ -361,6 +361,8 @@ class EE_API UIHTMLWidget : public UILayout {
 
 	virtual void onChildCountChange( Node* child, const bool& removed );
 
+	virtual void onVisibilityChange();
+
 	void buildDrawOrderVector( SmallVector<Node*, 127>& out ) const;
 
 	Uint32 getPaintOrderRebuildCount() const;

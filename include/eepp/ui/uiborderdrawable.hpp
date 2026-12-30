@@ -86,7 +86,25 @@ class EE_API UIBorderDrawable : public Drawable {
 
 	void setBottomRightRadius( const std::string& radius );
 
-	const Borders& getBorders() const;
+	/** The lengths of a border, each held as text and resolved against the owner. */
+	enum BorderPart : Uint8 {
+		LeftWidth = 1 << 0,
+		RightWidth = 1 << 1,
+		TopWidth = 1 << 2,
+		BottomWidth = 1 << 3,
+		TopLeftRadius = 1 << 4,
+		TopRightRadius = 1 << 5,
+		BottomLeftRadius = 1 << 6,
+		BottomRightRadius = 1 << 7,
+		AllParts = 0xFF
+	};
+
+	/**
+	 * @param parts The BorderPart lengths to bring up to date. Until the border is drawn each one
+	 * is parsed and resolved on every call, so ask only for what is read: 0 for the styles and
+	 * colors.
+	 */
+	const Borders& getBorders( Uint8 parts = AllParts ) const;
 
 	Rectf getBorderBoxDiff() const;
 
@@ -120,7 +138,7 @@ class EE_API UIBorderDrawable : public Drawable {
 
 	void update();
 
-	void updateBorders() const;
+	void updateBorders( Uint8 parts = AllParts ) const;
 };
 
 }} // namespace EE::UI

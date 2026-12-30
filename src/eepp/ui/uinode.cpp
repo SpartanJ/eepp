@@ -72,6 +72,7 @@ void UINode::rebuildPixelDensityGeometry() {
 												: PixelDensity::dpToPx( mDpPos.y ) } );
 	mSize = { mPhysicalGeometry & PhysicalWidth ? mSize.x : PixelDensity::dpToPx( mDpSize.x ),
 			  mPhysicalGeometry & PhysicalHeight ? mSize.y : PixelDensity::dpToPx( mDpSize.y ) };
+	invalidateSubtreeFit();
 	updateCenter();
 	Node::onSizeChange();
 	setDirty();
@@ -161,6 +162,7 @@ void UINode::setInternalPosition( const Vector2f& Pos ) {
 	mPhysicalGeometry &= ~PhysicalPosition;
 	mDpPos = Pos;
 	Transformable::setPosition( PixelDensity::dpToPx( Pos ) );
+	invalidateParentSubtreeFit();
 	setDirty();
 }
 
@@ -182,6 +184,7 @@ UINode* UINode::setPixelsPosition( const Vector2f& Pos ) {
 	if ( mPosition != Pos ) {
 		mDpPos = PixelDensity::pxToDp( Pos );
 		Transformable::setPosition( Pos );
+		invalidateParentSubtreeFit();
 		setDirty();
 		onPositionChange();
 	}
@@ -221,6 +224,7 @@ void UINode::setInternalSize( const Sizef& size ) {
 	if ( s != mDpSize || pixels != mSize ) {
 		mDpSize = s;
 		mSize = pixels;
+		invalidateSubtreeFit();
 		mNodeFlags |= NODE_FLAG_POLYGON_DIRTY;
 		updateCenter();
 		onSizeChange();
@@ -264,6 +268,7 @@ void UINode::applyInternalPixelsSize( const Sizef& s, Uint8 physicalAxes ) {
 			mDpSize.y =
 				( mPhysicalGeometry & PhysicalHeight ) ? eeceil( logicalSize.y ) : logicalSize.y;
 		mSize = s;
+		invalidateSubtreeFit();
 		mNodeFlags |= NODE_FLAG_POLYGON_DIRTY;
 		updateCenter();
 		onSizeChange();
@@ -389,6 +394,7 @@ void UINode::fitSizeToLimits() {
 	const Sizef previousPx( mSize );
 	mDpSize = newDp;
 	mSize = newPx;
+	invalidateSubtreeFit();
 	mNodeFlags |= NODE_FLAG_POLYGON_DIRTY;
 	updateCenter();
 	onSizeChange();
@@ -1303,12 +1309,19 @@ void UINode::nodeDraw() {
 		if ( mNodeFlags & NODE_FLAG_POLYGON_DIRTY )
 			updateWorldPolygon();
 
+		const bool intersected = mWorldBounds.intersect( mUISceneNode->getVisibleWorldBounds() );
+
+		// Nothing of this node or below it can be seen: don't walk the subtree. Long scrolled
+		// content keeps most of its nodes out of view, and visiting them costs more than drawing
+		// the rest.
+		if ( !intersected && !( mNodeFlags & NODE_FLAG_DROPPABLE_HOVERING ) &&
+			 ( isClipped() || subtreeFitsBounds() ) )
+			return;
+
 		matrixSet();
 
 		bool needsClipPlanes =
 			mClip.getClipType() != ClipType::None && isMeOrParentTreeScaledOrRotatedOrFrameBuffer();
-
-		bool intersected = mWorldBounds.intersect( mUISceneNode->getVisibleWorldBounds() );
 
 		if ( intersected && 0.f != mAlpha )
 			drawShadow();

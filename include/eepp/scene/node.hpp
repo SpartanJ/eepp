@@ -1996,6 +1996,18 @@ class EE_API Node : public Transformable {
 	bool mEnabled{ true };
 	// Keep teardown state separate from the full node flag word; this uses existing padding.
 	bool mDestroying{ false };
+	/** Whether the visible descendants fit in the bounds (see subtreeFitsBounds). */
+	enum class SubtreeFit : Uint8 {
+		Unknown,
+		Drawn, ///< Still unknown, but nothing changed since UILayout last drew its children.
+		Overflows,
+		// Every value from here on fits. The ones after Fits are only set by UILayout.
+		Fits,
+		FitsUnordered, ///< The children are few, or don't advance along one axis.
+		DrawnInColumn, ///< Each child starts and ends at or below the previous one.
+		DrawnInRow,	   ///< The same, to the right.
+	};
+	SubtreeFit mSubtreeFit{ SubtreeFit::Unknown };
 	mutable Polygon2f mPoly;
 	mutable Rectf mWorldBounds;
 	Vector2f mCenter;
@@ -2270,6 +2282,39 @@ class EE_API Node : public Transformable {
 	 * Called when position or size changes.
 	 */
 	void updateCenter();
+
+	/**
+	 * @brief Whether nothing below this node can be drawn outside its bounds.
+	 *
+	 * True when every visible descendant that can draw lies within this node, so all of them are
+	 * out of view when it is. Descendants that are transformed, windows, scenes, not UI nodes, or
+	 * listened to for OnUpdateScreenPosition always count as outside. The result is kept in local
+	 * coordinates, so moving this node or an ancestor (scrolling) doesn't invalidate it.
+	 */
+	bool subtreeFitsBounds();
+
+	/**
+	 * @brief Forgets the kept subtreeFitsBounds() of this node and its ancestors.
+	 *
+	 * Must follow any change to the size of this node or to its list of children.
+	 */
+	inline void invalidateSubtreeFit() {
+		mSubtreeFit = SubtreeFit::Unknown;
+		invalidateParentSubtreeFit();
+	}
+
+	/**
+	 * @brief Forgets the kept subtreeFitsBounds() of the ancestors.
+	 *
+	 * Must follow any change to the position, visibility, transform or clipping of this node. It
+	 * stops at the first ancestor already unknown: the ones above it were decided without it (it
+	 * is hidden or clipped, or a sibling overflows), and a change to that reason starts there.
+	 */
+	inline void invalidateParentSubtreeFit() {
+		for ( Node* node = mParentNode; node && node->mSubtreeFit != SubtreeFit::Unknown;
+			  node = node->mParentNode )
+			node->mSubtreeFit = SubtreeFit::Unknown;
+	}
 
 	/**
 	 * @brief Sets up OpenGL transformation matrices.

@@ -13,6 +13,7 @@
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uiwidget.hpp>
 #include <limits>
+#include <utility>
 
 using namespace EE::UI::CSS;
 using namespace EE::Scene;
@@ -81,7 +82,10 @@ UIStyle::~UIStyle() {
 }
 
 UIStyle::PropertyResolution::PropertyResolution( PropertyResolution&& other ) noexcept :
-	mOwner( other.mOwner ), mProperty( other.mProperty ), mSlot( other.mSlot ) {
+	mOwner( other.mOwner ),
+	mProperty( other.mProperty ),
+	mSlot( other.mSlot ),
+	mShared( std::move( other.mShared ) ) {
 	other.mOwner = nullptr;
 	other.mProperty = nullptr;
 	other.mSlot = NoSlot;
@@ -498,7 +502,7 @@ void UIStyle::applyLightDarkValue( std::string& value ) {
 	};
 }
 
-void UIStyle::setVariableFromValue( StyleSheetProperty* property ) {
+void UIStyle::setVariableFromValue( StyleSheetProperty* property, VariableInputs* inputs ) {
 	if ( property->getVarCache().empty() && !property->isLightDarkValue() )
 		return;
 
@@ -541,6 +545,10 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property ) {
 						break;
 					}
 					const StyleSheetVariable* variable = getVariableRef( val );
+					if ( inputs ) {
+						inputs->push_back( { val, variable ? variable->getValue() : std::string(),
+											 variable != nullptr } );
+					}
 					if ( nullptr != variable ) {
 						CSS::CSSFunctionBounds::replaceOutsideQuotes( value, var->definition,
 																	  variable->getValue() );
@@ -565,6 +573,10 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property ) {
 void UIStyle::applyLightDarkValues( CSS::StyleSheetProperty* style ) {}
 
 void UIStyle::applyVarValues( StyleSheetProperty* property ) {
+	substituteVarValues( property, nullptr );
+}
+
+void UIStyle::substituteVarValues( StyleSheetProperty* property, VariableInputs* inputs ) {
 	if ( !property->needsValueSubstitution() )
 		return;
 
@@ -572,12 +584,57 @@ void UIStyle::applyVarValues( StyleSheetProperty* property ) {
 	// a layered property into its layers again, so one variable can hold several layers, and a
 	// layer's own var() is part of the whole value too.
 	if ( property->isVarValue() || property->isLightDarkValue() ) {
-		setVariableFromValue( property );
+		setVariableFromValue( property, inputs );
 		return;
 	}
 
 	for ( size_t i = 0; i < property->getPropertyIndexCount(); i++ )
-		setVariableFromValue( property->getPropertyIndexRef( i ) );
+		setVariableFromValue( property->getPropertyIndexRef( i ), inputs );
+}
+
+static bool hasSameVariables( const ElementDefinition* first, const ElementDefinition* second ) {
+	static const StyleSheetVariables None;
+	const auto& a = first ? first->getVariables() : None;
+	const auto& b = second ? second->getVariables() : None;
+	return a.size() == b.size() && std::all_of( a.begin(), a.end(), [&b]( const auto& variable ) {
+			   auto it = b.find( variable.first );
+			   return it != b.end() && it->second.getValue() == variable.second.getValue();
+		   } );
+}
+
+UnorderedSet<UIWidget*>* UIStyle::sVariableWalks = nullptr;
+
+UIStyle::VariableWalkScope::VariableWalkScope() : mOutermost( nullptr == sVariableWalks ) {
+	if ( mOutermost )
+		sVariableWalks = &mChanged;
+}
+
+UIStyle::VariableWalkScope::~VariableWalkScope() {
+	if ( !mOutermost )
+		return;
+	sVariableWalks = nullptr;
+	for ( UIWidget* widget : mChanged ) {
+		// The walk of an element above it reaches this one's elements too.
+		Node* above = widget->getParent();
+		while ( above && !( above->isWidget() && mChanged.contains( above->asType<UIWidget>() ) ) )
+			above = above->getParent();
+		if ( !above )
+			reapplySubstitutedBelow( widget );
+	}
+}
+
+void UIStyle::reapplySubstitutedBelow( UIWidget* widget ) {
+	for ( Node* child = widget->getFirstChild(); child; child = child->getNextNode() ) {
+		if ( !child->isWidget() )
+			continue;
+		UIWidget* childWidget = child->asType<UIWidget>();
+		UIStyle* style = childWidget->getUIStyle();
+		if ( style && !style->mChangingState ) {
+			style->mReapplySubstituted = true;
+			style->onStateChange();
+		}
+		reapplySubstitutedBelow( childWidget );
+	}
 }
 
 void UIStyle::onStateChange() {
@@ -590,7 +647,12 @@ void UIStyle::onStateChange() {
 	auto newDefinition =
 		mWidget->getUISceneNode()->getStyleSheet().getElementStyles( mWidget, true );
 
-	if ( newDefinition != mDefinition || mForceReapplyProperties || mFirstState ) {
+	// reapplySubstitutedBelow() goes on to the elements below this one by itself.
+	const bool reachedByWalk = std::exchange( mReapplySubstituted, false );
+	const bool variablesChanged = !mFirstState && newDefinition != mDefinition &&
+								  !hasSameVariables( mDefinition.get(), newDefinition.get() );
+
+	if ( newDefinition != mDefinition || mForceReapplyProperties || mFirstState || reachedByWalk ) {
 		PropertyIdSet changedProperties;
 
 		if ( mDefinition )
@@ -612,6 +674,15 @@ void UIStyle::onStateChange() {
 							changedProperties.erase( id );
 					}
 				}
+			}
+		}
+
+		if ( newDefinition && ( reachedByWalk || variablesChanged ) ) {
+			for ( const auto& declared : newDefinition->getProperties() ) {
+				if ( declared.second.getPropertyDefinition() &&
+					 declared.second.needsValueSubstitution() )
+					changedProperties.insert(
+						declared.second.getPropertyDefinition()->getPropertyId() );
 			}
 		}
 
@@ -709,6 +780,10 @@ void UIStyle::onStateChange() {
 		mForceReapplyProperties = false;
 
 		addNewLayerProperties( changedProperties );
+
+		// The first rules to apply save nearly every value they declare: take the room at once.
+		if ( mBaseValues.empty() )
+			mBaseValues.reserve( changedProperties.size() );
 
 		mWidget->beginAttributesTransaction();
 
@@ -888,6 +963,13 @@ void UIStyle::onStateChange() {
 
 	mChangingState = false;
 	mFirstState = false;
+
+	if ( variablesChanged && !reachedByWalk ) {
+		if ( sVariableWalks )
+			sVariableWalks->insert( mWidget );
+		else
+			reapplySubstitutedBelow( mWidget );
+	}
 }
 
 bool UIStyle::declarationWins( const StyleSheetProperty& candidate,
@@ -1814,6 +1896,9 @@ UIStyle::PropertyResolution UIStyle::resolveProperty( const StyleSheetProperty* 
 	if ( nullptr == property || !property->needsValueSubstitution() )
 		return PropertyResolution{ nullptr, property };
 
+	if ( auto shared = resolveSharedProperty( property ) )
+		return PropertyResolution{ std::move( shared ) };
+
 	const Uint32 slotIndex = mPropertyResolutionDepth;
 	StyleSheetProperty* slot;
 	if ( 0 == slotIndex ) {
@@ -1833,6 +1918,36 @@ UIStyle::PropertyResolution UIStyle::resolveProperty( const StyleSheetProperty* 
 		*slot = *property;
 	applyVarValues( slot );
 	return resolution;
+}
+
+std::shared_ptr<const ElementDefinition::ResolvedProperty>
+UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
+	if ( !mDefinition || !mWidget || !mWidget->getUISceneNode() ||
+		 mDefinition->getPropertyByNameHash( property->getId() ) != property )
+		return nullptr;
+
+	const auto colorScheme = mWidget->getUISceneNode()->getColorSchemePreference();
+	const auto isCurrent = [this, colorScheme]( const ElementDefinition::ResolvedProperty& kept ) {
+		if ( kept.colorScheme != colorScheme )
+			return false;
+		return std::all_of( kept.inputs.begin(), kept.inputs.end(), [this]( const auto& input ) {
+			const StyleSheetVariable* variable = getVariableRef( input.name );
+			return variable ? input.found && variable->getValue() == input.value : !input.found;
+		} );
+	};
+
+	auto& shared = mDefinition->mResolvedProperties[property->getId()];
+	if ( shared && isCurrent( *shared ) )
+		return shared;
+
+	// A result still being read is left as it is.
+	if ( !shared || shared.use_count() > 1 )
+		shared = std::make_shared<ElementDefinition::ResolvedProperty>();
+	shared->property = *property;
+	shared->colorScheme = colorScheme;
+	shared->inputs.clear();
+	substituteVarValues( &shared->property, &shared->inputs );
+	return shared;
 }
 
 UIStyle::PropertyResolution UIStyle::getResolvedLocalProperty( PropertyId propId ) {

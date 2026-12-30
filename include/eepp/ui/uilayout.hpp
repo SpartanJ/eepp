@@ -66,8 +66,23 @@ class EE_API UILayout : public UIWidget {
 	bool mUpdatingLayoutTree{ false };
 	bool mPacking{ false };
 	bool mGravityOwner{ false };
+	/** Where the last range drawn started. Only valid while mSubtreeFit is DrawnInColumn or
+	 * DrawnInRow, which any change to the children resets. */
+	Node* mFirstDrawn{ nullptr };
 
 	explicit UILayout( const std::string& tag );
+
+	/**
+	 * Draws the children in view. When they advance along one axis, as in a linear layout or in
+	 * block flow, the ones out of view aren't even visited: the walk starts from where the last
+	 * one did and stops after the last child in view, so it costs what is seen plus what was
+	 * scrolled since.
+	 */
+	virtual void drawChildren();
+
+	void findChildrenOrder();
+
+	bool drawChildrenInView();
 
 	virtual void onSizeChange();
 

@@ -58,6 +58,7 @@ const StyleSheetStyleVector& ElementDefinition::getStyles() const {
 
 void ElementDefinition::refresh() {
 	mProperties.clear();
+	mResolvedProperties.clear();
 	mTransitionProperties.clear();
 	mAnimationProperties.clear();
 	mPropertyIds.clear();

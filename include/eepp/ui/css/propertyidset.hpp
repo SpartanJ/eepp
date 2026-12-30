@@ -1,7 +1,8 @@
 #ifndef EE_UI_CSS_PROPERTYIDSET_HPP
 #define EE_UI_CSS_PROPERTYIDSET_HPP
 
-#include <bitset>
+#include <array>
+#include <bit>
 #include <eepp/core/debug.hpp>
 #include <eepp/ui/css/propertyids.hpp>
 
@@ -9,71 +10,61 @@ namespace EE { namespace UI { namespace CSS {
 
 class PropertyIdSetIterator;
 
-namespace detail {
-inline std::size_t bitsetFindFirst( const std::bitset<512>& bits ) {
-	for ( std::size_t i = 0; i < bits.size(); ++i )
-		if ( bits.test( i ) )
-			return i;
-	return bits.size();
-}
-
-inline std::size_t bitsetFindNext( const std::bitset<512>& bits, std::size_t from ) {
-	for ( std::size_t i = from + 1; i < bits.size(); ++i )
-		if ( bits.test( i ) )
-			return i;
-	return bits.size();
-}
-} // namespace detail
-
 /**
  * @brief Fixed-capacity set of dense PropertyId values.
  *
- * Backed by a 512-bit std::bitset, so construction, clearing, copying, union,
+ * Backed by 512 bits in 64-bit words, so construction, clearing, copying, union,
  * intersection, and iteration perform zero heap allocations. Only successfully
  * registered property definitions occupy bits; unknown names never enter this
  * set. Iteration yields present IDs in ascending dense ID order.
  */
 class EE_API PropertyIdSet {
-  private:
-	std::bitset<512> mBits;
-
   public:
+	static constexpr std::size_t Capacity = 512;
+
 	void insert( PropertyId id ) {
 		const auto underlying = static_cast<std::size_t>( id );
 		if ( underlying == 0 )
 			return; // Invalid is a no-op
-		if ( underlying >= mBits.size() ) {
+		if ( underlying >= Capacity ) {
 			eeASSERTM( false, "PropertyId out of PropertyIdSet capacity" );
 			return;
 		}
-		mBits.set( underlying );
+		mWords[underlying / WordBits] |= bit( underlying );
 	}
 
-	void clear() { mBits.reset(); }
+	void clear() { mWords.fill( 0 ); }
 
 	void erase( PropertyId id ) {
 		const auto underlying = static_cast<std::size_t>( id );
 		if ( underlying == 0 )
 			return; // Invalid is a no-op
-		if ( underlying >= mBits.size() ) {
+		if ( underlying >= Capacity ) {
 			eeASSERTM( false, "PropertyId out of PropertyIdSet capacity" );
 			return;
 		}
-		mBits.reset( underlying );
+		mWords[underlying / WordBits] &= ~bit( underlying );
 	}
 
-	bool empty() const { return mBits.none(); }
+	bool empty() const { return mWords == Words{}; }
 
 	bool contains( PropertyId id ) const {
 		const auto underlying = static_cast<std::size_t>( id );
-		return underlying != 0 && underlying < mBits.size() && mBits.test( underlying );
+		return underlying != 0 && underlying < Capacity &&
+			   ( mWords[underlying / WordBits] & bit( underlying ) ) != 0;
 	}
 
-	size_t size() const { return mBits.count(); }
+	size_t size() const {
+		size_t count = 0;
+		for ( Uint64 word : mWords )
+			count += std::popcount( word );
+		return count;
+	}
 
 	// Union with another set
 	PropertyIdSet& operator|=( const PropertyIdSet& other ) {
-		mBits |= other.mBits;
+		for ( std::size_t i = 0; i < mWords.size(); ++i )
+			mWords[i] |= other.mWords[i];
 		return *this;
 	}
 
@@ -85,7 +76,8 @@ class EE_API PropertyIdSet {
 
 	// Intersection with another set
 	PropertyIdSet& operator&=( const PropertyIdSet& other ) {
-		mBits &= other.mBits;
+		for ( std::size_t i = 0; i < mWords.size(); ++i )
+			mWords[i] &= other.mWords[i];
 		return *this;
 	}
 
@@ -95,9 +87,9 @@ class EE_API PropertyIdSet {
 		return result;
 	}
 
-	bool operator==( const PropertyIdSet& other ) const { return mBits == other.mBits; }
+	bool operator==( const PropertyIdSet& other ) const { return mWords == other.mWords; }
 
-	bool operator!=( const PropertyIdSet& other ) const { return mBits != other.mBits; }
+	bool operator!=( const PropertyIdSet& other ) const { return mWords != other.mWords; }
 
 	// Iterator support. Iterates through all the PropertyIds that are set (contained).
 	inline PropertyIdSetIterator begin() const;
@@ -108,6 +100,28 @@ class EE_API PropertyIdSet {
 	inline PropertyIdSetIterator erase( const PropertyIdSetIterator& it );
 
 	friend class PropertyIdSetIterator;
+
+  private:
+	static constexpr std::size_t WordBits = 64;
+	using Words = std::array<Uint64, Capacity / WordBits>;
+
+	Words mWords{};
+
+	static constexpr Uint64 bit( std::size_t index ) { return Uint64( 1 ) << ( index % WordBits ); }
+
+	/** @return The first present index at or after @p from, or Capacity. */
+	std::size_t findFrom( std::size_t from ) const {
+		if ( from >= Capacity )
+			return Capacity;
+		std::size_t index = from / WordBits;
+		Uint64 word = mWords[index] & ( ~Uint64( 0 ) << ( from % WordBits ) );
+		while ( 0 == word ) {
+			if ( ++index == mWords.size() )
+				return Capacity;
+			word = mWords[index];
+		}
+		return index * WordBits + std::countr_zero( word );
+	}
 };
 
 class EE_API PropertyIdSetIterator {
@@ -118,10 +132,8 @@ class EE_API PropertyIdSetIterator {
 		container( container ), bitIndex( bitIndex ) {}
 
 	PropertyIdSetIterator& operator++() {
-		if ( container ) {
-			std::size_t next = detail::bitsetFindNext( container->mBits, bitIndex );
-			bitIndex = ( next == container->mBits.size() ) ? container->mBits.size() : next;
-		}
+		if ( container )
+			bitIndex = container->findFrom( bitIndex + 1 );
 		return *this;
 	}
 
@@ -140,25 +152,23 @@ class EE_API PropertyIdSetIterator {
 };
 
 PropertyIdSetIterator PropertyIdSet::begin() const {
-	const std::size_t first = detail::bitsetFindFirst( mBits );
-	const std::size_t index = ( first == mBits.size() ) ? mBits.size() : first;
-	return PropertyIdSetIterator( this, index );
+	return PropertyIdSetIterator( this, findFrom( 0 ) );
 }
 
 PropertyIdSetIterator PropertyIdSet::end() const {
-	return PropertyIdSetIterator( this, mBits.size() );
+	return PropertyIdSetIterator( this, Capacity );
 }
 
 PropertyIdSetIterator PropertyIdSet::erase( const PropertyIdSetIterator& it_in ) {
 	PropertyIdSetIterator it = it_in;
-	if ( it.container == this && it.bitIndex < mBits.size() ) {
-		mBits.reset( it.bitIndex );
+	if ( it.container == this && it.bitIndex < Capacity ) {
+		mWords[it.bitIndex / WordBits] &= ~bit( it.bitIndex );
 		++it;
 	}
 	return it;
 }
 
-static_assert( sizeof( PropertyIdSet ) == 64, "PropertyIdSet must be a fixed 64-byte bitset" );
+static_assert( sizeof( PropertyIdSet ) == 64, "PropertyIdSet must stay at 64 bytes" );
 
 }}} // namespace EE::UI::CSS
 

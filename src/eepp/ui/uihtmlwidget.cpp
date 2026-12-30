@@ -646,6 +646,13 @@ void UIHTMLWidget::onChildCountChange( Node* child, const bool& removed ) {
 	updatePaintOrderFlag();
 }
 
+void UIHTMLWidget::onVisibilityChange() {
+	UILayout::onVisibilityChange();
+
+	// The descendants of a hidden widget aren't collected in the order of its stacking scope.
+	invalidatePaintOrder();
+}
+
 void UIHTMLWidget::buildDrawOrderVector( SmallVector<Node*, 127>& out ) const {
 	const auto& paintOrder = getPaintOrder();
 	out.insert( out.end(), paintOrder.begin(), paintOrder.end() );
@@ -748,7 +755,9 @@ void UIHTMLWidget::collectStackingScopeChild( Node* child, SmallVector<Node*, 16
 	// A promoted positioned descendant must not escape a hidden ancestor's
 	// subtree. The normal node traversal stops at that ancestor, while this
 	// flattened paint list would otherwise visit and paint its descendants.
-	if ( !child->isVisible() )
+	// Hidden children that aren't HTML widgets are kept, and skipped when painting: showing them
+	// later doesn't rebuild this list, as onVisibilityChange() does for the others.
+	if ( !child->isVisible() && child->isType( UI_TYPE_HTML_WIDGET ) )
 		return;
 	if ( directChildren )
 		out.push_back( child );
