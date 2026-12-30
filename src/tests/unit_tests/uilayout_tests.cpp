@@ -122,6 +122,42 @@ UTEST( UINode, PixelMinimumsAndChangingEmConstraints ) {
 	}
 }
 
+// The limits only exist in the widgets that set one.
+UTEST( UINodeSizeLimits, ApplyWithAndWithoutLimits ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Size limits Test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+
+	UIWidget* widget = UIWidget::New();
+	widget->setParent( app.getUI()->getRoot() );
+	EXPECT_TRUE( Sizef::Zero == widget->getCurMinSize() );
+	EXPECT_TRUE( widget->getMinWidthEq().empty() );
+	EXPECT_TRUE( widget->getMaxHeightEq().empty() );
+
+	widget->setPixelsSize( 50, 40 );
+	EXPECT_TRUE( Sizef( 50, 40 ) == widget->getPixelsSize() );
+	widget->setPixelsSize( -10, -20 );
+	EXPECT_TRUE( Sizef::Zero == widget->getPixelsSize() );
+
+	widget->setMinSize( { 30, 20 } );
+	EXPECT_TRUE( Sizef( 30, 20 ) == widget->getPixelsSize() );
+	widget->setMaxWidthEq( "60px" );
+	widget->setMaxHeightEq( "70px" );
+	widget->setPixelsSize( 100, 100 );
+	EXPECT_TRUE( Sizef( 60, 70 ) == widget->getPixelsSize() );
+
+	// Another tag drops the minimum, which can come from the rules of the old one.
+	widget->setElementTag( "othertag" );
+	EXPECT_TRUE( Sizef::Zero == widget->getCurMinSize() );
+	EXPECT_STDSTREQ( std::string( "60px" ), widget->getMaxWidthEq() );
+
+	widget->setMaxWidthEq( "none" );
+	EXPECT_TRUE( widget->getMaxWidthEq().empty() );
+	widget->setPixelsSize( 100, 100 );
+	EXPECT_TRUE( Sizef( 100, 70 ) == widget->getPixelsSize() );
+}
+
 UTEST( UILinearLayout, AlignAgainstLayoutUsesParentPadding ) {
 	UIApplication app(
 		WindowSettings( 320, 240, "eepp - UILinearLayout Test", WindowStyle::Default,

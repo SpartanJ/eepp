@@ -712,7 +712,8 @@ void UISlider::fitThicknessToParts( Float trackThickness ) {
 	const bool horizontal = UIOrientation::Horizontal == mOrientation;
 	// The stored minimum, which getMinSize() hides behind a declared one. If it is not what this
 	// set last time, the application set it, and it stays a floor as a declared one does.
-	const Float previous = horizontal ? mMinSize.getHeight() : mMinSize.getWidth();
+	const Float previous =
+		horizontal ? sizeLimits().minSize.getHeight() : sizeLimits().minSize.getWidth();
 	if ( previous != mFittedThickness )
 		mOwnMinThickness = previous;
 	const bool hasDeclared = !( horizontal ? getMinHeightEq() : getMinWidthEq() ).empty();

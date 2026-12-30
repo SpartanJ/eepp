@@ -334,8 +334,9 @@ Uint32 UIMenu::onMessage( const NodeMessage* msg ) {
 
 void UIMenu::onSizeChange() {
 	Float minWidth = 0;
-	if ( !mMinWidthEq.empty() ) {
-		minWidth = lengthFromValueAsDp( mMinWidthEq, CSS::PropertyRelativeTarget::None );
+	if ( !sizeLimits().minWidthEq.empty() ) {
+		minWidth =
+			lengthFromValueAsDp( sizeLimits().minWidthEq, CSS::PropertyRelativeTarget::None );
 	}
 
 	if ( 0 != minWidth && getSize().getWidth() < (Int32)minWidth ) {

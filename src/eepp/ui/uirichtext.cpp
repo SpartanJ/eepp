@@ -2391,9 +2391,9 @@ Float UIRichText::getMinIntrinsicWidth() const {
 	}
 
 	Float minWidth = mMinIntrinsicWidth;
-	if ( !mMinWidthEq.empty() )
+	if ( !sizeLimits().minWidthEq.empty() )
 		minWidth = eemax( minWidth, getMinSizePx().getWidth() );
-	if ( !mMaxWidthEq.empty() )
+	if ( !sizeLimits().maxWidthEq.empty() )
 		minWidth = eemin( minWidth, getMaxSizePx().getWidth() );
 	return minWidth;
 }
@@ -2421,9 +2421,9 @@ Float UIRichText::getMaxIntrinsicWidth() const {
 	}
 
 	Float maxWidth = maxW;
-	if ( !mMinWidthEq.empty() )
+	if ( !sizeLimits().minWidthEq.empty() )
 		maxWidth = eemax( maxWidth, getMinSizePx().getWidth() );
-	if ( !mMaxWidthEq.empty() )
+	if ( !sizeLimits().maxWidthEq.empty() )
 		maxWidth = eemin( maxWidth, getMaxSizePx().getWidth() );
 	return maxWidth;
 }

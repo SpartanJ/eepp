@@ -1544,14 +1544,14 @@ Uint8 UIWidget::getAnchoredGeometry( Vector2f& pos, Sizef& size ) const {
 		pos.x = parentSize.x - mAnchorDistancesDp.Right - PixelDensity::pxToDp( mSize.x );
 		axes |= PhysicalPositionX;
 	} else if ( mFlags & UI_ANCHOR_RIGHT ) {
-		size.x = eemax( mMinSize.x, parentSize.x - left - mAnchorDistancesDp.Right );
+		size.x = eemax( sizeLimits().minSize.x, parentSize.x - left - mAnchorDistancesDp.Right );
 		axes |= PhysicalWidth;
 	}
 	if ( !( mFlags & UI_ANCHOR_TOP ) ) {
 		pos.y = parentSize.y - mAnchorDistancesDp.Bottom - PixelDensity::pxToDp( mSize.y );
 		axes |= PhysicalPositionY;
 	} else if ( mFlags & UI_ANCHOR_BOTTOM ) {
-		size.y = eemax( mMinSize.y, parentSize.y - top - mAnchorDistancesDp.Bottom );
+		size.y = eemax( sizeLimits().minSize.y, parentSize.y - top - mAnchorDistancesDp.Bottom );
 		axes |= PhysicalHeight;
 	}
 	return axes;
@@ -1732,8 +1732,8 @@ void UIWidget::updateAnchors( const Vector2f& sizeChange ) {
 		if ( NULL != mParentNode ) {
 			newSize.x = mParentNode->getSize().getWidth() - mDpPos.x - mAnchorDistancesDp.Right;
 
-			if ( newSize.x < mMinSize.getWidth() )
-				newSize.x = mMinSize.getWidth();
+			if ( newSize.x < sizeLimits().minSize.getWidth() )
+				newSize.x = sizeLimits().minSize.getWidth();
 		}
 	}
 
@@ -1745,8 +1745,8 @@ void UIWidget::updateAnchors( const Vector2f& sizeChange ) {
 		if ( NULL != mParentNode ) {
 			newSize.y = mParentNode->getSize().y - mDpPos.y - mAnchorDistancesDp.Bottom;
 
-			if ( newSize.y < mMinSize.getHeight() )
-				newSize.y = mMinSize.getHeight();
+			if ( newSize.y < sizeLimits().minSize.getHeight() )
+				newSize.y = sizeLimits().minSize.getHeight();
 		}
 	}
 
@@ -2278,9 +2278,11 @@ void UIWidget::setElementTag( const std::string& tag ) {
 		mTag = tag;
 		mTagHash = String::hash( tag );
 		// Some rules are going to be invalidated if the tag is changed
-		mMinWidthEq = "";
-		mMinHeightEq = "";
-		mMinSize = Sizef::Zero;
+		if ( mSizeLimits ) {
+			mSizeLimits->minWidthEq.clear();
+			mSizeLimits->minHeightEq.clear();
+			mSizeLimits->minSize = Sizef::Zero;
+		}
 
 		if ( !isSceneNodeLoading() && !isLoadingState() ) {
 			getUISceneNode()->invalidateStyle( this );
@@ -2498,7 +2500,7 @@ std::optional<StyleSheetProperty> UIWidget::getDeclaredLayoutSize( bool horizont
 }
 
 void UIWidget::applyMaxSize( const std::string& maximum, bool horizontal ) {
-	const std::string& limit = horizontal ? mMaxWidthEq : mMaxHeightEq;
+	const std::string& limit = horizontal ? sizeLimits().maxWidthEq : sizeLimits().maxHeightEq;
 	const auto along = [horizontal]( const Sizef& size ) {
 		return horizontal ? size.getWidth() : size.getHeight();
 	};
@@ -3057,15 +3059,17 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 		case PropertyId::BlendMode:
 			return "";
 		case PropertyId::MinWidth:
-			return !mMinWidthEq.empty() ? mMinWidthEq
-										: String::fromFloat( mMinSize.getWidth(), "dp" );
+			return !sizeLimits().minWidthEq.empty()
+					   ? sizeLimits().minWidthEq
+					   : String::fromFloat( sizeLimits().minSize.getWidth(), "dp" );
 		case PropertyId::MaxWidth:
-			return mMaxWidthEq;
+			return sizeLimits().maxWidthEq;
 		case PropertyId::MinHeight:
-			return !mMinHeightEq.empty() ? mMinHeightEq
-										 : String::fromFloat( mMinSize.getHeight(), "dp" );
+			return !sizeLimits().minHeightEq.empty()
+					   ? sizeLimits().minHeightEq
+					   : String::fromFloat( sizeLimits().minSize.getHeight(), "dp" );
 		case PropertyId::MaxHeight:
-			return mMaxHeightEq;
+			return sizeLimits().maxHeightEq;
 		case PropertyId::BorderLeftColor:
 			return ( mBorder ? mBorder->getColorLeft() : Color::Transparent ).toHexString();
 		case PropertyId::BorderRightColor:
@@ -4378,7 +4382,7 @@ Float UIWidget::getMatchParentWidth() const {
 	Float width = getParent()->getPixelsSize().getWidth() - marginLeft - marginRight -
 				  padding.Left - padding.Right;
 
-	if ( !mMaxWidthEq.empty() ) {
+	if ( !sizeLimits().maxWidthEq.empty() ) {
 		Float maxWidth( getMaxSizePx().getWidth() );
 		if ( maxWidth > 0 && maxWidth < width )
 			width = maxWidth;
@@ -4399,7 +4403,7 @@ Float UIWidget::getMatchParentHeight() const {
 	Float height = getParent()->getPixelsSize().getHeight() - marginTop - marginBottom -
 				   padding.Top - padding.Bottom;
 
-	if ( !mMaxHeightEq.empty() ) {
+	if ( !sizeLimits().maxHeightEq.empty() ) {
 		Float maxHeight( getMaxSizePx().getHeight() );
 		if ( maxHeight > 0 && maxHeight < height )
 			height = maxHeight;

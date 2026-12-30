@@ -37,9 +37,10 @@ void UIImage::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 	UIWidget::onPixelDensityChange( oldDensity, newDensity );
 	// A size limit can depend on a parent that still has its pre-layout size. Keep the
 	// drawable current for layout and fit the image once that parent has settled.
-	mPendingDensityAutoSize = mUISceneNode && mUISceneNode->mDensityTransition &&
-							  ( !mMinWidthEq.empty() || !mMaxWidthEq.empty() ||
-								!mMinHeightEq.empty() || !mMaxHeightEq.empty() );
+	mPendingDensityAutoSize =
+		mUISceneNode && mUISceneNode->mDensityTransition &&
+		( !sizeLimits().minWidthEq.empty() || !sizeLimits().maxWidthEq.empty() ||
+		  !sizeLimits().minHeightEq.empty() || !sizeLimits().maxHeightEq.empty() );
 	if ( mNamedIcon ) {
 		// An owner-sized icon is recreated by its owner.
 		if ( !mNamedIcon->sizedByOwner ) {
@@ -158,9 +159,9 @@ void UIImage::onAutoSize() {
 		size.x = (int)drawableSize.getWidth() + mPaddingPx.Left + mPaddingPx.Right;
 		size.y = (int)drawableSize.getHeight() + mPaddingPx.Top + mPaddingPx.Bottom;
 
-		if ( !mMaxWidthEq.empty() ) {
-			Float maxWidth =
-				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
+		if ( !sizeLimits().maxWidthEq.empty() ) {
+			Float maxWidth = lengthFromValue( sizeLimits().maxWidthEq,
+											  CSS::PropertyRelativeTarget::ContainingBlockWidth );
 
 			if ( size.x > maxWidth ) {
 				Float scale =
@@ -171,9 +172,9 @@ void UIImage::onAutoSize() {
 			}
 		}
 
-		if ( !mMaxHeightEq.empty() ) {
-			Float maxHeight =
-				lengthFromValue( mMaxHeightEq, CSS::PropertyRelativeTarget::ContainingBlockHeight );
+		if ( !sizeLimits().maxHeightEq.empty() ) {
+			Float maxHeight = lengthFromValue( sizeLimits().maxHeightEq,
+											   CSS::PropertyRelativeTarget::ContainingBlockHeight );
 
 			if ( size.y > maxHeight ) {
 				Float scale =
@@ -187,17 +188,17 @@ void UIImage::onAutoSize() {
 		Float contentHeight = std::max( 0.f, size.y - mPaddingPx.Top - mPaddingPx.Bottom );
 		size.x = (int)( contentHeight * ( drawableSize.getWidth() / drawableSize.getHeight() ) ) +
 				 mPaddingPx.Left + mPaddingPx.Right;
-		if ( !mMaxWidthEq.empty() ) {
+		if ( !sizeLimits().maxWidthEq.empty() ) {
 			size.x = std::min(
-				size.x,
-				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth ) );
+				size.x, lengthFromValue( sizeLimits().maxWidthEq,
+										 CSS::PropertyRelativeTarget::ContainingBlockWidth ) );
 		}
 	} else if ( mHeightPolicy == SizePolicy::WrapContent ) {
 		Float contentWidth = std::max( 0.f, size.x - mPaddingPx.Left - mPaddingPx.Right );
 
-		if ( !mMaxWidthEq.empty() ) {
-			Float maxWidth =
-				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
+		if ( !sizeLimits().maxWidthEq.empty() ) {
+			Float maxWidth = lengthFromValue( sizeLimits().maxWidthEq,
+											  CSS::PropertyRelativeTarget::ContainingBlockWidth );
 			Float maxContentWidth = std::max( 0.f, maxWidth - mPaddingPx.Left - mPaddingPx.Right );
 			if ( contentWidth > maxContentWidth ) {
 				contentWidth = maxContentWidth;
@@ -207,9 +208,9 @@ void UIImage::onAutoSize() {
 
 		size.y = (int)( contentWidth * ( drawableSize.getHeight() / drawableSize.getWidth() ) ) +
 				 mPaddingPx.Top + mPaddingPx.Bottom;
-		if ( !mMaxHeightEq.empty() ) {
+		if ( !sizeLimits().maxHeightEq.empty() ) {
 			size.y = std::min(
-				size.y, lengthFromValue( mMaxHeightEq,
+				size.y, lengthFromValue( sizeLimits().maxHeightEq,
 										 CSS::PropertyRelativeTarget::ContainingBlockHeight ) );
 		}
 	}

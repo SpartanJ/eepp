@@ -59,9 +59,11 @@ class EE_API UILinearLayout : public UILayout {
 	 */
 	std::pair<Sizei, Float> getTotalUsedSize();
 
-	void applyWidthPolicyOnChildren();
+	/** @return Whether any of the children has a layout weight. */
+	bool applyWidthPolicyOnChildren();
 
-	void applyHeightPolicyOnChildren();
+	/** @return Whether any of the children has a layout weight. */
+	bool applyHeightPolicyOnChildren();
 };
 
 }} // namespace EE::UI

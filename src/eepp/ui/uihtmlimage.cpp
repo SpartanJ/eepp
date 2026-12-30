@@ -353,17 +353,17 @@ void UIHTMLImage::autoSizeImage() {
 	if ( wrapsWidth && wrapsHeight ) {
 		size = { drawableSize.x + edges.Left + edges.Right,
 				 drawableSize.y + edges.Top + edges.Bottom };
-		if ( !mMaxWidthEq.empty() ) {
-			Float maxWidth =
-				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
+		if ( !sizeLimits().maxWidthEq.empty() ) {
+			Float maxWidth = lengthFromValue( sizeLimits().maxWidthEq,
+											  CSS::PropertyRelativeTarget::ContainingBlockWidth );
 			if ( maxWidth > 0.f && size.x > ( maxWidth += limitsEdges.getWidth() ) ) {
 				Float scale = ( maxWidth - edges.Left - edges.Right ) / drawableSize.x;
 				size = { maxWidth, drawableSize.y * scale + edges.Top + edges.Bottom };
 			}
 		}
-		if ( !mMaxHeightEq.empty() ) {
-			Float maxHeight =
-				lengthFromValue( mMaxHeightEq, CSS::PropertyRelativeTarget::ContainingBlockHeight );
+		if ( !sizeLimits().maxHeightEq.empty() ) {
+			Float maxHeight = lengthFromValue( sizeLimits().maxHeightEq,
+											   CSS::PropertyRelativeTarget::ContainingBlockHeight );
 			if ( maxHeight > 0.f && size.y > ( maxHeight += limitsEdges.getHeight() ) ) {
 				Float scale = ( maxHeight - edges.Top - edges.Bottom ) / drawableSize.y;
 				size = { drawableSize.x * scale + edges.Left + edges.Right, maxHeight };
@@ -372,9 +372,9 @@ void UIHTMLImage::autoSizeImage() {
 	} else if ( wrapsWidth ) {
 		Float contentHeight = eemax( 0.f, size.y - edges.Top - edges.Bottom );
 		size.x = contentHeight * drawableSize.x / drawableSize.y + edges.Left + edges.Right;
-		if ( !mMaxWidthEq.empty() ) {
-			Float maxWidth =
-				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
+		if ( !sizeLimits().maxWidthEq.empty() ) {
+			Float maxWidth = lengthFromValue( sizeLimits().maxWidthEq,
+											  CSS::PropertyRelativeTarget::ContainingBlockWidth );
 			if ( maxWidth > 0.f )
 				size.x = eemin( size.x, maxWidth + limitsEdges.getWidth() );
 		}
@@ -385,9 +385,10 @@ void UIHTMLImage::autoSizeImage() {
 		mMaxWidthLimited = -1.f;
 		const Float givenWidth = size.x;
 		Float contentWidth = eemax( 0.f, size.x - edges.Left - edges.Right );
-		if ( !mMaxWidthEq.empty() && !FlexLayouter::assignsSize( this, UILayouter::AxisWidth ) ) {
-			Float maxWidth =
-				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
+		if ( !sizeLimits().maxWidthEq.empty() &&
+			 !FlexLayouter::assignsSize( this, UILayouter::AxisWidth ) ) {
+			Float maxWidth = lengthFromValue( sizeLimits().maxWidthEq,
+											  CSS::PropertyRelativeTarget::ContainingBlockWidth );
 			if ( maxWidth > 0.f )
 				maxWidth += limitsEdges.getWidth();
 			Float maxContent = eemax( 0.f, maxWidth - edges.Left - edges.Right );
@@ -399,9 +400,9 @@ void UIHTMLImage::autoSizeImage() {
 			}
 		}
 		size.y = contentWidth * drawableSize.y / drawableSize.x + edges.Top + edges.Bottom;
-		if ( !mMaxHeightEq.empty() ) {
-			Float maxHeight =
-				lengthFromValue( mMaxHeightEq, CSS::PropertyRelativeTarget::ContainingBlockHeight );
+		if ( !sizeLimits().maxHeightEq.empty() ) {
+			Float maxHeight = lengthFromValue( sizeLimits().maxHeightEq,
+											   CSS::PropertyRelativeTarget::ContainingBlockHeight );
 			if ( maxHeight > 0.f )
 				size.y = eemin( size.y, maxHeight + limitsEdges.getHeight() );
 		}
@@ -421,12 +422,12 @@ bool UIHTMLImage::hasUnresolvedPercentageSize() const {
 	const auto* height = style ? style->getProperty( PropertyId::Height ) : nullptr;
 	const bool needsContainingWidth =
 		( width && StyleSheetLength::isPercentage( width->value() ) ) ||
-		StyleSheetLength::isPercentage( mMinWidthEq ) ||
-		StyleSheetLength::isPercentage( mMaxWidthEq );
+		StyleSheetLength::isPercentage( sizeLimits().minWidthEq ) ||
+		StyleSheetLength::isPercentage( sizeLimits().maxWidthEq );
 	const bool needsContainingHeight =
 		( height && StyleSheetLength::isPercentage( height->value() ) ) ||
-		StyleSheetLength::isPercentage( mMinHeightEq ) ||
-		StyleSheetLength::isPercentage( mMaxHeightEq );
+		StyleSheetLength::isPercentage( sizeLimits().minHeightEq ) ||
+		StyleSheetLength::isPercentage( sizeLimits().maxHeightEq );
 	return ( needsContainingWidth && getContainingBlockContentWidth() <= 0.f ) ||
 		   ( needsContainingHeight && getContainingBlockContentHeight() <= 0.f );
 }

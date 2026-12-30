@@ -293,7 +293,7 @@ void UITextInput::setTheme( UITheme* Theme ) {
 void UITextInput::onThemeLoaded() {
 	UITextView::onThemeLoaded();
 
-	setMinHeight( eemax( mMinSize.y, getSkinSize().getHeight() ) );
+	setMinHeight( eemax( sizeLimits().minSize.y, getSkinSize().getHeight() ) );
 
 	autoPadding();
 	onAutoSize();

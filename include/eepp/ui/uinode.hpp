@@ -13,6 +13,7 @@
 #include <eepp/ui/uiskin.hpp>
 #include <eepp/ui/uiskinstate.hpp>
 #include <eepp/ui/uistate.hpp>
+#include <memory>
 
 namespace EE { namespace Graphics {
 class Drawable;
@@ -1718,7 +1719,6 @@ class EE_API UINode : public Node {
 
 	Vector2f mDpPos;
 	Sizef mDpSize;
-	Sizef mMinSize;
 	Uint64 mFlags;
 	Uint32 mState;
 	Uint32 mDragButton;
@@ -1732,10 +1732,21 @@ class EE_API UINode : public Node {
 	UISceneNode* mUISceneNode;
 	Rectf mPadding;
 	Rectf mPaddingPx;
-	std::string mMinWidthEq;
-	std::string mMinHeightEq;
-	std::string mMaxWidthEq;
-	std::string mMaxHeightEq;
+	// Few widgets limit their size, and each one paid for these fields and read them from memory in
+	// every resize: they're created with the first limit.
+	struct SizeLimits {
+		Sizef minSize;
+		std::string minWidthEq;
+		std::string minHeightEq;
+		std::string maxWidthEq;
+		std::string maxHeightEq;
+	};
+	std::unique_ptr<SizeLimits> mSizeLimits;
+
+	/** The limits set, or empty ones that are shared. */
+	const SizeLimits& sizeLimits() const;
+
+	SizeLimits& ensureSizeLimits();
 	static constexpr Uint8 DirectionSpecifiedMask = 0x3;
 	static constexpr Uint8 DirectionEffectiveRTL = 1 << 2;
 	static constexpr Uint8 DirectionEffectiveExplicit = 1 << 3;

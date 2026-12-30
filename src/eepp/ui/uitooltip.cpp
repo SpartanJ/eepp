@@ -858,9 +858,9 @@ void UITooltip::autoWrap() {
 	mTextCache->setLineWrapMode( mFlags & UI_WORD_WRAP ? LineWrapMode::Word
 													   : LineWrapMode::NoWrap );
 
-	if ( mFlags & UI_WORD_WRAP && !mMaxWidthEq.empty() ) {
-		Float length =
-			lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
+	if ( mFlags & UI_WORD_WRAP && !sizeLimits().maxWidthEq.empty() ) {
+		Float length = lengthFromValue( sizeLimits().maxWidthEq,
+										CSS::PropertyRelativeTarget::ContainingBlockWidth );
 		wrapText( length );
 	}
 }

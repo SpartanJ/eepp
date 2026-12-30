@@ -93,8 +93,9 @@ void UILinearLayout::updateLayout() {
 	mDirtyLayout = false;
 }
 
-void UILinearLayout::applyWidthPolicyOnChildren() {
+bool UILinearLayout::applyWidthPolicyOnChildren() {
 	Node* child = mChild;
+	bool weighted = false;
 
 	while ( NULL != child ) {
 		if ( child->isWidget() && child->isVisible() ) {
@@ -134,14 +135,19 @@ void UILinearLayout::applyWidthPolicyOnChildren() {
 					getPixelsSize().getHeight() - widget->getLayoutPixelsMargin().Top -
 					widget->getLayoutPixelsMargin().Bottom - mPaddingPx.Top - mPaddingPx.Bottom );
 			}
+
+			weighted |= widget->getLayoutWeight() > 0;
 		}
 
 		child = child->getNextNode();
 	}
+
+	return weighted;
 }
 
-void UILinearLayout::applyHeightPolicyOnChildren() {
+bool UILinearLayout::applyHeightPolicyOnChildren() {
 	Node* child = mChild;
+	bool weighted = false;
 
 	while ( NULL != child ) {
 		if ( child->isWidget() && child->isVisible() ) {
@@ -181,10 +187,14 @@ void UILinearLayout::applyHeightPolicyOnChildren() {
 					getPixelsSize().getWidth() - widget->getLayoutPixelsMargin().Left -
 					widget->getLayoutPixelsMargin().Right - mPaddingPx.Left - mPaddingPx.Right );
 			}
+
+			weighted |= widget->getLayoutWeight() > 0;
 		}
 
 		child = child->getNextNode();
 	}
+
+	return weighted;
 }
 
 void UILinearLayout::packVertical() {
@@ -193,11 +203,14 @@ void UILinearLayout::packVertical() {
 	mPacking = true;
 	setMatchParentIfNeededVerticalGrowth();
 
-	applyWidthPolicyOnChildren();
+	const bool hasWeights = applyWidthPolicyOnChildren();
 
 	Float curY = mPaddingPx.Top;
 	Float maxX = 0;
-	auto [freeSize, totalWeight] = getTotalUsedSize();
+	// The used size is only needed to share what is left between the weights, and each walk over
+	// the children reads all of them from memory again.
+	const auto [freeSize, totalWeight] =
+		hasWeights ? getTotalUsedSize() : std::pair<Sizei, Float>{ Sizei(), 0.f };
 	WeightedSpace weighted{ 0, totalWeight };
 	if ( totalWeight > 0 ) {
 		const Float extent = ( getLayoutHeightPolicy() == SizePolicy::MatchParent ||
@@ -280,7 +293,8 @@ void UILinearLayout::packVertical() {
 			if ( !( 0 != getLayoutWeight() && getParent()->isType( UI_TYPE_LINEAR_LAYOUT ) &&
 					getParent()->asType<UILinearLayout>()->getOrientation() ==
 						UIOrientation::Horizontal ) ) {
-				if ( mMinWidthEq.empty() || PixelDensity::dpToPx( mMinSize.getWidth() ) < maxX ) {
+				if ( sizeLimits().minWidthEq.empty() ||
+					 PixelDensity::dpToPx( sizeLimits().minSize.getWidth() ) < maxX ) {
 					setInternalPixelsWidth( maxX );
 					mPacking = false;
 					packVertical();
@@ -327,11 +341,14 @@ void UILinearLayout::packHorizontal() {
 		reportOwnSizeChange( previous );
 	}
 
-	applyHeightPolicyOnChildren();
+	const bool hasWeights = applyHeightPolicyOnChildren();
 
 	Float curX = mPaddingPx.Left;
 	Float maxY = 0;
-	auto [freeSize, totalWeight] = getTotalUsedSize();
+	// The used size is only needed to share what is left between the weights, and each walk over
+	// the children reads all of them from memory again.
+	const auto [freeSize, totalWeight] =
+		hasWeights ? getTotalUsedSize() : std::pair<Sizei, Float>{ Sizei(), 0.f };
 	WeightedSpace weighted{ 0, totalWeight };
 	if ( totalWeight > 0 ) {
 		const Float extent = ( getLayoutWidthPolicy() == SizePolicy::MatchParent ||
@@ -429,7 +446,8 @@ void UILinearLayout::packHorizontal() {
 			if ( !( 0 != getLayoutWeight() && getParent()->isType( UI_TYPE_LINEAR_LAYOUT ) &&
 					getParent()->asType<UILinearLayout>()->getOrientation() ==
 						UIOrientation::Vertical ) ) {
-				if ( mMinHeightEq.empty() || PixelDensity::dpToPx( mMinSize.getHeight() ) < maxY ) {
+				if ( sizeLimits().minHeightEq.empty() ||
+					 PixelDensity::dpToPx( sizeLimits().minSize.getHeight() ) < maxY ) {
 					setInternalPixelsHeight( maxY );
 					mPacking = false;
 					packHorizontal();

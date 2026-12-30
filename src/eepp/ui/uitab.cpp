@@ -304,7 +304,7 @@ void UITab::onAutoSize() {
 		if ( expanded ) {
 			const Float textLimit = eemax( 0.f, PixelDensity::pxToDp( expandedWidth ) - nonTextW );
 			mTextBox->setMaxWidthEq( String::fromFloat( textLimit, "dp" ) );
-		} else if ( mMaxWidthEq.empty() ) {
+		} else if ( sizeLimits().maxWidthEq.empty() ) {
 			mTextBox->setMaxWidthEq( "" );
 		} else {
 			const Float textLimit = eemax( 0.f, getMaxSize().getWidth() - nonTextW );
@@ -319,9 +319,9 @@ void UITab::onAutoSize() {
 	} else {
 		Float w = ( mTextBox->isVisible() ? mTextBox->getSize().getWidth() : 0.f ) + nonTextW;
 		if ( NULL != tTabW ) {
-			if ( !mMinWidthEq.empty() )
+			if ( !sizeLimits().minWidthEq.empty() )
 				w = eemax( w, getMinSize().getWidth() );
-			if ( !mMaxWidthEq.empty() )
+			if ( !sizeLimits().maxWidthEq.empty() )
 				w = eemin( w, getMaxSize().getWidth() );
 		}
 
