@@ -10,6 +10,7 @@
 #include <eepp/ui/css/transitiondefinition.hpp>
 
 #include <memory>
+#include <utility>
 
 namespace EE { namespace UI {
 
@@ -59,6 +60,52 @@ class EE_API ElementDefinition : NonCopyable {
 		StyleSheetProperty property;
 		SmallVector<Input, 2> inputs;
 		ColorSchemePreference colorScheme;
+		Uint32 users{ 0 };
+	};
+
+	/** Shares a resolved property. Styles are only applied from one thread, and every property
+	 * applied to a widget takes and releases one of these, so the count is a plain integer:
+	 * std::shared_ptr counts with atomic operations. */
+	class ResolvedPropertyPtr {
+	  public:
+		ResolvedPropertyPtr() = default;
+
+		explicit ResolvedPropertyPtr( ResolvedProperty* property ) : mProperty( property ) {
+			acquire();
+		}
+
+		ResolvedPropertyPtr( const ResolvedPropertyPtr& other ) : mProperty( other.mProperty ) {
+			acquire();
+		}
+
+		ResolvedPropertyPtr( ResolvedPropertyPtr&& other ) noexcept :
+			mProperty( std::exchange( other.mProperty, nullptr ) ) {}
+
+		ResolvedPropertyPtr& operator=( ResolvedPropertyPtr other ) noexcept {
+			std::swap( mProperty, other.mProperty );
+			return *this;
+		}
+
+		~ResolvedPropertyPtr() {
+			if ( mProperty && --mProperty->users == 0 )
+				delete mProperty;
+		}
+
+		bool isShared() const { return mProperty && mProperty->users > 1; }
+
+		ResolvedProperty& operator*() const { return *mProperty; }
+
+		ResolvedProperty* operator->() const { return mProperty; }
+
+		explicit operator bool() const { return nullptr != mProperty; }
+
+	  private:
+		ResolvedProperty* mProperty{ nullptr };
+
+		void acquire() {
+			if ( mProperty )
+				++mProperty->users;
+		}
 	};
 
 	StyleSheetStyleVector mStyles;
@@ -69,7 +116,7 @@ class EE_API ElementDefinition : NonCopyable {
 	ComputedTransitions mTransitions;
 	std::vector<const CSS::StyleSheetProperty*> mAnimationProperties;
 	/** Keyed as mProperties, whose values these are resolved from. Kept by UIStyle. */
-	UnorderedMap<Uint32, std::shared_ptr<ResolvedProperty>> mResolvedProperties;
+	UnorderedMap<Uint32, ResolvedPropertyPtr> mResolvedProperties;
 	bool mStructurallyVolatile;
 	bool mUsesDirection{ false };
 

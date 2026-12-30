@@ -203,7 +203,7 @@ class EE_API UIStyle : public UIState {
 							Uint32 slot = NoSlot ) :
 			mOwner( owner ), mProperty( property ), mSlot( slot ) {}
 
-		PropertyResolution( std::shared_ptr<const ElementDefinition::ResolvedProperty> shared ) :
+		PropertyResolution( ElementDefinition::ResolvedPropertyPtr shared ) :
 			mOwner( nullptr ),
 			mProperty( &shared->property ),
 			mSlot( NoSlot ),
@@ -215,7 +215,7 @@ class EE_API UIStyle : public UIState {
 		const StyleSheetProperty* mProperty;
 		Uint32 mSlot;
 		/** Keeps a result shared through the definition alive while it is read. */
-		std::shared_ptr<const ElementDefinition::ResolvedProperty> mShared;
+		ElementDefinition::ResolvedPropertyPtr mShared;
 	};
 
 	UIWidget* mWidget;
@@ -358,7 +358,7 @@ class EE_API UIStyle : public UIState {
 	void removeRelatedWidgets();
 
 	void applyStyleSheetProperty( const StyleSheetProperty& property,
-								  std::shared_ptr<ElementDefinition> prevDefinition,
+								  const std::shared_ptr<ElementDefinition>& prevDefinition,
 								  bool captureFallback = true );
 
 	void capturePropertyFallback( const StyleSheetProperty& property );
@@ -379,7 +379,7 @@ class EE_API UIStyle : public UIState {
 	void addNewLayerProperties( PropertyIdSet& changedProperties );
 
 	void resetUndeclaredLayerProperty( const PropertyDefinition* definition,
-									   std::shared_ptr<ElementDefinition> prevDefinition,
+									   const std::shared_ptr<ElementDefinition>& prevDefinition,
 									   int fromIndex = 0 );
 
 	/** Propagates a value just applied with applyStyleSheetProperty() to the descendants that
@@ -396,7 +396,7 @@ class EE_API UIStyle : public UIState {
 	Uint32 ownLayersEnd( PropertyId propertyId, Uint32 index ) const;
 
 	bool restorePropertyFallbacks( PropertyId propertyId,
-								   std::shared_ptr<ElementDefinition> prevDefinition,
+								   const std::shared_ptr<ElementDefinition>& prevDefinition,
 								   Uint32 firstIndex = 0 );
 
 	void clearPropertyFallbacks( PropertyId propertyId );
@@ -408,7 +408,7 @@ class EE_API UIStyle : public UIState {
 	void captureLayerBaseValues( const StyleSheetProperty& property );
 
 	bool restoreBaseValue( PropertyId propertyId,
-						   std::shared_ptr<ElementDefinition> prevDefinition );
+						   const std::shared_ptr<ElementDefinition>& prevDefinition );
 
 	/** Gives the descendants that inherited a property their own value back, when the widget that
 	 * declared it has no value of its own for them to inherit. */
@@ -429,7 +429,7 @@ class EE_API UIStyle : public UIState {
 
 	/** @return @p property resolved through the result its definition keeps, or null when it isn't
 	 * a property of the current definition. */
-	std::shared_ptr<const ElementDefinition::ResolvedProperty>
+	ElementDefinition::ResolvedPropertyPtr
 	resolveSharedProperty( const StyleSheetProperty* property );
 
 	PropertyResolution getResolvedLocalProperty( PropertyId propId );

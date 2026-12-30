@@ -1213,9 +1213,9 @@ void UIStyle::removeUndeclaredLayers( PropertyId propertyId, int count ) {
 // A layer property no rule declares any longer, such as a size, goes back to its initial value on
 // the layers the rules declared it for that remain, as on a layer a new image declares, except
 // where a fallback restores the layer's own value. From fromIndex: past a shorter declaration.
-void UIStyle::resetUndeclaredLayerProperty( const PropertyDefinition* definition,
-											std::shared_ptr<ElementDefinition> prevDefinition,
-											int fromIndex ) {
+void UIStyle::resetUndeclaredLayerProperty(
+	const PropertyDefinition* definition, const std::shared_ptr<ElementDefinition>& prevDefinition,
+	int fromIndex ) {
 	if ( nullptr == definition || !definition->isIndexed() )
 		return;
 	const PropertyId id = definition->getPropertyId();
@@ -1301,7 +1301,7 @@ bool UIStyle::isTransientProperty( PropertyId propertyId ) const {
 }
 
 bool UIStyle::restorePropertyFallbacks( PropertyId propertyId,
-										std::shared_ptr<ElementDefinition> prevDefinition,
+										const std::shared_ptr<ElementDefinition>& prevDefinition,
 										Uint32 firstIndex ) {
 	bool restored = false;
 	bool handled = false;
@@ -1496,7 +1496,7 @@ void UIStyle::captureLayerBaseValues( const StyleSheetProperty& property ) {
 }
 
 bool UIStyle::restoreBaseValue( PropertyId propertyId,
-								std::shared_ptr<ElementDefinition> prevDefinition ) {
+								const std::shared_ptr<ElementDefinition>& prevDefinition ) {
 	// Each layer that stays got its own value back with its layer (resetUndeclaredLayerProperty):
 	// the values left are those of layers that went, which go with them.
 	const PropertyDefinition* definition =
@@ -1629,7 +1629,7 @@ void UIStyle::removeRelatedWidgets() {
 }
 
 void UIStyle::applyStyleSheetProperty( const StyleSheetProperty& originalProperty,
-									   std::shared_ptr<ElementDefinition> prevDefinition,
+									   const std::shared_ptr<ElementDefinition>& prevDefinition,
 									   bool captureFallback ) {
 	auto resolvedProperty = resolveProperty( &originalProperty );
 	const StyleSheetProperty* property = resolvedProperty.get();
@@ -1999,11 +1999,11 @@ UIStyle::PropertyResolution UIStyle::resolveProperty( const StyleSheetProperty* 
 	return resolution;
 }
 
-std::shared_ptr<const ElementDefinition::ResolvedProperty>
+ElementDefinition::ResolvedPropertyPtr
 UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
 	if ( !mDefinition || !mWidget || !mWidget->getUISceneNode() ||
 		 mDefinition->getPropertyByNameHash( property->getId() ) != property )
-		return nullptr;
+		return {};
 
 	const auto colorScheme = mWidget->getUISceneNode()->getColorSchemePreference();
 	const auto isCurrent = [this, colorScheme]( const ElementDefinition::ResolvedProperty& kept ) {
@@ -2020,8 +2020,9 @@ UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
 		return shared;
 
 	// A result still being read is left as it is.
-	if ( !shared || shared.use_count() > 1 )
-		shared = std::make_shared<ElementDefinition::ResolvedProperty>();
+	if ( !shared || shared.isShared() )
+		shared =
+			ElementDefinition::ResolvedPropertyPtr( new ElementDefinition::ResolvedProperty() );
 	shared->property = *property;
 	shared->colorScheme = colorScheme;
 	shared->inputs.clear();
