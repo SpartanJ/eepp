@@ -23,8 +23,6 @@ class EE_API UITextureRegion : public UIWidget {
 
 	virtual void draw();
 
-	virtual void setAlpha( const Float& alpha );
-
 	Graphics::TextureRegion* getTextureRegion() const;
 
 	UITextureRegion* setTextureRegion( Graphics::TextureRegion* TextureRegion );

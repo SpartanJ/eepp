@@ -113,17 +113,13 @@ void UITextureRegion::draw() {
 
 void UITextureRegion::drawTextureRegion( const Sizef& destSize, const Vector2i& offset ) {
 	const TexturePtr& texture = mTextureRegion->getTexture();
+	const Color color( Node::getColor( mColor ) );
 	if ( texture )
 		texture->drawEx( std::trunc( mScreenPos.x ) + (int)mAlignOffset.x + offset.x,
 						 std::trunc( mScreenPos.y ) + (int)mAlignOffset.y + offset.y, destSize.x,
-						 destSize.y, 0.f, Vector2f::One, mColor, mColor, mColor, mColor,
-						 getBlendMode(), mRender, OriginPoint( OriginPoint::OriginCenter ),
+						 destSize.y, 0.f, Vector2f::One, color, color, color, color, getBlendMode(),
+						 mRender, OriginPoint( OriginPoint::OriginCenter ),
 						 mTextureRegion->getSrcRect() );
-}
-
-void UITextureRegion::setAlpha( const Float& alpha ) {
-	UIWidget::setAlpha( alpha );
-	mColor.a = (Uint8)alpha;
 }
 
 Graphics::TextureRegion* UITextureRegion::getTextureRegion() const {
@@ -135,8 +131,10 @@ const Color& UITextureRegion::getColor() const {
 }
 
 void UITextureRegion::setColor( const Color& col ) {
-	mColor = col;
-	setAlpha( col.a );
+	if ( mColor != col ) {
+		mColor = col;
+		invalidateDraw();
+	}
 }
 
 const RenderMode& UITextureRegion::getRenderMode() const {

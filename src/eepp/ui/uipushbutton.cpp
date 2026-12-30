@@ -492,6 +492,7 @@ UIImage* UIPushButton::getIcon() {
 		auto cb = [this]( const Event* ) { onSizeChange(); };
 
 		mIcon = UIImage::NewWithTag( mTag + "::icon" );
+		mIcon->setAlpha( mAlpha );
 		// Attaching the icon styles it: its own rules must find the button's tint already set.
 		if ( mDeferredIconTint ) {
 			mIcon->setColor( *mDeferredIconTint );
@@ -549,8 +550,6 @@ void UIPushButton::onAlphaChange() {
 
 	if ( mIcon )
 		mIcon->setAlpha( mAlpha );
-	else if ( mDeferredIconTint )
-		mDeferredIconTint->a = static_cast<Uint8>( mAlpha );
 	mTextBox->setAlpha( mAlpha );
 
 	if ( NULL != getExtraInnerWidget() ) {

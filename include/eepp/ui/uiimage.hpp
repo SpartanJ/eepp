@@ -23,8 +23,6 @@ class EE_API UIImage : public UIWidget {
 
 	virtual void draw();
 
-	virtual void setAlpha( const Float& alpha );
-
 	const DrawablePtr& getDrawable() const;
 
 	UIImage* setDrawable( DrawablePtr drawable );

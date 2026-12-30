@@ -57,7 +57,11 @@ void UISprite::draw() {
 
 				textureRegion->setDestSize( Sizef( (Float)pxSize.x, (Float)pxSize.y ) );
 
+				// The sprite keeps the tint alone, as given; the opacity only applies to this draw.
+				const Color tint( mSprite->getColor() );
+				mSprite->setColor( Node::getColor( tint ) );
 				mSprite->draw( getBlendMode(), mRender );
+				mSprite->setColor( tint );
 
 				textureRegion->setDestSize( oDestSize );
 			}
@@ -85,13 +89,6 @@ void UISprite::checkTextureRegionUpdate() {
 	}
 }
 
-void UISprite::setAlpha( const Float& alpha ) {
-	if ( NULL != mSprite )
-		mSprite->setAlpha( alpha );
-
-	UIWidget::setAlpha( alpha );
-}
-
 const Graphics::SpritePtr& UISprite::getSprite() const {
 	return mSprite;
 }
@@ -104,10 +101,10 @@ Color UISprite::getColor() const {
 }
 
 UISprite* UISprite::setColor( const Color& color ) {
-	if ( NULL != mSprite )
+	if ( NULL != mSprite && mSprite->getColor() != color ) {
 		mSprite->setColor( color );
-
-	setAlpha( color.a );
+		invalidateDraw();
+	}
 	return this;
 }
 

@@ -276,17 +276,12 @@ void UIImage::draw() {
 	if ( mVisible && NULL != mDrawable && 0.f != mAlpha ) {
 		calcDestSize();
 
-		mDrawable->setColor( mColor );
+		mDrawable->setColor( Node::getColor( mColor ) );
 		mDrawable->draw( Vector2f( std::trunc( mScreenPos.x ) + std::trunc( mAlignOffset.x ),
 								   std::trunc( mScreenPos.y ) + std::trunc( mAlignOffset.y ) ),
 						 mDestSize );
 		mDrawable->clearColor();
 	}
-}
-
-void UIImage::setAlpha( const Float& alpha ) {
-	UINode::setAlpha( alpha );
-	mColor.a = (Uint8)alpha;
 }
 
 const DrawablePtr& UIImage::getDrawable() const {
@@ -300,7 +295,6 @@ const Color& UIImage::getColor() const {
 UIImage* UIImage::setColor( const Color& col ) {
 	if ( mColor != col ) {
 		mColor = col;
-		setAlpha( col.a );
 		invalidateDraw();
 	}
 	return this;

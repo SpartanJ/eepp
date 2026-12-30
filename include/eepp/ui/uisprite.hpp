@@ -20,8 +20,6 @@ class EE_API UISprite : public UIWidget {
 
 	virtual void scheduledUpdate( const Time& time );
 
-	virtual void setAlpha( const Float& alpha );
-
 	const Graphics::SpritePtr& getSprite() const;
 
 	UISprite* setSprite( Graphics::SpritePtr sprite );

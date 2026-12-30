@@ -55,7 +55,7 @@ void UIHTMLImage::draw() {
 	if ( mVisible && getDrawable() && mAlpha != 0.f ) {
 		UIHTMLWidget::draw();
 		calcDestSize();
-		mDrawable->setColor( mColor );
+		mDrawable->setColor( Node::getColor( mColor ) );
 		mDrawable->draw( { std::trunc( mScreenPos.x ) + std::trunc( mAlignOffset.x ),
 						   std::trunc( mScreenPos.y ) + std::trunc( mAlignOffset.y ) },
 						 mDestSize );
@@ -86,11 +86,6 @@ void UIHTMLImage::draw() {
 				PixelDensity::getPixelDensity() * style.CharacterSize ) *
 				  0.5f;
 	Text::draw( String( mAlt ), { x, y }, style, 4, textHints );
-}
-
-void UIHTMLImage::setAlpha( const Float& alpha ) {
-	UINode::setAlpha( alpha );
-	mColor.a = static_cast<Uint8>( alpha );
 }
 
 const DrawablePtr& UIHTMLImage::getDrawable() const {
@@ -144,7 +139,6 @@ const Color& UIHTMLImage::getColor() const {
 UIHTMLImage* UIHTMLImage::setColor( const Color& color ) {
 	if ( mColor != color ) {
 		mColor = color;
-		UINode::setAlpha( color.a );
 		invalidateDraw();
 	}
 	return this;

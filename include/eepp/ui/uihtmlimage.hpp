@@ -36,8 +36,6 @@ class EE_API UIHTMLImage : public UIHTMLWidget {
 
 	virtual void draw();
 
-	virtual void setAlpha( const Float& alpha );
-
 	const DrawablePtr& getDrawable() const;
 
 	UIHTMLImage* setDrawable( DrawablePtr drawable );
