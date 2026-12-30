@@ -106,6 +106,27 @@ void UITableView::drawChildren() {
 		mVScroll->nodeDraw();
 }
 
+void UITableView::onModelDataChanged( const ModelIndex& first, const ModelIndex& last ) {
+	// The rows are read again on every draw, so a visible change only needs a draw. A column that
+	// fits its content must measure it, and the rest of a view belongs to the main thread.
+	if ( mAutoColumnsWidth || mAutoExpandOnSingleColumn || !getModel() ||
+		 !Engine::instance()->isMainThread() ) {
+		UIAbstractTableView::onModelDataChanged( first, last );
+		return;
+	}
+
+	const Float rowHeight = getRowHeight();
+	if ( rowHeight <= 0 || first.parent().isValid() )
+		return;
+	const double top = first.row() * static_cast<double>( rowHeight ) - mScrollOffset.y;
+	const double bottom = ( last.row() + 1 ) * static_cast<double>( rowHeight ) - mScrollOffset.y;
+	if ( bottom <= 0 || top >= mSize.getHeight() - getHeaderHeight() )
+		return;
+
+	invalidateDraw();
+	notifyAccessibilityEvent( AccessibilityEvent::ChildrenChanged );
+}
+
 Node* UITableView::overFind( const Vector2f& point ) {
 	ScopedOp op( [this] { mUISceneNode->setIsLoading( true ); },
 				 [this] { mUISceneNode->setIsLoading( false ); } );

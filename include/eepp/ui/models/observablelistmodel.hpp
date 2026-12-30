@@ -165,9 +165,15 @@ template <typename T> class ObservableListModel final : public Model {
 				endDeleteRows();
 			else if ( change.type == ChangeType::Move )
 				endMoveRows();
-			else if ( change.type == ChangeType::Change )
-				invalidate( DontInvalidateIndexes );
-			else if ( change.type == ChangeType::Reset )
+			else if ( change.type == ChangeType::Change ) {
+				const ModelIndex firstIndex( index( first ) );
+				const ModelIndex lastIndex( index( last ) );
+				// An observer notified before this one can have removed the rows already.
+				if ( firstIndex.isValid() && lastIndex.isValid() )
+					notifyDataChanged( firstIndex, lastIndex );
+				else
+					invalidate( DontInvalidateIndexes );
+			} else if ( change.type == ChangeType::Reset )
 				invalidate( InvalidateAllIndexes );
 		}
 	}

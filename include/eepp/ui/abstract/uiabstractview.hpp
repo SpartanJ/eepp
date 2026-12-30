@@ -141,6 +141,9 @@ class EE_API UIAbstractView : public UIScrollableWidget {
 
 	virtual void onModelUpdate( unsigned flags );
 
+	/** Only the data of these cells changed. By default it's handled as any other update. */
+	virtual void onModelDataChanged( const ModelIndex& first, const ModelIndex& last );
+
 	virtual void onModelSelectionChange();
 
 	virtual void onModelIndexDeleted( const void* internalData );

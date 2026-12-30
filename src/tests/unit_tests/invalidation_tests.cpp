@@ -5,10 +5,14 @@
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
+#include <eepp/ui/models/observablelistmodel.hpp>
+#include <eepp/ui/models/sortingproxymodel.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uiicon.hpp>
+#include <eepp/ui/uilistview.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uiscrollbar.hpp>
 #include <eepp/ui/uitableview.hpp>
 #include <eepp/ui/uitextview.hpp>
 #include <eepp/ui/uitreeview.hpp>
@@ -305,4 +309,61 @@ UTEST( Invalidation, tableAndTreeRetainPrivateCellIconsAcrossFrames ) {
 		EXPECT_EQ( initialClones + 4, clones );
 		eeDelete( static_cast<UIWidget*>( view ) );
 	}
+}
+
+UTEST( Invalidation, hiddenRowsDoNotRedrawTheTable ) {
+	InvalidationScene test;
+	ObservableVector<std::string> values( std::vector<std::string>( 1000, "row" ) );
+	auto model = Models::ObservableListModel<std::string>::create( values );
+	auto* list = UIListView::New();
+	list->setParent( test.scene );
+	list->setAutoColumnsWidth( false );
+	list->setAutoExpandOnSingleColumn( false );
+	list->setHeadersVisible( false );
+	list->setRowHeight( 20 );
+	list->setPixelsSize( 200, 100 );
+	list->setModel( model );
+	int updates = 0;
+	model->setOnUpdate( [&updates] { ++updates; } );
+	const auto change = [&]( size_t row, const char* value ) {
+		return test.invalidates( [&] { values.set( row, value ); } );
+	};
+
+	test.settle();
+	EXPECT_FALSE( test.invalidates( [] {} ) );
+	EXPECT_TRUE( change( 0, "a" ) );
+	EXPECT_TRUE( change( 4, "a" ) );
+	EXPECT_FALSE( change( 6, "a" ) );
+	EXPECT_FALSE( change( 999, "a" ) );
+	EXPECT_EQ( 4, updates );
+
+	list->scrollToBottom();
+	EXPECT_FALSE( change( 0, "b" ) );
+	EXPECT_FALSE( change( 994, "b" ) );
+	EXPECT_TRUE( change( 995, "b" ) );
+	EXPECT_TRUE( change( 999, "b" ) );
+	// A range that crosses the visible rows, with both of its ends out of them.
+	list->getVerticalScrollBar()->setValue( 0.5f );
+	EXPECT_TRUE( test.invalidates(
+		[&] { model->notifyDataChanged( model->index( 0 ), model->index( 999 ) ); } ) );
+	// A partially visible row is visible.
+	list->getVerticalScrollBar()->setValue( 30.f / list->getScrollableArea().getHeight() );
+	EXPECT_FALSE( change( 0, "c" ) );
+	EXPECT_TRUE( change( 1, "c" ) );
+	EXPECT_TRUE( change( 6, "c" ) );
+	EXPECT_FALSE( change( 7, "c" ) );
+
+	// A column that fits its content has to measure every row.
+	list->scrollToTop();
+	list->setAutoColumnsWidth( true );
+	test.settle();
+	EXPECT_TRUE( change( 999, "a much longer row than any of the others in this list" ) );
+	list->setAutoColumnsWidth( false );
+
+	// Other clients of the model still get a complete update.
+	auto sorted = Models::SortingProxyModel::New( model );
+	int sortedUpdates = 0;
+	sorted->setOnUpdate( [&sortedUpdates] { ++sortedUpdates; } );
+	values.set( 500, "d" );
+	EXPECT_GT( sortedUpdates, 0 );
 }

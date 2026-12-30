@@ -31,11 +31,22 @@ class EE_API Model {
   public:
 	using ModelStyler = std::function<Variant( const ModelIndex&, const void* data )>;
 
+	enum UpdateFlag {
+		DontInvalidateIndexes = 0,
+		InvalidateAllIndexes = 1 << 0,
+	};
+
 	class EE_API Client {
 	  public:
 		virtual ~Client() {}
 
 		virtual void onModelUpdated( unsigned flags ) = 0;
+
+		/** Only the data of some cells changed, see Model::notifyDataChanged(). */
+		virtual void onModelDataChanged( [[maybe_unused]] ModelIndex const& first,
+										 [[maybe_unused]] ModelIndex const& last ) {
+			onModelUpdated( UpdateFlag::DontInvalidateIndexes );
+		}
 
 		virtual void modelDidInsertRows( [[maybe_unused]] ModelIndex const& parent,
 										 [[maybe_unused]] int first, [[maybe_unused]] int last ) {}
@@ -55,11 +66,6 @@ class EE_API Model {
 		virtual void modelDidDeleteColumns( [[maybe_unused]] ModelIndex const& parent,
 											[[maybe_unused]] int first,
 											[[maybe_unused]] int last ) {}
-	};
-
-	enum UpdateFlag {
-		DontInvalidateIndexes = 0,
-		InvalidateAllIndexes = 1 << 0,
 	};
 
 	virtual ~Model() {};
@@ -138,6 +144,11 @@ class EE_API Model {
 	void setOnUpdate( const std::function<void()>& onUpdate );
 
 	virtual void invalidate( unsigned int flags = Model::UpdateFlag::InvalidateAllIndexes );
+
+	/** Notifies that only the data of the cells from first to last changed, both included and with
+	 * the same parent. The rows, the columns and their order must be the same as before.
+	 * Cheaper than invalidate(): a view that isn't showing any of those cells ignores it. */
+	void notifyDataChanged( const ModelIndex& first, const ModelIndex& last );
 
 	std::weak_ptr<PersistentHandle> registerPersistentIndex( ModelIndex const& );
 

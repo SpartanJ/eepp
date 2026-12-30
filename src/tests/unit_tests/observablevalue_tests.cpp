@@ -475,6 +475,42 @@ UTEST( ObservableListModel, formatsFiltersAndMapsSourceRows ) {
 	EXPECT_EQ( model->rowCount(), 4u );
 }
 
+UTEST( ObservableListModel, changedRowErasedByAnEarlierObserver ) {
+	struct Client : Models::Model::Client {
+		void onModelUpdated( unsigned ) { ++updates; }
+
+		void onModelDataChanged( const Models::ModelIndex& first, const Models::ModelIndex& last ) {
+			++dataChanges;
+			valid = valid && first.isValid() && last.isValid();
+		}
+
+		int updates{ 0 };
+		int dataChanges{ 0 };
+		bool valid{ true };
+	};
+	using Vector = ObservableVector<int>;
+	Vector values( { 1, 2 } );
+	// Registered before the model, which hears of the change once the row is gone.
+	auto connection = values.observe( [&]( const auto& change ) {
+		if ( change.type == Vector::ChangeType::Change && change.phase == Vector::Phase::After &&
+			 values[change.index] == 0 )
+			values.erase( change.index );
+	} );
+	auto model = Models::ObservableListModel<int>::create( values );
+	Client client;
+	model->registerClient( &client );
+
+	values.set( 0, 3 );
+	EXPECT_EQ( 1, client.dataChanges );
+	client.updates = 0;
+	values.set( 1, 0 );
+	EXPECT_EQ( 1u, model->rowCount() );
+	EXPECT_EQ( 1, client.dataChanges );
+	EXPECT_GT( client.updates, 0 );
+	EXPECT_TRUE( client.valid );
+	model->unregisterClient( &client );
+}
+
 UTEST( ObservableListModel, retainsSourceStorageAfterObservableVectorDestruction ) {
 	std::shared_ptr<Models::ObservableListModel<std::string>> model;
 	{

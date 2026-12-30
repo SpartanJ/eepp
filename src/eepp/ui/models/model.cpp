@@ -12,6 +12,16 @@ void Model::onModelUpdate( unsigned flags ) {
 	forEachView( [flags]( UIAbstractView* view ) { view->onModelUpdate( flags ); } );
 }
 
+void Model::notifyDataChanged( const ModelIndex& first, const ModelIndex& last ) {
+	eeASSERT( first.isValid() && last.isValid() );
+	eeASSERT( first.row() <= last.row() && first.column() <= last.column() );
+	if ( mOnUpdate )
+		mOnUpdate();
+	for ( auto& client : mClients )
+		client->onModelDataChanged( first, last );
+	forEachView( [&]( UIAbstractView* view ) { view->onModelDataChanged( first, last ); } );
+}
+
 void Model::forEachView( std::function<void( UIAbstractView* )> callback ) const {
 	for ( auto view : mViews )
 		callback( view );

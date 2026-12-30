@@ -40,6 +40,10 @@ class EE_API UITableView : public UIAbstractTableView {
 	bool rubberBandDragged() const { return mRubberBandDragged; }
 
   protected:
+	/** Ignores the cells that aren't visible, unless they can change the width of a column. */
+	virtual void onModelDataChanged( const Models::ModelIndex& first,
+									 const Models::ModelIndex& last );
+
 	Sizef mContentSize;
 	bool mRubberBandPressed{ false };
 	bool mRubberBandDragged{ false };

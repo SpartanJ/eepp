@@ -175,6 +175,10 @@ void UIAbstractView::onModelUpdate( unsigned flags ) {
 	}
 }
 
+void UIAbstractView::onModelDataChanged( const ModelIndex&, const ModelIndex& ) {
+	onModelUpdate( Model::UpdateFlag::DontInvalidateIndexes );
+}
+
 void UIAbstractView::onModelSelectionChange() {
 	if ( getModel() && mOnSelection && getSelection().first().isValid() )
 		mOnSelection( getSelection().first() );
