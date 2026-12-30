@@ -552,6 +552,48 @@ UTEST( UITabWidget, PositionsLayOutTabBarAndContainer ) {
 	EXPECT_NEAR( selected->getPixelsSize().getWidth(), 796.f, 0.01f );
 }
 
+UTEST( UITabWidget, HiddenPagesResizeWhenSelected ) {
+	TabPositionTest test( 3 );
+	auto* tabs = test.tabs;
+	const Float height = TabPositionTest::TabHeight;
+	std::vector<int> resizes( 3, 0 );
+	for ( size_t i = 0; i < test.pages.size(); i++ )
+		test.pages[i]->on( Event::OnSizeChange, [&resizes, i]( const Event* ) { ++resizes[i]; } );
+
+	for ( auto position : { UITabWidget::TabPosition::Top, UITabWidget::TabPosition::Bottom } ) {
+		tabs->setTabPosition( position );
+		tabs->setTabSelected( Uint32{ 0 } );
+		for ( Float width : { 700.f, 600.f, 500.f } ) {
+			std::fill( resizes.begin(), resizes.end(), 0 );
+			tabs->setPixelsSize( width, 400 );
+			EXPECT_EQ( 1, resizes[0] );
+			EXPECT_EQ( 0, resizes[1] + resizes[2] );
+			EXPECT_TRUE( Sizef( width, 400 - height ) == test.pages[0]->getPixelsSize() );
+		}
+		// Every way of showing a page gives it its size at once, before the next frame.
+		tabs->selectNextTab();
+		EXPECT_TRUE( Sizef( 500, 400 - height ) == test.pages[1]->getPixelsSize() );
+		tabs->getTab( 2 )->setTabSelected();
+		EXPECT_TRUE( Sizef( 500, 400 - height ) == test.pages[2]->getPixelsSize() );
+		tabs->setPixelsSize( 800, 600 );
+		tabs->setTabSelected( Uint32{ 0 } );
+		EXPECT_TRUE( Sizef( 800, 600 - height ) == test.pages[0]->getPixelsSize() );
+	}
+
+	tabs->setTabPosition( UITabWidget::TabPosition::Top );
+	tabs->setHideTabBar( true );
+	EXPECT_TRUE( Sizef( 800, 600 ) == test.pages[0]->getPixelsSize() );
+	tabs->setTabSelected( Uint32{ 1 } );
+	EXPECT_TRUE( Sizef( 800, 600 ) == test.pages[1]->getPixelsSize() );
+
+	// Removing the selected tab shows another one.
+	tabs->setHideTabBar( false );
+	tabs->setPixelsSize( 640, 480 );
+	tabs->removeTab( Uint32{ 1 }, true, true );
+	auto* page = tabs->getTabSelected()->getOwnedWidget();
+	EXPECT_TRUE( Sizef( 640, 480 - height ) == page->getPixelsSize() );
+}
+
 UTEST( UITabWidget, PositionCyclePreservesTabsAndTopGeometry ) {
 	TabPositionTest test( 4 );
 	auto* tabs = test.tabs;

@@ -336,9 +336,8 @@ void UITabWidget::setContainerSize() {
 		if ( s != mNodeContainer->getPixelsSize() ) {
 			mNodeContainer->setPixelsSize( s );
 
-			for ( auto& tab : mTabs ) {
-				refreshOwnedWidget( tab );
-			}
+			// Hidden pages are sized when they're selected.
+			refreshOwnedWidget( mTabSelected );
 		}
 	} else {
 		mTabBar->setVisible( true );
@@ -362,9 +361,8 @@ void UITabWidget::setContainerSize() {
 		if ( s != mNodeContainer->getPixelsSize() ) {
 			mNodeContainer->setPixelsSize( s );
 
-			for ( auto& tab : mTabs ) {
-				refreshOwnedWidget( tab );
-			}
+			// Hidden pages are sized when they're selected.
+			refreshOwnedWidget( mTabSelected );
 		}
 	}
 }
