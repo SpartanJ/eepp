@@ -56,6 +56,9 @@ class EE_API ElementDefinition : NonCopyable {
 			String::HashType nameHash;
 			std::string value;
 			bool found;
+			/** The input whose value refers to this one, looked up from the element that declares
+			 * that value, or -1 when the property refers to it itself. Always an earlier input. */
+			Int32 referrer;
 		};
 		StyleSheetProperty property;
 		SmallVector<Input, 2> inputs;

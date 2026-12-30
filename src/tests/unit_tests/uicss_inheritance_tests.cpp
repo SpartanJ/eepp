@@ -2070,6 +2070,69 @@ UTEST( CSSVariables, VariableReferencesMultiple ) {
 	EXPECT_TRUE( Color( "#0000FF" ) == div->getFontColor() );
 }
 
+UTEST( CSSVariables, ReferencesResolveWhereTheVariableIsDeclared ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - CSS variable declaring element", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* scene = app.getUI();
+	UIWidget* root = scene->loadLayoutFromString( R"xml(
+		<vbox class="top">
+			<style>
+			.top { --base: #FF0000; --mixed: var(--base); --chain: var(--mixed); --late: var(--inner);
+				   --loop: var(--pool); --pool: var(--loop); --name: "a, b"; --alias: var(--name); }
+			.top.green { --base: #00FF00; }
+			.sub { --base: #0000FF; --inner: #0000FF; }
+			.own { --mixed: var(--base); }
+			.middle { --cross: var(--base); }
+			.cross { background-color: var(--cross); }
+			.mixed { background-color: var(--mixed); }
+			.chain { background-color: var(--chain); }
+			.late { background-color: var(--late, #111111); }
+			.loop { background-color: var(--loop, #222222); }
+			.named { tooltip: var(--alias); }
+			</style>
+			<widget id="top" class="mixed" />
+			<vbox class="sub">
+				<widget id="mixed" class="mixed" /><widget id="chain" class="chain" />
+				<widget id="late" class="late" /><widget id="loop" class="loop" />
+				<widget id="named" class="named" />
+				<widget id="inline" style="background-color: var(--mixed)" />
+				<vbox class="own"><widget id="own" class="mixed" /></vbox>
+			</vbox>
+			<vbox class="middle"><vbox class="sub">
+				<widget id="cross" class="cross" />
+				<widget id="cross-inline" style="background-color: var(--cross)" />
+			</vbox></vbox>
+		</vbox>
+	)xml" );
+	scene->flushDirtyStyleAndLayout();
+	const auto color = [root]( const char* selector ) {
+		return root->querySelector( selector )->getBackgroundColor().toHexString();
+	};
+	EXPECT_STDSTREQ( "#ff0000", color( "#top" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#mixed" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#chain" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#inline" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#cross" ) );
+	EXPECT_STDSTREQ( "#ff0000", color( "#cross-inline" ) );
+	// Declared again below the override, it refers to the new value.
+	EXPECT_STDSTREQ( "#0000ff", color( "#own" ) );
+	// What it refers to is only declared below, or refers back to it: it has no value.
+	EXPECT_STDSTREQ( "#111111", color( "#late" ) );
+	EXPECT_STDSTREQ( "#222222", color( "#loop" ) );
+	EXPECT_STDSTREQ( "a, b", root->querySelector( "#named" )->getTooltipText().toUtf8() );
+
+	root->querySelector( ".top" )->addClass( "green" );
+	scene->flushDirtyStyleAndLayout();
+	EXPECT_STDSTREQ( "#00ff00", color( "#mixed" ) );
+	EXPECT_STDSTREQ( "#00ff00", color( "#chain" ) );
+	EXPECT_STDSTREQ( "#00ff00", color( "#inline" ) );
+	EXPECT_STDSTREQ( "#00ff00", color( "#cross" ) );
+	EXPECT_STDSTREQ( "#00ff00", color( "#cross-inline" ) );
+	EXPECT_STDSTREQ( "#0000ff", color( "#own" ) );
+}
+
 UTEST( CSSVariables, VariableReferencesCircular ) {
 	UIApplication app(
 		WindowSettings( 800, 600, "eepp - CSS Var Ref Test 5", WindowStyle::Default,

@@ -296,7 +296,7 @@ const StyleSheetVariable* UIStyle::getVariableRef( const std::string& variable )
 	return getVariableRef( String::hash( variable ) );
 }
 
-const StyleSheetVariable* UIStyle::getVariableRef( String::HashType nameHash ) {
+const StyleSheetVariable* UIStyle::getVariableRef( String::HashType nameHash, UIStyle** owner ) {
 	// A variable is usually declared several ancestors up, so this visits many styles that
 	// declare none.
 	for ( UIStyle* style = this; style; ) {
@@ -317,11 +317,14 @@ const StyleSheetVariable* UIStyle::getVariableRef( String::HashType nameHash ) {
 				 it != variables.end() &&
 				 ( !localVariable ||
 				   it->second.getSpecificity() > localVariable->getSpecificity() ) )
-				return &it->second;
+				localVariable = &it->second;
 		}
 
-		if ( localVariable )
+		if ( localVariable ) {
+			if ( owner )
+				*owner = style;
 			return localVariable;
+		}
 
 		Node* parentWidget = widget ? widget->getParentWidget() : nullptr;
 		style = parentWidget ? parentWidget->asType<UIWidget>()->getUIStyle() : nullptr;
@@ -521,12 +524,17 @@ void UIStyle::applyLightDarkValue( std::string& value ) {
 	};
 }
 
-void UIStyle::setVariableFromValue( StyleSheetProperty* property, VariableInputs* inputs ) {
+void UIStyle::setVariableFromValue( StyleSheetProperty* property, VariableInputs* inputs,
+									const VariableReference* reference ) {
 	if ( property->getVarCache().empty() && !property->isLightDarkValue() )
 		return;
 
 	std::string& value = property->mutableValue();
 	static constexpr int maxDepth = 16;
+	const bool keepQuotes =
+		reference ? reference->keepQuotes
+				  : property->getPropertyDefinition() &&
+						property->getPropertyDefinition()->getType() == PropertyType::String;
 
 	for ( int depth = 0; depth < maxDepth; depth++ ) {
 		bool changed = false;
@@ -551,9 +559,6 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property, VariableInputs
 					// text, also as another function's parameter; elsewhere it is given without
 					// them, as a parameter is.
 					if ( !String::startsWith( val, "--" ) ) {
-						const bool keepQuotes =
-							property->getPropertyDefinition() &&
-							property->getPropertyDefinition()->getType() == PropertyType::String;
 						const bool quoted = CSS::CSSFunctionBounds::isWholeQuoted( val );
 						CSS::CSSFunctionBounds::replaceOutsideQuotes(
 							value, var->definition,
@@ -564,18 +569,41 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property, VariableInputs
 						break;
 					}
 					const auto nameHash = String::hash( val );
-					const StyleSheetVariable* variable = getVariableRef( nameHash );
+					UIStyle* owner = nullptr;
+					const StyleSheetVariable* variable = getVariableRef( nameHash, &owner );
 					if ( inputs ) {
-						inputs->push_back( { nameHash,
-											 variable ? variable->getValue() : std::string(),
-											 variable != nullptr } );
+						inputs->push_back(
+							{ nameHash, variable ? variable->getValue() : std::string(),
+							  variable != nullptr, reference ? reference->input : -1 } );
 					}
-					if ( nullptr != variable ) {
+					if ( nullptr == variable )
+						continue;
+					if ( variable->getValue().find( "var(" ) == std::string::npos ) {
 						CSS::CSSFunctionBounds::replaceOutsideQuotes( value, var->definition,
 																	  variable->getValue() );
 						changed = true;
 						break;
 					}
+					// Elements inherit the resolved value of a variable: the ones its value refers
+					// to are those of the element that declares it, not of the one that uses it.
+					// A variable that depends on itself has no value, as one that isn't declared.
+					bool cyclic = false;
+					for ( const auto* it = reference; it && !cyclic; it = it->previous )
+						cyclic = it->variable == variable;
+					if ( cyclic )
+						continue;
+					const VariableReference nested{
+						variable, reference, inputs ? static_cast<Int32>( inputs->size() ) - 1 : -1,
+						keepQuotes };
+					StyleSheetProperty resolved;
+					resolved.setValue( variable->getValue() );
+					owner->setVariableFromValue( &resolved, inputs, &nested );
+					if ( !resolved.getVarCache().empty() )
+						continue;
+					CSS::CSSFunctionBounds::replaceOutsideQuotes( value, var->definition,
+																  resolved.getValue() );
+					changed = true;
+					break;
 				}
 			}
 		}
@@ -2009,10 +2037,16 @@ UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
 	const auto isCurrent = [this, colorScheme]( const ElementDefinition::ResolvedProperty& kept ) {
 		if ( kept.colorScheme != colorScheme )
 			return false;
-		return std::all_of( kept.inputs.begin(), kept.inputs.end(), [this]( const auto& input ) {
-			const StyleSheetVariable* variable = getVariableRef( input.nameHash );
-			return variable ? input.found && variable->getValue() == input.value : !input.found;
-		} );
+		SmallVector<UIStyle*, 8> owners;
+		for ( const auto& input : kept.inputs ) {
+			UIStyle* owner = nullptr;
+			UIStyle* from = input.referrer < 0 ? this : owners[input.referrer];
+			const StyleSheetVariable* variable = from->getVariableRef( input.nameHash, &owner );
+			if ( variable ? !input.found || variable->getValue() != input.value : input.found )
+				return false;
+			owners.push_back( owner );
+		}
+		return true;
 	};
 
 	auto& shared = mDefinition->mResolvedProperties[property->getId()];

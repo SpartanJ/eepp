@@ -330,12 +330,25 @@ class EE_API UIStyle : public UIState {
 
 	const StyleSheetVariable* getVariableRef( const std::string& variable );
 
-	const StyleSheetVariable* getVariableRef( String::HashType nameHash );
+	/** @param owner Receives the style of the element that declares the variable. */
+	const StyleSheetVariable* getVariableRef( String::HashType nameHash,
+											  UIStyle** owner = nullptr );
 
 	/** Filled with every variable read, in order. */
 	using VariableInputs = decltype( ElementDefinition::ResolvedProperty::inputs );
 
-	void setVariableFromValue( StyleSheetProperty* property, VariableInputs* inputs = nullptr );
+	/** A variable whose own value is being resolved. Refers to the ones that led to it. */
+	struct VariableReference {
+		const StyleSheetVariable* variable;
+		const VariableReference* previous;
+		Int32 input;
+		bool keepQuotes;
+	};
+
+	/** @param reference The variable whose value @p property holds, or null for a declaration.
+	 * With one, @p property has no definition: its value is part of another one. */
+	void setVariableFromValue( StyleSheetProperty* property, VariableInputs* inputs = nullptr,
+							   const VariableReference* reference = nullptr );
 
 	void substituteVarValues( StyleSheetProperty* property, VariableInputs* inputs );
 
