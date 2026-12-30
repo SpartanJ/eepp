@@ -380,8 +380,18 @@ UIPushButton* UIPushButton::setDontAutoHideEmptyTextBox( bool dontAutoHideEmptyT
 	return this;
 }
 
+void UIPushButton::onAttributesTransactionEnd() {
+	UIWidget::onAttributesTransactionEnd();
+	if ( mPaddingChanged )
+		onSizeChange();
+}
+
 void UIPushButton::onPaddingChange() {
-	onSizeChange();
+	// A style sets each side on its own: lay out once they are all set.
+	if ( isInAttributesTransaction() )
+		mPaddingChanged = true;
+	else
+		onSizeChange();
 
 	UIWidget::onPaddingChange();
 }
@@ -394,6 +404,8 @@ void UIPushButton::onDirectionChanged() {
 }
 
 void UIPushButton::onSizeChange() {
+	mPaddingChanged = false;
+
 	updateIconFromName();
 
 	onAutoSize();

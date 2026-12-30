@@ -101,6 +101,7 @@ class EE_API UIPushButton : public UIWidget {
 	Float mFixedIconSizeDp{ 0 };
 	InnerWidgetOrientation mInnerWidgetOrientation{ InnerWidgetOrientation::IconTextBoxWidget };
 	bool mTextAsFallback{ false };
+	bool mPaddingChanged{ false };
 	bool mDontAutoHideEmptyTextBox{ false };
 	bool mExpandTextView{ false };
 
@@ -126,6 +127,8 @@ class EE_API UIPushButton : public UIWidget {
 	virtual void onThemeLoaded();
 
 	virtual void onAutoSize();
+
+	virtual void onAttributesTransactionEnd();
 
 	virtual void onPaddingChange();
 

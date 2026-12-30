@@ -24,6 +24,61 @@ using namespace EE::Graphics;
 using namespace EE::UI;
 using namespace EE::Window;
 
+UTEST( UIPushButton, PaddingSetByAStyleLaysOutLikeEachSideOnItsOwn ) {
+	UIApplication app(
+		WindowSettings( 640, 240, "eepp - Button Padding Test", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* ui = app.getUI();
+	const auto create = [ui]( const std::string& id ) {
+		auto* button = UIPushButton::New();
+		button->setParent( ui->getRoot() );
+		button->setId( id );
+		button->setText( "Button" );
+		button->setIcon( DrawablePtr( RectangleDrawable::New( {}, Sizef( 12, 12 ) ) ) );
+		return button;
+	};
+	auto* styled = create( "styled" );
+	auto* direct = create( "direct" );
+	ui->flushDirtyStyleAndLayout();
+	const auto expectSame = [&] {
+		EXPECT_EQ( direct->getPixelsSize().getWidth(), styled->getPixelsSize().getWidth() );
+		EXPECT_EQ( direct->getPixelsSize().getHeight(), styled->getPixelsSize().getHeight() );
+		EXPECT_TRUE( direct->getTextView()->getPixelsPosition() ==
+					 styled->getTextView()->getPixelsPosition() );
+		EXPECT_TRUE( direct->getIcon()->getPixelsPosition() ==
+					 styled->getIcon()->getPixelsPosition() );
+	};
+
+	// It replaces the theme, whose padding goes from both.
+	ui->setStyleSheet( "#styled { padding: 17dp 43dp 23dp 31dp; }" );
+	ui->flushDirtyStyleAndLayout();
+
+	// Outside of a style each side applies at once, with no update of the scene.
+	direct->setPaddingLeft( 31 );
+	direct->setPaddingTop( 17 );
+	direct->setPaddingRight( 43 );
+	direct->setPaddingBottom( 23 );
+	EXPECT_GT( direct->getPixelsSize().getWidth(), 31.f + 43.f );
+	EXPECT_GT( direct->getPixelsSize().getHeight(), 17.f + 23.f );
+
+	expectSame();
+
+	// With a fixed size only the contents move.
+	for ( auto* button : { styled, direct } ) {
+		button->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		button->setPixelsSize( 200, 90 );
+	}
+	ui->setStyleSheet( "#styled { padding: 2dp 60dp 40dp 5dp; }" );
+	ui->flushDirtyStyleAndLayout();
+	direct->setPaddingLeft( 5 );
+	direct->setPaddingTop( 2 );
+	direct->setPaddingRight( 60 );
+	direct->setPaddingBottom( 40 );
+	expectSame();
+	EXPECT_EQ( 200.f, styled->getPixelsSize().getWidth() );
+}
+
 UTEST( UIPushButton, TintWaitsForAnIcon ) {
 	UIApplication app(
 		WindowSettings( 320, 240, "eepp - Deferred Button Icon Test", WindowStyle::Default,
