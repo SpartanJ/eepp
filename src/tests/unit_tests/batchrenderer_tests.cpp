@@ -279,6 +279,9 @@ UTEST( BatchRenderer, mergingKeepsWhatIsBelowABufferedWindow ) {
 	expectSamePixels( app.getWindow(), [&] { SceneManager::instance()->draw(); }, utest_result );
 
 	// The corners of the shadow are the last thing queued before the window moves the matrix.
+	// Drawn again: the capture reads the back buffer, undefined after the swap of the last one.
+	app.getWindow()->clear();
+	SceneManager::instance()->draw();
 	Image image = app.getWindow()->getFrontBufferImage();
 	const Color background = image.getPixel( 350, 250 );
 	EXPECT_TRUE( image.getPixel( 117, 87 ) != background );

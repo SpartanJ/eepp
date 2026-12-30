@@ -1249,6 +1249,7 @@ bool UISceneNode::hasStyleSheet() {
 
 void UISceneNode::reloadStyle( bool disableAnimations, bool forceReApplyProperties,
 							   bool resetPropertiesCache ) {
+	UIStyle::TreeReloadScope scope;
 	const auto reload = [&]( auto&& self, Node* node ) -> void {
 		if ( node->isUISceneNode() )
 			return;

@@ -213,7 +213,7 @@ void HistoryMenu::resize( const Rect& area, unsigned rows, bool large ) {
 	mScene.updateDirtyLayouts();
 	const auto rowHeight = std::max( mList->getRowHeight(), 1.f );
 	const auto around = mLayout->getPixelsSize().getHeight() - mList->getPixelsSize().getHeight() +
-						mList->getPixelsPadding().getHeight();
+						mList->getPixelsPadding().getVerticalSum();
 	// Only whole rows, as many as the display has room for.
 	const auto room =
 		static_cast<size_t>( std::max( 1.f, ( area.getHeight() * scale - around ) / rowHeight ) );

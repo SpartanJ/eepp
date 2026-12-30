@@ -73,6 +73,13 @@ int StyleSheetPropertiesParser::readPropertyName( StyleSheetPropertiesParser::Re
 			return pos + 1;
 		}
 
+		// An empty declaration, or one without a value, ends here: the next one is still valid.
+		if ( str[pos] == ';' ) {
+			buffer.clear();
+			pos++;
+			continue;
+		}
+
 		if ( str[pos] != '\n' && str[pos] != '\r' && str[pos] != '\t' )
 			buffer += str[pos];
 

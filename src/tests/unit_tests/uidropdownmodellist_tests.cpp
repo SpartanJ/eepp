@@ -81,7 +81,8 @@ UTEST( UIDropDownModelList, SelectedIconTracksSelectionAndModelReplacement ) {
 	EXPECT_TRUE( dropdown->getIcon() == icon );
 	EXPECT_TRUE( icon->getDrawable() == drawable );
 	EXPECT_GE( dropdown->getPixelsSize().getHeight(),
-			   drawable->getPixelsSize().getHeight() + dropdown->getPixelsPadding().getHeight() );
+			   drawable->getPixelsSize().getHeight() +
+				   dropdown->getPixelsPadding().getVerticalSum() );
 	list->moveSelection( 1 );
 	EXPECT_FALSE( icon->isVisible() );
 	EXPECT_TRUE( icon->getDrawable() == nullptr );
@@ -128,7 +129,7 @@ UTEST( UIDropDownModelList, SelectedIconReservesLabelSpaceAtDifferentDensitiesAn
 			const Float space = icon->getPixelsSize().getWidth() + PixelDensity::dpToPx( 4 );
 			EXPECT_TRUE( dropdown->getPixelsPadding() == padding );
 			EXPECT_LE( dropdown->getTextCache()->getTextWidth(),
-					   width - padding.getWidth() - space );
+					   width - padding.getHorizontalSum() - space );
 			const Float textLeft = padding.Left + dropdown->getRealAlignOffset().x;
 			const Float textRight = textLeft + dropdown->getTextCache()->getTextWidth();
 			EXPECT_GE( textLeft, padding.Left );

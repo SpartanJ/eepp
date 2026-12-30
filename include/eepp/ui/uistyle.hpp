@@ -133,6 +133,32 @@ class EE_API UIStyle : public UIState {
 	/** @return Widgets whose styles are refreshed when this widget changes state. */
 	const UnorderedSet<UIWidget*>& getRelatedWidgets() const { return mRelatedWidgets; }
 
+  private:
+	/** The related widgets reached by a change in progress. */
+	struct RelatedUpdate {
+		UnorderedSet<UIWidget*> visited;
+		SmallVector<UIWidget*, 16> pending;
+		bool wholeTree{ false };
+	};
+
+  public:
+	/** While it lives, a change doesn't update the related widgets: every widget of the tree is
+	 * being updated by itself. */
+	class EE_API TreeReloadScope {
+	  public:
+		TreeReloadScope();
+
+		~TreeReloadScope();
+
+		TreeReloadScope( const TreeReloadScope& ) = delete;
+
+		TreeReloadScope& operator=( const TreeReloadScope& ) = delete;
+
+	  private:
+		RelatedUpdate mUpdate;
+		RelatedUpdate* mPrevious;
+	};
+
 	/** While it lives, the elements below those whose variables change are updated once, at its
 	 * end: the changed elements of a tree are usually inside of each other. */
 	class EE_API VariableWalkScope {
@@ -198,7 +224,6 @@ class EE_API UIStyle : public UIState {
 	UnorderedSet<UIWidget*> mRelatedWidgets;
 	UnorderedSet<UIWidget*> mSubscribedWidgets;
 	UnorderedSet<UIWidget*> mStructurallyVolatileChildren;
-	Uint32 mStateDepthCounter{ 0 };
 	Uint32 mPropertyResolutionDepth{ 0 };
 	Uint64 mLoadedVersion{ 0 };
 	const StyleSheet* mLoadedStyleSheet{ nullptr };
@@ -266,6 +291,10 @@ class EE_API UIStyle : public UIState {
 	void substituteVarValues( StyleSheetProperty* property, VariableInputs* inputs );
 
 	void updateState();
+
+	static RelatedUpdate* sRelatedUpdate;
+
+	void updateRelatedWidgets();
 
 	void subscribeNonCacheableStyles();
 

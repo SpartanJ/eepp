@@ -252,12 +252,15 @@ void BatchRenderer::flush() {
 		GLi->translatef( -mCenter.x, -mCenter.y, 0.0f );
 	}
 
+	// The pointers below take the bytes that can be read from them. The ones that start after the
+	// first member of the vertex have that much less left until the end of the array.
 	Uint32 alloc = sizeof( VertexData ) * NumVertex;
 
 	if ( NULL != mTexture ) {
 		const_cast<Texture*>( mTexture )->bind( mCoordinateType );
 		GLi->texCoordPointer( 2, GL_FP, sizeof( VertexData ),
-							  reinterpret_cast<char*>( &mVertex[0] ) + sizeof( Vector2f ), alloc );
+							  reinterpret_cast<char*>( &mVertex[0] ) + sizeof( Vector2f ),
+							  alloc - sizeof( Vector2f ) );
 	} else {
 		GLi->disable( GL_TEXTURE_2D );
 		GLi->disableClientState( GL_TEXTURE_COORD_ARRAY );
@@ -265,9 +268,10 @@ void BatchRenderer::flush() {
 
 	GLi->vertexPointer( 2, GL_FP, sizeof( VertexData ), reinterpret_cast<char*>( &mVertex[0] ),
 						alloc );
-	GLi->colorPointer(
-		4, GL_UNSIGNED_BYTE, sizeof( VertexData ),
-		reinterpret_cast<char*>( &mVertex[0] ) + sizeof( Vector2f ) + sizeof( Vector2f ), alloc );
+	GLi->colorPointer( 4, GL_UNSIGNED_BYTE, sizeof( VertexData ),
+					   reinterpret_cast<char*>( &mVertex[0] ) + sizeof( Vector2f ) +
+						   sizeof( Vector2f ),
+					   alloc - sizeof( Vector2f ) * 2 );
 
 	unsigned int drawMode = mCurrentMode;
 	if ( !GLi->quadsSupported() && PRIMITIVE_QUADS == mCurrentMode )

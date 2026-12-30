@@ -27,6 +27,10 @@ class EE_API UISvg : public UIImage {
 
 	const std::string& getSvgXml() const;
 
+	virtual Float getMinIntrinsicWidth() const;
+
+	virtual Float getMaxIntrinsicWidth() const;
+
   protected:
 	virtual void onPixelDensityChange( Float oldDensity, Float newDensity );
 
@@ -36,7 +40,11 @@ class EE_API UISvg : public UIImage {
 
 	void onSizeChange();
 
+	virtual Sizef getContentNaturalPixelsSize() const;
+
 	std::string mSvgXml;
+	// Width over height as the markup declares it; 0 if it doesn't.
+	Float mAspectRatio{ 0 };
 	Uint64 mTaskId{ 0 };
 	Uint64 mRasterGeneration{ 0 };
 	std::optional<Scene::MainThreadLifetime<UISvg>> mRasterLifetime;

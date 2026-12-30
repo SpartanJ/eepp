@@ -694,7 +694,7 @@ void TextLayout::wrapLayout( const String::View& string, TextLayout& result,
 
 			sg.position += currentOffset;
 
-			if ( sg.position.x + sg.advance.x > wrapWidth && !hangs ) {
+			if ( sg.position.x + sg.advance.x > wrapWidth && sg.position.x > 0.f && !hangs ) {
 				std::size_t breakIndex = idx;
 				std::size_t breakStringIdx = sg.stringIndex;
 

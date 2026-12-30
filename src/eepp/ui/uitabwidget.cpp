@@ -1841,7 +1841,7 @@ void UITabWidget::createTabSwitcher( const std::vector<Keycode>& tabSwitcherMeta
 
 	mTabSwitcher->setPixelsSize( eeceil( PixelDensity::dpToPx( 300 ) ),
 								 eeceil( mTabSwitcher->getContentSize().getHeight() +
-										 mTabSwitcher->getPixelsPadding().getHeight() ) );
+										 mTabSwitcher->getPixelsPadding().getVerticalSum() ) );
 	mTabSwitcher->setMaxSizeEq( "80%", "70%" );
 	mTabSwitcher->center();
 	mTabSwitcher->toFront();

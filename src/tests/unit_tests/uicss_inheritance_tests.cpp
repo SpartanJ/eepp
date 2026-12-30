@@ -120,6 +120,19 @@ UTEST( CSSParser, DefinitionBackedPropertiesUseCanonicalDefinitionName ) {
 	EXPECT_EQ( definition->getId(), property.getNameHash() );
 }
 
+UTEST( CSSParser, SkipsEmptyAndIncompleteDeclarations ) {
+	const auto count = []( std::string_view text ) {
+		return StyleSheetPropertiesParser( text ).getProperties().size();
+	};
+	EXPECT_EQ( size_t( 1 ), count( ";width:5px" ) );
+	EXPECT_EQ( size_t( 2 ), count( "width:5px;;height:6px;" ) );
+	EXPECT_EQ( size_t( 1 ), count( "color red; width:5px" ) );
+	EXPECT_EQ( size_t( 0 ), count( ";" ) );
+	StyleSheetPropertiesParser parser( " ; width : 5px" );
+	ASSERT_EQ( size_t( 1 ), parser.getProperties().size() );
+	EXPECT_STDSTREQ( std::string( "width" ), parser.getProperties().begin()->second.getName() );
+}
+
 UTEST( CSSParser, CommentsPreserveDeclarationContext ) {
 	StyleSheetPropertiesParser parser( R"css(
 		color /* before colon */ : red;

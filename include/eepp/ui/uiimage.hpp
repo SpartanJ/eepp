@@ -113,6 +113,10 @@ class EE_API UIImage : public UIWidget {
 
 	void onAutoSize();
 
+	/** @return The size of the content, in pixels, that the automatic sizes come from. It must not
+	 * depend on a raster made for the size of the widget: each one would resize it again. */
+	virtual Sizef getContentNaturalPixelsSize() const;
+
 	void resizeToDrawable( Drawable& drawable );
 
 	void calcDestSize();

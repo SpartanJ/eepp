@@ -81,6 +81,14 @@ template <typename T> class tRECT {
 
 	T getHeight() const;
 
+	/** @return Left plus Right: the width that a padding, margin or border takes. getWidth() is the
+	 * distance between them. */
+	T getHorizontalSum() const;
+
+	/** @return Top plus Bottom: the height that a padding, margin or border takes. getHeight() is
+	 * the distance between them. */
+	T getVerticalSum() const;
+
 	void normalize();
 
 	tRECT<T> ceil() const;
@@ -280,6 +288,14 @@ template <typename T> T tRECT<T>::getWidth() const {
 
 template <typename T> T tRECT<T>::getHeight() const {
 	return eeabs( Bottom - Top );
+}
+
+template <typename T> T tRECT<T>::getHorizontalSum() const {
+	return Left + Right;
+}
+
+template <typename T> T tRECT<T>::getVerticalSum() const {
+	return Top + Bottom;
 }
 
 template <typename T> tRECT<T>& tRECT<T>::setPosition( const Vector2<T>& pos ) {

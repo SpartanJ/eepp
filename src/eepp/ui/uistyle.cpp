@@ -4,6 +4,7 @@
 #include <eepp/scene/actionmanager.hpp>
 #include <eepp/scene/actions/actions.hpp>
 #include <eepp/system/functionstring.hpp>
+#include <eepp/system/scopedop.hpp>
 #include <eepp/ui/css/stylesheetpropertyanimation.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/csslayouttypes.hpp>
@@ -637,6 +638,42 @@ void UIStyle::reapplySubstitutedBelow( UIWidget* widget ) {
 	}
 }
 
+UIStyle::RelatedUpdate* UIStyle::sRelatedUpdate = nullptr;
+
+UIStyle::TreeReloadScope::TreeReloadScope() : mPrevious( sRelatedUpdate ) {
+	mUpdate.wholeTree = true;
+	sRelatedUpdate = &mUpdate;
+}
+
+UIStyle::TreeReloadScope::~TreeReloadScope() {
+	sRelatedUpdate = mPrevious;
+}
+
+void UIStyle::updateRelatedWidgets() {
+	if ( mRelatedWidgets.empty() || ( sRelatedUpdate && sRelatedUpdate->wholeTree ) )
+		return;
+
+	// The related widgets have others of their own, usually the same ones: an ancestor is related
+	// to every descendant a selector reaches through it, and so are the ones in between. Each is
+	// updated once, by the outermost change, instead of once per path to it.
+	RelatedUpdate update;
+	const bool outermost = nullptr == sRelatedUpdate;
+	if ( outermost ) {
+		update.visited.insert( mWidget );
+		sRelatedUpdate = &update;
+	}
+	for ( UIWidget* related : mRelatedWidgets )
+		if ( sRelatedUpdate->visited.insert( related ).second )
+			sRelatedUpdate->pending.push_back( related );
+	if ( !outermost )
+		return;
+
+	ScopedOp op( [] {}, [] { sRelatedUpdate = nullptr; } );
+	for ( size_t i = 0; i < update.pending.size(); i++ )
+		if ( update.pending[i]->getUIStyle() )
+			update.pending[i]->getUIStyle()->onStateChange();
+}
+
 void UIStyle::onStateChange() {
 	if ( NULL == mWidget || NULL == mWidget->getUISceneNode() )
 		return;
@@ -949,17 +986,7 @@ void UIStyle::onStateChange() {
 		mWidget->endAttributesTransaction();
 	}
 
-	mStateDepthCounter++;
-
-	if ( mStateDepthCounter <= 1 ) {
-		for ( auto& related : mRelatedWidgets ) {
-			if ( NULL != related->getUIStyle() ) {
-				related->getUIStyle()->onStateChange();
-			}
-		}
-	}
-
-	mStateDepthCounter--;
+	updateRelatedWidgets();
 
 	mChangingState = false;
 	mFirstState = false;

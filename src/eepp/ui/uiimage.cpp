@@ -137,11 +137,15 @@ UIImage* UIImage::setDrawable( TexturePtr texture ) {
 	return setDrawable( texture ? TextureDrawable::New( std::move( texture ) ) : DrawablePtr{} );
 }
 
+Sizef UIImage::getContentNaturalPixelsSize() const {
+	return mDrawable ? mDrawable->getNaturalPixelsSize() : Sizef::Zero;
+}
+
 void UIImage::onAutoSize() {
 	if ( mPendingDensityAutoSize || !mDrawable )
 		return;
 
-	Sizef drawableSize = mDrawable->getNaturalPixelsSize();
+	Sizef drawableSize = getContentNaturalPixelsSize();
 	if ( drawableSize.getWidth() <= 0 || drawableSize.getHeight() <= 0 )
 		return;
 

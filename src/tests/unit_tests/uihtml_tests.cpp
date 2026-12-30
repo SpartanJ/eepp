@@ -4840,6 +4840,51 @@ UTEST( UIHTML, StateSubscriptionsRespectLeftHandConstraints ) {
 	Engine::destroySingleton();
 }
 
+// Each ancestor is related to every element below it, so updating the related widgets of the
+// related widgets once per path to them would double the work with every level.
+UTEST( UIHTML, RelatedWidgetsAreUpdatedOncePerChange ) {
+	Engine::instance()->createWindow( WindowSettings( 800, 600, "Related Widgets Test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ),
+									  ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	auto* sceneNode = init_test_inline_block();
+	constexpr int levels = 40;
+	std::string html = "<html><head><style>div:hover div { color: red; }</style></head><body>";
+	for ( int i = 0; i < levels; i++ )
+		html += String::format( "<div id=\"d%d\">", i );
+	html += "text";
+	for ( int i = 0; i < levels; i++ )
+		html += "</div>";
+	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( html + "</body></html>" ) );
+	sceneNode->update( Time::Zero );
+	auto* outer = sceneNode->getRoot()->find( "d0" )->asType<UIWidget>();
+	auto* inner = sceneNode->getRoot()->find( "d39" )->asType<UIWidget>();
+	ASSERT_TRUE( outer && inner );
+	EXPECT_EQ( outer->getUIStyle()->getRelatedWidgets().size(), size_t( levels - 1 ) );
+	const auto red = [&] { return inner->asType<UIRichText>()->getFontColor() == Color::Red; };
+
+	const auto hover = [&]( bool enable ) {
+		sceneNode->getEventDispatcher()->setMouseOverNode( enable ? outer : nullptr );
+		if ( enable )
+			outer->pushState( UIState::StateHover );
+		else
+			outer->popState( UIState::StateHover );
+	};
+
+	EXPECT_FALSE( red() );
+	hover( true );
+	EXPECT_TRUE( red() );
+	hover( false );
+	EXPECT_FALSE( red() );
+
+	// A new viewport size reloads the style of the whole tree.
+	sceneNode->setViewportPixelsSize( { 700, 500 } );
+	EXPECT_FALSE( red() );
+	hover( true );
+	EXPECT_TRUE( red() );
+	Engine::destroySingleton();
+}
+
 namespace {
 
 struct ReferenceCompound {

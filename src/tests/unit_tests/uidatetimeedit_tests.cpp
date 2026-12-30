@@ -628,6 +628,24 @@ UTEST( UIDatePicker, OwnerAndPopupCanCloseInTheSameUpdate ) {
 	}
 }
 
+UTEST( UIDateTimePicker, PopupSizeIncludesItsPadding ) {
+	auto app = testApp();
+	auto* picker = UIDateTimePicker::New();
+	picker->setParent( app.getUI()->getRoot() );
+	picker->setSize( 200, 30 );
+	picker->showCalendar();
+	auto* popup = picker->getPopupTimePicker()->getParentWidget()->asType<UIWidget>();
+	app.getUI()->update( Time::Zero );
+	const Rectf before = popup->getPadding();
+	const Sizef size = popup->getSize();
+	const Sizef content( size.getWidth() - before.Left - before.Right,
+						 size.getHeight() - before.Top - before.Bottom );
+	popup->setPadding( Rectf( 10, 12, 10, 12 ) );
+	picker->getCalendar()->sendCommonEvent( Event::OnSizeChange );
+	EXPECT_NEAR( content.getWidth() + 20.f, popup->getSize().getWidth(), 1.f );
+	EXPECT_NEAR( content.getHeight() + 24.f, popup->getSize().getHeight(), 1.f );
+}
+
 UTEST( UIDatePicker, ButtonPaddingDoesNotGrowWhenOtherPaddingChanges ) {
 	auto app = testApp();
 

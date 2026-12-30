@@ -861,6 +861,40 @@ UTEST( LineWrap, SoftWrapPreventsWordSplitWithOffset ) {
 	Engine::destroySingleton();
 }
 
+UTEST( LineWrap, SplitWordsFitTheLine ) {
+	Engine::instance()->createWindow( WindowSettings( 800, 600, "LineWrap Test",
+													  WindowStyle::Default, WindowBackend::Default,
+													  32, {}, 1, false, true ) );
+	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
+	FontTrueType* font = FontTrueType::New( "DejaVuSansMono" ).get();
+	font->loadFromFile( "../assets/fonts/DejaVuSansMono.ttf" );
+	ASSERT_TRUE( font->loaded() );
+	const Float advance = Text::getTextWidth( font, 20, String( "a" ), 0, 4, 0.f );
+	const bool shaper = Text::TextShaperEnabled;
+	ScopedOp op( [] {}, [shaper] { Text::TextShaperEnabled = shaper; } );
+
+	for ( const bool shaped : { false, true } ) {
+		Text::TextShaperEnabled = shaped;
+		for ( const auto mode : { LineWrapMode::Word, LineWrapMode::Letter } ) {
+			// Every line holds two letters, not only the first one.
+			auto info = LineWrap::computeLineBreaksEx( String( "abcdefg" ), font, 20,
+													   advance * 2.5f, mode );
+			ASSERT_EQ( info.wraps.size(), (size_t)4 );
+			EXPECT_EQ( info.wraps[1], 2 );
+			EXPECT_EQ( info.wraps[2], 4 );
+			EXPECT_EQ( info.wraps[3], 6 );
+
+			// A letter that doesn't fit has a line of its own, with no empty one before it.
+			info = LineWrap::computeLineBreaksEx( String( "abc" ), font, 20, advance * 0.5f, mode );
+			ASSERT_EQ( info.wraps.size(), (size_t)3 );
+			EXPECT_EQ( info.wraps[1], 1 );
+			EXPECT_EQ( info.wraps[2], 2 );
+		}
+	}
+
+	Engine::destroySingleton();
+}
+
 UTEST( LineWrap, SpacesHangAtTheEndOfTheLine ) {
 	Engine::instance()->createWindow( WindowSettings( 800, 600, "LineWrap Test",
 													  WindowStyle::Default, WindowBackend::Default,

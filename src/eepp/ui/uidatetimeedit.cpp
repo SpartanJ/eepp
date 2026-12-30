@@ -104,7 +104,7 @@ Float UIDateTimeEdit::getMinIntrinsicWidth() const {
 	// Text metrics lazily refresh their existing cache.
 	return eemax( const_cast<UIDateTimeEdit*>( this )->getTextWidth(),
 				  mHintCache ? mHintCache->getTextWidth() : 0.f ) +
-		   mPaddingPx.getWidth();
+		   mPaddingPx.getHorizontalSum();
 }
 
 Float UIDateTimeEdit::getMaxIntrinsicWidth() const {

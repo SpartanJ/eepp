@@ -187,7 +187,8 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 
 		const bool hangs = canHang && curChar == ' ' && lineHasText;
 
-		if ( hasWrap && xoffset > maxWidth && !hangs ) {
+		// The first character of a line stays in it, even when it doesn't fit.
+		if ( hasWrap && xoffset > maxWidth && xpos > 0.f && !hangs ) {
 			if ( mode == LineWrapMode::Word && lastSpace != std::string::npos ) {
 				if constexpr ( std::is_same_v<LineWrapType, LineWrapInfoEx> ) {
 					info.wrapsWidth.push_back( visibleWidth( lastWordWrapWidth, lastSpace + 1 ) );
@@ -227,7 +228,7 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 					}
 
 					info.wraps.push_back( idx );
-					xoffset = info.paddingStart;
+					xoffset = info.paddingStart + w;
 					prevChar = 0;
 				}
 			}

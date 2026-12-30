@@ -580,9 +580,9 @@ void UIConsole::draw() {
 				p.drawRectangle(
 					Rectf( { mScreenPos.x + mPaddingPx.Left, curY }, { fwidth, lineHeight } ) );
 			} else {
-				p.drawRectangle(
-					Rectf( { mScreenPos.x + mPaddingPx.Left, curY },
-						   { getPixelsSize().getWidth() - mPadding.getWidth(), lineHeight } ) );
+				p.drawRectangle( Rectf(
+					{ mScreenPos.x + mPaddingPx.Left, curY },
+					{ getPixelsSize().getWidth() - mPaddingPx.getHorizontalSum(), lineHeight } ) );
 			}
 
 			p.setForceDraw( true );

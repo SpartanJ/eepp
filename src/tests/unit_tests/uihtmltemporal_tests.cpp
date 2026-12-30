@@ -390,7 +390,7 @@ UTEST( UIHTMLTemporal, BareControlsHaveIntrinsicSizeAndLightDefaultsWithoutNativ
 		EXPECT_GT( input->getPixelsSize().getWidth(), 0.f );
 		EXPECT_GT( input->getPixelsSize().getHeight(), 0.f );
 		EXPECT_GE( edit->getPixelsSize().getWidth(),
-				   edit->getTextWidth() + edit->getPixelsPadding().getWidth() );
+				   edit->getTextWidth() + edit->getPixelsPadding().getHorizontalSum() );
 		EXPECT_TRUE( input->getBackgroundColor() == Color::White );
 		EXPECT_TRUE( edit->getFontColor() == Color::Black );
 		if ( edit->isType( UI_TYPE_DATEPICKER ) ) {

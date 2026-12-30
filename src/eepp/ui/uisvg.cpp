@@ -7,8 +7,13 @@
 #include <eepp/graphics/pixeldensity.hpp>
 #include <eepp/graphics/sprite.hpp>
 #include <eepp/graphics/texturefactory.hpp>
+#include <eepp/ui/css/stylesheetlength.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+
+#include <algorithm>
+#include <locale>
 #include <memory>
+#include <sstream>
 
 namespace EE { namespace UI {
 
@@ -21,6 +26,29 @@ class XmlStringWriter : public pugi::xml_writer {
 		result.append( static_cast<const char*>( data ), size );
 	}
 };
+
+// The viewBox gives the ratio, otherwise the width and height attributes when both are lengths.
+Float declaredAspectRatio( const pugi::xml_node& node ) {
+	pugi::xml_attribute viewBox = node.attribute( "viewBox" );
+	if ( !viewBox )
+		viewBox = node.attribute( "viewbox" );
+	std::string values( viewBox.as_string() );
+	std::replace( values.begin(), values.end(), ',', ' ' );
+	Float x = 0, y = 0, width = 0, height = 0;
+	std::istringstream stream( values );
+	stream.imbue( std::locale::classic() );
+	if ( stream >> x >> y >> width >> height && width > 0 && height > 0 )
+		return width / height;
+
+	const auto widthLength = CSS::StyleSheetLength::fromString( node.attribute( "width" ).value() );
+	const auto heightLength =
+		CSS::StyleSheetLength::fromString( node.attribute( "height" ).value() );
+	if ( widthLength.getUnit() == heightLength.getUnit() &&
+		 widthLength.getUnit() != CSS::StyleSheetLength::Percentage && widthLength.getValue() > 0 &&
+		 heightLength.getValue() > 0 )
+		return widthLength.getValue() / heightLength.getValue();
+	return 0;
+}
 
 } // namespace
 
@@ -76,6 +104,7 @@ void UISvg::loadSvgXml( const pugi::xml_node& node ) {
 	XmlStringWriter writer;
 	node.print( writer );
 	mSvgXml = writer.result;
+	mAspectRatio = declaredAspectRatio( node );
 }
 
 void UISvg::scheduleRasterize() {
@@ -165,6 +194,27 @@ void UISvg::publishRaster( const Image& image, const Sizef& logicalSize, Uint64 
 	// the drawable. The SVG texture is already rasterized at the widget's physical pixel size.
 	sprite->createStatic( std::move( texture ), logicalSize );
 	setDrawable( std::move( sprite ) );
+}
+
+Sizef UISvg::getContentNaturalPixelsSize() const {
+	const Sizef size( getPixelsSize() );
+	const Float width = size.x - mPaddingPx.Left - mPaddingPx.Right;
+	const Float height = size.y - mPaddingPx.Top - mPaddingPx.Bottom;
+	if ( mAspectRatio <= 0 || width <= 0 || height <= 0 )
+		return UIImage::getContentNaturalPixelsSize();
+	if ( mWidthPolicy == SizePolicy::WrapContent && mHeightPolicy != SizePolicy::WrapContent )
+		return { height * mAspectRatio, height };
+	return { width, width / mAspectRatio };
+}
+
+Float UISvg::getMinIntrinsicWidth() const {
+	if ( mWidthPolicy == SizePolicy::Fixed || !mDrawable )
+		return UIImage::getMinIntrinsicWidth();
+	return getContentNaturalPixelsSize().x + mPaddingPx.Left + mPaddingPx.Right;
+}
+
+Float UISvg::getMaxIntrinsicWidth() const {
+	return UISvg::getMinIntrinsicWidth();
 }
 
 void UISvg::onSizeChange() {

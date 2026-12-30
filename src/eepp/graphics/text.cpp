@@ -2001,6 +2001,8 @@ void Text::draw( const Float& X, const Float& Y, const Vector2f& scale, const Fl
 	BlendMode::setMode( effect );
 	const bool allowSubpixel = effect == BlendMode::Alpha() && rotation == 0.f && scale == 1.f;
 
+	// The pointers below take the bytes that can be read from them. The position starts after the
+	// texture coordinates, so it has that much less left until the end of the array.
 	Uint32 alloc = numvert * sizeof( VertexCoords );
 
 	// Outline glyphs are emitted only for glyphs with visible outline bounds, so the outline
@@ -2016,7 +2018,7 @@ void Text::draw( const Float& X, const Float& Y, const Vector2f& scale, const Fl
 							  reinterpret_cast<char*>( &mOutlineVertices[0] ), outlineAlloc );
 		GLi->vertexPointer( 2, GL_FP, sizeof( VertexCoords ),
 							reinterpret_cast<char*>( &mOutlineVertices[0] ) + sizeof( Float ) * 2,
-							outlineAlloc );
+							outlineAlloc - sizeof( Float ) * 2 );
 
 		drawTextVertexRanges( mOutlineRenderModes, numOutlineVert, !mOutlineRenderModes.empty(),
 							  allowSubpixel );
@@ -2027,7 +2029,8 @@ void Text::draw( const Float& X, const Float& Y, const Vector2f& scale, const Fl
 	GLi->texCoordPointer( 2, GL_FP, sizeof( VertexCoords ),
 						  reinterpret_cast<char*>( &mVertices[0] ), alloc );
 	GLi->vertexPointer( 2, GL_FP, sizeof( VertexCoords ),
-						reinterpret_cast<char*>( &mVertices[0] ) + sizeof( Float ) * 2, alloc );
+						reinterpret_cast<char*>( &mVertices[0] ) + sizeof( Float ) * 2,
+						alloc - sizeof( Float ) * 2 );
 
 	drawTextVertexRanges( mRenderModes, numvert, containsSubpixel, allowSubpixel );
 

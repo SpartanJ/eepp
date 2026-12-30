@@ -307,6 +307,45 @@ UTEST( UISvg, percentageSizeUsesPhysicalContainingBlockAtPixelDensity2 ) {
 	PixelDensity::setPixelDensity( 1.f );
 }
 
+UTEST( UISvg, automaticSizeDoesNotFollowItsRaster ) {
+	auto sceneNode = createScene( 1.5f );
+	ASSERT_TRUE( sceneNode != nullptr );
+
+	std::string html = R"html(<!doctype html>
+<html>
+<head><style>#wide { height: 9px; width: auto; } #tall { width: 9px; height: auto; }</style></head>
+<body>
+<div style="display:flex">
+<svg id="wide" viewBox="0 0 22 11" width="15" height="7"><rect width="22" height="11"/></svg>
+<svg id="tall" viewBox="0 0 11 22" width="7" height="15"><rect width="11" height="22"/></svg>
+</div>
+</body>
+</html>)html";
+
+	auto rootWidget = sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( html ) );
+	ASSERT_TRUE( rootWidget != nullptr );
+	auto* wide = rootWidget->querySelector( "#wide" )->asType<UISvg>();
+	auto* tall = rootWidget->querySelector( "#tall" )->asType<UISvg>();
+
+	// Every raster is published some updates after the size it was made for.
+	Uint32 rasters = 0;
+	wide->on( Event::OnResourceChange, [&rasters]( const Event* ) { rasters++; } );
+	for ( int i = 0; i < 20; i++ ) {
+		sceneNode->update( Milliseconds( 200 ) );
+		sceneNode->updateDirtyLayouts();
+	}
+
+	EXPECT_GE( rasters, 1u );
+	EXPECT_LE( rasters, 3u );
+	EXPECT_NEAR( wide->getPixelsSize().getWidth(), 27.f, 1.f );
+	EXPECT_NEAR( wide->getPixelsSize().getHeight(), 13.5f, 0.1f );
+	EXPECT_NEAR( tall->getPixelsSize().getWidth(), 13.5f, 0.1f );
+	EXPECT_NEAR( tall->getPixelsSize().getHeight(), 27.f, 1.f );
+
+	destroyScene( sceneNode );
+	PixelDensity::setPixelDensity( 1.f );
+}
+
 UTEST( UISvg, svgWithMemoryAsset ) {
 	auto sceneNode = createScene();
 	ASSERT_TRUE( sceneNode != nullptr );

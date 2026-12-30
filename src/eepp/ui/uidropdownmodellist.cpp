@@ -178,7 +178,7 @@ UIDropDownModelList* UIDropDownModelList::showList() {
 		if ( mStyleConfig.menuWidthRule != MenuWidthMode::DropDown ) {
 			contentsWidth = eeceil( PixelDensity::pxToDp(
 				mListView->getMaxColumnContentWidth( 0, true ) +
-				PixelDensity::dpToPx( mListView->getPadding().getWidth() ) +
+				PixelDensity::dpToPx( mListView->getPadding().getHorizontalSum() ) +
 				( mListView->getVerticalScrollBar()
 					  ? mListView->getVerticalScrollBar()->getPixelsSize().getWidth()
 					  : 0.f ) ) );

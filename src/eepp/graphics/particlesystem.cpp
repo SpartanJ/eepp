@@ -335,10 +335,13 @@ void ParticleSystem::draw() {
 		GLi->enable( GL_POINT_SPRITE );
 		GLi->pointSize( mSize );
 
+		// The pointers below take the bytes that can be read from them. The color starts after the
+		// position, so it has that much less left until the end of the array.
 		Uint32 alloc = mPCount * sizeof( Particle );
 
 		GLi->colorPointer( 4, GL_FP, sizeof( Particle ),
-						   reinterpret_cast<char*>( &mParticle[0] ) + sizeof( Float ) * 2, alloc );
+						   reinterpret_cast<char*>( &mParticle[0] ) + sizeof( Float ) * 2,
+						   alloc - sizeof( Float ) * 2 );
 		GLi->vertexPointer( 2, GL_FP, sizeof( Particle ), reinterpret_cast<char*>( &mParticle[0] ),
 							alloc );
 

@@ -132,8 +132,8 @@ UIDropDownList* UIDropDownList::showList() {
 
 			Float contentsWidth = eeceil( PixelDensity::pxToDp(
 				mListBox->getMaxTextWidth() +
-				PixelDensity::dpToPx( mListBox->getContainerPadding().getWidth() ) +
-				mListBox->getReferenceItem()->getPixelsPadding().getWidth() +
+				PixelDensity::dpToPx( mListBox->getContainerPadding().getHorizontalSum() ) +
+				mListBox->getReferenceItem()->getPixelsPadding().getHorizontalSum() +
 				mListBox->getVerticalScrollBar()->getPixelsSize().getWidth() ) );
 
 			Float width = getPopUpWidth( contentsWidth );

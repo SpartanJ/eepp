@@ -61,9 +61,9 @@ class PopupTimePicker : public UITimePicker {
 	Sizef getPreferredSize() {
 		return fitMinMaxSizeDp(
 			PixelDensity::pxToDp(
-				Sizef( getTextWidth() + mPaddingPx.getWidth(),
+				Sizef( getTextWidth() + mPaddingPx.getHorizontalSum(),
 					   eemax( getTextHeight(), static_cast<Float>( mTextCache.getLineSpacing() ) ) +
-						   mPaddingPx.getHeight() ) )
+						   mPaddingPx.getVerticalSum() ) )
 				.ceil() );
 	}
 
@@ -158,7 +158,7 @@ class PopupTimePicker : public UITimePicker {
 	void alignFix() override {
 		UITimePicker::alignFix();
 		// The input retains its scrolling offset. Honor CSS alignment when the whole time fits.
-		if ( getTextWidth() <= mSize.getWidth() - mPaddingPx.getWidth() )
+		if ( getTextWidth() <= mSize.getWidth() - mPaddingPx.getHorizontalSum() )
 			UITextView::alignFix();
 		updateArrows();
 	}
@@ -238,13 +238,14 @@ void DateTimePopup::updateLayout() {
 	const Sizef timeSize( mTime->getPreferredSize() );
 	const Float width = eemax( mCalendar->getSize().getWidth(), timeSize.getWidth() );
 	const Float height = mCalendar->getSize().getHeight() + timeSize.getHeight();
-	const Sizef size = fitMinMaxSizeDp(
-		{ getLayoutWidthPolicy() == SizePolicy::WrapContent ? width + getPadding().getWidth()
-															: getSize().getWidth(),
-		  getLayoutHeightPolicy() == SizePolicy::WrapContent ? height + getPadding().getHeight()
-															 : getSize().getHeight() } );
+	const Sizef size = fitMinMaxSizeDp( { getLayoutWidthPolicy() == SizePolicy::WrapContent
+											  ? width + getPadding().getHorizontalSum()
+											  : getSize().getWidth(),
+										  getLayoutHeightPolicy() == SizePolicy::WrapContent
+											  ? height + getPadding().getVerticalSum()
+											  : getSize().getHeight() } );
 	setSize( size );
-	const Float contentWidth = eemax( 0.f, size.getWidth() - getPadding().getWidth() );
+	const Float contentWidth = eemax( 0.f, size.getWidth() - getPadding().getHorizontalSum() );
 	mCalendar->setPosition( getPadding().Left +
 								( contentWidth - mCalendar->getSize().getWidth() ) * 0.5f,
 							getPadding().Top );
