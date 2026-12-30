@@ -36,7 +36,9 @@ struct EventConnectionState {
 
 	// Listener IDs increase monotonically, so appending preserves registration order and keeps the
 	// collection sorted for lookup while avoiding one allocation per listener.
-	using EventListeners = SmallVector<EventListener, 4>;
+	// Around 94% of the events with listeners have a single one (measured in ecode, eefm and other
+	// apps), and room for more is paid by each entry of the table, used or not.
+	using EventListeners = SmallVector<EventListener, 1>;
 	using EventsMap = UnorderedMap<Uint32, EventListeners>;
 
 	/** Marks a dispatch in progress for its lifetime. Nested scopes are allowed; the outermost
