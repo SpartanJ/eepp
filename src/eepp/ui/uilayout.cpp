@@ -285,6 +285,11 @@ void UILayout::resetMetrics() {
 	sMetricsEnabled = true;
 }
 
+void UILayout::countFlexItemLayout() {
+	if ( sMetricsEnabled )
+		sMetrics.flexItemLayouts++;
+}
+
 UILayout::Metrics UILayout::getMetrics() {
 	return sMetrics;
 }

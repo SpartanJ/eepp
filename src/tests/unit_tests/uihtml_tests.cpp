@@ -2186,13 +2186,15 @@ UTEST( UIHTMLBody, maxWidthResizingBug ) {
 	auto body_el = sceneNode->getRoot()->findByType( UI_TYPE_HTML_BODY )->asType<UIWidget>();
 	ASSERT_TRUE( body_el != nullptr );
 	Float widthAt1024 = body_el->getPixelsSize().getWidth();
-	EXPECT_NEAR( widthAt1024, 960.f,
-				 10.f ); // It should be around 960px (minus some margins if any)
+	// max-width limits the content box: the body is 960px wide plus its padding.
+	const Rectf bodyPadding( body_el->getPixelsPadding() );
+	const Float maxWidth = 960.f + bodyPadding.Left + bodyPadding.Right;
+	EXPECT_NEAR( widthAt1024, maxWidth, 1.f );
 
 	sceneNode->getRoot()->setSize( 2048, 768 );
 	sceneNode->updateDirtyLayouts();
 	Float widthAt2048 = body_el->getPixelsSize().getWidth();
-	EXPECT_NEAR( widthAt2048, 960.f, 10.f ); // Body should stay 960px even when parent is huge
+	EXPECT_NEAR( widthAt2048, maxWidth, 1.f ); // Body should stay so even when parent is huge
 
 	sceneNode->getRoot()->setSize( 1024, 768 );
 	sceneNode->updateDirtyLayouts();

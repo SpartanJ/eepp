@@ -30,6 +30,8 @@ class EE_API UIHTMLInput : public UIHTMLWidget {
 
 	UIHTMLInput();
 
+	bool isReplacedElement() const { return true; }
+
 	virtual Uint32 getType() const;
 
 	virtual bool isType( const Uint32& type ) const;

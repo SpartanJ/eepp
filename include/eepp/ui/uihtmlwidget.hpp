@@ -110,6 +110,13 @@ class EE_API UIHTMLWidget : public UILayout {
 
 	virtual ~UIHTMLWidget();
 
+	/** Has the flex container that assigned a size to this item lay it out again, after a layout
+	 * of its own. */
+	void notifyFlexContainer();
+
+	/** @return Whether it's a replaced element: one with a natural size, and no CSS content. */
+	virtual bool isReplacedElement() const { return false; }
+
 	virtual Uint32 getType() const { return UI_TYPE_HTML_WIDGET; }
 
 	virtual bool isType( const Uint32& type ) const {
@@ -386,6 +393,8 @@ class EE_API UIHTMLWidget : public UILayout {
 
 	Float cssResolvedLengthToBorderBoxHeight( const Float& resolvedLength ) const;
 
+	Sizef getMinMaxSizeExtraPx() const;
+
 	Float cssWidthPropertyToBorderBoxWidth( const StyleSheetProperty& property ) const;
 
 	Float cssHeightPropertyToBorderBoxHeight( const StyleSheetProperty& property ) const;
@@ -438,6 +447,9 @@ class EE_API UIHTMLWidget : public UILayout {
 	}
 
   protected:
+	// Sets the size policy of the items it measures.
+	friend class FlexLayouter;
+
 	CSSDisplay mDisplay{ CSSDisplay::Block };
 	CSSUserSelect mUserSelect{ CSSUserSelect::Auto };
 	CSSPosition mPosition{ CSSPosition::Static };
@@ -475,6 +487,9 @@ class EE_API UIHTMLWidget : public UILayout {
 	void updateScrollListeners();
 	void onScrollTargetPositionChange();
 	void invalidatePaintOrder();
+
+	/** For the properties of a flex or grid item: its container is the one that reads them. */
+	void notifyItemLayoutChange();
 	void updatePaintOrderFlag();
 	const SmallVector<Node*, 16>& getPaintOrder() const;
 	bool isHTMLStackingScope() const;

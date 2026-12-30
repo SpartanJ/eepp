@@ -341,6 +341,108 @@ UTEST( FlexContainer, columnLayout ) {
 	Engine::destroySingleton();
 }
 
+UTEST( FlexContainer, manyItemsWithTheSameOrderKeepDocumentOrder ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	auto* flex = UIRichText::NewDiv();
+	flex->setParent( sceneNode->getRoot() );
+	flex->setStyleSheetInlineProperty( "display", "flex" );
+	flex->setStyleSheetInlineProperty( "flex-direction", "column" );
+	flex->setStyleSheetInlineProperty( "width", "300px" );
+	std::vector<UIRichText*> items;
+	for ( int i = 0; i < 60; ++i ) {
+		items.push_back( UIRichText::NewDiv() );
+		items.back()->setParent( flex );
+		items.back()->setStyleSheetInlineProperty( "width", "10px" );
+		items.back()->setStyleSheetInlineProperty( "height", "10px" );
+	}
+	sceneNode->flushDirtyStyleAndLayout();
+	for ( int i = 0; i < 60; ++i )
+		EXPECT_EQ( i * 10.f, items[i]->getPixelsPosition().y );
+
+	// The even ones go first, and each half keeps its own order.
+	for ( int i = 1; i < 60; i += 2 )
+		items[i]->setStyleSheetInlineProperty( "order", "1" );
+	sceneNode->flushDirtyStyleAndLayout();
+	for ( int i = 0; i < 60; ++i )
+		EXPECT_EQ( ( i % 2 ? 30 + i / 2 : i / 2 ) * 10.f, items[i]->getPixelsPosition().y );
+
+	Engine::destroySingleton();
+}
+
+UTEST( FlexContainer, itemPropertiesSetAfterALayoutTakeEffect ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	const auto position = []( UIWidget* item ) { return item->getPixelsPosition(); };
+	const auto layoutWith = [&]( const char* display, const char* property, const char* value ) {
+		auto* box = UIRichText::NewDiv();
+		box->setParent( sceneNode->getRoot() );
+		for ( const auto& style :
+			  { std::make_pair( "display", display ), std::make_pair( "width", "300px" ),
+				std::make_pair( "height", "300px" ), std::make_pair( "align-items", "start" ),
+				std::make_pair( "justify-items", "start" ),
+				std::make_pair( "grid-template-columns", "100px 100px 100px" ),
+				std::make_pair( "grid-template-rows", "100px 100px 100px" ) } )
+			box->setStyleSheetInlineProperty( style.first, style.second );
+		UIRichText* items[2];
+		for ( auto& item : items ) {
+			item = UIRichText::NewDiv();
+			item->setParent( box );
+			item->setStyleSheetInlineProperty( "width", "40px" );
+			item->setStyleSheetInlineProperty( "height", "40px" );
+		}
+		sceneNode->flushDirtyStyleAndLayout();
+		const Rectf before( position( items[0] ), items[0]->getPixelsSize() );
+		items[0]->setStyleSheetInlineProperty( property, value );
+		sceneNode->flushDirtyStyleAndLayout();
+		const Rectf after( position( items[0] ), items[0]->getPixelsSize() );
+		eeDelete( box );
+		return before != after;
+	};
+	const std::tuple<const char*, const char*, const char*> changes[] = {
+		{ "flex", "order", "1" },		   { "flex", "align-self", "flex-end" },
+		{ "grid", "order", "1" },		   { "grid", "grid-column-start", "3" },
+		{ "grid", "grid-row-start", "2" }, { "grid", "align-self", "flex-end" },
+		{ "grid", "justify-self", "end" },
+	};
+	for ( const auto& [display, property, value] : changes )
+		EXPECT_TRUE_MSG( layoutWith( display, property, value ), property );
+
+	Engine::destroySingleton();
+}
+
+UTEST( FlexContainer, columnReverseWithAutoHeightFitsItsContent ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	auto* flex = UIRichText::NewDiv();
+	flex->setParent( sceneNode->getRoot() );
+	for ( const auto& style :
+		  { std::make_pair( "display", "flex" ),
+			std::make_pair( "flex-direction", "column-reverse" ),
+			std::make_pair( "width", "300px" ), std::make_pair( "padding-top", "5px" ),
+			std::make_pair( "padding-bottom", "7px" ) } )
+		flex->setStyleSheetInlineProperty( style.first, style.second );
+	UIRichText* items[3];
+	for ( auto& item : items ) {
+		item = UIRichText::NewDiv();
+		item->setParent( flex );
+		item->setStyleSheetInlineProperty( "width", "40px" );
+		item->setStyleSheetInlineProperty( "height", "40px" );
+	}
+	items[0]->setStyleSheetInlineProperty( "margin-top", "3px" );
+	// The second pass starts from the height that the first one gave it.
+	for ( int pass = 0; pass < 2; ++pass ) {
+		sceneNode->flushDirtyStyleAndLayout();
+		EXPECT_EQ( 135.f, flex->getPixelsSize().getHeight() );
+		EXPECT_EQ( 88.f, items[0]->getPixelsPosition().y );
+		EXPECT_EQ( 45.f, items[1]->getPixelsPosition().y );
+		EXPECT_EQ( 5.f, items[2]->getPixelsPosition().y );
+		flex->setLayoutDirty();
+	}
+
+	Engine::destroySingleton();
+}
+
 UTEST( FlexContainer, columnReverseLayout ) {
 	init_flex_test();
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
@@ -1665,9 +1767,8 @@ UTEST( FlexContainer, wrapReverse ) {
 
 	// 5 items at 50px each. In a 200px container, 4 items fit per line:
 	//   DOM order: items 0-3 on line 0, item 4 on line 1.
-	//   wrap-reverse reverses lines: line 0 (item 4) at cross-start (top),
-	//   line 1 (items 0-3) below it.
-	// With align-content: flex-start, line 0 is at y=0, line 1 at y=50.
+	//   wrap-reverse swaps the cross-start and cross-end edges: the lines stack upwards from
+	//   the bottom, where align-content: flex-start packs them.
 	for ( int i = 0; i < 5; ++i ) {
 		UIHTMLWidget* child = UIHTMLWidget::New();
 		child->setParent( flex );
@@ -1677,14 +1778,13 @@ UTEST( FlexContainer, wrapReverse ) {
 
 	sceneNode->updateDirtyLayouts();
 
-	// Item 4 is the last in DOM, placed on the reversed first line at y=0.
+	// Item 4 is the last in DOM, on the second line, above the first one.
 	UIWidget* lastItem = flex->getChildAt( 4 )->asType<UIWidget>();
-	EXPECT_NEAR( lastItem->getPixelsPosition().y, 0.f, 5.f );
+	EXPECT_NEAR( lastItem->getPixelsPosition().y, 200.f, 5.f );
 
-	// Items 0-3 are on the second line (originally first in DOM, now
-	// second after reverse), positioned below line 0 at y=50.
+	// Items 0-3 are on the first line, at the bottom.
 	UIWidget* first = flex->getChildAt( 0 )->asType<UIWidget>();
-	EXPECT_NEAR( first->getPixelsPosition().y, 50.f, 5.f );
+	EXPECT_NEAR( first->getPixelsPosition().y, 250.f, 5.f );
 
 	Engine::destroySingleton();
 }
@@ -2347,7 +2447,6 @@ UTEST( FlexContainer, percentageBasisIndefiniteContainer ) {
 	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
 
 	// Container with indefinite width (WrapContent, no explicit size).
-	// Percentage flex-basis should fall back to auto → content-based sizing per §9.2.
 	UIHTMLWidget* flex = UIHTMLWidget::New();
 	flex->setParent( sceneNode->getRoot() );
 	flex->setDisplay( CSSDisplay::Flex );
@@ -2361,8 +2460,9 @@ UTEST( FlexContainer, percentageBasisIndefiniteContainer ) {
 
 	sceneNode->updateDirtyLayouts();
 
-	// Container width is indefinite → 50% falls back to auto → child's explicit 150px width.
-	EXPECT_NEAR( child->getPixelsSize().getWidth(), 150.f, 5.f );
+	// The container takes the width of its content, 150px, and the percentage resolves against it.
+	EXPECT_NEAR( flex->getPixelsSize().getWidth(), 150.f, 1.f );
+	EXPECT_NEAR( child->getPixelsSize().getWidth(), 75.f, 1.f );
 
 	Engine::destroySingleton();
 }
@@ -2537,5 +2637,326 @@ UTEST( FlexContainer, baselineWithText ) {
 	Float largeBaselineY = largeText->getPixelsPosition().y + largeBl;
 	EXPECT_NEAR( smallBaselineY, largeBaselineY, 5.f );
 
+	Engine::destroySingleton();
+}
+
+namespace {
+
+struct FlexGeometryCase {
+	const char* html;
+	const char* boxes; // x,y,width,height of each element, relative to the body
+};
+
+// The geometry Chromium gives. The markup is random, to mix properties no one would think to.
+const FlexGeometryCase
+	FLEX_GEOMETRY_CASES[] =
+		{
+			{ R"html(<div id="n0" style="display:flex;width:184px"><div id="n1" style="width:123px;height:95px"></div><div id="n2" style="width:86px;order:-1"></div></div>)html",
+			  "0,0,184,95 75.72,0,108.28,95 0,0,75.72,95" },
+			{ R"html(<div id="n0" style="display:flex;align-items:stretch;width:311px"><div id="n1" style="height:89px;flex-grow:1;align-self:flex-start"></div><div id="n2" style="width:39px;flex-grow:2"></div></div>)html",
+			  "0,0,311,89 0,0,90.67,89 90.67,0,220.33,89" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;justify-content:center;width:408px"><div id="n1" style="height:50px;flex-shrink:0"></div><div id="n2" style="height:90px;flex-basis:40px"></div></div>)html",
+			  "0,0,408,90 0,0,408,50 0,50,408,40" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;justify-content:flex-start;width:383px;height:169px"><div id="n1" style="height:20px;align-self:flex-end"></div><div id="n2" style="flex-basis:auto"></div></div>)html",
+			  "0,0,383,169 383,0,0,20 0,20,383,0" },
+			{ R"html(<div id="n0" style="display:flex;align-items:center;width:272px"><div id="n1" style="width:63px;flex-shrink:0"></div><div id="n2" style="height:5px"></div><div id="n3" style="height:85px;flex-grow:2;flex-basis:40px"></div></div>)html",
+			  "0,0,272,85 0,42.5,63,0 63,40,0,5 63,0,209,85" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row-reverse;width:342px;height:349px"><div id="n1" style="width:121px;height:91px;align-self:center"></div><div id="n2" style="width:25px;height:87px;flex-shrink:1;flex-basis:40px"></div></div>)html",
+			  "0,0,342,349 221,129,121,91 181,0,40,87" },
+			{ R"html(<div id="n0" style="display:flex;width:209px;height:304px"><div id="n1" style="width:50px;height:54px;flex-grow:2;flex-basis:120px;order:1"></div><div id="n2" style="height:83px;align-self:center"></div><div id="n3" style="order:2"></div></div>)html",
+			  "0,0,209,304 0,0,209,54 0,110.5,0,83 209,0,0,304" },
+			{ R"html(<div id="n0" style="display:flex;width:387px;height:326px"><div id="n1" style="width:64px;align-self:stretch;order:-1"></div><div id="n2" style="width:29px;height:96px;flex-grow:1;flex-shrink:1;flex-basis:120px;align-self:center;order:2"></div></div>)html",
+			  "0,0,387,326 0,0,64,326 64,115,323,96" },
+			{ R"html(<div id="n0" style="display:flex;width:499px;height:146px"><div id="n1" style=""></div><div id="n2" style="width:46px;flex-grow:1;align-self:center"></div><div id="n3" style="width:79px;height:16px;flex-grow:0.5"></div><div id="n4" style="height:87px"></div></div>)html",
+			  "0,0,499,146 0,0,0,146 0,73,295.33,0 295.33,0,203.67,16 499,0,0,87" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row;width:452px;height:162px"><div id="n1" style="flex-grow:0.5;order:1"></div><div id="n2" style=""></div><div id="n3" style="width:22px;height:10px;align-self:flex-end"></div><div id="n4" style="height:82px"></div></div>)html",
+			  "0,0,452,162 22,0,215,162 0,0,0,162 0,152,22,10 22,0,0,82" },
+			{ R"html(<div id="n0" style="display:flex;width:435px;height:144px"><div id="n1" style="height:63px;flex-grow:0.5;order:-1"></div><div id="n2" style="width:21px;height:82px;flex-grow:2;flex-basis:40px;order:-1"></div><div id="n3" style="height:72px;align-self:flex-start"></div></div>)html",
+			  "0,0,435,144 0,0,79,63 79,0,356,82 435,0,0,72" },
+			{ R"html(<div id="n0" style="display:flex;align-items:flex-start;width:455px"><div id="n1" style="width:76px;height:71px;flex-grow:2;align-self:flex-start"></div><div id="n2" style="width:29px;height:45px;flex-shrink:2;order:1"></div><div id="n3" style="height:70px;flex-shrink:2;order:1"></div></div>)html",
+			  "0,0,455,71 0,0,426,71 426,0,29,45 455,0,0,70" },
+			{ R"html(<div id="n0" style="display:flex;align-items:flex-start;width:419px;height:288px"><div id="n1" style=""></div><div id="n2" style="width:21px;height:23px;flex-shrink:0"></div><div id="n3" style="height:11px"></div><div id="n4" style="flex-grow:2;flex-basis:120px;align-self:stretch"></div></div>)html",
+			  "0,0,419,288 0,0,0,0 0,0,21,23 21,0,0,11 21,0,398,288" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;width:410px"><div id="n1" style=""></div><div id="n2" style="width:150px;flex-shrink:0"></div><div id="n3" style="flex-basis:0px"></div><div id="n4" style="width:12px;flex-shrink:0"></div></div>)html",
+			  "0,0,410,0 410,0,0,0 177.33,0,150,0 94.67,0,0,0 0,0,12,0" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row;align-items:center;width:448px"><div id="n1" style="flex-grow:0.5;min-width:55px"></div><div id="n2" style="width:48px;height:79px;max-width:118px"></div></div>)html",
+			  "0,0,448,79 0,39.5,200,0 200,0,48,79" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;align-content:flex-end;width:267px"><div id="n1" style="height:64px;flex-grow:1;align-self:flex-end"></div><div id="n2" style="flex-shrink:2;order:2;min-width:45px"></div></div>)html",
+			  "0,0,267,64 267,0,0,64 0,64,267,0" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column-reverse;width:105px;height:365px"><div id="n1" style="width:42px;height:98px;flex-grow:3"></div><div id="n2" style="height:9px;flex-shrink:2;flex-basis:40px;margin-left:auto;min-width:49px"></div></div>)html",
+			  "0,0,105,365 0,40,42,325 56,0,49,40" },
+			{ R"html(<div id="n0" style="display:flex;align-items:flex-start;align-content:center;row-gap:11px;width:294px;height:147px"><div id="n1" style="width:35px;height:23px;flex-basis:50%;align-self:stretch;max-height:86px"></div><div id="n2" style="height:87px;width:100%;flex-grow:1"></div></div>)html",
+			  "0,0,294,147 0,0,98,23 98,0,196,87" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;flex-wrap:wrap-reverse;align-items:flex-end;row-gap:5px;padding:2px;width:103px;height:280px"><div id="n1" style="width:141px;flex-grow:1;align-self:center;min-width:12px"></div><div id="n2" style="width:97px;height:18px"></div></div>)html",
+			  "0,0,107,284 -36,2,141,257 -36,264,97,18" },
+			{ R"html(<div id="n0" style="display:flex;flex-wrap:nowrap;align-items:center;align-content:space-between;row-gap:7px;padding:12px;width:223px"><div id="n1" style="width:10%;margin:8px"></div><div id="n2" style="width:135px;height:33px;flex-basis:120px;margin:2px;max-width:46px;max-height:61px"></div></div>)html",
+			  "0,0,247,61 20,30.5,22.3,0 52.3,14,46,33" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;align-items:center;column-gap:3px;width:473px;height:159px"><div id="n1" style="width:100%;flex-basis:auto;min-width:53px"></div><div id="n2" style="width:69px;height:28px;flex-shrink:2;order:2;margin:9px;margin-left:auto;max-height:64px"></div></div>)html",
+			  "0,0,473,159 0,0,473,0 395,9,69,28" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row;align-items:stretch;width:117px;height:113px"><div id="n1" style="height:58px;flex-grow:0.5;align-self:flex-start"></div><div id="n2" style="height:56px;margin-top:auto"></div><div id="n3" style="height:77px;margin-top:auto;min-width:32px;min-height:40px"></div></div>)html",
+			  "0,0,117,113 0,0,42.5,58 42.5,57,0,56 42.5,36,32,77" },
+			{ R"html(<div id="n0" style="display:flex;align-items:flex-start;width:409px;height:392px"><div id="n1" style="width:104px;height:22px;padding:4px;border:1px solid red;flex-shrink:1;order:1;max-height:63px"></div><div id="n2" style="height:100px;flex-shrink:0;order:-1;max-height:52px"></div><div id="n3" style="width:82px;margin:9px"></div></div>)html",
+			  "0,0,409,392 100,0,114,32 0,0,0,52 9,9,82,0" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column-reverse;justify-content:flex-end;row-gap:14px;padding:6px;width:322px;height:362px"><div id="n1" style="border:4px solid red;margin:8px;min-width:103px"></div><div id="n2" style="width:28px;height:90px;flex-shrink:2;align-self:stretch;min-width:90px;max-width:108px;max-height:69px"></div></div>)html",
+			  "0,0,334,374 14,97,306,8 6,6,90,69" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row-reverse;padding:12px;width:135px"><div id="n1" style="height:43px;flex-shrink:1"></div><div id="n2" style="height:36px;flex-grow:3;order:-1"></div><div id="n3" style="height:69px;padding:1px;flex-shrink:1;flex-basis:120px;min-height:15px"></div><div id="n4" style="width:92px;height:91px"></div></div>)html",
+			  "0,0,159,115 147,12,0,43 147,12,0,36 69.72,12,77.28,71 12,12,57.72,91" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column-reverse;align-items:flex-end;row-gap:14px;width:351px;height:113px"><div id="n1" style="width:104px;height:41px;flex-grow:1;min-width:48px"></div><div id="n2" style="height:60px;align-self:flex-end;margin-left:auto;min-height:58px"></div><div id="n3" style="padding:4px;flex-grow:2;margin:3px"></div></div>)html",
+			  "0,0,351,113 247,100,104,13 351,28,0,58 340,3,8,8" },
+			{ R"html(<div id="n0" style="display:flex;justify-content:center;align-items:flex-start;row-gap:13px;column-gap:12px;width:121px;height:177px"><div id="n1" style="width:52px;height:98px;padding:2px;margin-left:auto;min-width:40px"></div><div id="n2" style="height:22px;width:50%;flex-grow:1;align-self:flex-end"></div><div id="n3" style="width:41px;padding:12px"></div></div>)html",
+			  "0,0,121,177 0,0,44,102 56,155,17.28,22 85.28,0,35.72,24" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row-reverse;flex-wrap:nowrap;align-content:flex-end;column-gap:19px;width:368px;height:111px"><div id="n1" style="width:10%;height:6px;flex-basis:auto;align-self:flex-start;min-width:120px"></div><div id="n2" style="width:100%;height:77px;border:2px solid red;flex-basis:50%;max-width:114px;min-height:36px"></div></div>)html",
+			  "0,0,368,111 248,0,120,6 111,0,118,81" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column-reverse;align-items:flex-start;padding:8px;width:476px"><div id="n1" style="height:56px;padding:1px;width:10%;flex-shrink:2;flex-basis:50%"></div><div id="n2" style="width:55px;height:38px;border:2px solid red;flex-shrink:0;align-self:center;min-height:28px"></div><div id="n3" style="width:53px;height:53px"></div></div>)html",
+			  "0,0,492,113 8,103,49.59,2 216.5,61,59,42 8,8,53,53" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-end;align-content:space-around;padding:9px;width:241px"><div id="n1" style="border:5px solid red;flex-grow:0.5;align-self:stretch"></div><div id="n2" style="height:21px;margin:15px"></div><div id="n3" style="height:45px;width:50%;max-width:43px;min-height:88px"></div></div>)html", "0,0,259,106 161,9,89,88 106.5,61,0,21 9,9,43,88" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;align-items:flex-start;column-gap:13px;width:239px"><div id="n1" style="height:26px;padding:12px;flex-shrink:1"></div><div id="n2" style="width:25%;height:57px;border:3px solid red;margin:11px"></div><div id="n3" style="height:6px;flex-basis:auto;min-height:66px"></div><div id="n4" style="width:100%;height:20px;flex-basis:0px"></div></div>)html",
+			  "0,0,239,201 0,0,24,50 11,61,65.75,63 0,135,0,66 0,201,239,0" },
+			{ R"html(<div id="n0" style="display:flex;justify-content:flex-start;align-items:center;width:372px"><div id="n1" style="height:52px;flex-shrink:2;flex-basis:auto"></div><div id="n2" style="height:92px;align-self:flex-end"></div><div id="n3" style="width:145px;height:43px;flex-shrink:2;order:1"></div><div id="n4" style="width:50%;align-self:flex-start;max-height:78px"></div><div id="n5" style=""></div></div>)html",
+			  "0,0,372,92 0,20,0,52 0,0,0,92 186,24.5,145,43 0,0,186,0 186,46,0,0" },
+			{ R"html(<div id="n0" style="display:flex;width:322px"><div id="n1" style="width:112px;height:16px;flex-grow:3;flex-shrink:2"></div><div id="n2" style="width:100%;height:66px;min-width:52px"></div></div>)html",
+			  "0,0,322,66 0,0,66.05,16 66.05,0,255.95,66" },
+			{ R"html(<div id="n0" style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;column-gap:20px;width:479px"><div id="n1" style="width:50%;flex-shrink:2"></div><div id="n2" style="width:97px;height:12px;margin:14px"></div></div>)html",
+			  "0,0,479,40 94.5,20,239.5,0 368,14,97,12" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;flex-wrap:wrap-reverse;justify-content:center;column-gap:10px;width:193px"><div id="n1" style="height:71px;width:25%"></div><div id="n2" style="height:75px;margin:5px;max-width:50px;max-height:87px"></div></div>)html",
+			  "0,0,193,156 144.75,0,48.25,71 138,76,50,75" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;justify-content:space-between;align-content:flex-end;row-gap:14px;width:306px"><div id="n1" style="height:52px"></div><div id="n2" style="flex-grow:2"></div><div id="n3" style="width:150px;height:12px;flex-shrink:0"></div></div>)html",
+			  "0,0,306,92 0,0,306,52 0,66,306,0 0,80,150,12" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;justify-content:flex-end;row-gap:2px;width:269px;height:382px"><div id="n1" style="height:32px;order:1;margin-top:auto"></div><div id="n2" style="min-height:57px"></div><div id="n3" style="height:94px;padding:1px;align-self:flex-start"></div></div>)html", "0,0,269,382 0,350,269,32 0,0,269,57 0,59,2,96" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row;width:426px;height:101px"><div id="n1" style="display:flex;justify-content:space-evenly;align-content:center;row-gap:17px;column-gap:1px;width:113px;height:263px;min-height:88px"><div id="n2" style="width:145px;height:93px;flex-grow:1;min-width:73px"></div></div></div>)html",
+			  "0,0,426,101 0,0,113,263 0,0,113,93" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row;width:175px;height:393px"><div id="n1" style="width:134px;height:6px;align-self:flex-start"></div><div id="n2" style="flex-grow:3;margin-left:auto;max-height:26px"></div><div id="n3" style="width:39px;height:46px;padding:2px;align-self:stretch;margin:12px;margin-left:auto"></div></div>)html",
+			  "0,0,175,393 0,0,123.16,6 123.16,0,0,26 123.16,12,39.84,50" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column;flex-wrap:nowrap;align-content:flex-end;column-gap:18px;width:486px"><div id="n1" style="width:35px;height:59px;flex-grow:2;flex-shrink:2;margin-left:auto;margin-top:auto"></div><div id="n2" style="height:10px;margin-left:auto"></div><div id="n3" style="flex-grow:0.5;align-self:center"></div></div>)html",
+			  "0,0,486,69 451,0,35,59 486,59,0,10 243,69,0,0" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row-reverse;align-items:stretch;column-gap:13px;width:393px;height:187px"><div id="n1" style="width:25%;padding:5px"></div><div id="n2" style="order:2;margin:8px"></div><div id="n3" style="height:99px;flex-grow:0.5;align-self:stretch"></div><div id="n4" style="height:40px;flex-shrink:0;align-self:center;min-height:51px;max-height:28px"></div></div>)html",
+			  "0,0,393,187 284.75,0,108.25,187 122.88,8,0,171 156.88,0,114.88,99 143.88,68,0,51" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row-reverse;flex-wrap:wrap;justify-content:center;align-content:center;row-gap:2px;column-gap:6px;width:468px;height:87px"><div id="n1" style="width:50%;flex-grow:1;flex-basis:auto;max-width:64px"></div><div id="n2" style="width:69px;border:1px solid red;flex-grow:1;align-self:stretch"></div><div id="n3" style="width:86px;height:31px;padding:9px;order:1;max-height:62px"></div></div>)html",
+			  "0,0,468,87 404,19,64,49 110,19,288,49 0,19,104,49" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;align-content:flex-end;row-gap:4px;column-gap:15px;padding:8px;width:353px;height:355px"><div id="n1" style="width:8px;height:71px;border:1px solid red;flex-grow:0.5;flex-basis:0px;margin-left:auto"></div><div id="n2" style="width:105px;flex-shrink:1;min-height:78px"></div><div id="n3" style="width:102px;height:32px;border:3px solid red;align-self:flex-end;order:1"></div></div>)html",
+			  "0,0,369,371 305,149,56,73 131,146.5,105,78 8,325,108,38" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:row;width:376px;height:231px"><div id="n1" style="width:87px;height:50px;flex-grow:3;margin:2px;min-width:35px"></div><div id="n2" style="width:57px;flex-grow:3;flex-shrink:2;align-self:flex-start;margin:8px"></div><div id="n3" style="width:25%;height:32px;margin-left:auto"></div><div id="n4" style="align-self:center;order:-1;margin:9px"></div><div id="n5" style="height:20px;width:10%;align-self:center;margin-left:auto;min-width:20px"></div></div>)html",
+			  "0,0,376,231 20,2,118.2,50 148.2,8,88.2,0 244.41,0,94,32 9,115.5,0,0 "
+			  "338.41,105.5,37.59,20" },
+			{ R"html(<div id="n0" style="display:flex;flex-direction:column-reverse;width:116px"><div id="n1" style="width:29px;height:69px;flex-grow:0.5"></div><div id="n2" style="height:12px;flex-grow:0.5;flex-shrink:0;min-height:44px"></div><div id="n3" style="display:flex;flex-direction:column-reverse;align-items:center;height:62px;flex-grow:0.5;align-self:flex-end;order:1"><div id="n4" style="width:111px;height:35px;margin-left:auto"></div><div id="n5" style="width:141px;height:96px;border:1px solid red;flex-shrink:2;margin-top:auto;max-width:83px"></div></div></div>)html",
+			  "0,0,116,175 0,106,29,69 0,62,116,44 5,0,111,62 5,37.95,111,24.05 18,0,85,37.95" },
+			{ R"html(<div id="n0" style="display:flex;align-items:center;width:322px;height:71px"><div id="n1" style="height:50px"></div><div id="n2" style="height:74px;flex-grow:1;flex-shrink:1;align-self:stretch;min-height:80px"></div><div id="n3" style="height:80px;flex-grow:3;flex-shrink:0;flex-basis:120px;margin-left:auto"></div><div id="n4" style="display:flex;flex-direction:row-reverse;flex-wrap:wrap-reverse;justify-content:flex-end;align-content:flex-start;padding:4px;width:193px;height:263px;flex-shrink:2"><div id="n5" style="width:83px;height:100px;flex-shrink:0;align-self:stretch;order:1"></div></div></div>)html",
+			  "0,0,322,71 0,10.5,0,50 0,0,0.25,80 0.25,-4.5,120.75,80 121,-100,201,271 "
+			  "125,67,83,100" },
+};
+
+UIWidget* loadFlexCase( UISceneNode* sceneNode, const std::string& html ) {
+	UIWidget* root = sceneNode->loadLayoutFromString(
+		"<html><head><style>body{margin:0;padding:0;}</style></head><body>" + html +
+		"</body></html>" );
+	sceneNode->flushDirtyStyleAndLayout();
+	return root;
+}
+
+std::vector<UIWidget*> getFlexCaseWidgets( UIWidget* root ) {
+	std::vector<UIWidget*> widgets;
+	while ( auto* widget = root->querySelector( "#n" + std::to_string( widgets.size() ) ) )
+		widgets.push_back( widget );
+	return widgets;
+}
+
+std::vector<Float> getFlexCaseBoxes( UIWidget* root ) {
+	std::vector<Float> boxes;
+	const auto widgets = getFlexCaseWidgets( root );
+	const Rectf base = widgets.front()->getParent()->getWorldBounds();
+	for ( auto* widget : widgets ) {
+		const Rectf bounds = widget->getWorldBounds();
+		const Sizef size = widget->getPixelsSize();
+		boxes.insert( boxes.end(), { bounds.Left - base.Left, bounds.Top - base.Top,
+									 size.getWidth(), size.getHeight() } );
+	}
+	return boxes;
+}
+
+bool checkFlexCaseBoxes( const std::string& html, const std::vector<Float>& expected,
+						 const std::vector<Float>& boxes ) {
+	for ( size_t i = 0; i < boxes.size(); i++ )
+		if ( eeabs( expected[i] - boxes[i] ) > 1.f ) {
+			UTEST_PRINTF( "box %d value %d: expected %g, is %g, in %s\n", (int)i / 4, (int)i % 4,
+						  expected[i], boxes[i], html.c_str() );
+			return false;
+		}
+	return true;
+}
+
+} // namespace
+
+UTEST( FlexContainer, geometryMatchesBrowsers ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	for ( const auto& test : FLEX_GEOMETRY_CASES ) {
+		UIWidget* root = loadFlexCase( sceneNode, test.html );
+		const auto boxes = getFlexCaseBoxes( root );
+		std::vector<Float> expected;
+		String::readBySeparator(
+			test.boxes,
+			[&]( std::string_view box ) {
+				String::readBySeparator(
+					box,
+					[&]( std::string_view value ) {
+						expected.push_back( std::stof( std::string( value ) ) );
+					},
+					',' );
+			},
+			' ' );
+		ASSERT_EQ( expected.size(), boxes.size() );
+		EXPECT_TRUE( checkFlexCaseBoxes( test.html, expected, boxes ) );
+		eeDelete( root );
+	}
+	Engine::destroySingleton();
+}
+
+UTEST( FlexContainer, changesAfterALayoutMatchAFreshOne ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	static const char* changes[][2] = { { "width", "auto" },		{ "height", "auto" },
+										{ "width", "47px" },		{ "flex-basis", "33px" },
+										{ "min-width", "70px" },	{ "max-height", "20px" },
+										{ "margin", "6px" },		{ "padding", "5px" },
+										{ "align-self", "center" }, { "flex-direction", "column" },
+										{ "flex-wrap", "wrap" } };
+	size_t next = 0;
+	for ( const auto& test : FLEX_GEOMETRY_CASES ) {
+		const std::string html( test.html );
+		for ( size_t repeat = 0; repeat < 4; repeat++, next++ ) {
+			const auto& change = changes[next % eeARRAY_SIZE( changes )];
+			UIWidget* root = loadFlexCase( sceneNode, html );
+			const auto widgets = getFlexCaseWidgets( root );
+			const size_t target = next % widgets.size();
+			widgets[target]->setStyleSheetInlineProperty( change[0], change[1] );
+			sceneNode->flushDirtyStyleAndLayout();
+			const auto live = getFlexCaseBoxes( root );
+			eeDelete( root );
+
+			const std::string attribute( "id=\"n" + std::to_string( target ) + "\" style=\"" );
+			std::string changed( html );
+			const size_t end = changed.find( '"', changed.find( attribute ) + attribute.size() );
+			changed.insert( end, std::string( ";" ) + change[0] + ":" + change[1] );
+			root = loadFlexCase( sceneNode, changed );
+			const auto fresh = getFlexCaseBoxes( root );
+			eeDelete( root );
+			ASSERT_EQ( fresh.size(), live.size() );
+			EXPECT_TRUE( checkFlexCaseBoxes( changed, fresh, live ) );
+		}
+	}
+	Engine::destroySingleton();
+}
+
+UTEST( FlexContainer, itemContentChangeRedistributes ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	UIWidget* root = loadFlexCase(
+		sceneNode,
+		R"html(<div id="n0" style="display:flex;width:300px"><div id="n1"><div id="n2" style="width:50px;height:10px"></div></div><div id="n3" style="flex-grow:1;height:20px"></div></div>)html" );
+	auto widgets = getFlexCaseWidgets( root );
+	ASSERT_EQ( size_t( 4 ), widgets.size() );
+	EXPECT_NEAR( 50.f, widgets[1]->getPixelsSize().getWidth(), 0.5f );
+	EXPECT_NEAR( 250.f, widgets[3]->getPixelsSize().getWidth(), 0.5f );
+
+	widgets[2]->setStyleSheetInlineProperty( "width", "120px" );
+	widgets[2]->setStyleSheetInlineProperty( "height", "40px" );
+	sceneNode->flushDirtyStyleAndLayout();
+	EXPECT_NEAR( 120.f, widgets[1]->getPixelsSize().getWidth(), 0.5f );
+	EXPECT_NEAR( 180.f, widgets[3]->getPixelsSize().getWidth(), 0.5f );
+	EXPECT_NEAR( 40.f, widgets[0]->getPixelsSize().getHeight(), 0.5f );
+	Engine::destroySingleton();
+}
+
+UTEST( FlexContainer, imagesKeepTheirRatioInsideTheirBorder ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	// A 256x256 image. Sizes checked in Chromium.
+	const std::string image( "src=\"file://../assets/icon/ee.png\"" );
+	const auto check = [&]( const std::string& container, const std::string& style,
+							const Sizef& expected ) {
+		UIWidget* root =
+			loadFlexCase( sceneNode, "<div id=\"n0\" style=\"" + container + "\"><img id=\"n1\" " +
+										 image + " style=\"" + style + "\"/></div>" );
+		const Sizef size = getFlexCaseWidgets( root )[1]->getPixelsSize();
+		EXPECT_NEAR( expected.getWidth(), size.getWidth(), 1.f );
+		EXPECT_NEAR( expected.getHeight(), size.getHeight(), 1.f );
+		eeDelete( root );
+	};
+	check( "display:block;width:400px", "border:3px solid red;padding:2px", { 266.f, 266.f } );
+	check( "display:block;width:400px", "height:50px;border:3px solid red;padding:2px",
+		   { 60.f, 60.f } );
+	check( "display:block;width:400px", "width:50px;border:3px solid red", { 56.f, 56.f } );
+	check( "display:block;width:400px", "height:50px;border:3px solid red;max-width:39px",
+		   { 45.f, 56.f } );
+	check( "display:flex;align-items:flex-start;width:400px", "border:3px solid red;padding:2px",
+		   { 266.f, 266.f } );
+	check( "display:flex;align-items:flex-start;width:400px",
+		   "height:50px;border:3px solid red;padding:2px", { 60.f, 60.f } );
+	check( "display:flex;align-items:flex-start;width:400px", "width:50px;border:3px solid red",
+		   { 56.f, 56.f } );
+	check( "display:flex;align-items:flex-start;width:400px",
+		   "height:50px;border:3px solid red;max-width:39px", { 45.f, 56.f } );
+	check( "display:flex;flex-direction:column;align-items:flex-start;width:400px",
+		   "border:3px solid red;padding:2px", { 266.f, 266.f } );
+	check( "display:flex;flex-direction:column;align-items:flex-start;width:400px",
+		   "height:50px;border:3px solid red;padding:2px", { 60.f, 60.f } );
+	check( "display:flex;flex-direction:column;align-items:flex-start;width:400px",
+		   "width:50px;border:3px solid red", { 56.f, 56.f } );
+	check( "display:flex;flex-direction:column;align-items:flex-start;width:400px",
+		   "height:50px;border:3px solid red;max-width:39px", { 45.f, 56.f } );
+	check( "display:flex;width:100px;height:60px", "width:96px", { 96.f, 60.f } );
+	check( "display:flex;flex-direction:column;width:90px;height:80px", "", { 90.f, 90.f } );
+	Engine::destroySingleton();
+}
+
+UTEST( FlexContainer, itemsShareTheLayoutOfTheirContainer ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	const auto countLayouts = [&]( size_t count ) {
+		std::string html( "<div id=\"n0\" style=\"display:flex;width:1000px\">" );
+		for ( size_t i = 1; i <= count; i++ )
+			html += "<div id=\"n" + std::to_string( i ) +
+					"\" style=\"flex-grow:1;height:20px\"><div style=\"height:5px\"></div></div>";
+		UILayout::setMetricsEnabled( true );
+		UILayout::resetMetrics();
+		UIWidget* root = loadFlexCase( sceneNode, html + "</div>" );
+		const auto metrics = UILayout::getMetrics();
+		UILayout::setMetricsEnabled( false );
+		eeDelete( root );
+		return metrics.flexItemLayouts;
+	};
+	// An item laid out on its own doesn't have the container lay out all the others each time.
+	const Uint64 few = countLayouts( 20 );
+	const Uint64 many = countLayouts( 200 );
+	EXPECT_GT( few, 0u );
+	EXPECT_LE( many, few * 12 );
+	Engine::destroySingleton();
+}
+
+UTEST( FlexContainer, nestingDoesNotMultiplyLayouts ) {
+	init_flex_test();
+	UISceneNode* sceneNode = SceneManager::instance()->getUISceneNode();
+	const auto countLayouts = [&]( size_t depth ) {
+		std::string html;
+		std::string end;
+		for ( size_t i = 0; i < depth; i++ ) {
+			html += "<div id=\"n" + std::to_string( i ) + "\" style=\"display:flex;" +
+					( i % 2 ? "flex-direction:column" : "" ) +
+					"\"><div style=\"width:30px;height:20px\"></div>";
+			end += "</div>";
+		}
+		UILayout::setMetricsEnabled( true );
+		UILayout::resetMetrics();
+		UIWidget* root = loadFlexCase( sceneNode, html + end );
+		const auto metrics = UILayout::getMetrics();
+		UILayout::setMetricsEnabled( false );
+		eeDelete( root );
+		return metrics.flexItemLayouts;
+	};
+	// Twice the depth takes a few times the layouts, not the square of them.
+	const Uint64 shallow = countLayouts( 6 );
+	const Uint64 deep = countLayouts( 12 );
+	EXPECT_GT( shallow, 0u );
+	EXPECT_LE( deep, shallow * 8 );
 	Engine::destroySingleton();
 }

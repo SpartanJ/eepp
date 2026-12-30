@@ -1,6 +1,7 @@
 #include <charconv>
 #include <cmath>
 #include <eepp/ui/css/propertydefinition.hpp>
+#include <eepp/ui/flexlayouter.hpp>
 #include <eepp/ui/uicheckbox.hpp>
 #include <eepp/ui/uidatepicker.hpp>
 #include <eepp/ui/uidatetimepicker.hpp>
@@ -332,7 +333,7 @@ Float UIHTMLInput::getChildIntrinsicWidth() const {
 				input->getFont()->getGlyph( 'M', input->getFontSize(), false, false ).advance;
 			return eemax( mChildWidget->getMaxIntrinsicWidth(),
 						  UIHTMLTextInput::DefaultHtmlSize * advance +
-							  input->getPixelsPadding().getWidth() );
+							  input->getPixelsPadding().getHorizontalSum() );
 		}
 	}
 	return mChildWidget->getMaxIntrinsicWidth();
@@ -349,6 +350,7 @@ void UIHTMLInput::updateLayout() {
 		updateOutOfFlowPosition();
 	mDirtyLayout = false;
 	updateChildGeometry();
+	notifyFlexContainer();
 }
 
 const std::string& UIHTMLInput::getInputType() const {
@@ -530,7 +532,10 @@ void UIHTMLInput::updateHostGeometry() {
 
 	const Rectf contentOffset = getPixelsContentOffset();
 	Sizef size = getPixelsSize();
-	if ( getLayoutWidthPolicy() == SizePolicy::WrapContent ) {
+	// A flex container sets the axes it assigned.
+	const bool widthAssigned = FlexLayouter::assignsSize( this, UILayouter::AxisWidth );
+	const bool heightAssigned = FlexLayouter::assignsSize( this, UILayouter::AxisHeight );
+	if ( !widthAssigned && getLayoutWidthPolicy() == SizePolicy::WrapContent ) {
 		// The child is fixed to its used size after the first measure, so measure its content:
 		// a check box's indicator, or a font or value, can change after that. Children that
 		// report no intrinsic width keep the size they measured.
@@ -539,7 +544,8 @@ void UIHTMLInput::updateHostGeometry() {
 			intrinsicWidth > 0 ? intrinsicWidth : mChildWidget->getPixelsSize().getWidth();
 		size.setWidth( width + contentOffset.Left + contentOffset.Right );
 	}
-	if ( getLayoutHeightPolicy() == SizePolicy::WrapContent || !mHasSpecifiedHeight ) {
+	if ( !heightAssigned &&
+		 ( getLayoutHeightPolicy() == SizePolicy::WrapContent || !mHasSpecifiedHeight ) ) {
 		Float contentHeight = mChildWidget->getPixelsSize().getHeight();
 		if ( mChildWidget->isType( UI_TYPE_HTML_TEXTINPUT ) )
 			contentHeight = mChildWidget->asType<UIHTMLTextInput>()->getIntrinsicContentHeight();

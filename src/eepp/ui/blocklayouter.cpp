@@ -12,32 +12,6 @@
 
 namespace EE { namespace UI {
 
-static bool isStretchedFlexItemInAxis( UIHTMLWidget* widget, bool horizontalAxis ) {
-	Node* parent = widget->getParent();
-	if ( !parent || !parent->isWidget() || !parent->isType( UI_TYPE_HTML_WIDGET ) )
-		return false;
-	UIHTMLWidget* parentHtml = parent->asType<UIHTMLWidget>();
-	if ( !parentHtml->isFlex() )
-		return false;
-	if ( static_cast<FlexLayouter*>( parentHtml->getLayouter() )->isMeasuringItems() )
-		return false;
-
-	CSSFlexDirection direction = parentHtml->getFlexDirection();
-	bool crossAxisIsHorizontal =
-		direction == CSSFlexDirection::Column || direction == CSSFlexDirection::ColumnReverse;
-	if ( horizontalAxis != crossAxisIsHorizontal )
-		return false;
-
-	CSSAlignSelf alignSelf = widget->getAlignSelf();
-	if ( alignSelf == CSSAlignSelf::Stretch )
-		return true;
-
-	if ( alignSelf == CSSAlignSelf::Auto )
-		return parentHtml->getAlignItems() == CSSAlignItems::Stretch;
-
-	return false;
-}
-
 static bool isTableCellInTableRow( UIWidget* widget ) {
 	return widget && widget->isType( UI_TYPE_HTML_TABLE_CELL ) && widget->getParent() &&
 		   widget->getParent()->isType( UI_TYPE_HTML_TABLE_ROW );
@@ -158,8 +132,12 @@ void BlockLayouter::updateLayout() {
 	if ( !preserveFloatConstrainedBFCWidth && !preserveShrinkToFitFloatWidth && !parentIsFlex )
 		setMatchParentIfNeededVerticalGrowth();
 
+	// The sizes a flex container assigned aren't the item's to set.
+	const bool widthAssigned = FlexLayouter::assignsSize( mContainer, AxisWidth );
+	const bool heightAssigned = FlexLayouter::assignsSize( mContainer, AxisHeight );
 	const StyleSheetProperty* prop = nullptr;
-	if ( mContainer->getLayoutWidthPolicy() == SizePolicy::Fixed && mContainer->getUIStyle() &&
+	if ( !widthAssigned && mContainer->getLayoutWidthPolicy() == SizePolicy::Fixed &&
+		 mContainer->getUIStyle() &&
 		 ( prop = mContainer->getUIStyle()->getProperty( PropertyId::Width ) ) ) {
 		// The CSS width sets that axis only: the height keeps its unit.
 		mContainer->setInternalPixelsSize( { mContainer->cssWidthPropertyToBorderBoxWidth( *prop ),
@@ -167,7 +145,7 @@ void BlockLayouter::updateLayout() {
 										   UINode::PhysicalWidth );
 	}
 
-	if ( !isTableCellInTableRow( mContainer ) &&
+	if ( !heightAssigned && !isTableCellInTableRow( mContainer ) &&
 		 mContainer->getLayoutHeightPolicy() == SizePolicy::Fixed && mContainer->getUIStyle() &&
 		 ( prop = mContainer->getUIStyle()->getProperty( PropertyId::Height ) ) ) {
 		mContainer->setInternalPixelsSize(
@@ -195,7 +173,8 @@ void BlockLayouter::updateLayout() {
 
 	positionRichTextChildren( rt, reuseFragments );
 
-	Sizef contentSize = rt->getSize();
+	// Without inline content there are no lines, not even an empty one of the line height.
+	Sizef contentSize = rt->getInlineItems().empty() ? Sizef() : rt->getSize();
 	if ( mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent ||
 		 mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent ) {
 		// RichText computes float placement from custom-block sizes captured before the
@@ -246,18 +225,15 @@ void BlockLayouter::updateLayout() {
 		}
 	}
 
-	bool preserveStretchedWidth =
-		mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent &&
-		( isStretchedFlexItemInAxis( widget, true ) || FlexLayouter::keepsResolvedWidth( widget ) );
-	if ( !preserveStretchedWidth &&
-		 ( totW != mContainer->getPixelsSize().getWidth() ||
-		   mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent ) )
+	if ( !widthAssigned && ( totW != mContainer->getPixelsSize().getWidth() ||
+							 mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent ) )
 		mContainer->setInternalPixelsWidth( totW );
 
 	Float totH = mContainer->getPixelsSize().getHeight();
 	if ( mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent ) {
 		totH = contentSize.getHeight() + mContainer->getPixelsContentOffset().Top +
 			   mContainer->getPixelsContentOffset().Bottom;
+		mContentHeight = totH;
 		if ( !mContainer->getMaxHeightEq().empty() &&
 			 totH > mContainer->getMaxSizePx().getHeight() )
 			mContainer->setClipType( ClipType::ContentBox );
@@ -277,11 +253,8 @@ void BlockLayouter::updateLayout() {
 		}
 	}
 
-	bool preserveStretchedHeight = mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent &&
-								   isStretchedFlexItemInAxis( widget, false );
-	if ( !preserveStretchedHeight &&
-		 ( totH != mContainer->getPixelsSize().getHeight() ||
-		   mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent ) )
+	if ( !heightAssigned && ( totH != mContainer->getPixelsSize().getHeight() ||
+							  mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent ) )
 		mContainer->setInternalPixelsHeight( totH );
 
 	mContainer->endAttributesTransaction();

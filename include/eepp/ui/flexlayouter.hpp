@@ -12,6 +12,7 @@
 namespace EE { namespace UI {
 
 class UIWidget;
+class UITextNode;
 class UIHTMLWidget;
 
 class EE_API FlexLayouter : public UILayouter {
@@ -35,6 +36,20 @@ class EE_API FlexLayouter : public UILayouter {
 		Float outerMainSize;
 		Float outerCrossSize;
 		Float targetMainSize;
+		Float hypotheticalMainSize{ 0.f };
+		Float mainProperty{ 0.f };
+		Float violation{ 0.f };
+		// The padding and borders of the main axis.
+		Float edgesMain{ 0.f };
+		Float minCrossSize{ 0.f };
+		Float maxCrossSize{ 0.f };
+		// Whether the size properties of each axis are definite.
+		bool definiteMain{ false };
+		bool definiteCross{ false };
+		// Whether crossSize is set by the item or the container, and not by the content.
+		bool crossResolved{ false };
+		bool stretches{ false };
+		bool autoMinimumPending{ false };
 		Float crossSize;
 		Float mainPos;
 		Float crossPos;
@@ -80,6 +95,7 @@ class EE_API FlexLayouter : public UILayouter {
 		Float mainSize;
 		Float crossSize;
 		Float crossPos;
+		Float baseline{ 0.f };
 
 		FlexLine() : mainSize( 0.f ), crossSize( 0.f ), crossPos( 0.f ) {}
 	};
@@ -92,7 +108,10 @@ class EE_API FlexLayouter : public UILayouter {
 	Float getMaxIntrinsicWidth() override;
 
 	Float getBaseline() const { return mContainerBaseline; }
-	bool isMeasuringItems() const { return mMeasuringItems; }
+
+	/** @return Whether the item's flex container assigned the size of the axis: the item's own
+	 * layout keeps it, and lays out the content in it. */
+	static bool assignsSize( const UIWidget* item, UILayouter::SizeAxis axis );
 
   protected:
 	struct Axis {
@@ -120,49 +139,71 @@ class EE_API FlexLayouter : public UILayouter {
 	void assignItemMargins( FlexItem& item, const Rectf& margin, const Axis& mainAxis,
 							const Axis& crossAxis ) const;
 
-	Float resolveFlexBasis( UIWidget* child, CSSFlexDirection direction, Float flexBasisValue,
-							bool flexBasisAuto, const Axis& mainAxis,
-							bool flexBasisContent = false );
-
-	Float getItemMainSize( UIWidget* child, const Axis& mainAxis ) const;
-
 	Float getItemCrossSize( UIWidget* child, const Axis& crossAxis ) const;
 
+	/** @return The layouter of an item, null if it has none and only its size can be set. */
+	UILayouter* getItemLayouter( UIWidget* widget ) const;
+
+	/** @return Whether the size property of the axis is definite, and its border box size. */
+	bool getDefiniteSize( UIWidget* widget, bool horizontal, Float& size ) const;
+
+	/** @return Whether the widget has a size of the axis set from code, and no CSS one. */
+	bool hasNaturalSize( UIWidget* widget, bool horizontal ) const;
+
+	/** Lays out an item at a width. @return The height of its content, with its padding. */
+	Float measureContentHeight( UIWidget* widget, Float width );
+
+	void restoreOwnSize( UIWidget* widget );
+
+	/** @return The min-content or max-content width of the widget, ignoring its own width. */
+	Float getContentWidth( UIWidget* widget, bool minimum );
+
+	/** Lays out an item with the sizes of the given axes assigned by this container: its own layout
+	 * keeps them. Another axis takes the size of the content. An indefinite height is one that came
+	 * from the content: percentages of the item's own flex items don't resolve against it. */
+	void layoutItem( UIWidget* widget, Uint8 axes, const Sizef& size,
+					 bool indefiniteHeight = false );
+
+	/** @return The size of an item, and the height of its content, laid out as layoutItem does. The
+	 * item is only laid out if this pass didn't measure it so yet: it may keep another layout. */
+	FlexMeasures::Measure measureItem( UIWidget* widget, Uint8 axes, const Sizef& size );
+
+	Rectf resolveItemMargins( UIWidget* widget ) const;
+
+	void readItemLimits( FlexItem& item, bool horizontal, Float& minSize, Float& maxSize,
+						 bool& hasMin ) const;
+
+	Float getReplacedContentSize( const FlexItem& item, const Axis& mainAxis );
+
+	void resolveAutoMinimum( FlexItem& item, const Axis& mainAxis );
+
+	Float measureTextNodeHeight( UITextNode* textNode, Float width );
+
+	void measureFlexItems( const Axis& mainAxis, const Axis& crossAxis,
+						   const Float containerMainSize, const Float containerCrossSize,
+						   bool indefiniteMainSize, bool indefiniteCrossSize );
+
 	void generateFlexLines( SmallVector<FlexLine, 8>& lines, const Float containerMainSize,
-							const Float columnGap );
+							const Float mainGap );
 
 	void resolveFlexibleLengths( FlexLine& line, const Float containerMainSize,
-								 const Float columnGap );
+								 const Axis& mainAxis, const Float mainGap );
 
-	void alignMainAxis( FlexLine& line, const Float containerMainSize, const Float columnGap );
+	void alignMainAxis( FlexLine& line, const Float containerMainSize, const Axis& mainAxis,
+						const Float mainGap );
 
 	void resolveCrossSizes( FlexLine& line, const Axis& crossAxis, const Axis& mainAxis );
 
-	void alignCrossAxis( const SmallVector<FlexLine, 8>& lines, const Float containerCrossSize,
-						 const Float rowGap, const Axis& crossAxis );
+	void alignCrossAxis( SmallVector<FlexLine, 8>& lines, const Axis& crossAxis,
+						 const Float containerCrossSize, const Float crossGap );
 
-	void applyLayout( const SmallVector<FlexLine, 8>& lines, const Axis& mainAxis,
-					  const Axis& crossAxis, const Rectf& containerPadding,
-					  const Float containerWidth, const Float containerHeight,
-					  const SizePolicy widthPolicy, const SizePolicy heightPolicy );
-
-	void measureFlexItems( const Axis& mainAxis, const Axis& crossAxis,
-						   const Float containerCrossSize, const Float containerWidth,
-						   const Float containerHeight, const Rectf& containerPadding,
-						   bool indefiniteMainSize, bool indefiniteCrossSize );
+	void applyLayout( const Axis& mainAxis, const Axis& crossAxis, const Rectf& containerPadding,
+					  const Sizef& containerSize, bool indefiniteMainSize );
 
 	SmallVector<FlexItem, 16> mItems;
+	// The pass that computed the intrinsic widths.
+	Uint64 mIntrinsicWidthsPass{ 0 };
 	Float mContainerBaseline{ 0.f };
-	bool mMeasuringItems{ false };
-	// From when the items' main sizes are resolved until the pass ends, while the container
-	// still counts as measuring its items: an item's own layout keeps the main size it was given.
-	bool mAssigningMainSizes{ false };
-
-	/** Whether the item, sized to its content, keeps the width its flex container resolved for
-	 * it instead: a flex basis that is a length or a percentage, in a row of definite width, sets
-	 * it apart from the content, once resolved, outside the measuring of the items. Its content
-	 * is then laid out at that width. */
-	static bool keepsResolvedWidth( UIWidget* item );
 	CSSFlexDirection mDirection{ CSSFlexDirection::Row };
 	CSSFlexWrap mWrap{ CSSFlexWrap::NoWrap };
 	CSSJustifyContent mJustify{ CSSJustifyContent::FlexStart };

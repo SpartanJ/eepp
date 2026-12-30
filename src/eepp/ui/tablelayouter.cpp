@@ -1,3 +1,4 @@
+#include <eepp/ui/flexlayouter.hpp>
 #include <eepp/ui/tablelayouter.hpp>
 #include <eepp/ui/uihtmltable.hpp>
 #include <eepp/ui/uistyle.hpp>
@@ -347,11 +348,16 @@ void TableLayouter::updateLayout() {
 		return;
 	mPacking = true;
 
-	setMatchParentIfNeededVerticalGrowth();
+	// The sizes a flex container assigned aren't the table's to set.
+	const bool widthAssigned = FlexLayouter::assignsSize( mContainer, AxisWidth );
+	const bool heightAssigned = FlexLayouter::assignsSize( mContainer, AxisHeight );
+	if ( !widthAssigned )
+		setMatchParentIfNeededVerticalGrowth();
 
 	const StyleSheetProperty* prop = nullptr;
 	UIWidget* widget = mContainer->asType<UIWidget>();
-	if ( widget->getLayoutWidthPolicy() == SizePolicy::Fixed && widget->getUIStyle() &&
+	if ( !widthAssigned && widget->getLayoutWidthPolicy() == SizePolicy::Fixed &&
+		 widget->getUIStyle() &&
 		 ( prop = widget->getUIStyle()->getProperty( PropertyId::Width ) ) ) {
 		// The CSS width sets that axis only: the height keeps its unit.
 		widget->asType<UINode>()->setInternalPixelsSize(
@@ -360,7 +366,8 @@ void TableLayouter::updateLayout() {
 			UINode::PhysicalWidth );
 	}
 
-	if ( widget->getLayoutHeightPolicy() == SizePolicy::Fixed && widget->getUIStyle() &&
+	if ( !heightAssigned && widget->getLayoutHeightPolicy() == SizePolicy::Fixed &&
+		 widget->getUIStyle() &&
 		 ( prop = widget->getUIStyle()->getProperty( PropertyId::Height ) ) ) {
 		widget->asType<UINode>()->setInternalPixelsSize(
 			{ widget->getPixelsSize().getWidth(),
@@ -371,7 +378,8 @@ void TableLayouter::updateLayout() {
 	computeIntrinsicWidths();
 
 	bool useContentWidth = false;
-	if ( widget->getLayoutWidthPolicy() == SizePolicy::Fixed && widget->getUIStyle() ) {
+	if ( !widthAssigned && widget->getLayoutWidthPolicy() == SizePolicy::Fixed &&
+		 widget->getUIStyle() ) {
 		const StyleSheetProperty* wprop = widget->getUIStyle()->getProperty( PropertyId::Width );
 		if ( wprop && StyleSheetLength::isPercentage( wprop->value() ) && widget->getParent() &&
 			 widget->getParent()->isWidget() &&
@@ -382,7 +390,8 @@ void TableLayouter::updateLayout() {
 	}
 
 	bool useContentHeight = false;
-	if ( widget->getLayoutHeightPolicy() == SizePolicy::Fixed && widget->getUIStyle() ) {
+	if ( !heightAssigned && widget->getLayoutHeightPolicy() == SizePolicy::Fixed &&
+		 widget->getUIStyle() ) {
 		const StyleSheetProperty* hprop = widget->getUIStyle()->getProperty( PropertyId::Height );
 		if ( hprop && StyleSheetLength::isPercentage( hprop->value() ) && widget->getParent() &&
 			 widget->getParent()->isWidget() &&
@@ -634,7 +643,9 @@ void TableLayouter::updateLayout() {
 			group->setPixelsSize( { groupWidth, 0.f } );
 	}
 
-	if ( mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent || useContentHeight ) {
+	mContentHeight = currentY + contentOffset.Bottom;
+	if ( !heightAssigned &&
+		 ( mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent || useContentHeight ) ) {
 		mContainer->asType<UINode>()->setInternalPixelsHeight( currentY + contentOffset.Bottom );
 	}
 

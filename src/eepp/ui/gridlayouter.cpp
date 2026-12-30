@@ -505,11 +505,13 @@ void GridLayouter::readContainerStyle() {
 		Float contentW = mContainer->getPixelsSize().getWidth() -
 						 mContainer->getPixelsContentOffset().Left -
 						 mContainer->getPixelsContentOffset().Right;
-		if ( contentW > 0.f ) {
-			resolveAutoRepeatLengths( colList, mContainer,
-									  CSS::PropertyRelativeTarget::ContainingBlockWidth );
-			GridTrackParser::expandAutoRepeat( colList, contentW, mColumnGap );
-		}
+		// Without a definite size there is a single repetition.
+		if ( mComputingIntrinsicWidths || contentW < 0.f ||
+			 getUsedSizePolicy( AxisWidth ) == SizePolicy::WrapContent )
+			contentW = 0.f;
+		resolveAutoRepeatLengths( colList, mContainer,
+								  CSS::PropertyRelativeTarget::ContainingBlockWidth );
+		GridTrackParser::expandAutoRepeat( colList, contentW, mColumnGap );
 	}
 	mColumns.clear();
 	mColLineNames.clear();
@@ -610,9 +612,9 @@ void GridLayouter::sizeTracksForAxis( bool isColumns ) {
 	Float contentBoxSize = containerSize - contentOffset - contentEnd;
 	if ( contentBoxSize < 0.f )
 		contentBoxSize = 0.f;
-	bool hasDefiniteSize = mContainer->getLayoutWidthPolicy() != SizePolicy::WrapContent;
+	bool hasDefiniteSize = getUsedSizePolicy( AxisWidth ) != SizePolicy::WrapContent;
 	if ( !isColumns )
-		hasDefiniteSize = mContainer->getLayoutHeightPolicy() != SizePolicy::WrapContent;
+		hasDefiniteSize = getUsedSizePolicy( AxisHeight ) != SizePolicy::WrapContent;
 	CSS::PropertyRelativeTarget relativeTarget =
 		isColumns ? CSS::PropertyRelativeTarget::ContainingBlockWidth
 				  : CSS::PropertyRelativeTarget::ContainingBlockHeight;
@@ -837,8 +839,8 @@ void GridLayouter::applyLayout() {
 	Float rowGapY = mRowGap;
 	Float colStartX = padLeft;
 	Float rowStartY = padTop;
-	bool wrapW = mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent;
-	bool wrapH = mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent;
+	bool wrapW = getUsedSizePolicy( AxisWidth ) == SizePolicy::WrapContent;
+	bool wrapH = getUsedSizePolicy( AxisHeight ) == SizePolicy::WrapContent;
 
 	if ( gridWidget ) {
 		Float containerW = mContainer->getPixelsSize().getWidth() - padLeft - padRight;
@@ -888,9 +890,10 @@ void GridLayouter::applyLayout() {
 	}
 
 	// Set container size if wrapping (use internal setters to avoid re-layout cycle)
-	if ( mContainer->getLayoutWidthPolicy() == SizePolicy::WrapContent )
+	if ( getUsedSizePolicy( AxisWidth ) == SizePolicy::WrapContent )
 		mContainer->setInternalPixelsWidth( totalWidth + padLeft + padRight );
-	if ( mContainer->getLayoutHeightPolicy() == SizePolicy::WrapContent )
+	mContentHeight = totalHeight + padTop + padBottom;
+	if ( getUsedSizePolicy( AxisHeight ) == SizePolicy::WrapContent )
 		mContainer->setInternalPixelsHeight( totalHeight + padTop + padBottom );
 
 	// Phase 10: Read justify-items from container for resolving auto
@@ -1039,7 +1042,7 @@ void GridLayouter::updateLayout() {
 
 	UIHTMLWidget* grid =
 		mContainer->isType( UI_TYPE_HTML_WIDGET ) ? mContainer->asType<UIHTMLWidget>() : nullptr;
-	if ( grid && grid->getLayoutWidthPolicy() == SizePolicy::MatchParent ) {
+	if ( grid && getUsedSizePolicy( AxisWidth ) == SizePolicy::MatchParent ) {
 		Float matchWidth = grid->getMatchParentWidth();
 		if ( matchWidth > 0.f && eeabs( matchWidth - grid->getPixelsSize().getWidth() ) > 0.01f )
 			grid->setInternalPixelsWidth( matchWidth );
@@ -1589,78 +1592,95 @@ void GridLayouter::autoPlaceItems() {
 }
 
 void GridLayouter::computeIntrinsicWidths() {
+	if ( mPacking || !mContainer->isType( UI_TYPE_HTML_WIDGET ) )
+		return;
+
 	mIntrinsicWidthsDirty = false;
-	mMinIntrinsicWidth = 0.f;
-	mMaxIntrinsicWidth = 0.f;
 
-	UIHTMLWidget* grid =
-		mContainer->isType( UI_TYPE_HTML_WIDGET ) ? mContainer->asType<UIHTMLWidget>() : nullptr;
-	if ( !grid )
-		return;
+	// Place the items on their tracks as a layout does, without disturbing the result of the last.
+	SmallVector<GridItem, 16> items( std::move( mItems ) );
+	std::vector<GridTrack> columns( std::move( mColumns ) );
+	std::vector<GridTrack> rows( std::move( mRows ) );
+	const int maxColumn = mMaxColumn;
+	const int maxRow = mMaxRow;
+	mComputingIntrinsicWidths = true;
+	readContainerStyle();
+	mComputingIntrinsicWidths = false;
+	collectGridItems();
+	resolveDefinitePlacements();
+	autoPlaceItems();
+	buildImplicitTracks();
+	collapseEmptyAutoFitTracks();
 
-	Float gap = mContainer->lengthFromValue(
-		grid->getColumnGap(), CSS::PropertyRelativeTarget::ContainingBlockWidth, 0.f );
-
-	GridTrackList colList = GridTrackParser::parseTrackList( grid->getGridTemplateColumns() );
-	if ( !colList.valid || colList.none )
-		return;
-
-	// Expand auto-repeat tracks (use a large available size as heuristic)
-	if ( colList.hasAutoRepeat && !colList.autoRepeatTemplate.empty() ) {
-		Float intrinsicExpandSize = 10000.f; // large enough to get a meaningful count
-		resolveAutoRepeatLengths( colList, mContainer,
-								  CSS::PropertyRelativeTarget::ContainingBlockWidth );
-		GridTrackParser::expandAutoRepeat( colList, intrinsicExpandSize, gap );
-	}
-
-	Float minW = 0.f;
-	Float maxW = 0.f;
-	for ( size_t i = 0; i < colList.tracks.size(); ++i ) {
-		const auto& size = colList.tracks[i].size;
-		Float trackMin = 0.f;
-		Float trackMax = 0.f;
-
-		switch ( size.min.type ) {
-			case GridTrackBreadthType::Length:
-				trackMin = size.min.value;
-				break;
-			case GridTrackBreadthType::Percentage:
-				trackMin = 0.f;
-				break;
-			case GridTrackBreadthType::Flex:
-				trackMin = 0.f;
-				break;
-			default:
-				trackMin = 0.f;
-				break;
+	const Float padding =
+		mContainer->getPixelsContentOffset().Left + mContainer->getPixelsContentOffset().Right;
+	const auto measure = [&]( bool minimum ) {
+		SmallVector<Float, 16> sizes;
+		for ( const auto& track : mColumns ) {
+			const GridTrackBreadth& breadth =
+				track.definition.min.type == GridTrackBreadthType::Length ? track.definition.min
+																		  : track.definition.max;
+			sizes.push_back( breadth.type == GridTrackBreadthType::Length
+								 ? mContainer->lengthFromValue(
+									   breadth.raw,
+									   CSS::PropertyRelativeTarget::ContainingBlockWidth,
+									   breadth.value )
+								 : 0.f );
 		}
-
-		switch ( size.max.type ) {
-			case GridTrackBreadthType::Length:
-				trackMax = size.max.value;
-				break;
-			case GridTrackBreadthType::Flex:
-				trackMax = 0.f;
-				break;
-			default:
-				trackMax = trackMin;
-				break;
+		for ( const auto& item : mItems ) {
+			if ( item.isTextNode || item.isOutOfFlow )
+				continue;
+			const int start = eemax( 0, item.resolvedColumnStart - 1 );
+			const int end = eemin( item.resolvedColumnEnd - 1, static_cast<int>( sizes.size() ) );
+			if ( start >= end )
+				continue;
+			const Rectf margin = item.widget->getLayoutPixelsMargin();
+			Float width =
+				minimum ? item.widget->getMinIntrinsicWidth() : item.widget->getMaxIntrinsicWidth();
+			if ( width <= 0.f && !item.widget->isType( UI_TYPE_HTML_WIDGET ) )
+				width = item.widget->getPixelsSize().getWidth();
+			width +=
+				margin.Left + margin.Right - static_cast<Float>( end - start - 1 ) * mColumnGap;
+			// The tracks of a fixed length don't grow with their items.
+			int growing = 0;
+			for ( int i = start; i < end; ++i ) {
+				width -= sizes[i];
+				if ( mColumns[i].definition.max.type != GridTrackBreadthType::Length )
+					++growing;
+			}
+			if ( width <= 0.f || growing == 0 )
+				continue;
+			for ( int i = start; i < end; ++i ) {
+				if ( mColumns[i].definition.max.type != GridTrackBreadthType::Length )
+					sizes[i] += width / static_cast<Float>( growing );
+			}
 		}
-
-		if ( trackMax < trackMin )
-			trackMax = trackMin;
-
-		minW += trackMin;
-		maxW += trackMax;
-
-		if ( i + 1 < colList.tracks.size() ) {
-			minW += gap;
-			maxW += gap;
+		// Flexible tracks keep their proportions.
+		Float flexFraction = 0.f;
+		if ( !minimum ) {
+			for ( size_t i = 0; i < sizes.size(); ++i ) {
+				const auto& max = mColumns[i].definition.max;
+				if ( max.type == GridTrackBreadthType::Flex && max.value > 0.f )
+					flexFraction = eemax( flexFraction, sizes[i] / eemax( 1.f, max.value ) );
+			}
 		}
-	}
+		Float total = padding;
+		for ( size_t i = 0; i < sizes.size(); ++i ) {
+			const auto& max = mColumns[i].definition.max;
+			total += max.type == GridTrackBreadthType::Flex
+						 ? eemax( sizes[i], flexFraction * max.value )
+						 : sizes[i];
+		}
+		return sizes.empty() ? total : total + static_cast<Float>( sizes.size() - 1 ) * mColumnGap;
+	};
+	mMinIntrinsicWidth = measure( true );
+	mMaxIntrinsicWidth = measure( false );
 
-	mMinIntrinsicWidth = minW;
-	mMaxIntrinsicWidth = maxW;
+	mItems = std::move( items );
+	mColumns = std::move( columns );
+	mRows = std::move( rows );
+	mMaxColumn = maxColumn;
+	mMaxRow = maxRow;
 }
 
 Float GridLayouter::getMinIntrinsicWidth() {

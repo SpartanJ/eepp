@@ -529,6 +529,10 @@ UTEST( DrawCulling, everyLayoutMatchesAFullTraversalAfterRandomChanges ) {
 		layout->setRowMode( UIGridLayout::Size )->setRowHeight( 60 );
 		return layout;
 	};
+	const auto flex = []( const char* direction, const char* wrap = "nowrap" ) {
+		return htmlBox(
+			{ { "display", "flex" }, { "flex-direction", direction }, { "flex-wrap", wrap } } );
+	};
 	using Style = ChildStyle;
 	const LayoutCase cases[] = {
 		{ "vertical", linear( UIOrientation::Vertical ), Style::Widget, false, Ordered::Always },
@@ -538,6 +542,10 @@ UTEST( DrawCulling, everyLayoutMatchesAFullTraversalAfterRandomChanges ) {
 		{ "flow", sized( &UIFlowLayout::New ), Style::Widget, false, Ordered::SameSize },
 		{ "html block", htmlBox( { { "display", "block" } } ), Style::Html, false,
 		  Ordered::Always },
+		{ "html flex", flex( "row" ), Style::Html },
+		{ "html flex wrap", flex( "row", "wrap" ), Style::Html, false, Ordered::SameSize },
+		{ "html flex column", flex( "column" ), Style::Html, false, Ordered::Always },
+		{ "html flex column reverse", flex( "column-reverse" ), Style::Html },
 		{ "html grid",
 		  htmlBox( { { "display", "grid" }, { "grid-template-columns", "80px 80px 80px" } } ),
 		  Style::Html, false, Ordered::SameSize },

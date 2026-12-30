@@ -172,7 +172,9 @@ bool UIHTMLWidget::resolvePercentageSize( UIWidget* widget ) {
 		}
 		Float resolved = widget->cssResolvedLengthToBorderBoxWidth(
 			widget->convertLength( width->asStyleSheetLength(), contentWidth ) );
-		if ( size.getWidth() != resolved ) {
+		// The width a flex container assigned came from this percentage, and from its other items.
+		if ( size.getWidth() != resolved &&
+			 !FlexLayouter::assignsSize( widget, UILayouter::AxisWidth ) ) {
 			size.setWidth( resolved );
 			changed = true;
 		}
@@ -187,7 +189,8 @@ bool UIHTMLWidget::resolvePercentageSize( UIWidget* widget ) {
 			}
 			Float resolved = widget->cssResolvedLengthToBorderBoxHeight(
 				widget->convertLength( height->asStyleSheetLength(), contentHeight ) );
-			if ( size.getHeight() != resolved ) {
+			if ( size.getHeight() != resolved &&
+				 !FlexLayouter::assignsSize( widget, UILayouter::AxisHeight ) ) {
 				size.setHeight( resolved );
 				changed = true;
 			}
@@ -357,6 +360,14 @@ Float UIHTMLWidget::cssResolvedLengthToBorderBoxHeight( const Float& resolvedLen
 		return resolvedLength;
 	Rectf contentOffset = getPixelsContentOffset();
 	return resolvedLength + contentOffset.Top + contentOffset.Bottom;
+}
+
+Sizef UIHTMLWidget::getMinMaxSizeExtraPx() const {
+	if ( mBoxSizing == CSSBoxSizing::BorderBox )
+		return Sizef();
+	const Rectf contentOffset = getPixelsContentOffset();
+	return Sizef( contentOffset.Left + contentOffset.Right,
+				  contentOffset.Top + contentOffset.Bottom );
 }
 
 Float UIHTMLWidget::cssWidthPropertyToBorderBoxWidth( const StyleSheetProperty& property ) const {
@@ -958,6 +969,11 @@ Node* UIHTMLWidget::overFind( const Vector2f& point ) {
 	return pOver;
 }
 
+void UIHTMLWidget::notifyItemLayoutChange() {
+	notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+	notifyLayoutAttrChangeParent( LayoutInvalidation::ParentChildChange );
+}
+
 void UIHTMLWidget::setFlexDirection( CSSFlexDirection val ) {
 	auto* fs = ensureFlexState();
 	if ( fs->direction != val ) {
@@ -1002,7 +1018,7 @@ void UIHTMLWidget::setAlignSelf( CSSAlignSelf val ) {
 	auto* fs = ensureFlexState();
 	if ( fs->alignSelf != val ) {
 		fs->alignSelf = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1010,7 +1026,7 @@ void UIHTMLWidget::setFlexGrow( Float val ) {
 	auto* fs = ensureFlexState();
 	if ( fs->flexGrow != val ) {
 		fs->flexGrow = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1018,7 +1034,7 @@ void UIHTMLWidget::setFlexShrink( Float val ) {
 	auto* fs = ensureFlexState();
 	if ( fs->flexShrink != val ) {
 		fs->flexShrink = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1026,7 +1042,7 @@ void UIHTMLWidget::setFlexBasis( const std::string& val ) {
 	auto* fs = ensureFlexState();
 	if ( fs->flexBasis != val ) {
 		fs->flexBasis = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1036,7 +1052,7 @@ void UIHTMLWidget::setOrder( int val ) {
 		fs->order = val;
 		if ( Node* parent = getParent(); parent && parent->isType( UI_TYPE_HTML_WIDGET ) )
 			parent->asType<UIHTMLWidget>()->invalidatePaintOrder();
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1116,7 +1132,7 @@ void UIHTMLWidget::setGridRowStart( const std::string& val ) {
 	auto* gs = ensureGridState();
 	if ( gs->rowStart != val ) {
 		gs->rowStart = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1124,7 +1140,7 @@ void UIHTMLWidget::setGridRowEnd( const std::string& val ) {
 	auto* gs = ensureGridState();
 	if ( gs->rowEnd != val ) {
 		gs->rowEnd = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1132,7 +1148,7 @@ void UIHTMLWidget::setGridColumnStart( const std::string& val ) {
 	auto* gs = ensureGridState();
 	if ( gs->columnStart != val ) {
 		gs->columnStart = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1140,7 +1156,7 @@ void UIHTMLWidget::setGridColumnEnd( const std::string& val ) {
 	auto* gs = ensureGridState();
 	if ( gs->columnEnd != val ) {
 		gs->columnEnd = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1148,7 +1164,7 @@ void UIHTMLWidget::setGridArea( const std::string& val ) {
 	auto* gs = ensureGridState();
 	if ( gs->area != val ) {
 		gs->area = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1164,7 +1180,7 @@ void UIHTMLWidget::setJustifySelf( CSSJustifySelf val ) {
 	auto* gs = ensureGridState();
 	if ( gs->justifySelf != val ) {
 		gs->justifySelf = val;
-		notifyLayoutAttrChange( LayoutInvalidation::ContainerLayout );
+		notifyItemLayoutChange();
 	}
 }
 
@@ -1376,6 +1392,17 @@ bool UIHTMLWidget::applyProperty( const StyleSheetProperty& attribute ) {
 				mPercentageMargins &= ~marginBit;
 			return UILayout::applyProperty( attribute );
 		}
+		case PropertyId::MinWidth:
+		case PropertyId::MinHeight:
+		case PropertyId::MaxWidth:
+		case PropertyId::MaxHeight: {
+			const bool applied = UILayout::applyProperty( attribute );
+			// The limits aren't only the ones of this size: the content was laid out within them,
+			// and the container within the result.
+			invalidateIntrinsicSize();
+			notifyItemLayoutChange();
+			return applied;
+		}
 		case PropertyId::Width:
 		case PropertyId::Height:
 		case PropertyId::PaddingLeft:
@@ -1567,6 +1594,33 @@ void UIHTMLWidget::updateLayout() {
 		updateOutOfFlowPosition();
 
 	mDirtyLayout = false;
+	notifyFlexContainer();
+}
+
+void UIHTMLWidget::notifyFlexContainer() {
+	const auto isAssigned = []( const UIHTMLWidget* widget ) {
+		return FlexLayouter::assignsSize( widget, UILayouter::AxisWidth ) ||
+			   FlexLayouter::assignsSize( widget, UILayouter::AxisHeight );
+	};
+	if ( !isAssigned( this ) )
+		return;
+	// This layout kept the size the container assigned, so no size change tells it that the content
+	// it was resolved from can be another one. In a pass of the container itself, it knows.
+	auto* container = getParent()->asType<UIHTMLWidget>();
+	const UILayouter* layouter = container->getLayouter();
+	if ( !layouter || layouter->isPacking() )
+		return;
+	// Nor when it was just laid out, before its items, with this same content.
+	if ( container->mUpdatingLayoutTree && !mLayouter->isContentHeightChanged() )
+		return;
+	// The size of a container that is an item itself depends on it too. The layout is deferred, for
+	// all the items that change to share it.
+	container->invalidateIntrinsicSize();
+	while ( isAssigned( container ) ) {
+		container = container->getParent()->asType<UIHTMLWidget>();
+		container->invalidateIntrinsicSize();
+	}
+	container->setLayoutDirty( LayoutInvalidation::ParentChildChange );
 }
 
 UIWidget* UIHTMLWidget::getContainingBlock() {

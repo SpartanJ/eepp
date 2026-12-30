@@ -1655,6 +1655,12 @@ class EE_API UINode : public Node {
 	 */
 	Sizef fitMinMaxSizePx( const Sizef& size ) const;
 
+	/** @return What to add to the minimum and maximum size equations to compare them with the size
+	 * of the node, in pixels: x is added to the widths and y to the heights. It's zero when they
+	 * limit the whole node. In a CSS content-box they only limit the content, so x is the left plus
+	 * right padding and borders, and y the top plus bottom ones. */
+	virtual Sizef getMinMaxSizeExtraPx() const;
+
 	/**
 	 * @brief Checks if the node is scrollable.
 	 *

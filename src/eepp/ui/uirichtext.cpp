@@ -1801,19 +1801,19 @@ Float UIRichText::getLayoutMaxWidth( UILayout* container, IntrinsicMode mode ) {
 	bool parentIsFlexOrGrid = parentNode && parentNode->isType( UI_TYPE_HTML_WIDGET ) &&
 							  ( parentNode->asType<UIHTMLWidget>()->isFlex() ||
 								parentNode->asType<UIHTMLWidget>()->isGrid() );
-	if ( isInlineBlockTextSpan && container->getLayoutWidthPolicy() != SizePolicy::WrapContent &&
-		 container->getPixelsSize().getWidth() > 0 ) {
+	if ( FlexLayouter::assignsSize( container, UILayouter::AxisWidth ) ) {
+		maxWidth = container->getPixelsSize().getWidth() -
+				   container->getPixelsContentOffset().Left -
+				   container->getPixelsContentOffset().Right;
+	} else if ( isInlineBlockTextSpan &&
+				container->getLayoutWidthPolicy() != SizePolicy::WrapContent &&
+				container->getPixelsSize().getWidth() > 0 ) {
 		maxWidth = container->getPixelsSize().getWidth() -
 				   container->getPixelsContentOffset().Left -
 				   container->getPixelsContentOffset().Right;
 	} else if ( ( isInlineBlockTextSpan || isShrinkToFitFloat ) &&
 				container->getLayoutWidthPolicy() == SizePolicy::WrapContent ) {
 		maxWidth = 0;
-	} else if ( parentIsFlexOrGrid && container->isWidget() &&
-				FlexLayouter::keepsResolvedWidth( container->asType<UIWidget>() ) ) {
-		maxWidth = container->getPixelsSize().getWidth() -
-				   container->getPixelsContentOffset().Left -
-				   container->getPixelsContentOffset().Right;
 	} else if ( parentIsFlexOrGrid &&
 				container->getLayoutWidthPolicy() == SizePolicy::WrapContent ) {
 		maxWidth = 0;
@@ -1847,7 +1847,7 @@ void UIRichText::rebuildRichText( UILayout* container, RichText& richText, Intri
 	// keeps the width its container resolved has one, though it wraps its content.
 	const bool containerHasOwnWidth =
 		container->getLayoutWidthPolicy() != SizePolicy::WrapContent ||
-		FlexLayouter::keepsResolvedWidth( container );
+		FlexLayouter::assignsSize( container, UILayouter::AxisWidth );
 	TextSelectionRange selection = richText.getSelection();
 	SmallVector<TextSelectionRange, 4> selectionExclusions = richText.getSelectionExclusions();
 	richText.clear();

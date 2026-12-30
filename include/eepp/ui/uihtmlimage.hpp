@@ -26,6 +26,8 @@ class EE_API UIHTMLImage : public UIHTMLWidget {
 
 	virtual ~UIHTMLImage();
 
+	bool isReplacedElement() const { return true; }
+
 	virtual Uint32 getType() const;
 
 	virtual bool isType( const Uint32& type ) const;

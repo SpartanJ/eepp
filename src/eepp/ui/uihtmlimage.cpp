@@ -1,5 +1,6 @@
 #include "vectorraster.hpp"
 #include <eepp/ui/accessibility/accessibilitywidgetresolver.hpp>
+#include <eepp/ui/flexlayouter.hpp>
 #include <eepp/ui/uihtmlimage.hpp>
 #include <eepp/ui/webresourcecache.hpp>
 #define PUGIXML_HEADER_ONLY
@@ -77,10 +78,11 @@ void UIHTMLImage::draw() {
 	style.FontColor = { color.r, color.g, color.b, static_cast<Uint8>( mAlpha ) };
 	const Uint32 textHints = getDefaultTextHints();
 	Float width = Text::getTextWidth( mAlt, style, 4, textHints );
-	Float available = mSize.x - mPaddingPx.Left - mPaddingPx.Right;
-	Float x = mScreenPos.x + mPaddingPx.Left + eemax( 0.f, ( available - width ) * 0.5f );
-	Float y = mScreenPos.y + mPaddingPx.Top +
-			  ( mSize.y - mPaddingPx.Top - mPaddingPx.Bottom -
+	const Rectf edges = getPixelsContentOffset();
+	Float available = mSize.x - edges.Left - edges.Right;
+	Float x = mScreenPos.x + edges.Left + eemax( 0.f, ( available - width ) * 0.5f );
+	Float y = mScreenPos.y + edges.Top +
+			  ( mSize.y - edges.Top - edges.Bottom -
 				PixelDensity::getPixelDensity() * style.CharacterSize ) *
 				  0.5f;
 	Text::draw( String( mAlt ), { x, y }, style, 4, textHints );
@@ -242,6 +244,7 @@ bool UIHTMLImage::applyProperty( const StyleSheetProperty& property ) {
 Float UIHTMLImage::getMinIntrinsicWidth() const {
 	if ( mWidthPolicy == SizePolicy::Fixed )
 		return getPropertyWidth();
+	const Rectf edges = getPixelsContentOffset();
 	Float width = 0.f;
 	if ( getDrawable() && getDrawable()->isVectorRaster() ) {
 		width = layoutDrawableSize().x;
@@ -249,12 +252,13 @@ Float UIHTMLImage::getMinIntrinsicWidth() const {
 		width = getDrawable()->getMinIntrinsicWidth() * PixelDensity::getPixelDensity() /
 				getDrawable()->getRasterScale();
 	}
-	return width + mPaddingPx.Left + mPaddingPx.Right;
+	return width + edges.Left + edges.Right;
 }
 
 Float UIHTMLImage::getMaxIntrinsicWidth() const {
 	if ( mWidthPolicy == SizePolicy::Fixed )
 		return getPropertyWidth();
+	const Rectf edges = getPixelsContentOffset();
 	Float width = 0.f;
 	if ( getDrawable() && getDrawable()->isVectorRaster() ) {
 		width = layoutDrawableSize().x;
@@ -262,7 +266,7 @@ Float UIHTMLImage::getMaxIntrinsicWidth() const {
 		width = getDrawable()->getMaxIntrinsicWidth() * PixelDensity::getPixelDensity() /
 				getDrawable()->getRasterScale();
 	}
-	return width + mPaddingPx.Left + mPaddingPx.Right;
+	return width + edges.Left + edges.Right;
 }
 
 std::string UIHTMLImage::getPropertyString( const PropertyDefinition* property,
@@ -339,46 +343,54 @@ void UIHTMLImage::autoSizeImage() {
 	if ( drawableSize.x <= 0.f || drawableSize.y <= 0.f )
 		return;
 	Sizef size = getPixelsSize();
-	if ( mWidthPolicy == SizePolicy::WrapContent && mHeightPolicy == SizePolicy::WrapContent ) {
-		size = { drawableSize.x + mPaddingPx.Left + mPaddingPx.Right,
-				 drawableSize.y + mPaddingPx.Top + mPaddingPx.Bottom };
+	const Rectf edges = getPixelsContentOffset();
+	const Sizef limitsEdges = getMinMaxSizeExtraPx();
+	// A flex container sets the axes it assigned.
+	const bool wrapsWidth = mWidthPolicy == SizePolicy::WrapContent &&
+							!FlexLayouter::assignsSize( this, UILayouter::AxisWidth );
+	const bool wrapsHeight = mHeightPolicy == SizePolicy::WrapContent &&
+							 !FlexLayouter::assignsSize( this, UILayouter::AxisHeight );
+	if ( wrapsWidth && wrapsHeight ) {
+		size = { drawableSize.x + edges.Left + edges.Right,
+				 drawableSize.y + edges.Top + edges.Bottom };
 		if ( !mMaxWidthEq.empty() ) {
 			Float maxWidth =
 				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
-			if ( maxWidth > 0.f && size.x > maxWidth ) {
-				Float scale = ( maxWidth - mPaddingPx.Left - mPaddingPx.Right ) / drawableSize.x;
-				size = { maxWidth, drawableSize.y * scale + mPaddingPx.Top + mPaddingPx.Bottom };
+			if ( maxWidth > 0.f && size.x > ( maxWidth += limitsEdges.getWidth() ) ) {
+				Float scale = ( maxWidth - edges.Left - edges.Right ) / drawableSize.x;
+				size = { maxWidth, drawableSize.y * scale + edges.Top + edges.Bottom };
 			}
 		}
 		if ( !mMaxHeightEq.empty() ) {
 			Float maxHeight =
 				lengthFromValue( mMaxHeightEq, CSS::PropertyRelativeTarget::ContainingBlockHeight );
-			if ( maxHeight > 0.f && size.y > maxHeight ) {
-				Float scale = ( maxHeight - mPaddingPx.Top - mPaddingPx.Bottom ) / drawableSize.y;
-				size = { drawableSize.x * scale + mPaddingPx.Left + mPaddingPx.Right, maxHeight };
+			if ( maxHeight > 0.f && size.y > ( maxHeight += limitsEdges.getHeight() ) ) {
+				Float scale = ( maxHeight - edges.Top - edges.Bottom ) / drawableSize.y;
+				size = { drawableSize.x * scale + edges.Left + edges.Right, maxHeight };
 			}
 		}
-	} else if ( mWidthPolicy == SizePolicy::WrapContent ) {
-		Float contentHeight = eemax( 0.f, size.y - mPaddingPx.Top - mPaddingPx.Bottom );
-		size.x =
-			contentHeight * drawableSize.x / drawableSize.y + mPaddingPx.Left + mPaddingPx.Right;
+	} else if ( wrapsWidth ) {
+		Float contentHeight = eemax( 0.f, size.y - edges.Top - edges.Bottom );
+		size.x = contentHeight * drawableSize.x / drawableSize.y + edges.Left + edges.Right;
 		if ( !mMaxWidthEq.empty() ) {
 			Float maxWidth =
 				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
 			if ( maxWidth > 0.f )
-				size.x = eemin( size.x, maxWidth );
+				size.x = eemin( size.x, maxWidth + limitsEdges.getWidth() );
 		}
-	} else if ( mHeightPolicy == SizePolicy::WrapContent ) {
+	} else if ( wrapsHeight ) {
 		// max-width limits the width the image was given, not the one it last limited it to.
 		if ( mMaxWidthLimited >= 0.f && size.x == mMaxWidthLimited )
 			size.x = mWidthBeforeMaxWidth;
 		mMaxWidthLimited = -1.f;
 		const Float givenWidth = size.x;
-		Float contentWidth = eemax( 0.f, size.x - mPaddingPx.Left - mPaddingPx.Right );
-		if ( !mMaxWidthEq.empty() ) {
+		Float contentWidth = eemax( 0.f, size.x - edges.Left - edges.Right );
+		if ( !mMaxWidthEq.empty() && !FlexLayouter::assignsSize( this, UILayouter::AxisWidth ) ) {
 			Float maxWidth =
 				lengthFromValue( mMaxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
-			Float maxContent = eemax( 0.f, maxWidth - mPaddingPx.Left - mPaddingPx.Right );
+			if ( maxWidth > 0.f )
+				maxWidth += limitsEdges.getWidth();
+			Float maxContent = eemax( 0.f, maxWidth - edges.Left - edges.Right );
 			if ( maxWidth > 0.f && contentWidth > maxContent ) {
 				contentWidth = maxContent;
 				size.x = maxWidth;
@@ -386,19 +398,16 @@ void UIHTMLImage::autoSizeImage() {
 				mMaxWidthLimited = eefloor( maxWidth );
 			}
 		}
-		size.y =
-			contentWidth * drawableSize.y / drawableSize.x + mPaddingPx.Top + mPaddingPx.Bottom;
+		size.y = contentWidth * drawableSize.y / drawableSize.x + edges.Top + edges.Bottom;
 		if ( !mMaxHeightEq.empty() ) {
 			Float maxHeight =
 				lengthFromValue( mMaxHeightEq, CSS::PropertyRelativeTarget::ContainingBlockHeight );
 			if ( maxHeight > 0.f )
-				size.y = eemin( size.y, maxHeight );
+				size.y = eemin( size.y, maxHeight + limitsEdges.getHeight() );
 		}
 	}
 	// The wrap-content axes it sizes are in pixels from then on. Another axis keeps its unit,
 	// also when a limit as max-width changes it, and its size when nothing does.
-	const bool wrapsWidth = mWidthPolicy == SizePolicy::WrapContent;
-	const bool wrapsHeight = mHeightPolicy == SizePolicy::WrapContent;
 	const Sizef target( wrapsWidth || size.x != mSize.x ? eefloor( size.x ) : mSize.x,
 						wrapsHeight || size.y != mSize.y ? eefloor( size.y ) : mSize.y );
 	if ( mSize != target )
@@ -472,15 +481,15 @@ void UIHTMLImage::onAttributesTransactionEnd() {
 }
 
 void UIHTMLImage::calcDestSize() {
+	const Rectf edges = getPixelsContentOffset();
 	if ( mScaleType == UIScaleType::Expand ) {
-		mDestSize = { mSize.x - mPaddingPx.Left - mPaddingPx.Right,
-					  mSize.y - mPaddingPx.Top - mPaddingPx.Bottom };
+		mDestSize = { mSize.x - edges.Left - edges.Right, mSize.y - edges.Top - edges.Bottom };
 	} else if ( mScaleType == UIScaleType::FitInside && mDrawable ) {
 		Sizef pixels( mDrawable->getNaturalPixelsSize() );
 		mDestSize = pixels;
 		if ( pixels.x > 0 && pixels.y > 0 ) {
-			Float scale = eemin( ( mSize.x - mPaddingPx.Left - mPaddingPx.Right ) / pixels.x,
-								 ( mSize.y - mPaddingPx.Top - mPaddingPx.Bottom ) / pixels.y );
+			Float scale = eemin( ( mSize.x - edges.Left - edges.Right ) / pixels.x,
+								 ( mSize.y - edges.Top - edges.Bottom ) / pixels.y );
 			if ( scale < 1.f )
 				mDestSize *= scale;
 		}
@@ -488,7 +497,7 @@ void UIHTMLImage::calcDestSize() {
 		mDestSize = mDrawable->getNaturalPixelsSize();
 	}
 	mDestSize = mDestSize.floor();
-	mAlignOffset = { mPaddingPx.Left, mPaddingPx.Top };
+	mAlignOffset = { edges.Left, edges.Top };
 
 	if ( mVectorRaster )
 		mVectorRaster->update( mDestSize );

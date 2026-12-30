@@ -526,18 +526,25 @@ void UINode::setMaxHeightEq( const std::string& maxHeightEq ) {
 	}
 }
 
+Sizef UINode::getMinMaxSizeExtraPx() const {
+	return Sizef();
+}
+
 Sizef UINode::getMaxSize() const {
+	const Sizef extra( PixelDensity::pxToDp( getMinMaxSizeExtraPx() ) );
 	Sizef s;
 
 	if ( !mMaxWidthEq.empty() ) {
 		Float length =
-			lengthFromValueAsDp( mMaxWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
+			lengthFromValueAsDp( mMaxWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) +
+			extra.x;
 		s.x = eemax( s.x, length );
 	}
 
 	if ( !mMaxHeightEq.empty() ) {
 		Float length =
-			lengthFromValueAsDp( mMaxHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
+			lengthFromValueAsDp( mMaxHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+			extra.y;
 		s.y = eemax( s.y, length );
 	}
 
@@ -545,16 +552,19 @@ Sizef UINode::getMaxSize() const {
 }
 
 Sizef UINode::getMaxSizePx() const {
+	const Sizef extra( getMinMaxSizeExtraPx() );
 	Sizef s;
 
 	if ( !mMaxWidthEq.empty() ) {
-		Float length = lengthFromValue( mMaxWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
+		Float length =
+			lengthFromValue( mMaxWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) + extra.x;
 		s.x = eemax( s.x, length );
 	}
 
 	if ( !mMaxHeightEq.empty() ) {
 		Float length =
-			lengthFromValue( mMaxHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
+			lengthFromValue( mMaxHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+			extra.y;
 		s.y = eemax( s.y, length );
 	}
 
@@ -562,17 +572,20 @@ Sizef UINode::getMaxSizePx() const {
 }
 
 Sizef UINode::getMinSize() const {
+	const Sizef extra( PixelDensity::pxToDp( getMinMaxSizeExtraPx() ) );
 	Sizef s;
 
 	if ( !mMinWidthEq.empty() ) {
 		Float length =
-			lengthFromValueAsDp( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
+			lengthFromValueAsDp( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) +
+			extra.x;
 		s.x = eemax( s.x, length );
 	}
 
 	if ( !mMinHeightEq.empty() ) {
 		Float length =
-			lengthFromValueAsDp( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
+			lengthFromValueAsDp( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+			extra.y;
 		s.y = eemax( s.y, length );
 	}
 
@@ -580,16 +593,19 @@ Sizef UINode::getMinSize() const {
 }
 
 Sizef UINode::getMinSizePx() const {
+	const Sizef extra( getMinMaxSizeExtraPx() );
 	Sizef s;
 
 	if ( !mMinWidthEq.empty() ) {
-		Float length = lengthFromValue( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
+		Float length =
+			lengthFromValue( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) + extra.x;
 		s.x = eemax( s.x, length );
 	}
 
 	if ( !mMinHeightEq.empty() ) {
 		Float length =
-			lengthFromValue( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
+			lengthFromValue( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+			extra.y;
 		s.y = eemax( s.y, length );
 	}
 
@@ -597,31 +613,53 @@ Sizef UINode::getMinSizePx() const {
 }
 
 Sizef UINode::fitMinMaxSizePx( const Sizef& size ) const {
+	const Sizef extra( getMinMaxSizeExtraPx() );
 	Sizef s( size );
 
 	s.x = std::max( s.x, PixelDensity::dpToPx( mMinSize.x ) );
 	s.y = std::max( s.y, PixelDensity::dpToPx( mMinSize.y ) );
 
 	if ( !mMinWidthEq.empty() ) {
-		Float length = lengthFromValue( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
+		Float length =
+			lengthFromValue( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) + extra.x;
 		s.x = eemax( s.x, length );
 	}
 
 	if ( !mMinHeightEq.empty() ) {
 		Float length =
-			lengthFromValue( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
+			lengthFromValue( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+			extra.y;
 		s.y = eemax( s.y, length );
 	}
 
 	if ( !mMaxWidthEq.empty() ) {
-		Float length = lengthFromValue( mMaxWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
+		Float length =
+			lengthFromValue( mMaxWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) + extra.x;
 		s.x = eemin( s.x, length );
 	}
 
 	if ( !mMaxHeightEq.empty() ) {
 		Float length =
-			lengthFromValue( mMaxHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
+			lengthFromValue( mMaxHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+			extra.y;
 		s.y = eemin( s.y, length );
+	}
+
+	// In CSS a minimum above the maximum wins over it.
+	if ( mFlags & UI_HTML_ELEMENT ) {
+		if ( !mMinWidthEq.empty() ) {
+			Float length =
+				lengthFromValue( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) +
+				extra.x;
+			s.x = eemax( s.x, length );
+		}
+
+		if ( !mMinHeightEq.empty() ) {
+			Float length =
+				lengthFromValue( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+				extra.y;
+			s.y = eemax( s.y, length );
+		}
 	}
 
 	return s;
@@ -632,6 +670,7 @@ bool UINode::isScrollable() const {
 }
 
 Sizef UINode::fitMinMaxSizeDp( const Sizef& size ) const {
+	const Sizef extra( PixelDensity::pxToDp( getMinMaxSizeExtraPx() ) );
 	Sizef s( size );
 
 	s.x = std::max( s.x, mMinSize.x );
@@ -639,26 +678,47 @@ Sizef UINode::fitMinMaxSizeDp( const Sizef& size ) const {
 
 	if ( !mMinWidthEq.empty() ) {
 		Float length =
-			lengthFromValueAsDp( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
+			lengthFromValueAsDp( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) +
+			extra.x;
 		s.x = eemax( s.x, length );
 	}
 
 	if ( !mMinHeightEq.empty() ) {
 		Float length =
-			lengthFromValueAsDp( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
+			lengthFromValueAsDp( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+			extra.y;
 		s.y = eemax( s.y, length );
 	}
 
 	if ( !mMaxWidthEq.empty() ) {
 		Float length =
-			lengthFromValueAsDp( mMaxWidthEq, PropertyRelativeTarget::ContainingBlockWidth );
+			lengthFromValueAsDp( mMaxWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) +
+			extra.x;
 		s.x = eemin( s.x, length );
 	}
 
 	if ( !mMaxHeightEq.empty() ) {
 		Float length =
-			lengthFromValueAsDp( mMaxHeightEq, PropertyRelativeTarget::ContainingBlockHeight );
+			lengthFromValueAsDp( mMaxHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+			extra.y;
 		s.y = eemin( s.y, length );
+	}
+
+	// In CSS a minimum above the maximum wins over it.
+	if ( mFlags & UI_HTML_ELEMENT ) {
+		if ( !mMinWidthEq.empty() ) {
+			Float length =
+				lengthFromValueAsDp( mMinWidthEq, PropertyRelativeTarget::ContainingBlockWidth ) +
+				extra.x;
+			s.x = eemax( s.x, length );
+		}
+
+		if ( !mMinHeightEq.empty() ) {
+			Float length =
+				lengthFromValueAsDp( mMinHeightEq, PropertyRelativeTarget::ContainingBlockHeight ) +
+				extra.y;
+			s.y = eemax( s.y, length );
+		}
 	}
 
 	return s;

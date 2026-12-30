@@ -12,6 +12,7 @@ class EE_API UILayout : public UIWidget {
 	struct Metrics {
 		Uint64 autoSizeChildren{ 0 };
 		Uint64 childCountChanges{ 0 };
+		Uint64 flexItemLayouts{ 0 };
 		Uint64 invalidations{ 0 };
 		Uint64 richTextRebuilds{ 0 };
 		Uint64 synchronousUpdates{ 0 };
@@ -49,6 +50,8 @@ class EE_API UILayout : public UIWidget {
 	static void setMetricsEnabled( bool enabled );
 
 	static void countRichTextRebuild();
+
+	static void countFlexItemLayout();
 
   protected:
 	friend class GridLayouter;

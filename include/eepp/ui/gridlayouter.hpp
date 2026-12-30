@@ -156,6 +156,7 @@ class EE_API GridLayouter : public UILayouter {
 	Float mRowGap{ 0.f };
 	Float mContainerBaseline{ 0.f };
 	int mMaxColumn{ 0 };
+	bool mComputingIntrinsicWidths{ false };
 	int mMaxRow{ 0 };
 	CSSGridAutoFlow mAutoFlow{ CSSGridAutoFlow::Row };
 	bool mAutoFlowDense{ false };
