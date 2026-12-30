@@ -1,3 +1,4 @@
+#include "heldkeys.hpp"
 #include "utest.h"
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
@@ -268,6 +269,7 @@ UTEST( UIScrolling, WheelEventRebuildsHoverStateAndBubblesWhenEditorCannotScroll
 	UIApplication app(
 		WindowSettings{ 320, 240, "eepp - wheel bubbling test" },
 		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	releaseHeldKeys();
 	auto* scene = app.getUI();
 	auto* scrollView = UIScrollView::New();
 	scrollView->setPixelsSize( 280, 160 );

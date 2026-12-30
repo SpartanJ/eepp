@@ -1,3 +1,4 @@
+#include "heldkeys.hpp"
 #include "utest.hpp"
 
 #include <array>
@@ -611,6 +612,7 @@ UTEST( UIInspector, WebViewSecondaryWindowAndDeferredBatch ) {
 										  WindowBackend::Default, 32, {}, 1, false, true ),
 						  ContextSettings( false, 0, 0, GLv_default, true, false ) );
 	ASSERT_TRUE( secondary != nullptr );
+	releaseHeldKeys();
 	UIWidget* button = nullptr;
 	{
 		// Widgets must be created in their destination window's scene: cross-window rebinding

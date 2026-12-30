@@ -79,8 +79,7 @@ class CoalescedDelivery : public std::enable_shared_from_this<CoalescedDelivery<
 			// Prevent another producer from borrowing the old executor while this change waits.
 			++mRetargeting;
 			if ( mCallbackThread != std::this_thread::get_id() ) {
-				mChanged.wait(
-					lock, [this] { return !mSubmitting && mCallbackThread == std::thread::id{}; } );
+				mChanged.wait( lock, [this] { return isIdleForThisThread(); } );
 			}
 			if ( !mClosed ) {
 				previous = std::move( mCallback );
@@ -113,8 +112,7 @@ class CoalescedDelivery : public std::enable_shared_from_this<CoalescedDelivery<
 			// Its own callback must not wait for execute() to return. No other submission can
 			// start during delivery; the current callable is owned by deliver() until it returns.
 			if ( mCallbackThread != std::this_thread::get_id() ) {
-				mChanged.wait(
-					lock, [this] { return !mSubmitting && mCallbackThread == std::thread::id{}; } );
+				mChanged.wait( lock, [this] { return isIdleForThisThread(); } );
 			}
 			discarded = std::move( mCallback );
 		}
@@ -126,6 +124,14 @@ class CoalescedDelivery : public std::enable_shared_from_this<CoalescedDelivery<
 	}
 
   private:
+	/** The executor can release the last owner of this channel within its execute(), for example a
+	 * model that it keeps alive while submitting. That thread must not wait for its own submission,
+	 * only for a callback that runs on another one. */
+	bool isIdleForThisThread() const {
+		return ( !mSubmitting || mSubmittingThread == std::this_thread::get_id() ) &&
+			   mCallbackThread == std::thread::id{};
+	}
+
 	void retireLocked() {
 		mClosed = true;
 		mExecutor = nullptr;
@@ -174,6 +180,7 @@ class CoalescedDelivery : public std::enable_shared_from_this<CoalescedDelivery<
 					return;
 				mDispatchPending = false;
 				mSubmitting = true;
+				mSubmittingThread = std::this_thread::get_id();
 				executor = mExecutor;
 				generation = mGeneration;
 			}
@@ -199,6 +206,7 @@ class CoalescedDelivery : public std::enable_shared_from_this<CoalescedDelivery<
 		{
 			std::lock_guard<std::mutex> lock( mMutex );
 			mSubmitting = false;
+			mSubmittingThread = {};
 			if ( !accepted ) {
 				// If execute() (or an inline callback) throws, retire this channel while unwinding.
 				// The exception still propagates to the caller; close() must remain drainable.
@@ -263,6 +271,7 @@ class CoalescedDelivery : public std::enable_shared_from_this<CoalescedDelivery<
 	Executor* mExecutor{ nullptr };
 	Uint64 mGeneration{ 0 };
 	std::thread::id mCallbackThread;
+	std::thread::id mSubmittingThread;
 	Uint32 mRetargeting{ 0 };
 	bool mHasTarget{ false };
 	bool mScheduled{ false };

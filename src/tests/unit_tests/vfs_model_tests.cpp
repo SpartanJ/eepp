@@ -653,6 +653,44 @@ UTEST( VFSDirectoryModel, followsGrowingFilesTheWatchDoesNotReport ) {
 	EXPECT_TRUE( test.timers.empty() );
 }
 
+// The model keeps itself alive while it hands an event over to the executor. When the application
+// releases it meanwhile, it is destroyed there, and must not wait for that same event.
+UTEST( VFSDirectoryModel, canBeReleasedWhileAnEventIsHandedOver ) {
+	struct ReleasingExecutor : Executor {
+		TestLoop& loop;
+		std::shared_ptr<VFSDirectoryModel> model;
+		bool release{ false };
+
+		explicit ReleasingExecutor( TestLoop& loop ) : loop( loop ) {}
+
+		void execute( Function fn ) override {
+			if ( release )
+				model.reset();
+			loop.execute( std::move( fn ) );
+		}
+	};
+	VirtualFileSystem vfs;
+	auto mem = std::make_shared<MemoryProvider>();
+	mem->putFile( URI( "mem://watch/dir/file" ), "" );
+	vfs.registerProvider( mem );
+	auto backend = std::make_shared<ControlledWatchBackend>();
+	vfs.watchManager().registerBackend( "mem", backend );
+	TestLoop loop;
+	ReleasingExecutor executor( loop );
+	VFSDirectoryModel::Config config;
+	config.vfs = &vfs;
+	executor.model = VFSDirectoryModel::New( executor, config );
+	std::weak_ptr<VFSDirectoryModel> model( executor.model );
+	executor.model->setURI( URI( "mem://watch/dir" ) );
+	ASSERT_TRUE( loop.runUntil( [&] {
+		return executor.model->loadState() == VFSDirectoryModel::LoadState::Ready && backend->sink;
+	} ) );
+
+	executor.release = true;
+	backend->send( WatchEventType::Modified );
+	EXPECT_TRUE( model.expired() );
+}
+
 UTEST( VFSDirectoryModel, showsTheSizeOfAFileThatGrowsWhileOpen ) {
 	TempDir tmp;
 	VirtualFileSystem vfs;

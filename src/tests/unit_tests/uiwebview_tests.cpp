@@ -1,3 +1,4 @@
+#include "heldkeys.hpp"
 #include "httpserver.hpp"
 #include "utest.hpp"
 
@@ -3847,6 +3848,7 @@ UTEST( UIWebView, DefaultShortcutsScrollByViewportAndRespectFocusedControls ) {
 		WindowSettings( 400, 300, "UIWebView scrolling shortcuts", WindowStyle::Default,
 						WindowBackend::Default, 32, {}, 1, false, true ),
 		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	releaseHeldKeys();
 	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
 	auto* font = FontTrueType::New( "NotoSans-Regular" ).get();
 	font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" );
