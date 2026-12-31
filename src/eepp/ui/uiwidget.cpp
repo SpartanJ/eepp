@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <eepp/graphics/primitives.hpp>
 #include <eepp/graphics/text.hpp>
+#include <eepp/network/uri.hpp>
 #include <eepp/scene/actions/actions.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/ui/accessibility/accessibilitymanager.hpp>
@@ -49,6 +50,17 @@ struct AccessibilityProperties {
 KeyBindings* UIWidget::getOwnKeyBindings() {
 	auto* executer = dynamic_cast<WidgetCommandExecuter*>( this );
 	return executer ? &executer->getKeyBindings() : nullptr;
+}
+
+URI UIWidget::resolveURI( URI uri ) const {
+	UISceneNode* scene = getUISceneNode();
+	// A scene can be inside of another, as the document of a web view is: don't leave this one.
+	for ( const Node* parent = getParent(); parent && parent != scene;
+		  parent = parent->getParent() ) {
+		if ( parent->isWidget() )
+			return static_cast<const UIWidget*>( parent )->resolveURI( std::move( uri ) );
+	}
+	return scene && !scene->getURI().empty() ? scene->solveRelativePath( std::move( uri ) ) : uri;
 }
 
 Uint32 UIWidget::getDefaultTextHints() const {

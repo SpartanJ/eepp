@@ -65,27 +65,26 @@ void UIHTMLImage::draw() {
 	if ( !mVisible || mAlpha == 0.f || mAlt.empty() )
 		return;
 	UINode::draw();
-	auto* theme = getUISceneNode()->getUIThemeManager();
-	FontStyleConfig style;
-	style.Font = theme->getDefaultFont();
-	style.CharacterSize = theme->getDefaultFontSize();
-	Color color = Color::White;
-	for ( Node* parent = mParentNode; parent; parent = parent->getParent() )
-		if ( parent->isType( UI_TYPE_RICHTEXT ) ) {
-			color = parent->asType<UIRichText>()->getFontColor();
-			break;
-		}
-	style.FontColor = { color.r, color.g, color.b, static_cast<Uint8>( mAlpha ) };
-	const Uint32 textHints = getDefaultTextHints();
-	Float width = Text::getTextWidth( mAlt, style, 4, textHints );
+	if ( !updateAltText() )
+		return;
 	const Rectf edges = getPixelsContentOffset();
-	Float available = mSize.x - edges.Left - edges.Right;
-	Float x = mScreenPos.x + edges.Left + eemax( 0.f, ( available - width ) * 0.5f );
-	Float y = mScreenPos.y + edges.Top +
-			  ( mSize.y - edges.Top - edges.Bottom -
-				PixelDensity::getPixelDensity() * style.CharacterSize ) *
-				  0.5f;
-	Text::draw( String( mAlt ), { x, y }, style, 4, textHints );
+	const Sizef available( mSize.x - edges.Left - edges.Right, mSize.y - edges.Top - edges.Bottom );
+	if ( available.x <= 0.f || available.y <= 0.f )
+		return;
+	const Sizef text( mAltText->getTextWidth(), mAltText->getTextHeight() );
+	Color color = mAltText->getFontStyleConfig().FontColor;
+	color.a = static_cast<Uint8>( mAlpha );
+	mAltText->setFillColor( color );
+	// A size given to the image can be too small for the text.
+	const bool clips = text.x > available.x + 1.f || text.y > available.y + 1.f;
+	if ( clips )
+		clipSmartEnable( mScreenPos.x + edges.Left, mScreenPos.y + edges.Top, available.x,
+						 available.y );
+	mAltText->draw(
+		std::trunc( mScreenPos.x + edges.Left + eemax( 0.f, ( available.x - text.x ) * 0.5f ) ),
+		std::trunc( mScreenPos.y + edges.Top + eemax( 0.f, ( available.y - text.y ) * 0.5f ) ) );
+	if ( clips )
+		clipSmartDisable();
 }
 
 const DrawablePtr& UIHTMLImage::getDrawable() const {
@@ -93,6 +92,7 @@ const DrawablePtr& UIHTMLImage::getDrawable() const {
 }
 
 UIHTMLImage* UIHTMLImage::setDrawable( DrawablePtr drawable ) {
+	mRemoteFailed.reset();
 	if ( drawable == mDrawable )
 		return this;
 	// The raster helper belongs to one source; the src handler sets it again.
@@ -161,9 +161,14 @@ bool UIHTMLImage::applyProperty( const StyleSheetProperty& property ) {
 			std::string path( property.getValue() );
 			URI uri( path );
 			UISceneNode* scene = getUISceneNode();
-			if ( scene && uri.getScheme().empty() && !scene->getURI().empty() ) {
-				uri = scene->solveRelativePath( uri );
-				path = uri.toString();
+			// The data of an embedded image isn't a location, and it can be large.
+			if ( uri.getScheme() != "data" ) {
+				URI resolved = resolveURI( uri );
+				// What doesn't change is kept as it was written.
+				if ( !resolved.getScheme().empty() && resolved != uri ) {
+					uri = std::move( resolved );
+					path = uri.toString();
+				}
 			}
 			if ( uri.getScheme() == "http" || uri.getScheme() == "https" ) {
 				loadRemoteDrawable( uri );
@@ -245,6 +250,8 @@ Float UIHTMLImage::getMinIntrinsicWidth() const {
 	} else if ( getDrawable() ) {
 		width = getDrawable()->getMinIntrinsicWidth() * PixelDensity::getPixelDensity() /
 				getDrawable()->getRasterScale();
+	} else {
+		width = altTextWidth( true );
 	}
 	return width + edges.Left + edges.Right;
 }
@@ -259,6 +266,8 @@ Float UIHTMLImage::getMaxIntrinsicWidth() const {
 	} else if ( getDrawable() ) {
 		width = getDrawable()->getMaxIntrinsicWidth() * PixelDensity::getPixelDensity() /
 				getDrawable()->getRasterScale();
+	} else {
+		width = altTextWidth( false );
 	}
 	return width + edges.Left + edges.Right;
 }
@@ -332,7 +341,93 @@ Node* UIHTMLImage::setSize( const Sizef& size ) {
 	return UIHTMLWidget::setSize( size );
 }
 
+bool UIHTMLImage::updateAltText() {
+	if ( mDrawable || mAlt.empty() || nullptr == getUISceneNode() ) {
+		mAltText.reset();
+		return false;
+	}
+	FontStyleConfig style;
+	Node* parent = mParentNode;
+	while ( parent && !parent->isType( UI_TYPE_RICHTEXT ) )
+		parent = parent->getParent();
+	if ( parent )
+		style = parent->asType<UIRichText>()->getRichText().getFontStyleConfig();
+	if ( nullptr == style.Font ) {
+		auto* theme = getUISceneNode()->getUIThemeManager();
+		style.Font = theme->getDefaultFont();
+		style.CharacterSize = theme->getDefaultFontSize();
+	}
+	if ( nullptr == style.Font ) {
+		mAltText.reset();
+		return false;
+	}
+	if ( !mAltText ) {
+		mAltText = std::make_unique<Text>();
+		mAltText->setLineWrapMode( LineWrapMode::Word );
+	}
+	mAltText->setTextHints( getDefaultTextHints() );
+	mAltText->setStyleConfig( style );
+	mAltText->setString( String::fromUtf8( mAlt ) );
+	return true;
+}
+
+Float UIHTMLImage::altTextWidth( bool longestWord ) const {
+	if ( !mAltText )
+		return 0.f;
+	const String& string = mAltText->getString();
+	const auto& style = mAltText->getFontStyleConfig();
+	const Uint32 hints = mAltText->getTextHints();
+	if ( !longestWord )
+		return std::ceil( Text::getTextWidth( string, style, 4, hints ) );
+	Float width = 0.f;
+	for ( const auto& word : string.split( ' ' ) )
+		width = eemax( width, Text::getTextWidth( word, style, 4, hints ) );
+	return std::ceil( width );
+}
+
+void UIHTMLImage::autoSizeAltText() {
+	const bool hadText = mAltText != nullptr;
+	const bool hasText = updateAltText();
+	if ( mDrawable || ( !hadText && !hasText ) )
+		return;
+	const Rectf edges = getPixelsContentOffset();
+	const bool wrapsWidth = mWidthPolicy == SizePolicy::WrapContent &&
+							!FlexLayouter::assignsSize( this, UILayouter::AxisWidth );
+	const bool wrapsHeight = mHeightPolicy == SizePolicy::WrapContent &&
+							 !FlexLayouter::assignsSize( this, UILayouter::AxisHeight );
+	Sizef content;
+	if ( hasText ) {
+		// Without a known width available the text takes one line.
+		Float available = 0.f;
+		if ( wrapsWidth ) {
+			available = getContainingBlockContentWidth();
+			if ( !sizeLimits().maxWidthEq.empty() ) {
+				Float maxWidth = lengthFromValue(
+					sizeLimits().maxWidthEq, CSS::PropertyRelativeTarget::ContainingBlockWidth );
+				if ( maxWidth > 0.f ) {
+					maxWidth += getMinMaxSizeExtraPx().getWidth();
+					available = available > 0.f ? eemin( available, maxWidth ) : maxWidth;
+				}
+			}
+		} else {
+			available = mSize.x;
+		}
+		mAltText->setMaxWrapWidth( eemax( 0.f, available - edges.Left - edges.Right ) );
+		content = { std::ceil( mAltText->getTextWidth() ), std::ceil( mAltText->getTextHeight() ) };
+	}
+	const Sizef target( wrapsWidth ? content.x + edges.Left + edges.Right : mSize.x,
+						wrapsHeight ? content.y + edges.Top + edges.Bottom : mSize.y );
+	if ( mSize != target )
+		setInternalPixelsSize( target, ( wrapsWidth ? PhysicalWidth : 0 ) |
+										   ( wrapsHeight ? PhysicalHeight : 0 ) );
+}
+
 void UIHTMLImage::autoSizeImage() {
+	if ( !mDrawable ) {
+		autoSizeAltText();
+		return;
+	}
+	mAltText.reset();
 	Sizef drawableSize = layoutDrawableSize();
 	if ( drawableSize.x <= 0.f || drawableSize.y <= 0.f )
 		return;
@@ -530,6 +625,8 @@ void UIHTMLImage::loadRemoteDrawable( const Network::URI& uri ) {
 	UISceneNode* scene = getUISceneNode();
 	if ( !scene )
 		return;
+	// A request that is replaced by another source no longer matters.
+	mRemoteFailed.reset();
 	std::string url = uri.toString();
 	if ( TexturePtr texture = scene->getResourceScope()->findTexture( url ) ) {
 		TextureDrawable* current =
@@ -544,12 +641,25 @@ void UIHTMLImage::loadRemoteDrawable( const Network::URI& uri ) {
 	request.uri = uri;
 	request.kind = WebResourceKind::Image;
 	request.proxy = Http::getEnvProxyURI();
+	auto failed = mRemoteFailed = std::make_shared<bool>( false );
+	std::weak_ptr<bool> pending = mRemoteFailed;
 	TexturePtr texture = scene->requestWebTexture(
-		std::move( request ), [url = std::move( url )]( const WebResourceResult& result ) {
-			if ( !result.success )
-				Log::debug( "UIHTMLImage: could not download image: %s. Error: %d\n%s", url,
-							result.status, result.error );
+		std::move( request ),
+		[this, pending, url = std::move( url )]( const WebResourceResult& result ) {
+			if ( result.success )
+				return;
+			Log::debug( "UIHTMLImage: could not download image: %s. Error: %d\n%s", url,
+						result.status, result.error );
+			// The texture stays as an empty placeholder: drop it to show the alt text. The image
+			// can have been deleted, or have another source, by now.
+			if ( auto state = pending.lock() ) {
+				*state = true;
+				setDrawable( DrawablePtr{} );
+			}
 		} );
+	// It can fail before returning.
+	if ( *failed )
+		return;
 	if ( texture ) {
 		TextureDrawable* current =
 			mDrawable && mDrawable->getDrawableType() == Drawable::TEXTUREDRAWABLE
@@ -558,6 +668,8 @@ void UIHTMLImage::loadRemoteDrawable( const Network::URI& uri ) {
 		if ( !current || current->getTexture() != texture )
 			setDrawable( std::move( texture ) );
 	}
+	// Setting the placeholder forgot the request, which is still pending.
+	mRemoteFailed = std::move( failed );
 }
 
 const std::string& UIHTMLImage::getAlt() const {
@@ -571,6 +683,13 @@ UIHTMLImage* UIHTMLImage::setAlt( const std::string& alt ) {
 		mAlt = alt;
 		if ( Accessibility::isActive() )
 			AccessibilityWidgetResolver::onHTMLTextChanged( this, previousRole );
+		if ( !mDrawable ) {
+			const Sizef oldSize( mSize );
+			autoSizeImage();
+			if ( mSize != oldSize )
+				notifyLayoutAttrChangeParent( LayoutInvalidation::ParentReplacedFormatting );
+			invalidateIntrinsicSize();
+		}
 		invalidateDraw();
 	}
 	return this;

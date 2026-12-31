@@ -3979,6 +3979,176 @@ UTEST( UIHTML, MarkdownSelectionClearsBeforeAncestorDestroysOwners ) {
 	Engine::destroySingleton();
 }
 
+UTEST( UIHTML, MarkdownImagesAreRelativeToTheDocument ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	const std::string dir = Sys::getTempPath() + "eepp-markdown-images/";
+	FileSystem::makeDir( dir );
+	Image image( 60, 30, 4, Color::Red );
+	ASSERT_TRUE( image.saveToFile( dir + "a chart.png", Image::SaveType::PNG ) );
+	auto* markdown = UIMarkdownView::New();
+	markdown->setParent( sceneNode->getRoot() );
+	markdown->loadFromString( "![one](a%20chart.png)\n\n<img src=\"./a chart.png\" alt=\"two\">",
+							  dir + "page.md" );
+	sceneNode->update( Seconds( 1 ) );
+	auto images = markdown->findAllByType( UI_TYPE_HTML_IMAGE );
+	EXPECT_EQ( images.size(), (size_t)2 );
+	for ( auto* widget : images ) {
+		EXPECT_TRUE( widget->asType<UIHTMLImage>()->getDrawable() != nullptr );
+		EXPECT_EQ( widget->getPixelsSize().getWidth(), 60.f );
+		EXPECT_EQ( widget->getPixelsSize().getHeight(), 30.f );
+	}
+	Engine::destroySingleton();
+	FileSystem::fileRemove( dir + "a chart.png" );
+	FileSystem::fileRemove( dir );
+}
+
+UTEST( UIHTML, MarkdownImagesAcceptFileURLsRelativeToTheDocument ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	const std::string dir = Sys::getTempPath() + "eepp-markdown-file-images/";
+	FileSystem::makeDir( dir + "docs", true );
+	Image image( 60, 30, 4, Color::Red );
+	ASSERT_TRUE( image.saveToFile( dir + "docs/a chart.png", Image::SaveType::PNG ) );
+	URI absolute;
+	absolute.setScheme( "file" );
+	absolute.setPath( dir + "docs/a chart.png" );
+	const std::string content =
+		"![one](file://docs/a%20chart.png)\n\n![two](" + absolute.toString() + ")";
+	URI documentURL;
+	documentURL.setScheme( "file" );
+	documentURL.setPath( dir + "page.md" );
+	auto* markdown = UIMarkdownView::New();
+	markdown->setParent( sceneNode->getRoot() );
+	for ( const auto& location : { dir + "page.md", documentURL.toString() } ) {
+		markdown->loadFromString( content, location );
+		sceneNode->update( Seconds( 1 ) );
+		EXPECT_STDSTREQ( markdown->getDocumentPath(), dir + "page.md" );
+		auto images = markdown->findAllByType( UI_TYPE_HTML_IMAGE );
+		EXPECT_EQ( images.size(), (size_t)2 );
+		for ( auto* widget : images ) {
+			EXPECT_TRUE( widget->asType<UIHTMLImage>()->getDrawable() != nullptr );
+			EXPECT_EQ( widget->getPixelsSize().getWidth(), 60.f );
+		}
+	}
+	Engine::destroySingleton();
+	FileSystem::fileRemove( dir + "docs/a chart.png" );
+	FileSystem::fileRemove( dir + "docs" );
+	FileSystem::fileRemove( dir );
+}
+
+UTEST( UIHTML, MarkdownDocumentCanBeLocatedByItsURL ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	auto* markdown = UIMarkdownView::New();
+	markdown->setParent( sceneNode->getRoot() );
+	const std::string location = "https://example.com/docs/page.md?raw=1";
+	markdown->loadFromString( "text", location );
+	EXPECT_STDSTREQ( markdown->getDocumentPath(), location );
+	const std::pair<const char*, const char*> cases[] = {
+		{ "a.png", "https://example.com/docs/a.png" },
+		{ "../b.md#part", "https://example.com/b.md#part" },
+		{ "/c.png", "https://example.com/c.png" },
+		{ "//cdn.example.com/d.png", "https://cdn.example.com/d.png" },
+		{ "http://other.example.com/e.png", "http://other.example.com/e.png" },
+	};
+	for ( const auto& [url, expected] : cases ) {
+		EXPECT_STDSTREQ( markdown->resolveLink( URI( url ) ).toString(), expected );
+		EXPECT_STDSTREQ( markdown->resolveURI( URI( url ) ).toString(), expected );
+	}
+
+	for ( const std::string base :
+		  { "http://host/", "ftp://host/", "ftps://host:990/", "sftp://user@host:2222/", "mtp:///",
+			"zip://host/", "archive://host/", "res:///", "x-app+1.0://host/" } ) {
+		markdown->loadFromString( "text", base + "docs/page.md" );
+		EXPECT_STDSTREQ( markdown->getDocumentPath(), base + "docs/page.md" );
+		EXPECT_TRUE( markdown->resolveURI( URI( "../img/a.png" ) ) == URI( base + "img/a.png" ) );
+	}
+	// This is a local path: the "://" isn't after a scheme.
+	markdown->loadFromString( "text", "docs/a://page.md" );
+	EXPECT_TRUE( markdown->resolveURI( URI( "a.png" ) ).getScheme() == "file" );
+	markdown->loadFromString( "text", location );
+
+	// Only local documents can be read from their location.
+	int failed = 0;
+	markdown->on( Event::OnNavigationError, [&]( const Event* event ) {
+		EXPECT_STDSTREQ(
+			static_cast<const UIMarkdownView::NavigationEvent*>( event )->uri.toString(),
+			location );
+		++failed;
+	} );
+	markdown->loadFromFile( location );
+	sceneNode->update( Seconds( 1 ) );
+	EXPECT_EQ( failed, 1 );
+	EXPECT_STDSTREQ( markdown->getDocumentPath(), location );
+	Engine::destroySingleton();
+}
+
+UTEST( UIHTML, MissingImageIsLaidOutAsItsAltText ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	auto* markdown = UIMarkdownView::New();
+	markdown->setParent( sceneNode->getRoot() );
+	markdown->setLayoutWidthPolicy( SizePolicy::Fixed );
+	markdown->setPixelsSize( 300, 10 );
+	markdown->loadFromString(
+		"before\n\n![a description that is long enough to need more than one line in a narrow "
+		"view](missing.png)\n\nafter" );
+	sceneNode->update( Seconds( 1 ) );
+	auto* image = markdown->findByType<UIHTMLImage>( UI_TYPE_HTML_IMAGE );
+	auto paragraphs = markdown->querySelectorAll( "p" );
+	ASSERT_TRUE( image != nullptr );
+	ASSERT_EQ( paragraphs.size(), (size_t)3 );
+	EXPECT_TRUE( image->getDrawable() == nullptr );
+	const Float line = paragraphs[0]->getPixelsSize().getHeight();
+	const Float narrow = image->getPixelsSize().getHeight();
+	EXPECT_GT( line, 0.f );
+	EXPECT_GT( narrow, line * 1.5f );
+	EXPECT_GT( image->getPixelsSize().getWidth(), 0.f );
+	EXPECT_LE( image->getPixelsSize().getWidth(), 300.f );
+	EXPECT_GE( paragraphs[1]->getPixelsSize().getHeight(), narrow );
+	EXPECT_GE( paragraphs[2]->getPixelsPosition().y,
+			   paragraphs[1]->getPixelsPosition().y + narrow );
+
+	// It wraps again with the space available, in both directions.
+	markdown->setPixelsSize( 1200, markdown->getPixelsSize().getHeight() );
+	sceneNode->update( Seconds( 1 ) );
+	EXPECT_LT( image->getPixelsSize().getHeight(), narrow );
+	markdown->setPixelsSize( 300, markdown->getPixelsSize().getHeight() );
+	sceneNode->update( Seconds( 1 ) );
+	EXPECT_EQ( image->getPixelsSize().getHeight(), narrow );
+
+	image->setAlt( "short" );
+	sceneNode->update( Seconds( 1 ) );
+	EXPECT_LT( image->getPixelsSize().getHeight(), narrow );
+	image->setAlt( "" );
+	sceneNode->update( Seconds( 1 ) );
+	EXPECT_EQ( image->getPixelsSize().getWidth(), 0.f );
+	EXPECT_EQ( image->getPixelsSize().getHeight(), 0.f );
+	Engine::destroySingleton();
+}
+
+UTEST( UIHTML, ImageThatFailsToDownloadShowsItsAltText ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	auto* markdown = UIMarkdownView::New();
+	markdown->setParent( sceneNode->getRoot() );
+	// Nothing listens in this port: the connection is refused.
+	markdown->loadFromString( "![unreachable image](http://127.0.0.1:1/image.png)" );
+	auto* image = markdown->findByType<UIHTMLImage>( UI_TYPE_HTML_IMAGE );
+	ASSERT_TRUE( image != nullptr );
+	Clock clock;
+	while ( clock.getElapsedTime() < Seconds( 10 ) &&
+			( image->getDrawable() || image->getPixelsSize().getWidth() < 20.f ) ) {
+		SceneManager::instance()->update( Milliseconds( 16 ) );
+		Sys::sleep( Milliseconds( 5 ) );
+	}
+	EXPECT_TRUE( image->getDrawable() == nullptr );
+	EXPECT_GT( image->getPixelsSize().getWidth(), 20.f );
+	EXPECT_GT( image->getPixelsSize().getHeight(), 5.f );
+	Engine::destroySingleton();
+}
+
 UTEST( UIHTML, MarkdownTableSelectionCopyOrder ) {
 	init_ui_test();
 	auto* sceneNode = SceneManager::instance()->getUISceneNode();

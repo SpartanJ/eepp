@@ -46,9 +46,10 @@ class EE_API UIMarkdownView : public UILinearLayout {
 
 	virtual const UITextSelectionController* getTextSelectionController() const;
 
-	/** documentPath supplies the local source filename for relative links. An empty path uses
-	 * the scene's base URI. Replacing the document cancels pending file navigation and emits
-	 * OnDocumentChanged after loading the new content, including string updates. */
+	/** documentPath is what relative links and images are relative to: the local source filename or
+	 * the URL, of any scheme, of the document. An empty path uses the scene's base URI.
+	 * Replacing the document cancels pending file navigation and emits OnDocumentChanged after
+	 * loading the new content, including string updates. */
 	void loadFromString( std::string_view markdown );
 
 	void loadFromString( std::string_view markdown, const std::string& documentPath );
@@ -58,6 +59,8 @@ class EE_API UIMarkdownView : public UILinearLayout {
 	 */
 	void loadFromFile( const std::string& path );
 
+	/** @return The path of a local document, also when it was given as a file URL, or the URL of a
+	 * remote one. */
 	const std::string& getDocumentPath() const;
 
 	UIMarkdownView* setFollowLocalLinks( bool follow );
@@ -67,6 +70,9 @@ class EE_API UIMarkdownView : public UILinearLayout {
 	/** Resolves a link using this view's source path, without changing the shared scene URI.
 	 * Also accepts the relative file://docs/page.md spelling used by local Markdown documents. */
 	URI resolveLink( URI uri ) const;
+
+	/** The images of a document that has a path are relative to it, as its links are. */
+	virtual URI resolveURI( URI uri ) const;
 
 	/** Returns true when this view handles the request. Unhandled links use scene navigation.
 	 * New-tab requests fall back to the same view unless a LinkOpenEvent listener accepts them. */

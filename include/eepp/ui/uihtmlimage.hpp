@@ -5,6 +5,10 @@
 #include <eepp/ui/uihtmlwidget.hpp>
 #include <memory>
 
+namespace EE { namespace Graphics {
+class Text;
+}} // namespace EE::Graphics
+
 namespace EE { namespace UI {
 
 class VectorRaster;
@@ -90,6 +94,17 @@ class EE_API UIHTMLImage : public UIHTMLWidget {
 
 	void autoSizeImage();
 
+	/** Sizes an image without a drawable as its alternative text, wrapped to the width available,
+	 * as browsers do with the images that they can't load. */
+	void autoSizeAltText();
+
+	/** Creates or updates the alternative text with the style of the text that contains the image,
+	 * and removes it when it isn't shown. @return Whether it's shown. */
+	bool updateAltText();
+
+	/** @return The width of the alternative text in one line, or of its longest word. */
+	Float altTextWidth( bool longestWord ) const;
+
 	/** The drawable's size in physical pixels for layout. */
 	Sizef layoutDrawableSize() const;
 
@@ -121,6 +136,10 @@ class EE_API UIHTMLImage : public UIHTMLWidget {
 	Float mWidthBeforeMaxWidth{ -1 };
 	Float mMaxWidthLimited{ -1 };
 	std::string mAlt;
+	// Created only while the image has no drawable to show.
+	std::unique_ptr<Graphics::Text> mAltText;
+	// Held by the last remote source requested, to know in its callback if it's still wanted.
+	std::shared_ptr<bool> mRemoteFailed;
 };
 
 }} // namespace EE::UI

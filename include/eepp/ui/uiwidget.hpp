@@ -13,6 +13,10 @@
 #include <memory>
 #include <optional>
 
+namespace EE {
+class URI;
+}
+
 namespace pugi {
 class xml_node;
 }
@@ -167,6 +171,11 @@ class EE_API UIWidget : public UINode {
 	 * in WidgetCommandExecuter return its bindings without overriding this. Tools such as the UI
 	 * inspector use it to list any widget's shortcuts without knowing its type. */
 	virtual KeyBindings* getOwnKeyBindings();
+
+	/** Resolves a URI written in the document this widget belongs to, such as the source of an
+	 * image. The nearest ancestor that shows a document of its own resolves it, or the scene. When
+	 * none has a location the URI is returned as it is. */
+	virtual URI resolveURI( URI uri ) const;
 
 	/** Returns the scene-level text rendering hints inherited by this widget. */
 	Uint32 getDefaultTextHints() const;

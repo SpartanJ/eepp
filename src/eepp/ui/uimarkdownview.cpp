@@ -37,6 +37,24 @@ static URI markdownFileURI( const std::string& path ) {
 	return uri;
 }
 
+// A document is located by a local path or by a URL of any scheme, as "file:///docs/page.md" or
+// "sftp://host/docs/page.md": resolving what is relative to it doesn't depend on the scheme.
+static URI markdownDocumentURI( const std::string& location ) {
+	URI uri( location );
+	const std::string& scheme = uri.getScheme();
+	// A single letter is a Windows drive.
+	if ( scheme.size() > 1 && location.compare( scheme.size(), 3, "://" ) == 0 )
+		return uri;
+	return markdownFileURI( location );
+}
+
+// Local documents are always identified by their path and the others by their URL, as it was given:
+// URI::toString() writes "mtp:///page.md" as "mtp:/page.md".
+static std::string markdownDocumentPath( const std::string& location ) {
+	const URI uri = markdownDocumentURI( location );
+	return uri.getScheme() == "file" ? uri.getFSPath() : location;
+}
+
 UIMarkdownView* UIMarkdownView::New() {
 	return eeNew( UIMarkdownView, () );
 }
@@ -120,8 +138,8 @@ void UIMarkdownView::loadFromString( std::string_view markdown ) {
 }
 
 void UIMarkdownView::loadFromString( std::string_view markdown, const std::string& documentPath ) {
-	loadDocument( markdown, documentPath.empty() ? std::string{}
-												 : markdownFileURI( documentPath ).getFSPath() );
+	loadDocument( markdown,
+				  documentPath.empty() ? std::string{} : markdownDocumentPath( documentPath ) );
 }
 
 void UIMarkdownView::loadDocument( std::string_view markdown, std::string documentPath ) {
@@ -144,7 +162,7 @@ void UIMarkdownView::loadFromFile( const std::string& path ) {
 	auto* scene = getUISceneNode();
 	auto resourceState = scene->getAsyncResourceLoadState();
 	const Uint64 resourceGeneration = resourceState->generation.load( std::memory_order_acquire );
-	std::string filePath = markdownFileURI( path ).getFSPath();
+	std::string filePath = markdownDocumentPath( path );
 	auto load = [state, generation, resourceState, resourceGeneration,
 				 filePath = std::move( filePath )]() mutable {
 		std::string data;
@@ -157,7 +175,7 @@ void UIMarkdownView::loadFromFile( const std::string& path ) {
 				if ( !locked || !locked->owner || locked->generation != generation )
 					return;
 				auto* view = locked->owner;
-				URI uri = markdownFileURI( filePath );
+				URI uri = markdownDocumentURI( filePath );
 				if ( success ) {
 					view->loadDocument( data, std::move( filePath ) );
 					// Document observers may close the view or replace its content again.
@@ -200,8 +218,13 @@ URI UIMarkdownView::resolveLink( URI uri ) const {
 		uri.setPath( path );
 	}
 	URI base =
-		mDocumentPath.empty() ? getUISceneNode()->getURI() : markdownFileURI( mDocumentPath );
+		mDocumentPath.empty() ? getUISceneNode()->getURI() : markdownDocumentURI( mDocumentPath );
 	return getUISceneNode()->solveRelativePath( std::move( uri ), std::move( base ) );
+}
+
+URI UIMarkdownView::resolveURI( URI uri ) const {
+	return mDocumentPath.empty() ? UILinearLayout::resolveURI( std::move( uri ) )
+								 : resolveLink( std::move( uri ) );
 }
 
 bool UIMarkdownView::navigate( const NavigationRequest& request ) {
