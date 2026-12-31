@@ -138,6 +138,11 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 								   static_cast<FontTrueType*>( font )->isMonospaceForAscii() &&
 								   Text::canSkipShaping( textDrawHints ) ) );
 
+	auto* ascii = font && !isMonospace && font->getType() == FontType::TTF
+					  ? static_cast<FontTrueType*>( font )->getAsciiMetrics(
+							characterSize, bold, italic, outlineThickness )
+					  : nullptr;
+
 	size_t lastSpace = std::string::npos;
 	Uint32 prevChar = 0;
 	size_t idx = 0;
@@ -165,8 +170,10 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 			continue;
 		}
 
+		const bool isAscii = ascii && FontTrueType::AsciiMetrics::covers( curChar );
 		Float w =
-			!isMonospace
+			isAscii ? ascii->getAdvance( curChar )
+			: !isMonospace
 				? font->getGlyph( curChar, characterSize, bold, italic, outlineThickness ).advance
 				: hspace;
 
@@ -176,8 +183,10 @@ LineWrap::computeLineBreaksInternal( const String::View& string, Font* font, Uin
 			prevChar = 0;
 		} else if ( !isMonospace && curChar != '\r' ) {
 			if ( !( textDrawHints & TextHints::NoKerning ) ) {
-				kerning = font->getKerning( prevChar, curChar, characterSize, bold, italic,
-											outlineThickness );
+				kerning = isAscii && FontTrueType::AsciiMetrics::covers( prevChar )
+							  ? ascii->getKerning( prevChar, curChar )
+							  : font->getKerning( prevChar, curChar, characterSize, bold, italic,
+												  outlineThickness );
 			}
 			prevChar = curChar;
 		}

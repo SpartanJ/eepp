@@ -1,6 +1,7 @@
 #ifndef EE_GRAPHICS_FONTTRUETYPE_HPP
 #define EE_GRAPHICS_FONTTRUETYPE_HPP
 
+#include <array>
 #include <eepp/graphics/base.hpp>
 #include <eepp/graphics/font.hpp>
 #include <eepp/graphics/texture.hpp>
@@ -63,6 +64,67 @@ class EE_API FontTrueType : public Font {
 
 	Glyph getGlyph( Uint32 codePoint, unsigned int characterSize, bool bold, bool italic,
 					Float outlineThickness = 0 ) const;
+
+	/** The advances and kernings of the printable ASCII characters in one size and style, as
+	 * getGlyph() and getKerning() return them, read from tables instead of from their hash maps.
+	 * Loops that measure text ask for it once per text. The library is built with both tables, only
+	 * the advances or none, see EE_FONT_ASCII_METRICS in fonttruetype.cpp. */
+	class EE_API AsciiMetrics {
+	  public:
+		static constexpr Uint32 First = 32;
+		static constexpr Uint32 Count = 95;
+
+		static bool covers( Uint32 codePoint ) {
+			return codePoint >= First && codePoint < First + Count;
+		}
+
+		/** @param codePoint A covered code point. */
+		Float getAdvance( Uint32 codePoint ) {
+			const Float advance = mAdvances[codePoint - First];
+			return advance != Unknown ? advance : loadAdvance( codePoint );
+		}
+
+		/** @param first A covered code point.
+		 * @param second A covered code point. */
+		Float getKerning( Uint32 first, Uint32 second ) {
+			if ( !mKernings )
+				return loadKerning( first, second );
+			const Int8 kerning = mKernings[( first - First ) * Count + second - First];
+			return kerning != UnknownKerning ? static_cast<Float>( kerning )
+											 : loadKerning( first, second );
+		}
+
+	  private:
+		friend class FontTrueType;
+
+		static constexpr Float Unknown = -1.f;
+		static constexpr Int8 UnknownKerning = -128;
+
+		AsciiMetrics( const FontTrueType& font, unsigned int characterSize, bool bold,
+					  bool italic );
+
+		Float loadAdvance( Uint32 codePoint );
+
+		Float loadKerning( Uint32 first, Uint32 second );
+
+		bool canStore( Uint32 codePoint ) const;
+
+		const FontTrueType& mFont;
+		unsigned int mCharacterSize;
+		bool mBold;
+		bool mItalic;
+		std::array<Float, Count> mAdvances;
+		// Kernings are whole pixels in scalable fonts. One that doesn't fit isn't stored.
+		// Null when the library is built without this table. It isn't a member array so that the
+		// class is the same in every build, since the programs that use the library inline its
+		// functions.
+		std::unique_ptr<Int8[]> mKernings;
+	};
+
+	/** @return The table for a size and style, valid until the font changes, or null for the fonts
+	 * measured in other ways (with an outline or monospaced) and when built without the tables. */
+	AsciiMetrics* getAsciiMetrics( unsigned int characterSize, bool bold, bool italic,
+								   Float outlineThickness ) const;
 
 	Float getGlyphAdvance( Uint32 codePoint, unsigned int characterSize, bool bold = false,
 						   bool italic = false, Float outlineThickness = 0 ) const;
@@ -314,6 +376,7 @@ class EE_API FontTrueType : public Font {
 	mutable UnorderedMap<Uint64, Float> mKerningCache;		// For codepoints (getKerning)
 	mutable UnorderedMap<Uint64, Float> mKerningGlyphCache; // For glyph indices
 	mutable UnorderedMap<unsigned int, UnorderedMap<Uint64, Float>> mGlyphAdvanceCache;
+	mutable UnorderedMap<Uint32, std::unique_ptr<AsciiMetrics>> mAsciiMetrics;
 	FontHinting mHinting{ FontHinting::Full };
 	FontAntialiasing mAntialiasing{ FontAntialiasing::Grayscale };
 	FontService* mFontService{ nullptr };

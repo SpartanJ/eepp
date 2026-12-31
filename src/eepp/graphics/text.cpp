@@ -1719,11 +1719,25 @@ void Text::updateWidthCache() {
 	}
 #endif
 
+	auto* ascii = mFontStyleConfig.Font->getType() == FontType::TTF
+					  ? static_cast<FontTrueType*>( mFontStyleConfig.Font )
+							->getAsciiMetrics( mFontStyleConfig.CharacterSize, bold, italic,
+											   mFontStyleConfig.OutlineThickness )
+					  : nullptr;
 	Uint32 codepoint;
 	Uint32 prevChar = 0;
 	size_t size = mString.size();
 	for ( std::size_t i = 0; i < size; ++i ) {
 		codepoint = mString[i];
+		if ( ascii && FontTrueType::AsciiMetrics::covers( codepoint ) &&
+			 ( prevChar == 0 || FontTrueType::AsciiMetrics::covers( prevChar ) ) ) {
+			if ( prevChar != 0 && !( mTextHints & TextHints::NoKerning ) )
+				width += ascii->getKerning( prevChar, codepoint );
+			width += ascii->getAdvance( codepoint );
+			maxWidth = eemax( maxWidth, width );
+			prevChar = codepoint;
+			continue;
+		}
 		auto glyph =
 			mFontStyleConfig.Font->getGlyph( codepoint, mFontStyleConfig.CharacterSize, bold,
 											 italic, mFontStyleConfig.OutlineThickness );
@@ -1820,6 +1834,12 @@ Float Text::getTextWidth() {
 }
 
 Float Text::getTextHeight() {
+	// Only the number of lines is needed: a text that doesn't wrap and has no line breaks has one,
+	// and measuring its glyphs is by far the largest cost of asking for it.
+	const bool softWraps = mLineWrapMode != LineWrapMode::NoWrap && mMaxWrapWidth > 0;
+	if ( mCachedWidthNeedUpdate && !softWraps && mString.find( '\n' ) == String::InvalidPos )
+		return getLineSpacing();
+
 	cacheWidth();
 
 	return getLineSpacing() * ( mLinesWidth.empty() ? 1 : mLinesWidth.size() );

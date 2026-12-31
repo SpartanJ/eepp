@@ -1,3 +1,4 @@
+#include <cmath>
 #include <eepp/core/retainsymbol.hpp>
 #include <eepp/graphics/fontservice.hpp>
 #include <eepp/graphics/fonttruetype.hpp>
@@ -673,6 +674,7 @@ bool FontTrueType::setVariableFontWeight( FontWeight weight ) {
 	mKeyCache.clear();
 	mKerningCache.clear();
 	mKerningGlyphCache.clear();
+	mAsciiMetrics.clear();
 	mGlyphAdvanceCache.clear();
 #ifdef EE_TEXT_SHAPER_ENABLED
 	if ( mHBFont )
@@ -1354,6 +1356,7 @@ void FontTrueType::cleanup() {
 	std::vector<Uint8>().swap( mPixelBuffer );
 	mKerningCache.clear();
 	mKerningGlyphCache.clear();
+	mAsciiMetrics.clear();
 	mGlyphAdvanceCache.clear();
 	mCodePointIndexCache.clear();
 	mKeyCache.clear();
@@ -1367,6 +1370,56 @@ static int fontSetLoadOptions( FontAntialiasing antialiasing, FontHinting hintin
 			: ( hinting == FontHinting::Slight ? FT_LOAD_TARGET_LIGHT : FT_LOAD_TARGET_NORMAL );
 	int hint = hinting == FontHinting::None ? FT_LOAD_NO_HINTING : FT_LOAD_FORCE_AUTOHINT;
 	return load_target | hint;
+}
+
+// Tables of FontTrueType::AsciiMetrics, for each size and style of a proportional font:
+// 0: none, everything is read from the hash maps.
+// 1: advances, ~0.4 KB.
+// 2: advances and kernings, ~9.4 KB.
+#ifndef EE_FONT_ASCII_METRICS
+#define EE_FONT_ASCII_METRICS 2
+#endif
+
+FontTrueType::AsciiMetrics::AsciiMetrics( const FontTrueType& font, unsigned int characterSize,
+										  bool bold, bool italic ) :
+	mFont( font ), mCharacterSize( characterSize ), mBold( bold ), mItalic( italic ) {
+	mAdvances.fill( Unknown );
+#if EE_FONT_ASCII_METRICS >= 2
+	mKernings.reset( new Int8[Count * Count] );
+	std::fill_n( mKernings.get(), Count * Count, UnknownKerning );
+#endif
+}
+
+bool FontTrueType::AsciiMetrics::canStore( Uint32 codePoint ) const {
+	// The glyphs of other fonts, for emojis or for what this one lacks, can change without this
+	// font knowing it.
+	return !Font::isEmojiCodePoint( codePoint ) && mFont.getGlyphIndex( codePoint ) != 0;
+}
+
+Float FontTrueType::AsciiMetrics::loadAdvance( Uint32 codePoint ) {
+	const Float advance = mFont.getGlyph( codePoint, mCharacterSize, mBold, mItalic, 0.f ).advance;
+	if ( canStore( codePoint ) )
+		mAdvances[codePoint - First] = advance;
+	return advance;
+}
+
+Float FontTrueType::AsciiMetrics::loadKerning( Uint32 first, Uint32 second ) {
+	const Float kerning = mFont.getKerning( first, second, mCharacterSize, mBold, mItalic, 0.f );
+	if ( mKernings && kerning > UnknownKerning && kerning <= 127.f &&
+		 kerning == std::trunc( kerning ) && canStore( first ) && canStore( second ) )
+		mKernings[( first - First ) * Count + second - First] = static_cast<Int8>( kerning );
+	return kerning;
+}
+
+FontTrueType::AsciiMetrics* FontTrueType::getAsciiMetrics( unsigned int characterSize, bool bold,
+														   bool italic,
+														   Float outlineThickness ) const {
+	if ( EE_FONT_ASCII_METRICS == 0 || outlineThickness != 0.f || isMonospace() )
+		return nullptr;
+	auto& metrics = mAsciiMetrics[( characterSize << 2 ) | ( bold ? 2 : 0 ) | ( italic ? 1 : 0 )];
+	if ( !metrics )
+		metrics.reset( new AsciiMetrics( *this, characterSize, bold, italic ) );
+	return metrics.get();
 }
 
 Float FontTrueType::getGlyphAdvance( Uint32 codePoint, unsigned int characterSize, bool bold,
@@ -2244,6 +2297,7 @@ void FontTrueType::clearCache() {
 	mKeyCache.clear();
 	mKerningCache.clear();
 	mKerningGlyphCache.clear();
+	mAsciiMetrics.clear();
 	mGlyphAdvanceCache.clear();
 	Text::GlobalInvalidationId++;
 }

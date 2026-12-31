@@ -2695,3 +2695,101 @@ UTEST( FontRendering, TextBackgroundColor ) {
 		runTest();
 	}
 }
+
+UTEST( Text, HeightIsTheSameBeforeAndAfterMeasuringTheText ) {
+	auto* win = Engine::instance()->createWindow(
+		WindowSettings( 320, 240, "Text Height", WindowStyle::Default | WindowStyle::Hidden,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	ASSERT_TRUE( win->isOpen() );
+	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
+	auto font = FontTrueType::New( "NotoSans-Regular" );
+	ASSERT_TRUE( font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" ) );
+
+	const bool shaper = Text::TextShaperEnabled;
+	for ( bool enabled : { false, true } ) {
+		Text::TextShaperEnabled = enabled;
+		for ( const char* string : { "", "one line", "\n", "ends with a break\n", "two\nlines",
+									 "a\n\nb", "carriage\r\nreturn", "tab\tstop" } ) {
+			Text unmeasured;
+			unmeasured.setFont( font.get() );
+			unmeasured.setFontSize( 16 );
+			unmeasured.setString( String( string ) );
+			Text measured( unmeasured );
+			measured.getTextWidth();
+			EXPECT_EQ_MSG( measured.getTextHeight(), unmeasured.getTextHeight(), string );
+		}
+	}
+	Text::TextShaperEnabled = shaper;
+
+	font.reset();
+	Engine::destroySingleton();
+}
+
+UTEST( Text, AsciiMetricsMatchTheGlyphsAndKernings ) {
+	auto* win = Engine::instance()->createWindow(
+		WindowSettings( 320, 240, "Ascii Metrics", WindowStyle::Default | WindowStyle::Hidden,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	ASSERT_TRUE( win->isOpen() );
+	FileSystem::changeWorkingDirectory( Sys::getProcessPath() );
+	auto font = FontTrueType::New( "NotoSans-Regular" );
+	auto fontBold = FontTrueType::New( "NotoSans-Bold" );
+	auto mono = FontTrueType::New( "DejaVuSansMono" );
+	ASSERT_TRUE( font->loadFromFile( "../assets/fonts/NotoSans-Regular.ttf" ) );
+	ASSERT_TRUE( fontBold->loadFromFile( "../assets/fonts/NotoSans-Bold.ttf" ) );
+	ASSERT_TRUE( mono->loadFromFile( "../assets/fonts/DejaVuSansMono.ttf" ) );
+	mono->setBoldAdvanceSameAsRegular( true );
+	ASSERT_TRUE( mono->isMonospace() );
+	if ( font->getAsciiMetrics( 14, false, false, 0.f ) == nullptr ) {
+		mono.reset();
+		fontBold.reset();
+		font.reset();
+		Engine::destroySingleton();
+		UTEST_SKIP( "eepp was built without the ASCII metrics tables" );
+	}
+	EXPECT_TRUE( mono->getAsciiMetrics( 14, false, false, 0.f ) == nullptr );
+	EXPECT_TRUE( font->getAsciiMetrics( 14, false, false, 1.f ) == nullptr );
+
+	const auto matches = [&]( unsigned int size, bool bold ) {
+		auto* metrics = font->getAsciiMetrics( size, bold, false, 0.f );
+		if ( nullptr == metrics )
+			return false;
+		// Twice: the first pass fills the tables and the second reads them.
+		for ( int pass = 0; pass < 2; pass++ ) {
+			for ( Uint32 a = 32; a < 127; a++ ) {
+				if ( metrics->getAdvance( a ) != font->getGlyph( a, size, bold, false ).advance )
+					return false;
+				for ( Uint32 b = 32; b < 127; b++ ) {
+					if ( metrics->getKerning( a, b ) !=
+						 font->getKerning( a, b, size, bold, false ) )
+						return false;
+				}
+			}
+		}
+		return true;
+	};
+	EXPECT_TRUE( matches( 14, false ) );
+	EXPECT_TRUE( matches( 31, false ) );
+	EXPECT_TRUE( matches( 14, true ) );
+
+	// The tables follow the font when it changes.
+	const auto boldWidth = [&] {
+		Float width = 0;
+		for ( Uint32 c = 32; c < 127; c++ )
+			width += font->getAsciiMetrics( 14, true, false, 0.f )->getAdvance( c );
+		return width;
+	};
+	const Float syntheticBold = boldWidth();
+	font->setBoldFont( fontBold );
+	EXPECT_NE( syntheticBold, boldWidth() );
+	EXPECT_TRUE( matches( 14, true ) );
+	font->setHinting( font->getHinting() == FontHinting::None ? FontHinting::Full
+															  : FontHinting::None );
+	EXPECT_TRUE( matches( 14, false ) );
+
+	mono.reset();
+	fontBold.reset();
+	font.reset();
+	Engine::destroySingleton();
+}

@@ -2016,39 +2016,67 @@ void UISceneNode::invalidateLayout( UILayout* node, LayoutInvalidationFlags reas
 	// invalidate themselves before attachment; scanning the growing dirty set for each leaf
 	// makes document construction quadratic. Preserve the ancestor coalescing above.
 	if ( node->getFirstChild() != nullptr ) {
-		// 2. Walk DOWN the dirty list.
+		// 2. Find the dirty layouts below this one.
 		// Remove any already-dirty layouts that will be naturally updated by THIS node,
 		// merging their reasons into this node.
 		SmallVector<UILayout*> eraseList;
 
-		for ( auto layout : mDirtyLayouts ) {
-			if ( NULL == layout ) {
-				eraseList.push_back( layout );
-				continue;
-			}
-
-			// Traverse up from the already-dirty layout to the new node. Coalescing is valid only
-			// when every intermediate node is a layout, because updateLayoutTree() recursively
-			// walks layout children but does not cross arbitrary widget boundaries.
-			Node* it = layout->getParent();
-			bool isValidPath = false;
-
-			while ( it != nullptr ) {
-				if ( it == node ) {
-					// We reached node, and every node in between was a layout.
-					isValidPath = true;
-					break;
-				}
-				if ( !it->isLayout() ) {
-					// The invalidation path is broken, or node is not an ancestor.
-					break;
-				}
-				it = it->getParent();
-			}
-
-			if ( isValidPath ) {
+		// Search the layouts below the node first, for as long as that is cheaper than walking the
+		// whole dirty list. A tree built before attaching it gets its parents dirty after their
+		// children, and walking the list for each of them would cost the square of their number.
+		SmallVector<UILayout*, 32> pending;
+		size_t budget = mDirtyLayouts.size();
+		const auto addChildLayouts = [&]( const UILayout* parent ) {
+			if ( parent->mLayouts.size() > budget )
+				return false;
+			budget -= parent->mLayouts.size();
+			for ( UILayout* child : parent->mLayouts )
+				pending.push_back( child );
+			return true;
+		};
+		bool searched = addChildLayouts( node );
+		while ( searched && !pending.empty() ) {
+			UILayout* layout = pending.back();
+			pending.pop_back();
+			if ( mDirtyLayouts.count( layout ) > 0 ) {
 				reasons |= layout->mDirtyReasons;
 				eraseList.push_back( layout );
+			}
+			searched = addChildLayouts( layout );
+		}
+
+		// Otherwise walk up from each layout of the dirty list.
+		if ( !searched ) {
+			eraseList.clear();
+			for ( auto layout : mDirtyLayouts ) {
+				if ( NULL == layout ) {
+					eraseList.push_back( layout );
+					continue;
+				}
+
+				// Traverse up from the already-dirty layout to the new node. Coalescing is valid
+				// only when every intermediate node is a layout, because updateLayoutTree()
+				// recursively walks layout children but does not cross arbitrary widget boundaries.
+				Node* it = layout->getParent();
+				bool isValidPath = false;
+
+				while ( it != nullptr ) {
+					if ( it == node ) {
+						// We reached node, and every node in between was a layout.
+						isValidPath = true;
+						break;
+					}
+					if ( !it->isLayout() ) {
+						// The invalidation path is broken, or node is not an ancestor.
+						break;
+					}
+					it = it->getParent();
+				}
+
+				if ( isValidPath ) {
+					reasons |= layout->mDirtyReasons;
+					eraseList.push_back( layout );
+				}
 			}
 		}
 

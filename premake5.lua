@@ -41,6 +41,15 @@ newoption { trigger = "time-trace", description = "Compile with time tracing." }
 newoption { trigger = "disable-static-build", description = "Disables eepp static build project, this is just a helper to avoid rebuilding twice eepp while developing the library." }
 newoption { trigger = "without-text-shaper", description = "Disables text-shaping capabilities." }
 newoption {
+	trigger = "font-ascii-metrics",
+	description = "Tables used to measure ASCII text faster, for each font size and style. Defaults to full.",
+	allowed = {
+		{ "none", "No tables" },
+		{ "advances", "Only the advances (~0.4 KB each)" },
+		{ "full", "Advances and kernings (~9.4 KB each)" },
+	}
+}
+newoption {
 	trigger = "with-backend",
 	description = "Select the backend to use for window and input handling.\n\t\t\tPremake detects installed backends and defaults to SDL3 when none are found.",
 	allowed = {
@@ -890,6 +899,11 @@ function add_static_links()
 		links { "harfbuzz-static", "SheenBidi-static" }
 		includedirs { "src/thirdparty/SheenBidi/Headers" }
 		defines { "EE_TEXT_SHAPER_ENABLED" }
+	end
+
+	if _OPTIONS["font-ascii-metrics"] then
+		local levels = { none = 0, advances = 1, full = 2 }
+		defines { "EE_FONT_ASCII_METRICS=" .. levels[_OPTIONS["font-ascii-metrics"]] }
 	end
 
 	links { "SOIL2-static",

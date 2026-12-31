@@ -485,16 +485,17 @@ void UITextView::onAutoSize() {
 }
 
 void UITextView::alignFix() {
-	// The text that is drawn, which text-overflow can have shortened.
-	const Float textWidth = mTextCache.getTextWidth();
+	// The width is of the text that is drawn, which text-overflow can have shortened. It's only
+	// read when the alignment needs it, since it measures the whole text.
 	switch ( Font::getHorizontalAlign( getFlags() ) ) {
 		case UI_HALIGN_CENTER:
 			mRealAlignOffset.x =
 				(Float)( (Int32)( ( mSize.x - mPaddingPx.Left - mPaddingPx.Right ) * 0.5f -
-								  textWidth * 0.5f ) );
+								  mTextCache.getTextWidth() * 0.5f ) );
 			break;
 		case UI_HALIGN_RIGHT:
-			mRealAlignOffset.x = mSize.x - mPaddingPx.Left - mPaddingPx.Right - textWidth;
+			mRealAlignOffset.x =
+				mSize.x - mPaddingPx.Left - mPaddingPx.Right - mTextCache.getTextWidth();
 			break;
 		case UI_HALIGN_LEFT:
 			mRealAlignOffset.x = 0;
