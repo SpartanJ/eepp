@@ -23,6 +23,11 @@ Previous signal handlers are restored before returning. `Process::requestStop()`
 SIGTERM or console break without waiting; Windows callers must create that child with
 `NewProcessGroup`. These native operations are unavailable on Emscripten.
 
+`Process::kill()` terminates only the direct child by default. Create the child with
+`Process::KillTree` when it runs other programs, such as a shell or a build tool: `kill()` then
+terminates its descendants too, through a process group on POSIX and a job object on Windows. A
+child that exits by itself leaves its descendants running.
+
 `FileSystem::fileWriteAtomic(path, bytes, sync)` exclusively creates a randomly named sibling,
 checks the complete write and close, and replaces the destination. Failure removes the temporary
 file and preserves the destination. New POSIX files are owner-only; existing POSIX permissions are

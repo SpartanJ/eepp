@@ -82,7 +82,11 @@ enum subprocess_option_e {
 
   // Inherit the caller's terminal handles; no owned pipes are created.
   subprocess_option_inherit_stdio = 0x40,
-  subprocess_option_new_process_group = 0x80
+  subprocess_option_new_process_group = 0x80,
+
+  // subprocess_terminate also terminates the descendants of the child: it gets
+  // its own process group (POSIX) or job object (Windows).
+  subprocess_option_kill_tree = 0x100
 };
 
 #if defined(__cplusplus)
@@ -418,6 +422,11 @@ __declspec( dllimport ) int __stdcall CancelIo( void* );
 __declspec(dllimport) int __stdcall GetExitCodeProcess(
     void *, unsigned long *lpExitCode);
 __declspec(dllimport) int __stdcall TerminateProcess(void *, unsigned int);
+__declspec(dllimport) void *__stdcall CreateJobObjectW(LPSECURITY_ATTRIBUTES,
+                                                       const wchar_t *);
+__declspec(dllimport) int __stdcall AssignProcessToJobObject(void *, void *);
+__declspec(dllimport) int __stdcall TerminateJobObject(void *, unsigned int);
+__declspec(dllimport) unsigned long __stdcall ResumeThread(void *);
 __declspec(dllimport) unsigned long __stdcall WaitForMultipleObjects(
     unsigned long, void *const *, int, unsigned long);
 __declspec(dllimport) int __stdcall GetOverlappedResult(void *, LPOVERLAPPED,
@@ -532,6 +541,7 @@ struct subprocess_s {
 
 #if defined(_WIN32)
   void *hProcess;
+  void *hJob;
   void *hStdInput;
   void *hEventOutput;
   void *hEventInput;
@@ -783,6 +793,13 @@ int subprocess_create_native(wchar_t *commandLine, int options,
     out_process->hEventError = SUBPROCESS_NULL;
   }
 
+  out_process->hJob = SUBPROCESS_NULL;
+  if (options & subprocess_option_kill_tree) {
+    // Suspended until it is in the job, so that it cannot start a process outside it.
+    const unsigned long createSuspended = 0x00000004;
+    flags |= createSuspended;
+  }
+
   if (!CreateProcessW(
           application, commandLine, SUBPROCESS_NULL, SUBPROCESS_NULL, 1,
           flags, environment, working_directory, &startInfo,
@@ -802,6 +819,17 @@ int subprocess_create_native(wchar_t *commandLine, int options,
   out_process->hStdInput = (options & subprocess_option_inherit_stdio)
                                ? SUBPROCESS_NULL
                                : startInfo.hStdInput;
+
+  if (options & subprocess_option_kill_tree) {
+    out_process->hJob = CreateJobObjectW(SUBPROCESS_NULL, SUBPROCESS_NULL);
+    if (out_process->hJob &&
+        !AssignProcessToJobObject(out_process->hJob, processInfo.hProcess)) {
+      // Only the child can be terminated then.
+      CloseHandle(out_process->hJob);
+      out_process->hJob = SUBPROCESS_NULL;
+    }
+    ResumeThread(processInfo.hThread);
+  }
 
   // We don't need the handle of the primary thread in the called process.
   CloseHandle(processInfo.hThread);
@@ -1041,6 +1069,9 @@ int subprocess_create_ex(const char *const commandLine[], int options,
 #if defined(SUBPROCESS_USE_POSIX_SPAWN)
   extern char **environ;
   posix_spawn_file_actions_t actions;
+  posix_spawnattr_t attributes;
+  posix_spawnattr_t *used_attributes = SUBPROCESS_NULL;
+  int spawn_result;
   char *const *used_environment;
 
   if (environment) {
@@ -1137,19 +1168,35 @@ int subprocess_create_ex(const char *const commandLine[], int options,
 #pragma clang diagnostic ignored "-Wcast-qual"
 #pragma clang diagnostic ignored "-Wold-style-cast"
 #endif
+  if (options & subprocess_option_kill_tree) {
+    if (0 != posix_spawnattr_init(&attributes)) {
+      posix_spawn_file_actions_destroy(&actions);
+      return -1;
+    }
+    used_attributes = &attributes;
+    // A process group id of 0 makes the child the leader of a new group.
+    if (0 != posix_spawnattr_setpgroup(&attributes, 0) ||
+        0 != posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP)) {
+      posix_spawnattr_destroy(&attributes);
+      posix_spawn_file_actions_destroy(&actions);
+      return -1;
+    }
+  }
+
   if (subprocess_option_search_user_path ==
       (options & subprocess_option_search_user_path)) {
-    if (0 != posix_spawnp(&child, commandLine[0], &actions, SUBPROCESS_NULL,
-                          (char *const *)commandLine, used_environment)) {
-      posix_spawn_file_actions_destroy(&actions);
-      return -1;
-    }
+    spawn_result = posix_spawnp(&child, commandLine[0], &actions, used_attributes,
+                                (char *const *)commandLine, used_environment);
   } else {
-    if (0 != posix_spawn(&child, commandLine[0], &actions, SUBPROCESS_NULL,
-                         (char *const *)commandLine, used_environment)) {
-      posix_spawn_file_actions_destroy(&actions);
-      return -1;
-    }
+    spawn_result = posix_spawn(&child, commandLine[0], &actions, used_attributes,
+                               (char *const *)commandLine, used_environment);
+  }
+  if (used_attributes) {
+    posix_spawnattr_destroy(used_attributes);
+  }
+  if (0 != spawn_result) {
+    posix_spawn_file_actions_destroy(&actions);
+    return -1;
   }
 #ifdef __clang__
 #pragma clang diagnostic pop
@@ -1194,6 +1241,11 @@ int subprocess_create_ex(const char *const commandLine[], int options,
 
   if (-1 == child) {
     return -1;
+  }
+
+  if (options & subprocess_option_kill_tree) {
+    // Set by both sides: neither can rely on the other having run first.
+    setpgid(child, child);
   }
 
   if (0 == child) {
@@ -1398,6 +1450,11 @@ int subprocess_destroy(struct subprocess_s *const process) {
   }
 
 #if defined(_WIN32)
+  if (process->hJob) {
+    CloseHandle(process->hJob);
+    process->hJob = SUBPROCESS_NULL;
+  }
+
   if (process->hProcess) {
     CloseHandle(process->hProcess);
     process->hProcess = SUBPROCESS_NULL;
@@ -1435,14 +1492,19 @@ int subprocess_terminate(struct subprocess_s *const process) {
 
   killed_process_exit_code = 99;
   windows_call_result =
-      TerminateProcess(process->hProcess, killed_process_exit_code);
+      process->hJob
+          ? TerminateJobObject(process->hJob, killed_process_exit_code)
+          : TerminateProcess(process->hProcess, killed_process_exit_code);
   success_terminate = (windows_call_result == 0) ? 1 : 0;
   process->alive = 0;
   process->hProcess = NULL;
   return success_terminate;
 #else
   int result;
-  result = kill(process->child, 9);
+  // The child has not been waited for, so its group id cannot have been reused.
+  result = kill((process->options & subprocess_option_kill_tree) ? -process->child
+                                                                 : process->child,
+                9);
   process->child = 0;
   process->alive = 0;
   return result;

@@ -49,7 +49,16 @@ class EE_API Process {
 
 		// Create a Windows console process group so requestStop can target only this child.
 		// Has no effect on POSIX, where signals can address a child directly.
-		NewProcessGroup = 0x80
+		NewProcessGroup = 0x80,
+
+		// kill() (and destroying a running Process) also terminates every descendant of the
+		// child, such as the compilers started by a shell running make. The child leads its own
+		// process group on POSIX, where requestStop() signals the whole group too, and runs in a
+		// job object on Windows. Descendants that moved to another process group or session on
+		// their own are not reached on POSIX. A child that exits by itself leaves its
+		// descendants running. Do not combine it with InheritStdio for interactive children: a
+		// new process group is not the foreground group of the terminal.
+		KillTree = 0x100
 	};
 
 	static inline constexpr Uint32 getDefaultOptions() {
@@ -94,7 +103,8 @@ class EE_API Process {
 							  const std::string& workingDirectory = "", Time grace = Seconds( 2 ) );
 
 	/** Request graceful termination (SIGTERM on POSIX, CTRL_BREAK on Windows). Windows children
-	 * must have been created with NewProcessGroup. Does not wait or force-kill. */
+	 * must have been created with NewProcessGroup. Reaches the descendants on POSIX when the
+	 * child was created with KillTree. Does not wait or force-kill. */
 	bool requestStop();
 
 	Process();

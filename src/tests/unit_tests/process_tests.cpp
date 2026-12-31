@@ -581,4 +581,36 @@ UTEST( Process, teardownDoesNotWaitForAGrandchildHoldingThePipe ) {
 	EXPECT_LT( elapsed.asMilliseconds(), 1000 );
 }
 
+UTEST( Process, killTreeTerminatesTheDescendants ) {
+	// The grandchild keeps creating a file: once its tree was killed, a removed file stays gone.
+	TempDir dir;
+	const std::string marker = dir.path + "alive";
+#if EE_PLATFORM == EE_PLATFORM_WIN
+	const std::string shell( "cmd.exe" );
+	const std::vector<std::string> args{
+		"/D", "/C", "cmd.exe",
+		"/D", "/C", "for /L %i in (0,0,1) do @(echo x>" + marker + "& ping -n 1 127.0.0.1 >nul)" };
+#else
+	const std::string shell( "/bin/sh" );
+	const std::vector<std::string> args{ "-c", "( while :; do : > '" + marker +
+												   "'; sleep 0.05; done ) & wait" };
+#endif
+	Process process;
+	ASSERT_TRUE( process.create( shell, args, Process::getDefaultOptions() | Process::KillTree ) );
+	auto appears = [&marker]( Time timeout ) {
+		const auto until = MonotonicClock::now() + timeout;
+		while ( MonotonicClock::now() < until ) {
+			if ( FileSystem::fileExists( marker ) )
+				return true;
+			Sys::sleep( Milliseconds( 5 ) );
+		}
+		return false;
+	};
+	ASSERT_TRUE( appears( Seconds( 10 ) ) );
+	EXPECT_TRUE( process.kill() );
+	Sys::sleep( Milliseconds( 100 ) );
+	FileSystem::fileRemove( marker );
+	EXPECT_FALSE( appears( Milliseconds( 500 ) ) );
+}
+
 #endif

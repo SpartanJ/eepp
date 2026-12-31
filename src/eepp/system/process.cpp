@@ -218,7 +218,9 @@ bool Process::requestStop() {
 	const auto pid = GetProcessId( PROCESS_PTR->hProcess );
 	return pid != 0 && GenerateConsoleCtrlEvent( CTRL_BREAK_EVENT, pid ) != 0;
 #elif defined( EE_PLATFORM_POSIX )
-	return PROCESS_PTR->child > 0 && ::kill( PROCESS_PTR->child, SIGTERM ) == 0;
+	const pid_t child = PROCESS_PTR->child;
+	const bool tree = PROCESS_PTR->options & subprocess_option_kill_tree;
+	return child > 0 && ::kill( tree ? -child : child, SIGTERM ) == 0;
 #else
 	return false;
 #endif
