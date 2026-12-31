@@ -579,7 +579,7 @@ Uint32 UISplitter::onMessage( const NodeMessage* Msg ) {
 	switch ( Msg->getMsg() ) {
 		case NodeMessage::LayoutAttributeChange: {
 			if ( !mSplitter->isDragging() ) {
-				tryUpdateLayout();
+				updateLayoutOnMessage( Msg );
 			}
 			return 1;
 		}

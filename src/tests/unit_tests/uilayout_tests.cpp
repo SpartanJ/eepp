@@ -181,6 +181,59 @@ UTEST( UILinearLayout, AlignAgainstLayoutUsesParentPadding ) {
 	EXPECT_NEAR( 40.f, layout->getPixelsPosition().y, 0.1f );
 }
 
+// Each child that changes its size during a layout pass used to lay out all its siblings again, so
+// the time it took to size a list grew with the square of its length.
+UTEST( UILinearLayout, ChildrenResizedInALayoutPassUpdateTheListOnce ) {
+	UIApplication app(
+		WindowSettings( 640, 480, "eepp - UILinearLayout Test", WindowStyle::Default,
+						WindowBackend::Default, 32 ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+
+	UILinearLayout* list = UILinearLayout::NewVertical();
+	list->setParent( app.getUI()->getRoot() );
+	list->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::WrapContent );
+	list->setPixelsSize( 400, 0 );
+
+	const int count = 200;
+	std::vector<UILinearLayout*> cards;
+	std::vector<UITextView*> bodies;
+	for ( int i = 0; i < count; i++ ) {
+		UILinearLayout* card = UILinearLayout::NewHorizontal();
+		card->setParent( list );
+		card->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::WrapContent );
+		UILinearLayout* text = UILinearLayout::NewVertical();
+		text->setParent( card );
+		text->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::WrapContent );
+		text->setPixelsSize( 150 + i % 3 * 50, 0 );
+		UITextView* body = UITextView::New();
+		body->setParent( text );
+		body->setWordWrap( true );
+		body->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::WrapContent );
+		body->setText( "A message that is long enough to need several lines in a narrow list, so "
+					   "that its height depends on the width of the list that holds it." );
+		cards.push_back( card );
+		bodies.push_back( body );
+	}
+	Uint64 moves = 0;
+	cards.back()->on( Event::OnPositionChange, [&moves]( const Event* ) { moves++; } );
+	app.getUI()->updateDirtyLayouts();
+
+	Float y = 0;
+	for ( int i = 0; i < count; i++ ) {
+		EXPECT_NEAR( y, cards[i]->getPixelsPosition().y, 0.1f );
+		EXPECT_NEAR( list->getPixelsSize().getWidth(), cards[i]->getPixelsSize().getWidth(), 0.1f );
+		EXPECT_GE( cards[i]->getPixelsSize().getHeight() + 0.1f,
+				   bodies[i]->getPixelsSize().getHeight() );
+		EXPECT_GT( bodies[i]->getPixelsSize().getHeight(), 0.f );
+		y += eeceil( cards[i]->getPixelsSize().getHeight() );
+	}
+	EXPECT_NEAR( y, list->getPixelsSize().getHeight(), 0.1f );
+
+	// The last card moves when the list is laid out, never once per card before it.
+	EXPECT_GE( moves, (Uint64)1 );
+	EXPECT_LE( moves, (Uint64)4 );
+}
+
 UTEST( UILinearLayout, CrossAxisAlignmentUsesOwnPadding ) {
 	UIApplication app(
 		WindowSettings( 320, 240, "eepp - UILinearLayout Test", WindowStyle::Default,

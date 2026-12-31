@@ -548,7 +548,7 @@ bool UILinearLayout::applyProperty( const StyleSheetProperty& attribute ) {
 Uint32 UILinearLayout::onMessage( const NodeMessage* Msg ) {
 	switch ( Msg->getMsg() ) {
 		case NodeMessage::LayoutAttributeChange: {
-			tryUpdateLayout();
+			updateLayoutOnMessage( Msg );
 			return 1;
 		}
 	}

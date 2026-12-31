@@ -59,19 +59,23 @@ class EE_API UILayout : public UIWidget {
 	friend class UILayouter;
 
 	UnorderedSet<UILayout*> mLayouts;
-	bool mDirtyLayout{ false };
+	/** Where the last range drawn started. Only valid while mSubtreeFit is DrawnInColumn or
+	 * DrawnInRow, which any change to the children resets. */
+	Node* mFirstDrawn{ nullptr };
 	LayoutInvalidationFlags mDirtyReasons{ 0 };
 	LayoutInvalidationFlags mCurrentLayoutReasons{ 0 };
+	bool mDirtyLayout : 1 { false };
 	// True only while updateLayoutTree() is actively updating this layout and walking its
 	// descendants. This is intentionally narrower than mDirtyLayout: code that receives layout
 	// notifications can use it to distinguish "already scheduled for a future pass" from
 	// "currently rebuilding/positioning children, so re-entering now would duplicate work."
-	bool mUpdatingLayoutTree{ false };
-	bool mPacking{ false };
-	bool mGravityOwner{ false };
-	/** Where the last range drawn started. Only valid while mSubtreeFit is DrawnInColumn or
-	 * DrawnInRow, which any change to the children resets. */
-	Node* mFirstDrawn{ nullptr };
+	bool mUpdatingLayoutTree : 1 { false };
+	bool mPacking : 1 { false };
+	// True only while updateLayoutTree() walks the layouts inside this one, after its own update.
+	bool mUpdatingChildLayouts : 1 { false };
+	// A child changed during that walk, so this layout must be updated again when it ends.
+	bool mChildLayoutChanged : 1 { false };
+	bool mGravityOwner : 1 { false };
 
 	explicit UILayout( const std::string& tag );
 
@@ -100,6 +104,13 @@ class EE_API UILayout : public UIWidget {
 	virtual void onUISceneNodeChange( UISceneNode* scene );
 
 	virtual void tryUpdateLayout();
+
+	/**
+	 * Updates the layout after the change that a message reports. The layouts inside this one are
+	 * updated one after the other, and each may change its size: laying out all the children again
+	 * for each of them would cost the square of their number, so it's done once, after the last.
+	 */
+	void updateLayoutOnMessage( const NodeMessage* msg );
 
 	virtual void updateLayoutTree();
 

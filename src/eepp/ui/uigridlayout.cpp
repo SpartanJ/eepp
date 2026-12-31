@@ -239,7 +239,7 @@ void UIGridLayout::updateLayout() {
 Uint32 UIGridLayout::onMessage( const NodeMessage* Msg ) {
 	switch ( Msg->getMsg() ) {
 		case NodeMessage::LayoutAttributeChange: {
-			tryUpdateLayout();
+			updateLayoutOnMessage( Msg );
 			return 1;
 		}
 	}

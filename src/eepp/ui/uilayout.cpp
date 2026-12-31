@@ -201,6 +201,13 @@ void UILayout::tryUpdateLayout() {
 	}
 }
 
+void UILayout::updateLayoutOnMessage( const NodeMessage* msg ) {
+	if ( mUpdatingChildLayouts && msg->getSender() != this )
+		mChildLayoutChanged = true;
+	else
+		tryUpdateLayout();
+}
+
 void UILayout::updateLayoutTree() {
 	if ( sMetricsEnabled )
 		sMetrics.treeUpdates++;
@@ -209,8 +216,16 @@ void UILayout::updateLayoutTree() {
 	mUpdatingLayoutTree = true;
 	updateLayout();
 
+	mUpdatingChildLayouts = true;
+	mChildLayoutChanged = false;
 	for ( auto layout : mLayouts ) {
 		layout->updateLayoutTree();
+	}
+	mUpdatingChildLayouts = false;
+
+	if ( mChildLayoutChanged ) {
+		mChildLayoutChanged = false;
+		updateLayout();
 	}
 
 	mUpdatingLayoutTree = false;

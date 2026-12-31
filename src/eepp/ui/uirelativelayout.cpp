@@ -172,7 +172,7 @@ void UIRelativeLayout::fixChildSize( UIWidget* widget ) {
 Uint32 UIRelativeLayout::onMessage( const NodeMessage* Msg ) {
 	switch ( Msg->getMsg() ) {
 		case NodeMessage::LayoutAttributeChange: {
-			tryUpdateLayout();
+			updateLayoutOnMessage( Msg );
 			return 1;
 		}
 	}
