@@ -1421,4 +1421,15 @@ Redémarrer ecode pour voir les changements.</string>
 	<string name="manual_page_unavailable">Cette page n’est pas disponible dans le manuel hors ligne.</string>
 	<string name="manual_index">Index du manuel</string>
 	<string name="manual_source_tooltip">Lire le Markdown source de cette page</string>
+	<string name="ai_toggle_tools">Autoriser le modèle à utiliser des outils : lire et modifier les fichiers du projet et exécuter des commandes</string>
+	<string name="ai_tools_round_limit">Le modèle a utilisé des outils trop de fois de suite. Cliquez sur Exécuter avec un message vide pour le laisser continuer.</string>
+	<string name="ai_tool_run_command">Le modèle veut exécuter cette commande :</string>
+	<string name="ai_tool_edit_file">Le modèle veut modifier ce fichier :</string>
+	<string name="ai_tool_saves_changes">Le fichier contient des modifications non enregistrées. Elles seront aussi enregistrées.</string>
+	<string name="ai_tool_allow_once">Autoriser une fois</string>
+	<string name="ai_tool_allow_command">Toujours autoriser cette commande exacte dans cette conversation</string>
+	<string name="ai_tool_allow_prefix">Toujours autoriser {commands} dans cette conversation</string>
+	<string name="ai_tool_allow_commands">Autoriser toutes les commandes dans cette conversation</string>
+	<string name="ai_tool_allow_edits">Autoriser toutes les modifications dans cette conversation</string>
+	<string name="ai_tool_deny">Refuser</string>
 </resources>

@@ -3,6 +3,7 @@
 #include "../pluginmanager.hpp"
 #include "acp/agentsession.hpp"
 #include "llmchatcompletionrequest.hpp"
+#include "llmtools.hpp"
 #include "localmodeldiscovery.hpp"
 #include "protocol.hpp"
 
@@ -99,7 +100,28 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 
 	const std::string& getCurAgent() const { return mCurAgent; }
 
+	bool isToolsEnabled() const { return mToolsEnabled; }
+
   protected:
+	// What the file picker does with the chosen file: insert its contents, insert a link to it, or
+	// replace the typed "@" with its path.
+	enum class LocateMode : Uint8 { Attach, Link, Mention };
+
+	enum class ToolStatus : Uint8 { Pending, Running, Done, Failed };
+
+	struct ToolRun {
+		LLMToolCall call;
+		ToolStatus status{ ToolStatus::Pending };
+		std::string result;
+	};
+
+	// What an assistant message had besides the text its bubble shows, and its tool calls.
+	struct AssistantTurn {
+		nlohmann::json message;
+		std::string provider;
+		std::vector<ToolRun> tools;
+	};
+
 	UUID mUUID;
 	std::string mSummary;
 	long mTimestamp{ 0 };
@@ -121,6 +143,7 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 	UIPushButton* mChatAttach{ nullptr };
 	UISelectButton* mChatPrivate{ nullptr };
 	UISelectButton* mChatAgentMode{ nullptr };
+	UISelectButton* mChatTools{ nullptr };
 	UIScrollView* mChatScrollView{ nullptr };
 	UIPushButton* mModelBtn{ nullptr };
 	UIDropDownList* mReasoningEffort{ nullptr };
@@ -166,12 +189,27 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 	bool mChatIsPrivate{ false };
 	bool mIsAgentMode{ false };
 	bool mChatLocked{ false };
-	bool mLinkMode{ false };
+	LocateMode mLocateMode{ LocateMode::Attach };
 	bool mDisplayReasoning{ false };
 	bool mInReasoning{ false };
 	bool mReasoningEnabled{ false };
 	std::string mSelectedReasoningEffort;
 	std::size_t mReasoningBudgetTokens{ 0 };
+
+	// Tools of the chats without an agent
+	std::unique_ptr<LLMTools> mTools;
+	UnorderedMap<UIWidget*, AssistantTurn> mAssistantTurns;
+	UnorderedSet<std::string> mAllowedCommands;
+	UnorderedSet<std::string> mAllowedPrefixes;
+	CancellationSource mToolCancel;
+	std::string mToolPrompt;
+	UIWidget* mToolPermission{ nullptr };
+	Uint64 mTurnGeneration{ 0 };
+	Uint32 mToolRounds{ 0 };
+	bool mToolsEnabled{ true };
+	bool mToolsRunning{ false };
+	bool mEditsAllowed{ false };
+	bool mCommandsAllowed{ false };
 
 	LLMModel findModel( const std::string& provider, const std::string& model );
 
@@ -183,13 +221,42 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 
 	void showMsg( String msg );
 
-	nlohmann::json serializeChat( const LLMModel& model, bool forRequest = false );
+	LLMPrompt getPrompt();
 
 	nlohmann::json chatToJson( bool forRequest );
 
 	std::string prepareApiUrl( const std::string& apiKey );
 
 	void doRequest();
+
+	// Sends the conversation to the model. A turn sends it again after each round of tools.
+	void sendRequest();
+
+	void finishTurn( bool success );
+
+	bool supportsTools() const;
+
+	bool usesTools() const;
+
+	void updateToolsControl();
+
+	UIWidget* addToolStep( AssistantTurn&& turn );
+
+	void updateToolStep( UIWidget* step );
+
+	void runTool( UIWidget* step, std::size_t index );
+
+	void approveTool( UIWidget* step, std::size_t index );
+
+	void executeTool( UIWidget* step, std::size_t index );
+
+	void finishTool( UIWidget* step, std::size_t index, LLMToolResult&& result );
+
+	void stopTools();
+
+	// Runs callback in the UI thread once the task completes, unless the turn was stopped.
+	void onToolResult( LLMTools::ResultTask&& task,
+					   std::function<void( LLMChatUI*, LLMToolResult&& )> callback );
 
 	void doAgentRequest();
 
@@ -216,6 +283,10 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 	void addThinkingBubble();
 
 	void updateThinkingBubble( std::string chunk );
+
+	UIWidget* addPermissionUI( const std::string& description,
+							   const std::vector<acp::PermissionOption>& options,
+							   std::function<void( const std::string& optionId )> cb );
 
 	void addPermissionUI( const acp::RequestPermissionRequest& req,
 						  std::function<void( const acp::RequestPermissionResponse& )> cb );
@@ -254,7 +325,7 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 
 	void showSlashCommands();
 
-	void addChat( LLMChat::Role role, const std::string& conversation );
+	UIWidget* addChat( LLMChat::Role role, const std::string& conversation );
 
 	void addChat( LLMChat::Role role, const String& conversation );
 
@@ -290,6 +361,12 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 	void updateLocateBarColumns();
 
 	void showAttachFile();
+
+	void onChatInputText( const String& text );
+
+	void insertFileLink( const std::string& path );
+
+	void insertFileMention( const std::string& path );
 
 	void hideAttachFile();
 

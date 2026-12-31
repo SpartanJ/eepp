@@ -1437,4 +1437,15 @@ Für sichtbare Änderung ecode neu starten.</string>
 	<string name="manual_page_unavailable">Diese Seite ist im Offline-Handbuch nicht verfügbar.</string>
 	<string name="manual_index">Handbuchverzeichnis</string>
 	<string name="manual_source_tooltip">Markdown-Quelltext dieser Seite lesen</string>
+	<string name="ai_toggle_tools">Dem Modell Werkzeuge erlauben: Projektdateien lesen und bearbeiten sowie Befehle ausführen</string>
+	<string name="ai_tools_round_limit">Das Modell hat zu oft hintereinander Werkzeuge verwendet. Klicken Sie mit leerer Nachricht auf Ausführen, um es fortfahren zu lassen.</string>
+	<string name="ai_tool_run_command">Das Modell möchte diesen Befehl ausführen:</string>
+	<string name="ai_tool_edit_file">Das Modell möchte diese Datei bearbeiten:</string>
+	<string name="ai_tool_saves_changes">Die Datei enthält nicht gespeicherte Änderungen. Sie werden ebenfalls gespeichert.</string>
+	<string name="ai_tool_allow_once">Einmal erlauben</string>
+	<string name="ai_tool_allow_command">Genau diesen Befehl in diesem Chat immer erlauben</string>
+	<string name="ai_tool_allow_prefix">{commands} in diesem Chat immer erlauben</string>
+	<string name="ai_tool_allow_commands">Alle Befehle in diesem Chat erlauben</string>
+	<string name="ai_tool_allow_edits">Alle Bearbeitungen in diesem Chat erlauben</string>
+	<string name="ai_tool_deny">Ablehnen</string>
 </resources>

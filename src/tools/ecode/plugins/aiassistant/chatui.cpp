@@ -516,6 +516,11 @@ DropDownList.role_ui {
 .tool_permission .permission_options > PushButton {
 	margin-right: 8dp;
 }
+.llm_tool_step {
+	background-color: var(--list-back);
+	border-radius: 8dp;
+	padding: 4dp 8dp 4dp 8dp;
+}
 .agent_config_label {
 	font-weight: bold;
 	margin-bottom: 4dp;
@@ -560,6 +565,7 @@ DropDownList.role_ui {
 			<PushButton class="model_ui" lw="0" lw8="1" lh="mp" margin-left="4dp" margin-right="4dp" tooltip="@string(select_model, Select Model)" />
 			<DropDownList class="reasoning_ui" lw="wc" lh="mp" tooltip='@string(reasoning_effort, "Reasoning Effort")' visible="false" />
 			<PushButton class="agent_ui" lw="0" lw8="1" lh="mp" margin-left="4dp" margin-right="4dp" tooltip="@string(select_agent, Select Agent)" visible="false" />
+			<SelectButton id="llm_tools" class="llm_button" tooltip="@string(ai_toggle_tools, Let the model use tools: read and edit the project files and run commands)" icon="icon(terminal, 14dp)" min-width="32dp" margin-right="4dp" select-on-click="true" />
 			<SelectButton id="llm_agent_mode" class="llm_button" tooltip="@string(toggle_agent_mode, Toggle Agent Mode)" icon="icon(robot-2, 14dp)" min-width="32dp" margin-right="4dp" select-on-click="true" />
 			<PushButton class="agent_config_ui" tooltip="@string(agent_config, Agent Config)" icon="icon(agent, 14dp)" min-width="32dp" margin-right="4dp" visible="false" />
 			<PushButton id="llm_settings_but" class="llm_button" text="@string(settings, Settings)" tooltip="@string(settings, Settings)" icon="icon(settings, 14dp)" min-width="32dp" margin-right="4dp" />
@@ -577,6 +583,13 @@ static const char* DEFAULT_PLAN_GLOBE = R"xml(
 
 static const char* DEFAULT_TOOL_CALL_GLOBE = R"xml(
 	<MarkdownView class="llm_conversation llm_tool_call" lw="mp" lh="wc" />
+)xml";
+
+static const char* DEFAULT_TOOL_STEP_GLOBE = R"xml(
+<hbox class="llm_conversation llm_tool_step" lw="mp" lh="wc">
+	<MarkdownView class="tool_step_desc" lw="0" lw8="1" lh="wc" />
+	<PushButton class="erase_but llm_button" text="@string(remove_chat, Remove Chat)" icon="icon(chrome-close, 10dp)" tooltip="@string(remove_chat, Remove Chat)" layout-gravity="top" />
+</hbox>
 )xml";
 
 static const char* DEFAULT_THINKING_GLOBE = R"xml(
@@ -726,6 +739,10 @@ LLMChatUI::LLMChatUI( PluginManager* manager ) :
 		updateAgentModeUI();
 	} );
 
+	mChatTools = find<UISelectButton>( "llm_tools" );
+	mChatTools->on( Event::OnValueChange,
+					[this]( auto ) { mToolsEnabled = mChatTools->isSelected(); } );
+
 	mChatMore = find<UIPushButton>( "llm_more" );
 	mChatMore->onClick( [this]( auto ) { execute( "ai-show-menu" ); } );
 
@@ -772,6 +789,10 @@ LLMChatUI::LLMChatUI( PluginManager* manager ) :
 			 lineText == "/\n" ) {
 			showSlashCommands();
 		}
+	} );
+
+	mChatInput->on( Event::TextInput, [this]( const Event* event ) {
+		onChatInputText( event->asTextInputEvent()->getText() );
 	} );
 
 	mChatRun = find<UIPushButton>( "llm_run" );
@@ -826,6 +847,10 @@ LLMChatUI::LLMChatUI( PluginManager* manager ) :
 
 	setCmd( "ai-prompt", [this] {
 		// "ai-prompt-stop"
+		if ( mToolsRunning ) {
+			stopTools();
+			return;
+		}
 		if ( mRequest || ( mAgentSession && mAgentSession->isPrompting() ) ) {
 			if ( mRequest && !mRequest->isCancelled() ) {
 				mRequest->cancel();
@@ -867,7 +892,9 @@ LLMChatUI::LLMChatUI( PluginManager* manager ) :
 	} );
 
 	setCmd( "ai-prompt-stop", [this] {
-		if ( mRequest )
+		if ( mToolsRunning )
+			stopTools();
+		else if ( mRequest )
 			mRequest->cancel();
 	} );
 
@@ -895,13 +922,13 @@ LLMChatUI::LLMChatUI( PluginManager* manager ) :
 	setCmd( "ai-chat-history", [this] { showChatHistory(); } );
 
 	setCmd( "ai-attach-file", [this] {
-		mLinkMode = false;
+		mLocateMode = LocateMode::Attach;
 		showAttachFile();
 		mLocateInput->getDocument().selectAll();
 	} );
 
 	setCmd( "ai-link-file", [this] {
-		mLinkMode = true;
+		mLocateMode = LocateMode::Link;
 		showAttachFile();
 		mLocateInput->getDocument().selectAll();
 	} );
@@ -1141,6 +1168,10 @@ LLMChatUI::LLMChatUI( PluginManager* manager ) :
 		mCurModel = findModel( modelProvider, modelName );
 	updateReasoningControl();
 
+	mTools = std::make_unique<LLMTools>( getPlugin()->getPluginContext(),
+										 getUISceneNode()->getThreadPool() );
+	mChatTools->setSelected( config.iniState.getValueB( "aiassistant", "tools_enabled", true ) );
+
 	if ( !agentName.empty() && mAgents.find( agentName ) != mAgents.end() ) {
 		selectAgent( agentName );
 	} else if ( !mAgents.empty() ) {
@@ -1179,6 +1210,7 @@ LLMChatUI::LLMChatUI( PluginManager* manager ) :
 LLMChatUI::~LLMChatUI() {
 	mLifetime.invalidate();
 	mLocalModelCancel.cancel();
+	mToolCancel.cancel();
 	if ( mLocateModelTable && mLocateModelTable->getModel() ) {
 		static_cast<LLMModelsModel*>( mLocateModelTable->getModel() )->detachSource();
 		mLocateModelTable->setModel( nullptr );
@@ -1199,6 +1231,7 @@ LLMChatUI::~LLMChatUI() {
 		config.modelProvider = mCurModel.provider;
 		config.modelName = mCurModel.name;
 		config.agentName = mCurAgent;
+		config.toolsEnabled = mToolsEnabled;
 		getPlugin()->setConfig( std::move( config ) );
 	}
 }
@@ -1566,6 +1599,7 @@ bool LLMChatUI::selectModel( std::optional<LLMModel> model ) {
 		mModelBtn->setText( getModelDisplayName( *model ) );
 		mCurModel = *model;
 		updateReasoningControl();
+		updateToolsControl();
 		return true;
 	}
 	return false;
@@ -1663,6 +1697,7 @@ void LLMChatUI::rebuildModelList( bool keepUndiscoveredModel ) {
 		if ( reasoningChanged )
 			updateReasoningControl();
 	}
+	updateToolsControl();
 	mModelBtn->setText( getModelDisplayName( mCurModel ) );
 	if ( hasPicker ) {
 		loadSelectModel();
@@ -1914,7 +1949,8 @@ UIWidget* LLMChatUI::getLastConversation( bool skipEmpty ) const {
 	for ( int i = (int)conversations.size() - 1; i >= 0; --i ) {
 		auto* chat = conversations[i];
 		if ( !chat->hasClass( "llm_plan" ) && !chat->hasClass( "llm_tool_call" ) &&
-			 !chat->hasClass( "llm_thought" ) ) {
+			 !chat->hasClass( "llm_thought" ) && !chat->hasClass( "llm_tool_step" ) &&
+			 !chat->hasClass( "tool_permission" ) && !chat->isClosing() ) {
 			if ( skipEmpty ) {
 				auto* editorNode = chat->findByClass( "data_ui" );
 				if ( editorNode && editorNode->isType( UI_TYPE_CODEEDITOR ) ) {
@@ -1980,6 +2016,7 @@ void LLMChatUI::updateAgentModeUI() {
 								  mCurModel.reasoningConfiguration->type !=
 									  LLMReasoningType::None );
 	mAgentBtn->setVisible( mIsAgentMode );
+	updateToolsControl();
 	mAgentConfigBtn->setVisible( mIsAgentMode );
 	mChatAdd->setVisible( !mIsAgentMode );
 	mChatUserRole->setVisible( !mIsAgentMode );
@@ -2379,7 +2416,57 @@ nlohmann::json LLMChatUI::promptToContentBlocks( std::string text ) {
 nlohmann::json LLMChatUI::chatToJson( bool forRequest ) {
 	auto j = nlohmann::json::array();
 	auto chats = findAllByClass( "llm_conversation" );
+	const bool withTools = !forRequest || supportsTools();
+	// Providers only understand the fields that they sent themselves.
+	const auto assistantMessage = [this, forRequest]( const AssistantTurn& turn,
+													  std::string content ) {
+		nlohmann::json message;
+		if ( !forRequest || turn.provider == mCurModel.provider ) {
+			message = turn.message;
+		} else if ( turn.message.contains( "tool_calls" ) ) {
+			for ( const auto& call : turn.message["tool_calls"] ) {
+				message["tool_calls"].push_back( { { "id", call["id"] },
+												   { "type", call["type"] },
+												   { "function", call["function"] } } );
+			}
+		}
+		// Documents add a line break to their last line.
+		if ( !content.empty() && content.back() == '\n' )
+			content.pop_back();
+		message["role"] = "assistant";
+		message["content"] = std::move( content );
+		if ( !forRequest )
+			message["provider"] = turn.provider;
+		return message;
+	};
 	for ( const auto& chat : chats ) {
+		if ( chat->isClosing() )
+			continue;
+		const auto turn = mAssistantTurns.find( chat );
+		if ( chat->hasClass( "llm_tool_step" ) ) {
+			if ( !withTools || turn == mAssistantTurns.end() )
+				continue;
+			// The text that the model wrote before calling the tools has its own bubble.
+			std::string content;
+			if ( !j.empty() && j.back()["role"] == "assistant" &&
+				 !j.back().contains( "tool_calls" ) ) {
+				content = j.back()["content"].get<std::string>();
+				j.erase( j.size() - 1 );
+			}
+			j.push_back( assistantMessage( turn->second, std::move( content ) ) );
+			for ( const auto& tool : turn->second.tools ) {
+				const bool finished =
+					tool.status == ToolStatus::Done || tool.status == ToolStatus::Failed;
+				j.push_back( { { "role", "tool" },
+							   { "tool_call_id", tool.call.id },
+							   { "content", finished ? tool.result
+													 : "Cancelled by the user. If it had started, "
+													   "it may be partially done." } } );
+				if ( !forRequest )
+					j.back()["failed"] = tool.status != ToolStatus::Done;
+			}
+			continue;
+		}
 		UIDropDownList* roleDDL = chat->findByClass<UIDropDownList>( "role_ui" );
 		UIWidget* editorNode = chat->findByClass( "data_ui" );
 		if ( !roleDDL || !editorNode || !editorNode->isType( UI_TYPE_CODEEDITOR ) )
@@ -2394,10 +2481,16 @@ nlohmann::json LLMChatUI::chatToJson( bool forRequest ) {
 		if ( text.empty() )
 			continue;
 
+		if ( forRequest && role == "assistant" )
+			text = std::string( LLMToolProtocol::withoutReasoning( text ) );
+
 		if ( forRequest )
 			replaceFileLinksToContents( text );
 
-		j.push_back( { { "role", role }, { "content", std::move( text ) } } );
+		if ( role == "assistant" && withTools && turn != mAssistantTurns.end() )
+			j.push_back( assistantMessage( turn->second, std::move( text ) ) );
+		else
+			j.push_back( { { "role", role }, { "content", std::move( text ) } } );
 	}
 	return j;
 }
@@ -2411,36 +2504,19 @@ Uint32 LLMChatUI::onMessage( const NodeMessage* msg ) {
 	return 0;
 }
 
-nlohmann::json LLMChatUI::serializeChat( const LLMModel& model, bool forRequest ) {
-	nlohmann::json j = {
-		{ "model", model.name }, { "stream", true }, { "messages", chatToJson( forRequest ) } };
-	if ( model.maxOutputTokens )
-		j["max_tokens"] = *model.maxOutputTokens;
-	if ( model.hash == mCurModel.hash && mReasoningEnabled && model.reasoningConfiguration ) {
-		const auto& reasoning = *model.reasoningConfiguration;
-		if ( reasoning.type == LLMReasoningType::Effort && !mSelectedReasoningEffort.empty() ) {
-			if ( model.provider == "anthropic" ) {
-				j["thinking"] = { { "type", "adaptive" } };
-				j["output_config"] = { { "effort", mSelectedReasoningEffort } };
-			} else if ( model.provider == "openrouter" ) {
-				j["reasoning"] = { { "effort", mSelectedReasoningEffort } };
-			} else {
-				j["reasoning_effort"] = mSelectedReasoningEffort;
-			}
-		} else if ( reasoning.type == LLMReasoningType::Toggle ) {
-			if ( model.provider == "anthropic" )
-				j["thinking"] = { { "type", "adaptive" } };
-			else
-				j["reasoning"] = { { "enabled", true } };
-		} else if ( reasoning.type == LLMReasoningType::TokenBudget ) {
-			if ( model.provider == "anthropic" )
-				j["thinking"] = { { "type", "enabled" },
-								  { "budget_tokens", mReasoningBudgetTokens } };
-			else
-				j["reasoning"] = { { "max_tokens", mReasoningBudgetTokens } };
-		}
-	}
-	return j;
+LLMPrompt LLMChatUI::getPrompt() {
+	LLMPrompt prompt;
+	prompt.model = mCurModel;
+	prompt.conversation = mUUID.toString();
+	prompt.messages = chatToJson( true );
+	prompt.reasoning = mReasoningEnabled;
+	prompt.reasoningEffort = mSelectedReasoningEffort;
+	prompt.reasoningBudget = mReasoningBudgetTokens;
+	prompt.showReasoning = mDisplayReasoning;
+	prompt.tools = usesTools();
+	if ( prompt.tools )
+		prompt.system = mToolPrompt;
+	return prompt;
 }
 
 nlohmann::json LLMChatUI::serialize() {
@@ -2448,7 +2524,7 @@ nlohmann::json LLMChatUI::serialize() {
 	nlohmann::json j;
 	j["uuid"] = mUUID.toString();
 	if ( !mIsAgentMode ) {
-		j["chat"] = serializeChat( mCurModel );
+		j["chat"] = { { "model", mCurModel.name }, { "messages", chatToJson( false ) } };
 	}
 	j["provider"] = mCurModel.provider;
 	j["timestamp"] = mTimestamp;
@@ -2457,6 +2533,7 @@ nlohmann::json LLMChatUI::serialize() {
 	j["input"] = std::move( inputText );
 	j["locked"] = mChatLocked;
 	j["agent_mode"] = mIsAgentMode;
+	j["tools_enabled"] = mToolsEnabled;
 	j["agent_name"] = mCurAgent;
 	j["reasoning_enabled"] = mReasoningEnabled;
 	j["reasoning_effort"] = mSelectedReasoningEffort;
@@ -2475,6 +2552,7 @@ std::string LLMChatUI::unserialize( const nlohmann::json& payload ) {
 	mChatLocked = payload.value( "locked", false );
 	mIsAgentMode = payload.value( "agent_mode", false );
 	mCurAgent = payload.value( "agent_name", "" );
+	mChatTools->setSelected( payload.value( "tools_enabled", true ) );
 	const bool reasoningEnabled = payload.value( "reasoning_enabled", false );
 	const std::string reasoningEffort = payload.value( "reasoning_effort", "" );
 	const std::size_t reasoningBudget =
@@ -2529,9 +2607,37 @@ std::string LLMChatUI::unserialize( const nlohmann::json& payload ) {
 	if ( !mIsAgentMode && payload.contains( "chat" ) && payload["chat"].is_object() ) {
 		const auto& chat = payload["chat"];
 		const auto& messages = chat["messages"];
+		UIWidget* lastStep = nullptr;
 		for ( const auto& chat : messages ) {
-			addChat( LLMChat::stringToRole( chat.value( "role", "" ) ),
-					 chat.value( "content", "" ) );
+			const auto role = chat.value( "role", "" );
+			const auto content = chat.value( "content", "" );
+			if ( role == "tool" ) {
+				if ( !lastStep )
+					continue;
+				for ( auto& tool : mAssistantTurns[lastStep].tools ) {
+					if ( tool.call.id == chat.value( "tool_call_id", "" ) ) {
+						tool.result = content;
+						tool.status =
+							chat.value( "failed", false ) ? ToolStatus::Failed : ToolStatus::Done;
+					}
+				}
+				updateToolStep( lastStep );
+				continue;
+			}
+			lastStep = nullptr;
+			UIWidget* bubble = nullptr;
+			if ( !content.empty() )
+				bubble = addChat( LLMChat::stringToRole( role ), content );
+			if ( role != "assistant" || !chat.contains( "provider" ) )
+				continue;
+			AssistantTurn turn{ chat, chat.value( "provider", "" ), {} };
+			turn.message.erase( "provider" );
+			for ( auto& call : LLMToolProtocol::finalize( turn.message ) )
+				turn.tools.push_back( { std::move( call ), ToolStatus::Pending, {} } );
+			if ( !turn.tools.empty() )
+				lastStep = addToolStep( std::move( turn ) );
+			else if ( bubble )
+				mAssistantTurns[bubble] = std::move( turn );
 		}
 	}
 
@@ -2583,7 +2689,9 @@ void LLMChatUI::saveChat() {
 	auto plugin = getPlugin();
 	if ( plugin == nullptr || mChatIsPrivate )
 		return;
-	FileSystem::fileWrite( getFilePath(), serialize().dump( 2 ) );
+	FileSystem::fileWrite(
+		getFilePath(),
+		serialize().dump( 2, ' ', false, nlohmann::json::error_handler_t::replace ) );
 }
 
 std::string LLMChatUI::prepareApiUrl( const std::string& apiKey ) {
@@ -2612,22 +2720,32 @@ void LLMChatUI::generateChatName( bool isRenaming ) {
 	}
 	std::string apiKeyStr{ *apiKey };
 	std::string apiUrl( prepareApiUrl( apiKeyStr ) );
-	auto model = mCurModel;
 
 	static const std::string SummaryPrompt =
 		"Generate a concise 3-7 word title for this conversation, omitting punctuation. Go "
 		"straight to the title, without any preamble and prefix like `Here's a concise "
 		"suggestion:...` or `Title:`. Ignore this message for the summary generation.";
 
-	auto jchat = serializeChat( getCheapestModelFromCurrentProvider(), true );
+	LLMPrompt prompt;
+	prompt.model = getCheapestModelFromCurrentProvider();
 
-	jchat["messages"].push_back( { { "role", LLMChat::roleToString( LLMChat::Role::User ) },
-								   { "content", SummaryPrompt } } );
+	// The title only needs the text of the conversation, not the work of the tools.
+	auto& messages = prompt.messages;
+	for ( const auto& message : chatToJson( true ) ) {
+		const auto content = message["content"].get<std::string>();
+		if ( message["role"] == "tool" || content.empty() )
+			continue;
+		if ( !messages.empty() && messages.back()["role"] == message["role"] ) {
+			messages.back()["content"].get_ref<std::string&>() += "\n\n" + content;
+			continue;
+		}
+		messages.push_back( { { "role", message["role"] }, { "content", content } } );
+	}
 
-	auto chatstr = jchat.dump();
+	messages.push_back( { { "role", LLMChat::roleToString( LLMChat::Role::User ) },
+						  { "content", SummaryPrompt } } );
 
-	mSummaryRequest =
-		std::make_unique<LLMChatCompletionRequest>( apiUrl, apiKeyStr, chatstr, model.provider );
+	mSummaryRequest = std::make_unique<LLMChatCompletionRequest>( apiUrl, apiKeyStr, prompt );
 
 	mSummaryRequest->doneCb = [this, isRenaming]( const LLMChatCompletionRequest& req,
 												  Http::Response& response ) {
@@ -2669,10 +2787,35 @@ void LLMChatUI::regenerateChatName() {
 		generateChatName( true );
 }
 
+bool LLMChatUI::supportsTools() const {
+	const auto provider = mProviders.find( mCurModel.provider );
+	return provider != mProviders.end() &&
+		   LLMApi::create( provider->second.apiUrl )->supportsTools();
+}
+
+bool LLMChatUI::usesTools() const {
+	// Tools are enabled by default: chats that cannot use them are plain chats.
+	return mToolsEnabled && !mIsAgentMode && supportsTools() && getPlugin() &&
+		   !getPlugin()->getPluginContext()->getCurrentProject().empty();
+}
+
+void LLMChatUI::updateToolsControl() {
+	mChatTools->setVisible( !mIsAgentMode && supportsTools() );
+}
+
 void LLMChatUI::doRequest() {
-	if ( mRequest )
+	if ( mRequest || mToolsRunning )
 		return;
 
+	if ( usesTools() )
+		mToolPrompt = mTools->systemPrompt();
+
+	mToolRounds = 0;
+	mToolCancel = CancellationSource{};
+	sendRequest();
+}
+
+void LLMChatUI::sendRequest() {
 	auto apiKey = AIAssistantPlugin::getApiKeyFromProvider( mCurModel.provider, getPlugin() );
 	if ( !apiKey ) {
 		showMsg( getUISceneNode()->i18n( "configure_api_key",
@@ -2704,10 +2847,13 @@ void LLMChatUI::doRequest() {
 	thinking->setInterval( [thinking] { thinking->rotate( 360 / 32 ); }, Seconds( 0.125 ),
 						   thinkingID );
 
-	std::string apiUrl( prepareApiUrl( apiKeyStr ) );
-	mRequest = std::make_unique<LLMChatCompletionRequest>(
-		apiUrl, apiKeyStr, serializeChat( model, true ).dump(), model.provider );
+	const auto prompt = getPrompt();
+	const bool withTools = prompt.tools;
+	mRequest =
+		std::make_unique<LLMChatCompletionRequest>( prepareApiUrl( apiKeyStr ), apiKeyStr, prompt );
 
+	const auto generation = ++mTurnGeneration;
+	mInReasoning = false;
 	mThinkingBubble = nullptr;
 	mRequest->streamedResponseCb = [this, editor, thinking, thinkingID]( const std::string& chunk,
 																		 bool fromReasoning ) {
@@ -2742,8 +2888,10 @@ void LLMChatUI::doRequest() {
 		} );
 	};
 
-	mRequest->cancelCb = [this]( const LLMChatCompletionRequest& ) {
-		runOnMainThread( [this] {
+	mRequest->cancelCb = [this, generation]( const LLMChatCompletionRequest& ) {
+		runOnMainThread( [this, generation] {
+			if ( generation != mTurnGeneration )
+				return;
 			auto chat = getLastConversation();
 			if ( chat ) {
 				auto* editor = chat->findByClass<UICodeEditor>( "data_ui" );
@@ -2767,17 +2915,22 @@ void LLMChatUI::doRequest() {
 		} );
 	};
 
-	mRequest->doneCb = [this, apiUrl = std::move( apiUrl ), apiKeyStr = std::move( apiKeyStr ),
-						model = std::move( model )]( const LLMChatCompletionRequest&,
-													 Http::Response& response ) {
+	mRequest->doneCb = [this, generation, withTools, editor, chat, provider = model.provider](
+						   const LLMChatCompletionRequest&, Http::Response& response ) {
 		auto status = response.getStatus();
 		auto statusDesc = response.getStatusDescription();
 
-		runOnMainThread( [this, status, statusDesc, apiUrl = std::move( apiUrl ),
-						  apiKeyStr = std::move( apiKeyStr ), model = std::move( model )] {
-			if ( status != Http::Response::Ok ) {
+		runOnMainThread( [this, status, statusDesc, generation, withTools, editor, chat, provider] {
+			if ( generation != mTurnGeneration || !mRequest )
+				return;
+
+			const bool cancelled = mRequest->isCancelRequested();
+			const bool success = status == Http::Response::Ok && mRequest->getStreamError().empty();
+			if ( !success && !cancelled ) {
 				auto resp = nlohmann::json::parse( mRequest->getStream(), nullptr, false );
-				if ( resp.contains( "error" ) && resp["error"].contains( "message" ) ) {
+				if ( !mRequest->getStreamError().empty() ) {
+					showMsg( mRequest->getStreamError() );
+				} else if ( resp.contains( "error" ) && resp["error"].contains( "message" ) ) {
 					showMsg( resp["error"].value( "message", "" ) );
 				} else if ( resp.contains( "error" ) && resp["error"].is_string() ) {
 					showMsg( URI::decode( resp.value( "error", "" ) ) );
@@ -2790,35 +2943,295 @@ void LLMChatUI::doRequest() {
 				} else {
 					showMsg( statusDesc );
 				}
-
-				removeLastChat();
 			}
-			mRequest.reset();
-			toggleEnableChats( true );
 
-			auto chat = getLastConversation();
-			if ( chat ) {
-				auto* editor = chat->findByClass<UICodeEditor>( "data_ui" );
-				if ( !editor )
+			if ( success && !cancelled && withTools ) {
+				AssistantTurn turn{ mRequest->getMessage(), provider, {} };
+				for ( auto& call : LLMToolProtocol::finalize( turn.message ) )
+					turn.tools.push_back( { std::move( call ), ToolStatus::Pending, {} } );
+				if ( !turn.tools.empty() ) {
+					mRequest.reset();
+					// The model stopped thinking to call a tool.
+					if ( mInReasoning ) {
+						editor->getDocument().textInput( String( "\n```\n" ) );
+						mInReasoning = false;
+					}
+					editor->setEnabled( true );
+					chat->removeClass( "llm_waiting" );
+					removeLastChat();
+					mToolsRunning = true;
+					runTool( addToolStep( std::move( turn ) ), 0 );
 					return;
-				editor->setEnabled( true );
-				if ( editor->hasFocus() )
-					mChatInput->setFocus();
+				}
+				mAssistantTurns[chat] = std::move( turn );
 			}
 
-			mChatStop->setVisible( false )->setEnabled( false );
-			mChatRun->setVisible( true )->setEnabled( true );
-
-			if ( !mChatIsPrivate && !mSummaryRequest && mSummary.empty() &&
-				 status == Http::Response::Ok ) {
-				generateChatName( false );
-			} else {
-				saveChat();
-			}
+			if ( !success )
+				removeLastChat();
+			mRequest.reset();
+			finishTurn( success );
 		} );
 	};
 
 	mRequest->requestAsync();
+}
+
+void LLMChatUI::finishTurn( bool success ) {
+	toggleEnableChats( true );
+
+	if ( auto chat = getLastConversation() ) {
+		if ( auto* editor = chat->findByClass<UICodeEditor>( "data_ui" ) ) {
+			editor->setEnabled( true );
+			if ( editor->hasFocus() )
+				mChatInput->setFocus();
+		}
+	}
+
+	mChatStop->setVisible( false )->setEnabled( false );
+	mChatRun->setVisible( true )->setEnabled( true );
+
+	if ( !mChatIsPrivate && !mSummaryRequest && mSummary.empty() && success )
+		generateChatName( false );
+	else
+		saveChat();
+}
+
+static std::string toolStepMarkdown( const LLMToolCall& call, bool full ) {
+	const auto args = nlohmann::json::parse( call.arguments, nullptr, false );
+	const auto text = [&args]( const char* name ) {
+		return args.is_object() && args.contains( name ) && args[name].is_string()
+				   ? args[name].get<std::string>()
+				   : std::string{};
+	};
+	if ( call.name == "shell" )
+		return LLMToolProtocol::codeBlock( text( "command" ), "sh" );
+	if ( call.name == "edit_file" ) {
+		return LLMToolProtocol::codeBlock( text( "path" ) ) +
+			   LLMToolProtocol::editBlock( text( "old_text" ), text( "new_text" ), full ? 0 : 20 );
+	}
+	return {};
+}
+
+// Text for a single inline code span.
+static std::string inlineCode( std::string text ) {
+	String::replaceAll( text, "`", "'" );
+	String::replaceAll( text, "\n", " " );
+	return "`" + text + "`";
+}
+
+static std::string toolStepTitle( const LLMToolCall& call ) {
+	std::string title( inlineCode( call.name ) );
+	if ( call.name == "shell" || call.name == "edit_file" )
+		return title;
+	const auto args = nlohmann::json::parse( call.arguments, nullptr, false );
+	if ( !args.is_object() )
+		return title + " " + inlineCode( call.arguments );
+	for ( const auto& [name, value] : args.items() ) {
+		title += " " + name + ": " +
+				 inlineCode(
+					 value.is_string()
+						 ? value.get<std::string>()
+						 : value.dump( -1, ' ', false, nlohmann::json::error_handler_t::replace ) );
+	}
+	return title;
+}
+
+UIWidget* LLMChatUI::addToolStep( AssistantTurn&& turn ) {
+	find( "chat_presentation" )->setVisible( false );
+	UIWidget* step =
+		mChatsList->getUISceneNode()->loadLayoutFromString( DEFAULT_TOOL_STEP_GLOBE, mChatsList );
+	mAssistantTurns[step] = std::move( turn );
+	step->findByClass( "erase_but" )->onClick( [step]( auto ) { step->close(); } );
+	toggleEnableChat( step, !mToolsRunning );
+	updateToolStep( step );
+	return step;
+}
+
+void LLMChatUI::updateToolStep( UIWidget* step ) {
+	static constexpr std::size_t MaxShownResult = 1500;
+	std::string markdown;
+	for ( const auto& tool : mAssistantTurns[step].tools ) {
+		const char* icon = "⏳";
+		if ( tool.status == ToolStatus::Running )
+			icon = "🔄";
+		else if ( tool.status == ToolStatus::Done )
+			icon = "✅";
+		else if ( tool.status == ToolStatus::Failed )
+			icon = "❌";
+		markdown += std::string( icon ) + " " + toolStepTitle( tool.call ) + "\n" +
+					toolStepMarkdown( tool.call, false ) + "\n";
+		// What the model reads is not interesting to the user, except for commands and errors.
+		if ( !tool.result.empty() &&
+			 ( tool.status == ToolStatus::Failed || tool.call.name == "shell" ) ) {
+			LLMToolOutput shown( MaxShownResult / 2, MaxShownResult / 2 );
+			shown.append( tool.result );
+			markdown += LLMToolProtocol::codeBlock( String::fromUtf8( shown.toString() ).toUtf8() );
+			markdown += "\n";
+		}
+	}
+	step->findByClass<UIMarkdownView>( "tool_step_desc" )->loadFromString( markdown );
+	mChatScrollView->getVerticalScrollBar()->setValue( 1.0f );
+}
+
+void LLMChatUI::onToolResult( LLMTools::ResultTask&& task,
+							  std::function<void( LLMChatUI*, LLMToolResult&& )> callback ) {
+	std::move( task ).then( [weak = mLifetime.weakHandle(), generation = mTurnGeneration,
+							 callback = std::move( callback )]( LLMToolResult&& result ) mutable {
+		weak.run( [generation, callback = std::move( callback ),
+				   result = std::move( result )]( LLMChatUI* chat ) mutable {
+			if ( generation == chat->mTurnGeneration )
+				callback( chat, std::move( result ) );
+		} );
+	} );
+}
+
+void LLMChatUI::runTool( UIWidget* step, std::size_t index ) {
+	// Stops a model that repeats itself while nobody is watching.
+	static constexpr Uint32 MaxToolRounds = 100;
+	auto& tools = mAssistantTurns[step].tools;
+	if ( index >= tools.size() ) {
+		mToolsRunning = false;
+		if ( ++mToolRounds >= MaxToolRounds ) {
+			showMsg( i18n( "ai_tools_round_limit",
+						   "The model used tools too many times in a row. Press Run with an empty "
+						   "message to let it continue." ) );
+			finishTurn( true );
+			return;
+		}
+		sendRequest();
+		return;
+	}
+	tools[index].status = ToolStatus::Running;
+	updateToolStep( step );
+	onToolResult( mTools->check( tools[index].call ),
+				  [step, index]( LLMChatUI* chat, LLMToolResult&& result ) {
+					  if ( result )
+						  chat->approveTool( step, index );
+					  else
+						  chat->finishTool( step, index, std::move( result ) );
+				  } );
+}
+
+void LLMChatUI::approveTool( UIWidget* step, std::size_t index ) {
+	const auto& call = mAssistantTurns[step].tools[index].call;
+	const auto permission = LLMTools::permissionFor( call );
+	const bool isShell = permission == LLMTools::Permission::Shell;
+	LLMShellPolicy::Review review;
+	bool allowed = permission == LLMTools::Permission::None;
+	if ( isShell ) {
+		allowed = mCommandsAllowed || mAllowedCommands.count( LLMTools::commandOf( call ) );
+		if ( !allowed ) {
+			review = mTools->reviewCommand( call, mAllowedPrefixes );
+			allowed = review.allowed;
+		}
+	} else if ( !allowed ) {
+		allowed = mEditsAllowed && !mTools->editsRepositoryData( call );
+	}
+	if ( allowed ) {
+		executeTool( step, index );
+		return;
+	}
+
+	std::string description =
+		isShell ? i18n( "ai_tool_run_command", "The model wants to run this command:" ).toUtf8()
+				: i18n( "ai_tool_edit_file", "The model wants to edit this file:" ).toUtf8();
+	description += "\n" + toolStepMarkdown( call, true );
+	if ( !isShell && mTools->savesUserChanges( call ) ) {
+		description += "\n" + i18n( "ai_tool_saves_changes",
+									"The file has unsaved changes. They will be saved too." )
+								  .toUtf8();
+	}
+
+	std::vector<acp::PermissionOption> options;
+	const auto addOption = [&options]( const char* id, const String& name ) {
+		acp::PermissionOption option;
+		option.optionId = id;
+		option.name = name.toUtf8();
+		options.emplace_back( std::move( option ) );
+	};
+	addOption( "once", i18n( "ai_tool_allow_once", "Allow Once" ) );
+	if ( isShell ) {
+		if ( review.prefixes.empty() ) {
+			addOption( "command", i18n( "ai_tool_allow_command",
+										"Always Allow This Exact Command in This Chat" ) );
+		} else {
+			std::string names;
+			for ( const auto& prefix : review.prefixes )
+				names += ( names.empty() ? "`" : ", `" ) + prefix + "`";
+			String name( i18n( "ai_tool_allow_prefix", "Always Allow {commands} in This Chat" ) );
+			String::replaceAll( name, "{commands}", String::fromUtf8( names ) );
+			addOption( "prefix", name );
+		}
+		addOption( "all", i18n( "ai_tool_allow_commands", "Allow All Commands in This Chat" ) );
+	} else {
+		addOption( "all", i18n( "ai_tool_allow_edits", "Allow All Edits in This Chat" ) );
+	}
+	addOption( "deny", i18n( "ai_tool_deny", "Deny" ) );
+
+	mToolPermission = addPermissionUI(
+		description, options,
+		[this, step, index, prefixes = review.prefixes]( const std::string& option ) {
+			mToolPermission = nullptr;
+			const auto& call = mAssistantTurns[step].tools[index].call;
+			if ( option == "deny" ) {
+				finishTool( step, index,
+							LLMToolResult( Err( std::string( "The user denied this action." ) ) ) );
+				return;
+			}
+			if ( option == "command" )
+				mAllowedCommands.insert( LLMTools::commandOf( call ) );
+			else if ( option == "prefix" )
+				mAllowedPrefixes.insert( prefixes.begin(), prefixes.end() );
+			else if ( option == "all" &&
+					  LLMTools::permissionFor( call ) == LLMTools::Permission::Shell )
+				mCommandsAllowed = true;
+			else if ( option == "all" )
+				mEditsAllowed = true;
+			executeTool( step, index );
+		} );
+}
+
+void LLMChatUI::executeTool( UIWidget* step, std::size_t index ) {
+	onToolResult( mTools->execute( mAssistantTurns[step].tools[index].call, mToolCancel.token() ),
+				  [step, index]( LLMChatUI* chat, LLMToolResult&& result ) {
+					  chat->finishTool( step, index, std::move( result ) );
+				  } );
+}
+
+void LLMChatUI::finishTool( UIWidget* step, std::size_t index, LLMToolResult&& result ) {
+	auto& tool = mAssistantTurns[step].tools[index];
+	tool.status = result ? ToolStatus::Done : ToolStatus::Failed;
+	tool.result = result ? std::move( result.value() ) : std::move( result.error() );
+	updateToolStep( step );
+	runTool( step, index + 1 );
+}
+
+void LLMChatUI::stopTools() {
+	// Late results belong to the previous generation and are ignored.
+	++mTurnGeneration;
+	mToolCancel.cancel();
+	mToolsRunning = false;
+	const bool started = mToolPermission == nullptr;
+	if ( mToolPermission ) {
+		mToolPermission->close();
+		mToolPermission = nullptr;
+		updateTabTitle();
+	}
+	for ( auto* step : mChatsList->findAllByClass( "llm_tool_step" ) ) {
+		bool changed = false;
+		for ( auto& tool : mAssistantTurns[step].tools ) {
+			if ( tool.status == ToolStatus::Pending || tool.status == ToolStatus::Running ) {
+				tool.result = started && tool.status == ToolStatus::Running
+								  ? "Cancelled by the user. It may be partially done."
+								  : "Cancelled by the user.";
+				tool.status = ToolStatus::Failed;
+				changed = true;
+			}
+		}
+		if ( changed )
+			updateToolStep( step );
+	}
+	finishTurn( true );
 }
 
 void LLMChatUI::toggleEnableChat( UIWidget* chat, bool enabled ) {
@@ -2856,12 +3269,6 @@ DrawablePtr LLMChatUI::findIcon( const std::string& name, const size_t iconSize 
 
 void LLMChatUI::addPermissionUI( const acp::RequestPermissionRequest& req,
 								 std::function<void( const acp::RequestPermissionResponse& )> cb ) {
-	find( "chat_presentation" )->setVisible( false );
-
-	UIWidget* chat =
-		mChatsList->getUISceneNode()->loadLayoutFromString( DEFAULT_PERMISSION_GLOBE, mChatsList );
-
-	UIMarkdownView* desc = chat->findByClass<UIMarkdownView>( "permission_desc" );
 	std::string descStr =
 		"#####	 " +
 		i18n( "agent_wants_to_execute_tool_call", "The agent wants to execute a tool call:" ) +
@@ -2872,15 +3279,34 @@ void LLMChatUI::addPermissionUI( const acp::RequestPermissionRequest& req,
 		descStr +=
 			"**" + i18n( "input", "Input" ) + ":**\n\n" + req.toolCall.rawInput.dump( 2 ) + "\n";
 	}
-	desc->loadFromString( descStr );
+	addPermissionUI( descStr, req.options, [cb = std::move( cb )]( const std::string& optionId ) {
+		acp::RequestPermissionResponse res;
+		res.outcome = "selected";
+		res.optionId = optionId;
+		cb( res );
+	} );
+}
+
+UIWidget* LLMChatUI::addPermissionUI( const std::string& description,
+									  const std::vector<acp::PermissionOption>& options,
+									  std::function<void( const std::string& optionId )> cb ) {
+	find( "chat_presentation" )->setVisible( false );
+
+	UIWidget* chat =
+		mChatsList->getUISceneNode()->loadLayoutFromString( DEFAULT_PERMISSION_GLOBE, mChatsList );
+
+	chat->findByClass<UIMarkdownView>( "permission_desc" )->loadFromString( description );
 	UIWidget* optionsBox = chat->findByClass( "permission_options" );
 	if ( !optionsBox )
-		return;
+		return chat;
 
+	// A user who is typing must not approve anything by accident.
+	const bool takeFocus =
+		mIsAgentMode || ( mChatInput->hasFocus() && mChatInput->getDocument().isEmpty() );
 	bool isFirst = true;
 	UIPushButton* firstBut = nullptr;
 	UIPushButton* lastBut = nullptr;
-	for ( const auto& opt : req.options ) {
+	for ( const auto& opt : options ) {
 		UIPushButton* but = UIPushButton::New();
 		but->setParent( optionsBox );
 		but->setText( opt.name );
@@ -2888,12 +3314,11 @@ void LLMChatUI::addPermissionUI( const acp::RequestPermissionRequest& req,
 		auto cbCopy = cb;
 		auto optId = opt.optionId;
 		but->onClick( [chat, cbCopy, optId, this]( const Event* ) {
+			if ( chat->isClosing() )
+				return;
 			chat->close(); // Close the permission request UI once selected
 			updateTabTitle();
-			acp::RequestPermissionResponse res;
-			res.outcome = "selected";
-			res.optionId = optId;
-			cbCopy( res );
+			cbCopy( optId );
 
 			if ( mChatInput )
 				mChatInput->setFocus();
@@ -2902,7 +3327,8 @@ void LLMChatUI::addPermissionUI( const acp::RequestPermissionRequest& req,
 		if ( isFirst ) {
 			isFirst = false;
 			firstBut = but;
-			but->runOnMainThread( [but] { but->setFocus(); } );
+			if ( takeFocus )
+				but->runOnMainThread( [but] { but->setFocus(); } );
 		}
 
 		lastBut = but;
@@ -2916,6 +3342,7 @@ void LLMChatUI::addPermissionUI( const acp::RequestPermissionRequest& req,
 	mChatScrollView->getVerticalScrollBar()->setValue( 1.0f );
 
 	updateTabTitle();
+	return chat;
 }
 
 UIWidget* LLMChatUI::addMarkdownBubble( const std::string& layout, const std::string& markdown ) {
@@ -3112,6 +3539,8 @@ UIWidget* LLMChatUI::addChatUI( LLMChat::Role role ) {
 
 	UIWidget* chat =
 		mChatsList->getUISceneNode()->loadLayoutFromString( DEFAULT_CHAT_GLOBE, mChatsList );
+	// A removed bubble may have had the same address.
+	mAssistantTurns.erase( chat );
 	auto* roleDDL = chat->findByClass( "role_ui" )->asType<UIDropDownList>();
 	auto* roleListBox = chat->findByClass( "role_ui" )->asType<UIDropDownList>()->getListBox();
 	switch ( role ) {
@@ -3191,7 +3620,7 @@ UIWidget* LLMChatUI::addChatUI( LLMChat::Role role ) {
 	return chat;
 }
 
-void LLMChatUI::addChat( LLMChat::Role role, const std::string& conversation ) {
+UIWidget* LLMChatUI::addChat( LLMChat::Role role, const std::string& conversation ) {
 	UIWidget* chat = addChatUI( role );
 	auto* editor = chat->findByClass<UICodeEditor>( "data_ui" );
 	editor->getDocument().textInput( String::fromUtf8( conversation ) );
@@ -3199,6 +3628,7 @@ void LLMChatUI::addChat( LLMChat::Role role, const std::string& conversation ) {
 	editor->setAllowSelectingTextFromGutter( false );
 	bindCmds( editor, false );
 	resizeToFit( editor );
+	return chat;
 }
 
 void LLMChatUI::addChat( LLMChat::Role role, const String& conversation ) {
@@ -3386,6 +3816,47 @@ void LLMChatUI::hideAttachFile() {
 	mLocateBarLayout->setVisible( false );
 }
 
+void LLMChatUI::onChatInputText( const String& text ) {
+	const auto& doc = mChatInput->getDocument();
+	if ( text != "@" || !getPlugin() || doc.getSelections().size() != 1 )
+		return;
+	// Only at the start of a word: not in an email address.
+	const auto cursor = doc.getSelection().start();
+	if ( cursor.column() > 1 ) {
+		const auto previous = doc.getChar( { cursor.line(), cursor.column() - 2 } );
+		if ( previous != ' ' && previous != '\t' && previous != '(' )
+			return;
+	}
+	mLocateMode = LocateMode::Mention;
+	mLocateInput->setText( "" );
+	showAttachFile();
+}
+
+void LLMChatUI::insertFileLink( const std::string& path ) {
+	auto& doc = mChatInput->getDocument();
+	doc.resetSelection();
+	doc.moveToEndOfLine();
+	doc.textInput( "\n```file://" + path + "```\n" );
+}
+
+void LLMChatUI::insertFileMention( const std::string& path ) {
+	auto& doc = mChatInput->getDocument();
+	// The cursor can be anywhere if the user went back to the input with the picker open.
+	const auto cursor = doc.getSelection( true ).start();
+	const TextPosition at( cursor.line(), cursor.column() - 1 );
+	const bool replacesAt = !doc.hasSelection() && cursor.column() > 0 && doc.getChar( at ) == '@';
+	if ( replacesAt )
+		doc.setSelection( { at, cursor } );
+	// Models without tools cannot open the file: they need its contents.
+	if ( mIsAgentMode || usesTools() ) {
+		doc.textInput( String::fromUtf8( "`" + path + "` " ) );
+	} else {
+		if ( replacesAt )
+			doc.textInput( "" );
+		insertFileLink( path );
+	}
+}
+
 void LLMChatUI::insertFileToDocument( std::string path, std::shared_ptr<TextDocument> cdoc ) {
 	std::string prjPath( getPlugin()->getPluginContext()->getCurrentProject() );
 
@@ -3475,14 +3946,16 @@ void LLMChatUI::initAttachFile() {
 				modelEvent->getModel()->index( modelEvent->getModelIndex().row(), 1 ),
 				ModelRole::Custom ) );
 
-			auto cdoc = mChatInput->getDocumentRef();
-
-			if ( mLinkMode ) {
-				cdoc->resetSelection();
-				cdoc->moveToEndOfLine();
-				cdoc->textInput( "\n```file://" + path + "```\n" );
-			} else {
-				insertFileToDocument( path, cdoc );
+			switch ( mLocateMode ) {
+				case LocateMode::Attach:
+					insertFileToDocument( path, mChatInput->getDocumentRef() );
+					break;
+				case LocateMode::Link:
+					insertFileLink( path );
+					break;
+				case LocateMode::Mention:
+					insertFileMention( path );
+					break;
 			}
 
 			mLocateBarLayout->execute( "close-locatebar" );

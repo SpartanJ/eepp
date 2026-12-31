@@ -18,6 +18,7 @@ class AIAssistantPlugin : public PluginBase {
 		std::string modelProvider;
 		std::string modelName;
 		std::string agentName;
+		bool toolsEnabled{ true };
 	};
 
 	static PluginDefinition Definition() {

@@ -1430,4 +1430,15 @@ Restart ecode to see the changes.</string>
 	<string name="manual_page_unavailable">This page is not available in the offline manual.</string>
 	<string name="manual_index">Manual Index</string>
 	<string name="manual_source_tooltip">Read this page’s Markdown source</string>
+	<string name="ai_toggle_tools">Let the model use tools: read and edit the project files and run commands</string>
+	<string name="ai_tools_round_limit">The model used tools too many times in a row. Press Run with an empty message to let it continue.</string>
+	<string name="ai_tool_run_command">The model wants to run this command:</string>
+	<string name="ai_tool_edit_file">The model wants to edit this file:</string>
+	<string name="ai_tool_saves_changes">The file has unsaved changes. They will be saved too.</string>
+	<string name="ai_tool_allow_once">Allow Once</string>
+	<string name="ai_tool_allow_command">Always Allow This Exact Command in This Chat</string>
+	<string name="ai_tool_allow_prefix">Always Allow {commands} in This Chat</string>
+	<string name="ai_tool_allow_commands">Allow All Commands in This Chat</string>
+	<string name="ai_tool_allow_edits">Allow All Edits in This Chat</string>
+	<string name="ai_tool_deny">Deny</string>
 </resources>

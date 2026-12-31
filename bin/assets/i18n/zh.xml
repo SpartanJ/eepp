@@ -1227,4 +1227,15 @@ file in the directory tree.</string>
 	<string name="manual_page_unavailable">此页面在离线手册中不可用。</string>
 	<string name="manual_index">手册索引</string>
 	<string name="manual_source_tooltip">查看本页的 Markdown 源码</string>
+	<string name="ai_toggle_tools">允许模型使用工具：读取和编辑项目文件并运行命令</string>
+	<string name="ai_tools_round_limit">模型连续使用工具的次数过多。在消息为空时点击“运行”可让其继续。</string>
+	<string name="ai_tool_run_command">模型想要运行此命令：</string>
+	<string name="ai_tool_edit_file">模型想要编辑此文件：</string>
+	<string name="ai_tool_saves_changes">该文件有未保存的更改，这些更改也会一并保存。</string>
+	<string name="ai_tool_allow_once">允许一次</string>
+	<string name="ai_tool_allow_command">在此对话中始终允许这条完全相同的命令</string>
+	<string name="ai_tool_allow_prefix">在此对话中始终允许 {commands}</string>
+	<string name="ai_tool_allow_commands">在此对话中允许所有命令</string>
+	<string name="ai_tool_allow_edits">在此对话中允许所有编辑</string>
+	<string name="ai_tool_deny">拒绝</string>
 </resources>

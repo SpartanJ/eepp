@@ -3153,6 +3153,9 @@ workspace "eepp"
 				"src/tools/ecode/plugins/git/gitdiff.cpp",
 				"src/tools/ecode/plugins/autocomplete/snippetparser.cpp",
 				"src/tools/ecode/plugins/autocomplete/usersnippetstore.cpp",
+				"src/tools/ecode/plugins/aiassistant/llmshellpolicy.cpp",
+				"src/tools/ecode/plugins/aiassistant/llmapi.cpp",
+				"src/tools/ecode/plugins/aiassistant/llmtoolprotocol.cpp",
 				"src/tools/ecode/plugins/aiassistant/localmodeldiscovery.cpp" }
 		if os.istarget("macosx") then
 			files { "src/tests/unit_tests/accessibility_macos_tests.mm",

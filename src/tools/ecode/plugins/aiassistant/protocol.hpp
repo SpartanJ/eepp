@@ -56,6 +56,13 @@ struct LLMProvider {
 
 using LLMProviders = std::map<std::string, LLMProvider>;
 
+struct LLMToolCall {
+	std::string id;
+	std::string name;
+	// JSON object, kept as the model wrote it.
+	std::string arguments;
+};
+
 struct ACPAgent {
 	bool enabled{ true };
 	std::string name;

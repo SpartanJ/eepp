@@ -56,7 +56,6 @@ void AIAssistantPlugin::registerSettings( SettingsPage& page ) {
 		{ "deepseek", "DeepSeek", "deepseek_api_key" },
 		{ "mistral", "Mistral", "mistral_api_key" },
 		{ "xai", "xAI", "xai_api_key" },
-		{ "github", "GitHub Models", "github_api_key" },
 		{ "perplexity", "Perplexity", "perplexity_api_key" },
 		{ "openrouter", "OpenRouter", "openrouter_api_key" },
 		{ "moonshotai", "Moonshot AI", "moonshot_api_key" },
@@ -543,7 +542,6 @@ void AIAssistantPlugin::validateConfigValues( const nlohmann::json& config ) con
 							{ "deepseek_api_key", Type::string },
 							{ "mistral_api_key", Type::string },
 							{ "xai_api_key", Type::string },
-							{ "github_api_key", Type::string },
 							{ "perplexity_api_key", Type::string },
 							{ "openrouter_api_key", Type::string },
 							{ "moonshot_api_key", Type::string },
@@ -635,11 +633,6 @@ void AIAssistantPlugin::loadAIAssistantConfig( const std::string& path, bool upd
 			mApiKeys["xai"] = config.value( "xai_api_key", "" );
 		else if ( updateConfigFile )
 			config["xai_api_key"] = mApiKeys["xai"];
-
-		if ( config.contains( "github_api_key" ) )
-			mApiKeys["github"] = config.value( "github_api_key", "" );
-		else if ( updateConfigFile )
-			config["github_api_key"] = mApiKeys["github"];
 
 		if ( config.contains( "perplexity_api_key" ) )
 			mApiKeys["perplexity"] = config.value( "perplexity_api_key", "" );
@@ -855,8 +848,6 @@ std::optional<std::string> AIAssistantPlugin::getApiKeyFromProvider( const std::
 			ret = apiKey;
 		else
 			ret = getenv( "GROK_API_KEY" );
-	} else if ( provider == "github" ) {
-		ret = getenv( "GITHUB_API_KEY" );
 	} else if ( provider == "perplexity" ) {
 		ret = getenv( "PERPLEXITY_API_KEY" );
 	} else if ( provider == "openrouter" ) {
@@ -920,6 +911,7 @@ void AIAssistantPlugin::onSaveState( IniFile* state ) {
 		config.modelProvider = mainChat->getCurModel().provider;
 		config.modelName = mainChat->getCurModel().name;
 		config.agentName = mainChat->getCurAgent();
+		config.toolsEnabled = mainChat->isToolsEnabled();
 	} else {
 		config = mConfig;
 	}
@@ -933,6 +925,7 @@ void AIAssistantPlugin::onSaveState( IniFile* state ) {
 	state->setValue( keyname, "default_provider", config.modelProvider );
 	state->setValue( keyname, "default_model", config.modelName );
 	state->setValue( keyname, "default_agent", config.agentName );
+	state->setValueB( keyname, "tools_enabled", config.toolsEnabled );
 }
 
 } // namespace ecode
