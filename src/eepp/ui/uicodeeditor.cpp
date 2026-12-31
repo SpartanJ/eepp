@@ -1375,6 +1375,8 @@ Uint32 UICodeEditor::onTextInput( const TextInputEvent& event ) {
 
 	checkAutoCloseXMLTag( event.getText() );
 
+	sendEvent( &event );
+
 	for ( auto& plugin : mPlugins )
 		if ( plugin->onTextInput( this, event ) )
 			return 1;
