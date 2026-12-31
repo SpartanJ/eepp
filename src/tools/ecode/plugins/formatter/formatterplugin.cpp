@@ -493,7 +493,7 @@ void FormatterPlugin::runFormatter( UICodeEditor* editor, const Formatter& forma
 	String::replaceAll( cmd, "$PROJECTPATH", mPluginManager->getWorkspaceFolder() );
 	String::replaceAll( cmd, "${project_root}", mPluginManager->getWorkspaceFolder() );
 	Process process;
-	if ( process.create( cmd ) ) {
+	if ( process.create( cmd, Process::getDefaultOptions() | Process::KillTree ) ) {
 		std::string data;
 		process.readAllStdOut( data, Seconds( 30 ) );
 

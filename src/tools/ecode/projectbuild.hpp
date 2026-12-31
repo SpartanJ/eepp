@@ -2,9 +2,11 @@
 #define ECODE_PROJECTBUILD_HPP
 
 #include "appconfig.hpp"
+#include <atomic>
 #include <eepp/system/process.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/ui/uitabwidget.hpp>
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
@@ -363,15 +365,13 @@ class ProjectBuildManager {
 	UITab* mTab{ nullptr };
 	App* mApp{ nullptr };
 	UITerminal* mLastUsedTerm{ nullptr };
-	std::unique_ptr<Process> mProcess;
-	std::unique_ptr<Process> mProcessRun;
 	ProjectBuild mNewBuild;
 	bool mLoadedWithBuilds{ false };
 	bool mLoading{ false };
 	bool mBuilding{ false };
-	bool mShuttingDown{ false };
-	bool mCancelBuild{ false };
-	bool mCancelRun{ false };
+	std::atomic<bool> mShuttingDown{ false };
+	std::atomic<bool> mCancelBuild{ false };
+	std::atomic<bool> mCancelRun{ false };
 	bool mRunning{ false };
 	std::unordered_map<Node*, std::set<Uint32>> mCbs;
 	Uint32 mLastUsedTermCloseCbId{ 0 };
@@ -380,6 +380,11 @@ class ProjectBuildManager {
 				   const ProjectBuildi18nFn& i18n, const ProjectBuildCommandsRes& res,
 				   const ProjectBuildProgressFn& progressFn = {},
 				   const ProjectBuildDoneFn& doneFn = {} );
+
+	/** Reads the output of a started process until it exits.
+	 *	@return False if it was killed because of a cancellation or because ecode is closing. */
+	bool waitProcess( Process& process, const std::atomic<bool>& cancelled,
+					  const std::function<void( std::string )>& onOutput, int& returnCode );
 
 	void runApp( const ProjectBuildCommand& runStep, const ProjectBuildi18nFn& i18n,
 				 const ProjectBuildCommandsRes& res, const ProjectBuildProgressFn& progressFn = {},

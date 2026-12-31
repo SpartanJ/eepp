@@ -388,7 +388,7 @@ ProjectBuildManager::~ProjectBuildManager() {
 	save();
 	while ( mLoading )
 		Sys::sleep( Milliseconds( 0.1f ) );
-	while ( mBuilding )
+	while ( mBuilding || mRunning )
 		Sys::sleep( Milliseconds( 0.1f ) );
 }
 
@@ -727,14 +727,31 @@ void ProjectBuildManager::cancelBuild() {
 	if ( mApp && mApp->getStatusBuildOutputController() )
 		mApp->getStatusBuildOutputController()->cancelBuildDiagnostics();
 	mCancelBuild = true;
-	if ( mProcess )
-		mProcess->kill();
 }
 
 void ProjectBuildManager::cancelRun() {
 	mCancelRun = true;
-	if ( mProcessRun )
-		mProcessRun->kill();
+}
+
+bool ProjectBuildManager::waitProcess( Process& process, const std::atomic<bool>& cancelled,
+									   const std::function<void( std::string )>& onOutput,
+									   int& returnCode ) {
+	// The process can be silent for a long time: a blocking read would not notice a cancellation.
+	process.startAsyncRead(
+		[&onOutput]( const char* bytes, size_t size ) { onOutput( std::string( bytes, size ) ); } );
+	while ( process.isAlive() ) {
+		if ( mShuttingDown || cancelled ) {
+			process.kill();
+			// Waits for the reader, which could be using onOutput.
+			process.destroy();
+			return false;
+		}
+		Sys::sleep( Milliseconds( 10 ) );
+	}
+	process.join( &returnCode );
+	// Waits for the output that was not read yet.
+	process.destroy();
+	return !mShuttingDown && !cancelled;
 }
 
 const ProjectBuildConfiguration& ProjectBuildManager::getConfig() const {
@@ -974,10 +991,10 @@ void ProjectBuildManager::runBuild( const std::string& buildName, const std::str
 
 	for ( const auto& cmd : res.cmds ) {
 		int progress = c > 0 ? c / (Float)totSteps : 0;
-		if ( mProcess )
-			mProcess->kill();
-		mProcess = std::make_unique<Process>();
-		auto options = Process::SearchUserPath | Process::NoWindow | Process::CombinedStdoutStderr;
+		Process process;
+		// Build tools start the compilers as child processes: cancelling has to stop them too.
+		auto options = Process::SearchUserPath | Process::NoWindow | Process::CombinedStdoutStderr |
+					   Process::EnableAsync | Process::KillTree;
 		if ( !cmd.config.clearSysEnv )
 			options |= Process::InheritEnvironment;
 
@@ -1025,32 +1042,25 @@ void ProjectBuildManager::runBuild( const std::string& buildName, const std::str
 			}
 		}
 
-		if ( mProcess->create( cmd.cmd, cmd.args, options, toUnorderedMap( res.envs ),
-							   cmd.workingDir ) ) {
-			std::string buffer( 4096, '\0' );
-			unsigned bytesRead = 0;
-			int returnCode;
-			do {
-				bytesRead = mProcess->readStdOut( buffer );
-				std::string data( buffer.substr( 0, bytesRead ) );
-				if ( progressFn ) {
-					if ( cmd.config.stripAnsiCodes )
-						String::stripAnsiCodes( data );
-					progressFn( progress, std::move( data ), &cmd );
-				}
-			} while ( bytesRead != 0 && mProcess->isAlive() && !mShuttingDown && !mCancelBuild );
-
-			if ( mShuttingDown || mCancelBuild ) {
-				mProcess->kill();
+		if ( process.create( cmd.cmd, cmd.args, options, toUnorderedMap( res.envs ),
+							 cmd.workingDir ) ) {
+			int returnCode = EXIT_FAILURE;
+			if ( !waitProcess(
+					 process, mCancelBuild,
+					 [&]( std::string data ) {
+						 if ( progressFn ) {
+							 if ( cmd.config.stripAnsiCodes )
+								 String::stripAnsiCodes( data );
+							 progressFn( progress, std::move( data ), &cmd );
+						 }
+					 },
+					 returnCode ) ) {
 				mCancelBuild = false;
 				printElapsed();
 				if ( doneFn )
 					doneFn( EXIT_FAILURE, &cmd );
 				return;
 			}
-
-			mProcess->join( &returnCode );
-			mProcess->destroy();
 
 			if ( returnCode != EXIT_SUCCESS ) {
 				if ( progressFn ) {
@@ -1114,11 +1124,10 @@ void ProjectBuildManager::runApp( const ProjectBuildCommand& cmd, const ProjectB
 		}
 	};
 
-	if ( mProcessRun )
-		mProcessRun->kill();
-	mProcessRun = std::make_unique<Process>();
+	Process process;
 
-	auto options = Process::SearchUserPath | Process::CombinedStdoutStderr | Process::NoWindow;
+	auto options = Process::SearchUserPath | Process::CombinedStdoutStderr | Process::NoWindow |
+				   Process::EnableAsync | Process::KillTree;
 	if ( !cmd.config.clearSysEnv )
 		options |= Process::InheritEnvironment;
 
@@ -1138,37 +1147,29 @@ void ProjectBuildManager::runApp( const ProjectBuildCommand& cmd, const ProjectB
 			nullptr );
 	}
 
-	if ( mProcessRun->create( cmd.cmd, cmd.args, options, toUnorderedMap( res.envs ),
-							  cmd.workingDir ) ) {
-		std::string buffer( 4096, '\0' );
-		unsigned bytesRead = 0;
-		int returnCode = 0;
-		do {
-			bytesRead = mProcessRun->readStdOut( buffer );
-			std::string data( buffer.substr( 0, bytesRead ) );
-			if ( progressFn ) {
-				if ( cmd.stripAnsiCodes )
-					String::stripAnsiCodes( data );
-				progressFn( 0, std::move( data ), &cmd );
-			}
-		} while ( bytesRead != 0 && mProcessRun->isAlive() && !mShuttingDown && !mCancelRun );
+	if ( process.create( cmd.cmd, cmd.args, options, toUnorderedMap( res.envs ),
+						 cmd.workingDir ) ) {
+		int returnCode = EXIT_FAILURE;
+		const bool completed = waitProcess(
+			process, mCancelRun,
+			[&]( std::string data ) {
+				if ( progressFn ) {
+					if ( cmd.stripAnsiCodes )
+						String::stripAnsiCodes( data );
+					progressFn( 0, std::move( data ), &cmd );
+				}
+			},
+			returnCode );
 
 		if ( mShuttingDown )
 			return;
 
-		if ( mCancelRun ) {
-			if ( mProcessRun )
-				mProcessRun->kill();
+		if ( !completed ) {
 			mCancelRun = false;
 			printElapsed();
 			if ( doneFn )
 				doneFn( EXIT_FAILURE, &cmd );
 			return;
-		}
-
-		if ( mProcessRun ) {
-			mProcessRun->join( &returnCode );
-			mProcessRun->destroy();
 		}
 
 		if ( returnCode != EXIT_SUCCESS ) {

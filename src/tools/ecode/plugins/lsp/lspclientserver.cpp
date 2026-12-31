@@ -1362,7 +1362,8 @@ bool LSPClientServer::start() {
 	}
 
 	if ( !cmd.empty() ) {
-		auto flags = Process::getDefaultOptions() | Process::EnableAsync;
+		// Many servers are started by a wrapper script.
+		auto flags = Process::getDefaultOptions() | Process::EnableAsync | Process::KillTree;
 #if EE_PLATFORM == EE_PLATFORM_WIN
 		flags |= Process::UseAbsolutePath;
 #endif

@@ -969,8 +969,9 @@ void LinterPlugin::runLinter( std::shared_ptr<TextDocument> doc, const Linter& l
 				mRunningProcesses.erase( found );
 		} );
 
-	if ( process->create( cmd, Process::getDefaultOptions() | Process::CombinedStdoutStderr, {},
-						  mManager->getWorkspaceFolder() ) ) {
+	if ( process->create(
+			 cmd, Process::getDefaultOptions() | Process::CombinedStdoutStderr | Process::KillTree,
+			 {}, mManager->getWorkspaceFolder() ) ) {
 		int returnCode;
 		std::string data;
 		process->readAllStdOut( data, Seconds( 30 ) );

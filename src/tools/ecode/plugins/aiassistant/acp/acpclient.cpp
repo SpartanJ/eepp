@@ -11,7 +11,9 @@ ACPClient::~ACPClient() {
 }
 
 bool ACPClient::start() {
-	auto flags = Process::getDefaultOptions() | Process::EnableAsync | Process::UseAbsolutePath;
+	// Agents are usually started by a wrapper, such as npx.
+	auto flags = Process::getDefaultOptions() | Process::EnableAsync | Process::UseAbsolutePath |
+				 Process::KillTree;
 	bool ret = mProcess.create( mConfig.command, mConfig.args, flags, mConfig.environment,
 								mConfig.workingDirectory );
 	if ( ret && mProcess.isAlive() ) {
