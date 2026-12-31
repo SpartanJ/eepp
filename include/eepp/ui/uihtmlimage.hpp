@@ -105,8 +105,8 @@ class EE_API UIHTMLImage : public UIHTMLWidget {
 
 	void loadRemoteDrawable( const Network::URI& uri );
 
-	UIScaleType mScaleType{ UIScaleType::Expand };
 	DrawablePtr mDrawable;
+	UIScaleType mScaleType{ UIScaleType::Expand };
 	Color mColor;
 	Vector2f mAlignOffset;
 	Vector2f mDestSize;
@@ -114,8 +114,8 @@ class EE_API UIHTMLImage : public UIHTMLWidget {
 	// Created only for images whose source can be an SVG.
 	std::unique_ptr<VectorRaster> mVectorRaster;
 	Uint32 mSpriteChangeCb{ 0 };
-	bool mDeferLoad{ false };
-	bool mNeedsStyleSizeReconciliation{ false };
+	bool mDeferLoad : 1 { false };
+	bool mNeedsStyleSizeReconciliation : 1 { false };
 	// The width max-width last limited, and the width it limited it to: an image still that wide
 	// starts from the width it had before, to grow back with its containing block.
 	Float mWidthBeforeMaxWidth{ -1 };

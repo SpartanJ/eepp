@@ -238,21 +238,21 @@ class EE_API UIRichText : public UIHTMLWidget {
 	FontSizeSource mFontSizeSource;
 	Int64 mSelCurInit{ 0 };
 	Int64 mSelCurEnd{ 0 };
-	bool mSelecting{ false };
 	std::string mLineHeightEq;
 	std::string mTextIndentEq;
 	mutable Float mLineHeightPxCache{ 0 };
-	mutable bool mLineHeightPxDirty{ true };
 	mutable Float mTextIndentPxCache{ 0 };
-	mutable bool mTextIndentPxDirty{ true };
 	Uint32 mTabSize{ 8 };
 	Uint32 mTextHintsOverride{ 0 };
 	Uint32 mTextHintsOverrideMask{ 0 };
 	WhiteSpaceCollapse mWhiteSpaceCollapse{ WhiteSpaceCollapse::Collapse };
-	bool mLineWrap{ true };
 	TextTransform::Value mTextTransform{ TextTransform::None };
 
 	LayoutInvalidationFlags mDeferredLayoutReasons{ 0 };
+	bool mSelecting : 1 { false };
+	bool mLineWrap : 1 { true };
+	mutable bool mLineHeightPxDirty : 1 { true };
+	mutable bool mTextIndentPxDirty : 1 { true };
 
 	explicit UIRichText( const std::string& tag = "richtext" );
 

@@ -1730,8 +1730,6 @@ class EE_API UINode : public Node {
 	Color mSkinColor;
 	UIClip mClip;
 	UISceneNode* mUISceneNode;
-	Rectf mPadding;
-	Rectf mPaddingPx;
 	// Few widgets limit their size, and each one paid for these fields and read them from memory in
 	// every resize: they're created with the first limit.
 	struct SizeLimits {

@@ -34,9 +34,9 @@ UITextView::UITextView( const std::string& tag ) :
 	mRealAlignOffset( 0.f, 0.f ),
 	mSelCurInit( 0 ),
 	mSelCurEnd( 0 ),
+	mSelecting( false ),
 	mLastSelCurInit( 0 ),
-	mLastSelCurEnd( 0 ),
-	mSelecting( false ) {
+	mLastSelCurEnd( 0 ) {
 
 	UITheme* theme = getUISceneNode()->getUIThemeManager()->getDefaultTheme();
 

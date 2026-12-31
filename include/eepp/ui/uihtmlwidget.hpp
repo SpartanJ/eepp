@@ -450,27 +450,30 @@ class EE_API UIHTMLWidget : public UILayout {
 	// Sets the size policy of the items it measures.
 	friend class FlexLayouter;
 
-	CSSDisplay mDisplay{ CSSDisplay::Block };
+	// Keep byte-sized members first so they can reuse UILayout's tail padding.
+	bool mOverflowCreatesBlockFormattingContext : 1 { false };
+	bool mNeedsOrderSort : 1 { false };
+	bool mNeedsPaintOrder : 1 { false };
+	bool mHasStackingDescendant : 1 { false };
+	mutable bool mHasPromotedChild : 1 { false };
+	mutable bool mHasActivePromotions : 1 { false };
+	bool mIsUpdatingScroll : 1 { false };
+	Uint8 mPercentageMargins{ 0 };
 	CSSUserSelect mUserSelect{ CSSUserSelect::Auto };
+	CSSDisplay mDisplay{ CSSDisplay::Block };
 	CSSPosition mPosition{ CSSPosition::Static };
 	CSSFloat mFloat{ CSSFloat::None };
 	CSSClear mClear{ CSSClear::None };
 	CSSBoxSizing mBoxSizing{ CSSBoxSizing::ContentBox };
 	CSSBaselineAlignValue mBaselineAlign;
 	CSSVisibility mVisibility{ CSSVisibility::Visible };
+	Uint32 mScrollCb{ 0 };
 	std::string mTopEq{ "auto" };
 	std::string mRightEq{ "auto" };
 	std::string mBottomEq{ "auto" };
 	std::string mLeftEq{ "auto" };
 	Rectf mOffsets{ 0, 0, 0, 0 };
 	CSSZIndex mZIndex;
-	bool mOverflowCreatesBlockFormattingContext{ false };
-	bool mNeedsOrderSort{ false };
-	bool mNeedsPaintOrder{ false };
-	bool mHasStackingDescendant{ false };
-	mutable bool mHasPromotedChild{ false };
-	mutable bool mHasActivePromotions{ false };
-	Uint8 mPercentageMargins{ 0 };
 	UILayouter* mLayouter{ nullptr };
 	UIHTMLWidgetFlexState* mFlexState{ nullptr };
 	UIHTMLWidgetGridState* mGridState{ nullptr };
@@ -479,10 +482,8 @@ class EE_API UIHTMLWidget : public UILayout {
 	mutable UIHTMLPaintAncestorVector* mHTMLPaintAncestors{ nullptr };
 	UnorderedMap<std::string, StyleSheetProperty> mDataProperties;
 
-	Uint32 mScrollCb{ 0 };
 	Node* mScrollTarget{ nullptr };
 	Vector2f mStickyBasePos;
-	bool mIsUpdatingScroll{ false };
 
 	void updateScrollListeners();
 	void onScrollTargetPositionChange();

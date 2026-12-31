@@ -1,3 +1,6 @@
+#ifndef EE_UI_UIPLACEMENTUTILS_HPP
+#define EE_UI_UIPLACEMENTUTILS_HPP
+
 #include <eepp/core/containers.hpp>
 #include <eepp/math/rect.hpp>
 #include <functional>
@@ -52,3 +55,5 @@ class EE_API UIPlacementUtils {
 };
 
 } // namespace EE::UI
+
+#endif

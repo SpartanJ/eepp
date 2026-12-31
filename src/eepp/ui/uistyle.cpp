@@ -67,13 +67,13 @@ UIStyle* UIStyle::New( UIWidget* widget ) {
 
 UIStyle::UIStyle( UIWidget* widget ) :
 	UIState(),
-	mWidget( widget ),
-	mGlobalDefinition( nullptr ),
-	mDefinition( nullptr ),
 	mChangingState( false ),
 	mForceReapplyProperties( false ),
 	mDisableAnimations( false ),
-	mFirstState( true ) {}
+	mFirstState( true ),
+	mWidget( widget ),
+	mGlobalDefinition( nullptr ),
+	mDefinition( nullptr ) {}
 
 UIStyle::~UIStyle() {
 	removeStructurallyVolatileWidgetFromParent();
@@ -278,7 +278,7 @@ TransitionDefinition UIStyle::getTransition( const std::string& propertyName ) {
 	return transition;
 }
 
-const bool& UIStyle::isChangingState() const {
+bool UIStyle::isChangingState() const {
 	return mChangingState;
 }
 
@@ -733,7 +733,8 @@ void UIStyle::onStateChange() {
 		mWidget->getUISceneNode()->getStyleSheet().getElementStyles( mWidget, true );
 
 	// reapplySubstitutedBelow() goes on to the elements below this one by itself.
-	const bool reachedByWalk = std::exchange( mReapplySubstituted, false );
+	const bool reachedByWalk = mReapplySubstituted;
+	mReapplySubstituted = false;
 	const bool variablesChanged = !mFirstState && newDefinition != mDefinition &&
 								  !hasSameVariables( mDefinition.get(), newDefinition.get() );
 

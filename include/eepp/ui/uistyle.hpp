@@ -62,7 +62,7 @@ class EE_API UIStyle : public UIState {
 
 	TransitionDefinition getTransition( const std::string& propertyName );
 
-	const bool& isChangingState() const;
+	bool isChangingState() const;
 
 	StyleSheetVariable getVariable( const std::string& variable );
 
@@ -218,6 +218,12 @@ class EE_API UIStyle : public UIState {
 		ElementDefinition::ResolvedPropertyPtr mShared;
 	};
 
+	// Keep the flags first so they can reuse UIState's tail padding.
+	bool mChangingState : 1;
+	bool mForceReapplyProperties : 1;
+	bool mDisableAnimations : 1;
+	bool mFirstState : 1;
+	bool mReapplySubstituted : 1 { false };
 	UIWidget* mWidget;
 	// Most widgets have no inline style: it's created with its first declaration.
 	std::unique_ptr<StyleSheetStyle> mElementStyle;
@@ -233,6 +239,8 @@ class EE_API UIStyle : public UIState {
 	};
 	std::unique_ptr<Links> mLinks;
 	Uint32 mPropertyResolutionDepth{ 0 };
+	// Last resolved declarations for visible, enabled, display and visibility. Zero is absent.
+	Uint8 mResolvedVisibilityState[4]{};
 	Uint64 mLoadedVersion{ 0 };
 	const StyleSheet* mLoadedStyleSheet{ nullptr };
 	/** Lazily allocated for styles that use substitutions. The common, non-reentrant resolution
@@ -298,11 +306,6 @@ class EE_API UIStyle : public UIState {
 	// Inline layout sizes, as from markup, that a stylesheet width or height replaced with its
 	// important declaration; they return when no rule declares that width or height any more.
 	SmallVector<StyleSheetProperty, 0> mReplacedLayoutSizes;
-	bool mChangingState;
-	bool mForceReapplyProperties;
-	bool mDisableAnimations;
-	bool mFirstState;
-	bool mReapplySubstituted{ false };
 	// Transitions of this style still running, counted by the transitions themselves, which can
 	// outlive the style: stopTransition() looks for them only while there are any.
 	std::shared_ptr<Uint32> mRunningTransitions;
@@ -310,8 +313,6 @@ class EE_API UIStyle : public UIState {
 	// substitution, so the layers of one declaration resolve it once. Cleared each state change.
 	const StyleSheetProperty* mCountedStateless{ nullptr };
 	size_t mCountedStatelessLayers{ 0 };
-	// Last resolved declarations for visible, enabled, display and visibility. Zero is absent.
-	Uint8 mResolvedVisibilityState[4]{};
 
 	explicit UIStyle( UIWidget* widget );
 

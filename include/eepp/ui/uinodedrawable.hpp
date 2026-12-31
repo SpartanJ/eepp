@@ -282,13 +282,13 @@ class EE_API UINodeDrawable : public Drawable {
 	Vector2f mLayerOrigin;
 	//! Clip planes suspended while drawing into the layer buffer; kept to reuse its capacity.
 	std::vector<Rectf> mLayerClipPlanes;
-	bool mLayerScissorsClipped{ false };
 	using LayerDrawablePtr = std::unique_ptr<LayerDrawable, ResourceDeleter<LayerDrawable>>;
 	std::map<int, LayerDrawablePtr> mGroup;
 	Sizef mSize;
-	bool mNeedsUpdate{ true };
-	bool mClipEnabled{ false };
-	bool mSmooth{ false };
+	bool mLayerScissorsClipped : 1 { false };
+	bool mNeedsUpdate : 1 { true };
+	bool mClipEnabled : 1 { false };
+	bool mSmooth : 1 { false };
 	BackgroundMode mBackgroundMode{ BackgroundMode::Native };
 
 	virtual void onPositionChange();

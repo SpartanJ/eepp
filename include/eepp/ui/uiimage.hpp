@@ -73,8 +73,8 @@ class EE_API UIImage : public UIWidget {
 
 	virtual void onAfterPixelDensityLayout();
 
-	UIScaleType mScaleType;
 	DrawablePtr mDrawable;
+	UIScaleType mScaleType;
 	Color mColor;
 	Vector2f mAlignOffset;
 	Vector2f mDestSize;

@@ -1674,10 +1674,11 @@ class EE_API UIWidget : public UINode {
 	void reportOwnSizeChange( const Sizef& previous );
 
 	// Keep byte-sized members first so they can reuse UINode's tail padding.
-	mutable bool mIntrinsicWidthsDirty{ true };
+	mutable bool mIntrinsicWidthsDirty : 1 { true };
+	bool mApplyingLogicalEdge : 1 { false };
+	bool mFocusVisible : 1 { false };
 	Uint8 mCursor{ static_cast<Uint8>( Cursor::Arrow ) };
 	Uint8 mMarginAuto{ 0 };
-	bool mApplyingLogicalEdge{ false };
 	// Low four bits are padding; high four bits are margins (left/right/top/bottom).
 	Uint8 mPhysicalEdges{ 0 };
 	std::string mTag;
@@ -1700,7 +1701,6 @@ class EE_API UIWidget : public UINode {
 	LayoutInvalidationFlags mPendingLayoutReasons{ 0 };
 	LayoutInvalidationFlags mPendingParentLayoutReasons{ 0 };
 	Uint32 mPseudoClasses{ 0 };
-	bool mFocusVisible{ false };
 	std::string mSkinName;
 	SmallVector<std::string, 1> mClasses;
 	SmallVector<String::HashType, 1> mClassHashes;

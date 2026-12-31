@@ -39,6 +39,7 @@ UISlider::UISlider( const std::string& tag, const UIOrientation& orientation, bo
 	mAllowHalfSliderOut( false ),
 	mExpandBackground( false ),
 	mUpdating( false ),
+	mOnPosChange( false ),
 	mBackSlider( NULL ),
 	mSlider( NULL ),
 	mMinValue( 0.f ),
@@ -46,7 +47,6 @@ UISlider::UISlider( const std::string& tag, const UIOrientation& orientation, bo
 	mValue( 0.f ),
 	mClickStep( 0.1f ),
 	mPageStep( 0 ),
-	mOnPosChange( false ),
 	mLastTickMove( 0 ) {
 	mFlags |= UI_TAB_FOCUSABLE | UI_SCROLLABLE;
 

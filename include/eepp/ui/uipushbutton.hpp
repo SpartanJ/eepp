@@ -100,10 +100,10 @@ class EE_API UIPushButton : public UIWidget {
 	// and current size are kept by mIcon (UIImage::setIconSource()).
 	Float mFixedIconSizeDp{ 0 };
 	InnerWidgetOrientation mInnerWidgetOrientation{ InnerWidgetOrientation::IconTextBoxWidget };
-	bool mTextAsFallback{ false };
-	bool mPaddingChanged{ false };
-	bool mDontAutoHideEmptyTextBox{ false };
-	bool mExpandTextView{ false };
+	bool mTextAsFallback : 1 { false };
+	bool mPaddingChanged : 1 { false };
+	bool mDontAutoHideEmptyTextBox : 1 { false };
+	bool mExpandTextView : 1 { false };
 
 	UIPushButton();
 

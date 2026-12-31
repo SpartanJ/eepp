@@ -124,11 +124,11 @@ class EE_API UIBorderDrawable : public Drawable {
 	BorderStr mBorderStr;
 	BorderType mBorderType;
 	Sizef mSize;
-	bool mNeedsUpdate;
-	bool mColorNeedsUpdate;
-	mutable bool mHasBorder;
-	bool mSmooth{ false };
-	bool mRounded{ false };
+	bool mNeedsUpdate : 1;
+	bool mColorNeedsUpdate : 1;
+	mutable bool mHasBorder : 1;
+	bool mSmooth : 1 { false };
+	bool mRounded : 1 { false };
 
 	virtual void onAlphaChange();
 

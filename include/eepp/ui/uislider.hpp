@@ -84,9 +84,10 @@ class EE_API UISlider : public UIWidget {
 	friend class UIScrollBar;
 
 	UIOrientation mOrientation;
-	bool mAllowHalfSliderOut;
-	bool mExpandBackground;
-	bool mUpdating;
+	bool mAllowHalfSliderOut : 1;
+	bool mExpandBackground : 1;
+	bool mUpdating : 1;
+	bool mOnPosChange : 1;
 	UIWidget* mBackSlider;
 	UIWidget* mSlider;
 	// The part of the track from its start to the thumb, over the track. Scroll bars have none.
@@ -96,9 +97,6 @@ class EE_API UISlider : public UIWidget {
 	Float mValue;
 	Float mClickStep;
 	Float mPageStep;
-
-	bool mOnPosChange;
-
 	Uint32 mLastTickMove;
 
 	UISlider( const std::string& tag, const UIOrientation& orientation = UIOrientation::Horizontal,
