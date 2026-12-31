@@ -135,6 +135,17 @@ searchInFileHorspool( const std::string& file, const std::string& text, const bo
 	return searchInFileHorspoolMapped( file, text, caseSensitive, wholeWord, occ );
 }
 
+// An empty match (from \b or x*, for example) must advance too, or it is found again forever.
+static Int64 nextSearchStart( std::string_view text, Int64 start, Int64 end ) {
+	if ( end > start )
+		return end;
+	do {
+		++end;
+	} while ( end < static_cast<Int64>( text.size() ) &&
+			  ( static_cast<unsigned char>( text[end] ) & 0xC0 ) == 0x80 );
+	return end;
+}
+
 static std::vector<ProjectSearch::ResultData::Result>
 searchInFilePatternMatch( const std::string& file, PatternMatcher& pattern,
 						  const bool& caseSensitive, const bool& wholeWord ) {
@@ -149,6 +160,7 @@ searchInFilePatternMatch( const std::string& file, PatternMatcher& pattern,
 	Int64 totNl = 0;
 	bool matched = false;
 	Int64 searchRes = 0;
+	Int64 countedTo = 0;
 	thread_local std::string fileTextOriginal;
 	fileTextOriginal.clear();
 
@@ -167,12 +179,13 @@ searchInFilePatternMatch( const std::string& file, PatternMatcher& pattern,
 
 			if ( wholeWord &&
 				 !String::isWholeWord( fileText, fileText.substr( start, end - start ), start ) ) {
-				searchRes = end;
+				searchRes = nextSearchStart( fileText, start, end );
 				continue;
 			}
 
 			Int64 relCol;
-			totNl += countNewLines( fileText, searchRes, start );
+			totNl += countNewLines( fileText, countedTo, start );
+			countedTo = start;
 			String str( textLine( caseSensitive ? fileText : fileTextOriginal, start, relCol ) );
 			int len = end - start;
 			ProjectSearch::ResultData::Result res;
@@ -189,9 +202,9 @@ searchInFilePatternMatch( const std::string& file, PatternMatcher& pattern,
 				}
 			}
 			results.emplace_back( std::move( res ) );
-			searchRes = end;
+			searchRes = nextSearchStart( fileText, start, end );
 		}
-	} while ( matched );
+	} while ( matched && searchRes < static_cast<Int64>( fileText.size() ) );
 
 	return results;
 }
