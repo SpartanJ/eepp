@@ -2398,6 +2398,10 @@ void UISceneNode::registerFontFaceAlias( std::string_view family, Uint32 fontSty
 
 Font* UISceneNode::getFontFaceAlias( std::string_view family, Uint32 fontStyle,
 									 FontWeight weight ) const {
+	// Making the key is slow, and most applications have no font faces to look for.
+	if ( mFontFaceAliases.empty() )
+		return nullptr;
+
 	auto aliasIt = mFontFaceAliases.find( makeFontFaceAliasKey( family, fontStyle, weight ) );
 	if ( aliasIt != mFontFaceAliases.end() )
 		return aliasIt->second;
