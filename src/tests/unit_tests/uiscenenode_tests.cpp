@@ -2697,3 +2697,31 @@ UTEST( UITextInput, PasswordsAreNotCopied ) {
 
 	eeDelete( input );
 }
+
+UTEST( UISceneNode, ReparentingTransfersDirtyLayoutAndStyleOwnership ) {
+	UIApplication app(
+		WindowSettings{ 320, 240, "Scene queue ownership" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* host = InvalidationTestSceneNode::New();
+	host->setParent( app.getUI()->getRoot() );
+	auto* nested = InvalidationTestSceneNode::New();
+	nested->setParent( host->getRoot() );
+	host->flushDirtyStyleAndLayout();
+	nested->setStyleSheet( "#moved { width: 137px; }" );
+	nested->flushDirtyStyleAndLayout();
+	auto context = host->makeCurrent();
+	auto* layout = UILinearLayout::New();
+	layout->setId( "moved" );
+	layout->setLayoutDirty();
+	ASSERT_TRUE( host->hasPendingLayout( layout ) );
+	layout->setParent( nested->getRoot() );
+	EXPECT_EQ( layout->getUISceneNode(), nested );
+	EXPECT_FALSE( host->hasPendingLayout( layout ) );
+	EXPECT_TRUE( nested->hasPendingLayout( layout ) );
+	nested->flushDirtyStyleAndLayout();
+	EXPECT_EQ( layout->getPixelsSize().x, 137.f );
+	// Delete before the old scene has processed its queue. It must not dereference this layout.
+	eeDelete( layout );
+	host->flushDirtyStyleAndLayout();
+	EXPECT_EQ( host->pendingLayoutCount(), size_t( 0 ) );
+}
