@@ -1641,45 +1641,44 @@ TextPosition TextDocument::insert( const size_t& cursorIdx, TextPosition positio
 		Lock l( mLinesMutex );
 		if ( !multiline ) {
 			mLines[position.line()].insert( position.column(), text );
-			notifyLineChanged( position.line() );
 		} else {
-			{
-				Lock l2( *mDocumentMutex );
-				String before = mLines[position.line()].substr( 0, position.column() );
-				String after = mLines[position.line()].substr( position.column() );
-				String::View textView = text.view();
-				linesAdd =
-					static_cast<Int64>( std::count( textView.begin(), textView.end(), '\n' ) );
-				// Build the new document lines once and insert the complete range. Inserting each
-				// line separately repeatedly grows the vector and shifts its trailing elements.
-				SmallVector<TextDocumentLine, 8> lines;
-				lines.reserve( static_cast<size_t>( linesAdd ) );
+			Lock l2( *mDocumentMutex );
+			String before = mLines[position.line()].substr( 0, position.column() );
+			String after = mLines[position.line()].substr( position.column() );
+			String::View textView = text.view();
+			linesAdd = static_cast<Int64>( std::count( textView.begin(), textView.end(), '\n' ) );
+			// Build the new document lines once and insert the complete range. Inserting each
+			// line separately repeatedly grows the vector and shifts its trailing elements.
+			SmallVector<TextDocumentLine, 8> lines;
+			lines.reserve( static_cast<size_t>( linesAdd ) );
 
-				size_t lineStart = 0;
-				for ( Int64 i = 0; i <= linesAdd; ++i ) {
-					size_t newLine = textView.find( '\n', lineStart );
-					size_t lineEnd = newLine == String::InvalidPos ? textView.size() : newLine + 1;
-					if ( i == linesAdd )
-						lastInsertedLineLength = static_cast<Int64>( lineEnd - lineStart );
-					String line( textView.substr( lineStart, lineEnd - lineStart ) );
-					if ( i == 0 )
-						line.insert( 0, before );
-					if ( i == linesAdd )
-						line.append( after );
-					if ( i == 0 )
-						mLines[position.line()].setText( std::move( line ) );
-					else
-						lines.emplace_back( std::move( line ), mDocumentMutex );
-					lineStart = lineEnd;
-				}
-
-				mLines.insert( mLines.begin() + position.line() + 1,
-							   std::make_move_iterator( lines.begin() ),
-							   std::make_move_iterator( lines.end() ) );
+			size_t lineStart = 0;
+			for ( Int64 i = 0; i <= linesAdd; ++i ) {
+				size_t newLine = textView.find( '\n', lineStart );
+				size_t lineEnd = newLine == String::InvalidPos ? textView.size() : newLine + 1;
+				if ( i == linesAdd )
+					lastInsertedLineLength = static_cast<Int64>( lineEnd - lineStart );
+				String line( textView.substr( lineStart, lineEnd - lineStart ) );
+				if ( i == 0 )
+					line.insert( 0, before );
+				if ( i == linesAdd )
+					line.append( after );
+				if ( i == 0 )
+					mLines[position.line()].setText( std::move( line ) );
+				else
+					lines.emplace_back( std::move( line ), mDocumentMutex );
+				lineStart = lineEnd;
 			}
-			notifyLinesChanged( position.line(), position.line() + linesAdd );
+
+			mLines.insert( mLines.begin() + position.line() + 1,
+						   std::make_move_iterator( lines.begin() ),
+						   std::make_move_iterator( lines.end() ) );
 		}
 	}
+
+	// Never notify with the lines locked: the clients lock is always taken before the lines lock,
+	// since the clients read the lines from their callbacks.
+	notifyLinesChanged( position.line(), position.line() + linesAdd );
 
 	// The multiline construction above already knows the final line and column. Start from that
 	// line instead of walking every inserted line again, while still letting positionOffset() move

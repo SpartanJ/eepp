@@ -1,11 +1,16 @@
 #include "utest.hpp"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/iostreamstring.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/doc/textdocument.hpp>
+#include <functional>
+#include <future>
+#include <memory>
 #include <thread>
+#include <vector>
 
 using namespace EE::UI::Doc;
 using namespace EE::System;
@@ -354,6 +359,81 @@ UTEST( TextDocument, findAllCanBeCancelledConcurrently ) {
 	EXPECT_TRUE( results.empty() || results.isSorted() );
 	for ( const auto& result : results )
 		EXPECT_TRUE( result.isValid() );
+}
+
+namespace {
+
+// Checks from every notification that another thread can read the document.
+struct ReadableDocumentClient : public TextDocument::Client {
+	TextDocument& doc;
+	int notifications{ 0 };
+	int blocked{ 0 };
+
+	explicit ReadableDocumentClient( TextDocument& doc ) : doc( doc ) {
+		doc.registerClient( this );
+	}
+
+	~ReadableDocumentClient() { doc.unregisterClient( this ); }
+
+	void check() {
+		++notifications;
+		// Don't wait for it forever, and not at all once it is known to fail.
+		if ( blocked )
+			return;
+		auto read = std::make_shared<std::promise<void>>();
+		auto done = read->get_future();
+		readers.emplace_back( [this, read] {
+			doc.linesCount();
+			read->set_value();
+		} );
+		if ( done.wait_for( std::chrono::seconds( 2 ) ) != std::future_status::ready )
+			++blocked;
+	}
+
+	void join() {
+		for ( auto& reader : readers )
+			reader.join();
+		readers.clear();
+	}
+
+	void onDocumentTextChanged( const DocumentContentChange& ) { check(); }
+	void onDocumentUndoRedo( const TextDocument::UndoRedo& ) { check(); }
+	void onDocumentCursorChange( const TextPosition& ) { check(); }
+	void onDocumentSelectionChange( const TextRange& ) { check(); }
+	void onDocumentLineCountChange( const size_t&, const size_t& ) { check(); }
+	void onDocumentLineChanged( const Int64& ) { check(); }
+	void onDocumentSaved( TextDocument* ) { check(); }
+	void onDocumentClosed( TextDocument* ) {}
+	void onDocumentDirtyOnFileSystem( TextDocument* ) { check(); }
+	void onDocumentMoved( TextDocument* ) { check(); }
+	void onDocumentReset( TextDocument* ) { check(); }
+	void onDocumentLineMove( const Int64&, const Int64&, const Int64& ) { check(); }
+	Type getTextDocumentClientType() { return Type::Auxiliary; }
+
+  private:
+	std::vector<std::thread> readers;
+};
+
+} // namespace
+
+UTEST( TextDocument, NotificationsDontBlockOtherReaders ) {
+	TextDocument doc( false );
+	ReadableDocumentClient client( doc );
+	const auto check = [&]( const char* name, const std::function<void()>& edit ) {
+		client.notifications = client.blocked = 0;
+		edit();
+		client.join();
+		EXPECT_GT_MSG( client.notifications, 0, name );
+		EXPECT_EQ_MSG( client.blocked, 0, name );
+	};
+	check( "insert", [&] { doc.insert( 0, { 0, 0 }, "text" ); } );
+	check( "insert lines", [&] { doc.insert( 0, { 0, 2 }, "a\nb\nc" ); } );
+	check( "remove", [&] { doc.remove( 0, { { 0, 0 }, { 0, 1 } } ); } );
+	check( "remove lines", [&] { doc.remove( 0, { { 0, 1 }, { 2, 1 } } ); } );
+	check( "undo", [&] { doc.undo(); } );
+	check( "redo", [&] { doc.redo(); } );
+	check( "text input", [&] { doc.textInput( "input\n" ); } );
+	check( "reset", [&] { doc.reset(); } );
 }
 
 UTEST( TextDocument, multilineInsertCursorEndsBeforeExistingSuffix ) {
