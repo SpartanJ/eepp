@@ -11,6 +11,7 @@
 #include <eepp/system/base64.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/luapattern.hpp>
+#include <eepp/system/md5.hpp>
 #include <eepp/system/scopedop.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/ui/doc/syntaxdefinitionmanager.hpp>
@@ -2886,13 +2887,64 @@ void GitPlugin::diff( const Git::DiffMode mode, const std::string& repoPath ) {
 	} );
 }
 
-void GitPlugin::diff( const std::string& file, Git::GitStatusType status ) {
+bool GitPlugin::openDiffTab( DiffTab diffTab, Uint64 generation, const std::string& id,
+							 const std::function<UITab*()>& load ) {
+	if ( diffTab == DiffTab::New )
+		return load() != nullptr;
+
+	const bool preview = diffTab == DiffTab::Preview;
+	if ( preview && ( generation != mDiffPreviewGeneration ||
+					  !getPluginContext()->getConfig().editor.previewTabs ) )
+		return false;
+
+	auto* splitter = getPluginContext()->getSplitter();
+	Node* focusNode = getUISceneNode()->getEventDispatcher()->getFocusNode();
+	// The preview doesn't take the focus from the tree, so more files can be browsed.
+	const bool restoreFocus = preview && mStatusTree && mStatusTree->inParentTreeOf( focusNode );
+	const auto open = splitter->getTabFromOwnedWidgetId( id );
+	bool loaded = false;
+
+	if ( !open.empty() ) {
+		auto [tab, tabWidget] = open.front();
+		tabWidget->setTabSelected( tab );
+		if ( !preview )
+			splitter->keepTab( tab );
+	} else if ( UITab* tab = load() ) {
+		loaded = true;
+		tab->getOwnedWidget()->setId( id );
+		if ( preview )
+			splitter->setPreviewTab( tab );
+	}
+
+	if ( restoreFocus )
+		focusNode->setFocus();
+	return loaded;
+}
+
+void GitPlugin::diff( const std::string& file, Git::GitStatusType status, DiffTab diffTab ) {
 	const auto lifetime = mLifetime.weakHandle();
-	mThreadPool->run( [this, file, status, lifetime] {
+	const Uint64 generation =
+		diffTab == DiffTab::New ? mDiffPreviewGeneration : ++mDiffPreviewGeneration;
+	mThreadPool->run( [this, file, status, lifetime, diffTab, generation] {
 		auto filePath = fixFilePath( file );
+		std::string id( String::format( "git-diff:%d:%s:", static_cast<int>( status ), filePath ) );
 		if ( status == Git::GitStatusType::Untracked ) {
-			lifetime.run( [filePath = std::move( filePath )]( GitPlugin* plugin ) {
-				plugin->getPluginContext()->loadDiffFromPaths( "", filePath );
+			const bool binary = diffTab == DiffTab::Preview &&
+								!EE::Graphics::Image::isImageExtension( filePath ) &&
+								TextDocument::fileMightBeBinary( filePath );
+			FileInfo info( filePath );
+			id += String::toString( info.getModificationTime() ) + ":" +
+				  String::toString( info.getSize() );
+			lifetime.run( [filePath = std::move( filePath ), id = std::move( id ), diffTab,
+						   generation, binary]( GitPlugin* plugin ) {
+				if ( binary ) {
+					if ( generation == plugin->mDiffPreviewGeneration )
+						plugin->getPluginContext()->previewFileFromPath( filePath );
+					return;
+				}
+				plugin->openDiffTab( diffTab, generation, id, [plugin, &filePath] {
+					return plugin->getPluginContext()->loadDiffFromPaths( "", filePath );
+				} );
 			} );
 			return;
 		}
@@ -2902,8 +2954,9 @@ void GitPlugin::diff( const std::string& file, Git::GitStatusType status ) {
 			return;
 
 		auto result = std::move( res.result );
+		id += MD5::fromString( result ).toHexString();
 		std::string oldImagePath;
-		std::string newImagePath( filePath );
+		std::string newImagePath;
 		if ( EE::Graphics::Image::isImageExtension( filePath ) ) {
 			std::string repoPath( mGit->repoPath( file ) );
 			auto oldBlob = mGit->showFile(
@@ -2920,9 +2973,23 @@ void GitPlugin::diff( const std::string& file, Git::GitStatusType status ) {
 
 		lifetime.run( [result = std::move( result ), filePath = std::move( filePath ),
 					   oldImagePath = std::move( oldImagePath ),
-					   newImagePath = std::move( newImagePath )]( GitPlugin* plugin ) {
-			plugin->getPluginContext()->loadDiffFromMemory(
-				result, newImagePath.empty() ? filePath : newImagePath, oldImagePath );
+					   newImagePath = std::move( newImagePath ), id = std::move( id ), diffTab,
+					   generation]( GitPlugin* plugin ) {
+			const bool loaded = plugin->openDiffTab( diffTab, generation, id, [&] {
+				UITab* tab = plugin->getPluginContext()->loadDiffFromMemory(
+					result, newImagePath.empty() ? filePath : newImagePath, oldImagePath );
+				// The view only removes the temporary file of the old image.
+				if ( tab && !newImagePath.empty() )
+					tab->getOwnedWidget()->on( Event::OnClose, [newImagePath]( const Event* ) {
+						FileSystem::fileRemove( newImagePath );
+					} );
+				return tab;
+			} );
+			if ( !loaded ) {
+				for ( const auto& tempPath : { oldImagePath, newImagePath } )
+					if ( !tempPath.empty() )
+						FileSystem::fileRemove( tempPath );
+			}
 		} );
 	} );
 }
@@ -4422,12 +4489,33 @@ void GitPlugin::buildSidePanelTab() {
 	mStatusTree->setScrollViewType( ScrollViewType::Overlay );
 	mStatusTree->setIndentWidth( PixelDensity::dpToPx( 4 ) );
 	mStatusTree->setSelectionKind( UIAbstractView::SelectionKind::Multiple );
+	// The setting is checked when the event is received. A double click opens the files anyway.
+	mStatusTree->setPreviewOnClick( true );
 	mStatusTree->on( Event::OnRowCreated, [this]( const Event* event ) {
 		UITableRow* row = event->asRowCreatedEvent()->getRow();
 		row->on( Event::MouseUp, [this, row]( const Event* event ) {
 			if ( event->asMouseEvent()->getFlags() & EE_BUTTON_RMASK )
 				mStatusTree->onOpenMenuModelIndex( row->getCurIndex(), event );
 		} );
+	} );
+	// Space previews the selected file, or expands or collapses the selected group.
+	mStatusTree->on( Event::KeyDown, [this]( const Event* event ) {
+		const KeyEvent* keyEvent = event->asKeyEvent();
+		if ( keyEvent->getKeyCode() != KEY_SPACE || keyEvent->getSanitizedMod() != 0 ||
+			 !getPluginContext()->getConfig().editor.previewTabs )
+			return;
+		const ModelIndex index = mStatusTree->getSelection().first();
+		auto modelShared = mStatusTree->getModelShared();
+		if ( !index.isValid() || !modelShared )
+			return;
+		if ( index.internalId() != GitStatusModel::GitFile ) {
+			mStatusTree->setExpanded( index, !mStatusTree->isExpanded( index ) );
+			return;
+		}
+		const Git::DiffFile* file =
+			static_cast<GitStatusModel*>( modelShared.get() )->file( index );
+		if ( file && file->report.type != Git::GitStatusType::Unmerged )
+			diff( file->file, file->report.type, DiffTab::Preview );
 	} );
 	mStatusTree->on( Event::OnModelEvent, [this]( const Event* event ) {
 		const ModelEvent* modelEvent = static_cast<const ModelEvent*>( event );
@@ -4459,7 +4547,15 @@ void GitPlugin::buildSidePanelTab() {
 					if ( file->report.type == Git::GitStatusType::Unmerged )
 						openConflictResolver( file->file );
 					else
-						diff( file->file, file->report.type );
+						diff( file->file, file->report.type,
+							  getPluginContext()->getConfig().editor.previewTabs ? DiffTab::Keep
+																				 : DiffTab::New );
+					break;
+				}
+				case ModelEventType::Preview: {
+					if ( getPluginContext()->getConfig().editor.previewTabs &&
+						 file->report.type != Git::GitStatusType::Unmerged )
+						diff( file->file, file->report.type, DiffTab::Preview );
 					break;
 				}
 				default:

@@ -502,6 +502,10 @@ Anchor.error:hover {
 }
 .tab_widget_cont Tab {
 	text-decoration: none;
+	font-style: normal;
+}
+.tab_widget_cont Tab.tab_preview {
+	font-style: italic;
 }
 .tab_widget_cont Tab.tab_file_deleted {
 	color: var(--theme-error);

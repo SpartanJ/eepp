@@ -78,18 +78,23 @@ void UITreeViewCellGlobalSearch::toggleSelected() {
 	}
 }
 
+bool UITreeViewCellGlobalSearch::isOverCheckBox( const Vector2f& screenPos ) {
+	if ( !mTextBox || !mTextBox->isType( UI_TYPE_CHECKBOX ) )
+		return false;
+	UINode* button = mTextBox->asType<UICheckBox>()->getCurrentButton();
+	Rectf box( { convertToNodeSpace( button->convertToWorldSpace( button->getPixelsPosition() ) ),
+				 button->getPixelsSize() } );
+	return box.contains( convertToNodeSpace( screenPos ) );
+}
+
 std::function<UITextView*( UIPushButton* )> UITreeViewCellGlobalSearch::getCheckBoxFn() {
 	return [this]( UIPushButton* ) -> UITextView* {
 		UICheckBox* chk = UICheckBox::New();
-		on( Event::MouseClick, [this, chk]( const Event* event ) {
+		on( Event::MouseClick, [this]( const Event* event ) {
 			const MouseEvent* mouseEvent = static_cast<const MouseEvent*>( event );
 			if ( !( mouseEvent->getFlags() & EE_BUTTON_LMASK ) )
 				return 1;
-			Vector2f pos = convertToNodeSpace( mouseEvent->getPosition().asFloat() );
-			Rectf box( { convertToNodeSpace( chk->getCurrentButton()->convertToWorldSpace(
-							 chk->getCurrentButton()->getPixelsPosition() ) ),
-						 chk->getCurrentButton()->getPixelsSize() } );
-			if ( box.contains( pos ) )
+			if ( isOverCheckBox( mouseEvent->getPosition().asFloat() ) )
 				toggleSelected();
 			return 1;
 		} );

@@ -859,15 +859,68 @@ void GlobalSearchController::doGlobalSearch( String text, String filter, bool ca
 		caseSensitive, wholeWord, searchType, filters, mApp->getCurrentProject(), openDocs );
 }
 
-void GlobalSearchController::onLoadDone( const Variant& lineNum, const Variant& colNum ) {
-	if ( mSplitter->curEditorExistsAndFocused() && lineNum.isValid() && colNum.isValid() &&
-		 lineNum.is( Variant::Type::Int64 ) && colNum.is( Variant::Type::Int64 ) ) {
-		TextPosition pos{ lineNum.asInt64(), colNum.asInt64() };
-		mSplitter->getCurEditor()->getDocument().setSelection( pos );
-		mSplitter->getCurEditor()->goToLine( pos );
-		mSplitter->addCurrentPositionToNavigationHistory();
+void GlobalSearchController::setPreviewOnClick( bool previewOnClick ) {
+	for ( auto* tree : { mGlobalSearchTreeSearch, mGlobalSearchTreeReplace } )
+		if ( tree )
+			tree->setPreviewOnClick( previewOnClick );
+}
+
+void GlobalSearchController::onResultLoaded( UICodeEditor* editor, const OpeningResult& result ) {
+	if ( !result.line.is( Variant::Type::Int64 ) || !result.column.is( Variant::Type::Int64 ) )
+		return;
+	TextPosition pos{ result.line.asInt64(), result.column.asInt64() };
+	editor->getDocument().setSelection( pos );
+	editor->goToLine( pos );
+	mSplitter->addEditorPositionToNavigationHistory( editor );
+	if ( !result.preview ) {
 		hideGlobalSearchBar();
+		return;
 	}
+
+	// The preview is for browsing the results, so they stay visible over the bottom of the editor:
+	// center the line in the part of the editor that they don't cover.
+	const Float uncovered = mGlobalSearchLayout->convertToWorldSpace( Vector2f::Zero ).y -
+							editor->convertToWorldSpace( Vector2f::Zero ).y;
+	const Float margin = editor->getLineHeight() * 2;
+	if ( uncovered <= margin * 2 || uncovered >= editor->getPixelsSize().getHeight() )
+		return;
+	const Float lineTop = editor->getTextPositionOffset( pos ).y;
+	const Float visibleTop = lineTop - editor->getScroll().y;
+	if ( visibleTop < 0 || visibleTop > uncovered - margin )
+		editor->setScrollY( lineTop - uncovered * 0.5f );
+}
+
+void GlobalSearchController::openResult( OpeningResult&& result ) {
+	mOpeningResult = std::move( result );
+	const std::string path = mOpeningResult.path;
+	const bool preview = mOpeningResult.preview;
+	Node* focusNode = mUISceneNode->getEventDispatcher()->getFocusNode();
+
+	if ( UITab* tab = mSplitter->isDocumentOpen( path, false, true ) ) {
+		tab->getTabWidget()->setTabSelected( tab );
+		if ( !preview )
+			mSplitter->keepTab( tab );
+		UICodeEditor* editor = tab->getOwnedWidget()->asType<UICodeEditor>();
+		// If it's still loading, the callback of the load goes to this result.
+		if ( !editor->getDocument().isLoading() )
+			onResultLoaded( editor, mOpeningResult );
+	} else {
+		FileInfo fileInfo( path );
+		if ( !fileInfo.exists() || !fileInfo.isRegularFile() )
+			return;
+		const auto onLoaded = [this, result = mOpeningResult]( UICodeEditor* editor,
+															   const std::string& ) {
+			// Another result of the same file could have been opened while it was loading.
+			onResultLoaded( editor, mOpeningResult.path == result.path ? mOpeningResult : result );
+		};
+		if ( preview )
+			mApp->previewFileFromPath( path, onLoaded, FileOpenMode::SvgAsText );
+		else
+			mApp->loadFileFromPath( path, true, nullptr, onLoaded, FileOpenMode::SvgAsText );
+	}
+
+	if ( preview && focusNode )
+		focusNode->setFocus();
 }
 
 void GlobalSearchController::initGlobalSearchTree( UITreeViewGlobalSearch* searchTree ) {
@@ -877,11 +930,19 @@ void GlobalSearchController::initGlobalSearchTree( UITreeViewGlobalSearch* searc
 	searchTree->setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::Fixed );
 	searchTree->setExpanderIconSize( PixelDensity::dpToPx( 20 ) );
 	searchTree->setHeadersVisible( false );
+	searchTree->setPreviewOnClick( mApp->getConfig().editor.previewTabs );
 	searchTree->setColumnsHidden(
 		{ ProjectSearch::ResultModel::Line, ProjectSearch::ResultModel::ColumnStart }, true );
 	searchTree->on( Event::OnModelEvent, [this]( const Event* event ) {
 		const ModelEvent* modelEvent = static_cast<const ModelEvent*>( event );
-		if ( modelEvent->getModelEventType() == ModelEventType::Open ) {
+		const Event* trigger = modelEvent->getTriggerEvent();
+		const bool previewKey =
+			trigger && trigger->getType() == Event::KeyDown &&
+			static_cast<const KeyEvent*>( trigger )->getKeyCode() == KEY_SPACE &&
+			mApp->getConfig().editor.previewTabs;
+		const bool preview =
+			previewKey || modelEvent->getModelEventType() == ModelEventType::Preview;
+		if ( preview || modelEvent->getModelEventType() == ModelEventType::Open ) {
 			const Model* model = modelEvent->getModel();
 			if ( !model )
 				return;
@@ -899,12 +960,20 @@ void GlobalSearchController::initGlobalSearchTree( UITreeViewGlobalSearch* searc
 				}
 			}
 
+			// The click only changed the check box of the result.
+			if ( preview && !previewKey &&
+				 modelEvent->getTriggerEvent()->getNode()->isType( UI_TYPE_TREEVIEW_CELL ) &&
+				 static_cast<UITreeViewCellGlobalSearch*>(
+					 modelEvent->getTriggerEvent()->getNode() )
+					 ->isOverCheckBox(
+						 modelEvent->getTriggerEvent()->asMouseEvent()->getPosition().asFloat() ) )
+				return;
+
 			Variant vPath( model->data( model->index( modelEvent->getModelIndex().internalId(),
 													  ProjectSearch::ResultModel::FileOrPosition ),
 										ModelRole::Custom ) );
 			if ( vPath.isValid() && vPath.isString() ) {
 				std::string path( vPath.toString() );
-				UITab* tab = mSplitter->isDocumentOpen( path );
 				Variant lineNum(
 					model->data( model->index( modelEvent->getModelIndex().row(),
 											   ProjectSearch::ResultModel::FileOrPosition,
@@ -914,20 +983,7 @@ void GlobalSearchController::initGlobalSearchTree( UITreeViewGlobalSearch* searc
 														   ProjectSearch::ResultModel::ColumnStart,
 														   modelEvent->getModelIndex().parent() ),
 											 ModelRole::Custom ) );
-				if ( !tab ) {
-					FileInfo fileInfo( path );
-					if ( fileInfo.exists() && fileInfo.isRegularFile() ) {
-						mApp->loadFileFromPath(
-							path, true, nullptr,
-							[this, lineNum, colNum]( UICodeEditor*, const std::string& ) {
-								onLoadDone( lineNum, colNum );
-							},
-							FileOpenMode::SvgAsText );
-					}
-				} else {
-					tab->getTabWidget()->setTabSelected( tab );
-					onLoadDone( lineNum, colNum );
-				}
+				openResult( { std::move( path ), lineNum, colNum, preview } );
 			}
 		}
 	} );

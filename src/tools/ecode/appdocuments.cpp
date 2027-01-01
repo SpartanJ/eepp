@@ -1,8 +1,10 @@
+#include "customwidgets.hpp"
 #include "datetimecontroller.hpp"
 #include "ecode.hpp"
 #include "keybindingscontroller.hpp"
 #include "pathhelper.hpp"
 #include "settingsmenu.hpp"
+#include "uifilenotdisplayed.hpp"
 #include "uimarkdownpreview.hpp"
 #include "uitreeviewfs.hpp"
 #include <algorithm>
@@ -423,6 +425,11 @@ void App::onTabCreated( UITab* tab, UIWidget* ) {
 			menuItem->setId( cmd );
 			return menuItem;
 		};
+
+		if ( mSplitter->isPreviewTab( tab ) ) {
+			menuAdd( "editor_tab_menu_keep_open", "Keep Open", "", "keep-tab-open" );
+			menu->addSeparator();
+		}
 
 		menuAdd( "editor_tab_menu_close_tab", "Close Tab", "document-close", "close-tab" );
 		menuAdd( "editor_tab_menu_close_other_tabs", "Close Other Tabs", "", "close-other-tabs" );
@@ -859,9 +866,9 @@ void App::loadAudioFromPath( const std::string& path, bool autoPlay ) {
 	audioPlayer->loadFromPath( path, autoPlay );
 }
 
-void App::loadDiffFromMemory( const std::string& content, const std::string& originalFilePath,
-							  const std::string& oldFilePath, const std::string& repoPath,
-							  bool interactiveFileHeaders ) {
+UITab* App::loadDiffFromMemory( const std::string& content, const std::string& originalFilePath,
+								const std::string& oldFilePath, const std::string& repoPath,
+								bool interactiveFileHeaders ) {
 	if ( UIDiffView::isMultiFileDiff( content ) ) {
 		auto diffViewTitle = i18n( "diff_viewer", "Diff Viewer" ) + ": " + originalFilePath;
 		auto icon = findIcon( "filetype-diff" );
@@ -869,6 +876,8 @@ void App::loadDiffFromMemory( const std::string& content, const std::string& ori
 		auto multiDiff = UIMultiDiffView::New( content, repoPath, mConfig.editor.diffViewMode,
 											   interactiveFileHeaders );
 		auto [tab, iv] = getSplitter()->createWidget( multiDiff, diffViewTitle );
+		if ( !tab )
+			return nullptr;
 		tab->setIcon( icon ? std::move( icon ) : findIcon( "file" ) );
 		tab->setText( diffViewTitle );
 
@@ -876,7 +885,7 @@ void App::loadDiffFromMemory( const std::string& content, const std::string& ori
 			configureDiffView( diffView );
 			diffView->setSyntaxColorScheme( *getCurrentColorScheme() );
 		}
-		return;
+		return tab;
 	}
 
 	auto diffViewTitle = i18n( "diff_viewer", "Diff Viewer" );
@@ -885,7 +894,7 @@ void App::loadDiffFromMemory( const std::string& content, const std::string& ori
 	diffView->setAutoDeleteOldTempImage( true );
 	auto [tab, iv] = getSplitter()->createWidget( diffView, diffViewTitle );
 	if ( !tab )
-		return;
+		return nullptr;
 	if ( !originalFilePath.empty() ) {
 		std::string fileName = FileSystem::fileNameFromPath( originalFilePath );
 		tab->setText( diffViewTitle + ": " + fileName );
@@ -899,6 +908,7 @@ void App::loadDiffFromMemory( const std::string& content, const std::string& ori
 	diffView->loadFromPatch( content, originalFilePath, oldFilePath );
 	diffView->setSyntaxColorScheme( *getCurrentColorScheme() );
 	registerUnlockedCommands( *diffView );
+	return tab;
 }
 
 void App::loadDiffFromPath( const std::string& path ) {
@@ -943,11 +953,13 @@ void App::loadDiffFromPath( const std::string& path ) {
 	registerUnlockedCommands( *diffView );
 }
 
-void App::loadDiffFromPaths( const std::string& oldPath, const std::string& newPath ) {
+UITab* App::loadDiffFromPaths( const std::string& oldPath, const std::string& newPath ) {
 	auto diffViewTitle = i18n( "diff_viewer", "Diff Viewer" );
 	auto* diffView = Tools::UIDiffView::New();
 	configureDiffView( diffView );
 	auto [tab, iv] = mSplitter->createWidget( diffView, i18n( "diff_viewer", "Diff Viewer" ) );
+	if ( !tab )
+		return nullptr;
 	if ( !newPath.empty() ) {
 		std::string fileName = FileSystem::fileNameFromPath( newPath );
 		tab->setText( diffViewTitle + ": " + fileName );
@@ -962,6 +974,7 @@ void App::loadDiffFromPaths( const std::string& oldPath, const std::string& newP
 	diffView->loadFromFile( oldPath, newPath );
 	diffView->setSyntaxColorScheme( *getCurrentColorScheme() );
 	registerUnlockedCommands( *diffView );
+	return tab;
 }
 
 void App::loadDiffFromStrings( const std::string& str, const std::string& otherStr ) {
@@ -1001,17 +1014,116 @@ void App::openFileFromPath( const std::string& path ) {
 		msgBox->getButtonCancel()->getIcon()->setVisible( false );
 		msgBox->setCloseShortcut( { KEY_ESCAPE } );
 		msgBox->on( Event::OnConfirm, [this, path]( auto ) { loadFileFromPath( path ); } );
-		msgBox->on( Event::OnCancel, [path]( auto ) {
-			FileInfo f( path );
-			if ( f.isExecutable() )
-				Sys::execute( path );
-			else
-				Engine::instance()->openURI( path );
-		} );
+		msgBox->on( Event::OnCancel, [this, path]( auto ) { openFileExternally( path ); } );
 		msgBox->showWhenReady();
 	} else {
 		loadFileFromPath( path );
 	}
+}
+
+UITab* App::findTabFromPath( const std::string& path ) const {
+	if ( UITab* tab = mSplitter->isDocumentOpen( path, false, true ) )
+		return tab;
+	UITab* found = nullptr;
+	mSplitter->forEachTab( [&found, &path]( UITab* tab ) {
+		if ( found || !tab->getOwnedWidget() )
+			return;
+		if ( ( tab->getOwnedWidget()->isType( UI_TYPE_IMAGE_VIEWER ) &&
+			   tab->getOwnedWidget()->asType<UIImageViewer>()->getRequestedPath() == path ) ||
+			 ( tab->getOwnedWidget()->isType( UI_TYPE_AUDIO_PLAYER ) &&
+			   tab->getOwnedWidget()->asType<UIAudioPlayer>()->getFilePath() == path ) )
+			found = tab;
+	} );
+	return found;
+}
+
+UITab* App::createFileNotDisplayedTab( const std::string& path, UITabWidget* tabWidget ) {
+	auto* widget = UIFileNotDisplayed::New( this, path );
+	const auto title = FileSystem::fileNameFromPath( path );
+	UITab* tab = tabWidget
+					 ? mSplitter->createWidgetInTabWidget( tabWidget, widget, title, false ).first
+					 : mSplitter->createWidget( widget, title ).first;
+	if ( !tab ) {
+		widget->close();
+		return nullptr;
+	}
+	tab->setTooltipText( path );
+	auto icon = findIcon( "filetype-" + String::toLower( FileSystem::fileExtension( path ) ) );
+	tab->setIcon( icon ? icon : findIcon( "file" ) );
+	mSplitter->removeUnusedTab( tab->getTabWidget(), true, false );
+	return tab;
+}
+
+UITab* App::findFileNotDisplayedTab( const std::string& path ) const {
+	UITab* found = nullptr;
+	mSplitter->forEachTab( [&found, &path]( UITab* tab ) {
+		if ( !found && tab->getOwnedWidget() &&
+			 tab->getOwnedWidget()->isType(
+				 static_cast<Uint32>( CustomWidgets::UI_TYPE_FILE_NOT_DISPLAYED ) ) &&
+			 static_cast<UIFileNotDisplayed*>( tab->getOwnedWidget() )->getFilePath() == path )
+			found = tab;
+	} );
+	return found;
+}
+
+void App::openFileExternally( const std::string& path ) {
+	if ( !PathHelper::isOpenExternalExtension( FileSystem::fileExtension( path ) ) &&
+		 FileInfo( path ).isExecutable() )
+		Sys::execute( path );
+	else
+		Engine::instance()->openURI( path );
+}
+
+void App::openFileFromList( const std::string& path, bool preview ) {
+	Node* focusNode = mUISceneNode->getEventDispatcher()->getFocusNode();
+
+	if ( UITab* tab = findTabFromPath( path ) ) {
+		tab->getTabWidget()->setTabSelected( tab );
+		if ( !preview )
+			mSplitter->keepTab( tab );
+	} else {
+		FileInfo fileInfo( path );
+		if ( !fileInfo.exists() || !fileInfo.isRegularFile() )
+			return;
+		if ( preview )
+			previewFileFromPath( path );
+		else
+			openFileFromPath( path );
+	}
+
+	if ( preview && focusNode )
+		focusNode->setFocus();
+}
+
+void App::previewFileFromPath(
+	const std::string& path,
+	std::function<void( UICodeEditor* codeEditor, const std::string& path )> onLoaded,
+	FileOpenMode mode ) {
+	const std::string ext = FileSystem::fileExtension( path );
+	// A shortcut can point to anything.
+	if ( ext == "lnk" ||
+		 ( !Image::isImageExtension( path ) && !SoundFileFactory::isKnownFileExtension( path ) &&
+		   ( PathHelper::isOpenExternalExtension( ext ) ||
+			 TextDocument::fileMightBeBinary( path ) ) ) ) {
+		if ( UITab* tab = findFileNotDisplayedTab( path ) )
+			tab->getTabWidget()->setTabSelected( tab );
+		else
+			mSplitter->setPreviewTab( createFileNotDisplayedTab( path ) );
+		return;
+	}
+	if ( loadFileFromPath( path, true, nullptr, std::move( onLoaded ), mode ) ) {
+		// There is no tab when the image is displayed in the quick preview.
+		mSplitter->setPreviewTab( findTabFromPath( path ) );
+	}
+}
+
+void App::setPreviewTabs( bool enabled ) {
+	if ( mProjectTreeView )
+		mProjectTreeView->setPreviewOnClick( enabled );
+	if ( mGlobalSearchController )
+		mGlobalSearchController->setPreviewOnClick( enabled );
+	if ( !enabled && mSplitter )
+		mSplitter->keepAllTabs();
 }
 
 bool App::loadFileFromPath(
@@ -1019,6 +1131,7 @@ bool App::loadFileFromPath(
 	std::function<void( UICodeEditor* codeEditor, const std::string& path )> onLoaded,
 	FileOpenMode mode ) {
 	std::string ext = FileSystem::fileExtension( path );
+	const std::string requestedPath = path;
 
 	if ( ext == "lnk" ) {
 		auto target = Sys::getShortcutTarget( path );
@@ -1056,7 +1169,11 @@ bool App::loadFileFromPath(
 
 		if ( tab && tab->getOwnedWidget()->isType( UI_TYPE_CODEEDITOR ) ) {
 			UICodeEditor* editor = tab->getOwnedWidget()->asType<UICodeEditor>();
-			if ( inNewTab ) {
+			if ( inNewTab && mSplitter->isPreviewTab( tab ) ) {
+				// The preview already is the new tab.
+				tab->getTabWidget()->setTabSelected( tab );
+				mSplitter->keepTab( tab );
+			} else if ( inNewTab ) {
 				auto d = mSplitter->loadDocumentInNewTab( editor->getDocumentRef() );
 				updateEditorTitle( d.second );
 			} else {
@@ -1070,6 +1187,11 @@ bool App::loadFileFromPath(
 				mSplitter->loadAsyncFileFromPath( path, codeEditor, onLoadedRestoreState );
 			}
 		}
+
+		// The document replaces the tab that offered to open it.
+		if ( UITab* offerTab = findFileNotDisplayedTab( requestedPath ) )
+			mSplitter->closeTab( offerTab->getOwnedWidget()->asType<UIWidget>(),
+								 UITabWidget::FocusTabBehavior::Default );
 	}
 
 	return true;
@@ -1237,6 +1359,7 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 		if ( tabWidget ) {
 			UITab* tab = (UITab*)widget->getData();
 			tabWidget->moveTab( tab, 0 );
+			mSplitter->keepTab( tab );
 		}
 	} );
 	doc.setCommand( "move-tab-to-end", [this] {
@@ -1247,6 +1370,7 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 		if ( tabWidget ) {
 			UITab* tab = (UITab*)widget->getData();
 			tabWidget->moveTab( tab, tabWidget->getTabCount() );
+			mSplitter->keepTab( tab );
 		}
 	} );
 	doc.setCommand( "clone-document-buffer", [this] {
@@ -1379,8 +1503,11 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 		if ( dir.empty() )
 			return;
 		rememberClosedDocumentState( editor );
-		mRecentClosedFiles.push( docEvent->getDoc()->getFilePath() );
-		mSettings->updatedReopenClosedFileState();
+		// Browsing files must not fill the list of closed tabs.
+		if ( !editor->hasClass( UICodeEditorSplitter::PreviewReplacedClass ) ) {
+			mRecentClosedFiles.push( docEvent->getDoc()->getFilePath() );
+			mSettings->updatedReopenClosedFileState();
+		}
 		Lock l( mWatchesLock );
 		auto itWatch = mFilesFolderWatches.find( dir );
 		if ( mFileWatcher && itWatch != mFilesFolderWatches.end() ) {

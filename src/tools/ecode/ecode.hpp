@@ -208,6 +208,29 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void openFileFromPath( const std::string& path );
 
+	/** Opens a file selected by the user in a list of files, or selects its tab if it's already
+	 * open.
+	 * @param preview Opens it in the preview tab, and keeps the keyboard focus where it was. */
+	void openFileFromList( const std::string& path, bool preview );
+
+	void
+	previewFileFromPath( const std::string& path,
+						 std::function<void( UICodeEditor*, const std::string& )> onLoaded = {},
+						 FileOpenMode mode = FileOpenMode::Default ) override;
+
+	/** @return The tab of a document ( also if it's still loading ), image or audio file. */
+	UITab* findTabFromPath( const std::string& path ) const;
+
+	/** Creates the tab of a file that can't be displayed.
+	 * @param tabWidget The current one if it's null. */
+	UITab* createFileNotDisplayedTab( const std::string& path, UITabWidget* tabWidget = nullptr );
+
+	UITab* findFileNotDisplayedTab( const std::string& path ) const;
+
+	void openFileExternally( const std::string& path );
+
+	void setPreviewTabs( bool enabled );
+
 	bool loadFileFromPath( std::string path, bool inNewTab = true,
 						   UICodeEditor* codeEditor = nullptr,
 						   std::function<void( UICodeEditor*, const std::string& )> onLoaded =
@@ -448,11 +471,12 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void loadDiffFromPath( const std::string& path ) override;
 
-	void loadDiffFromPaths( const std::string& oldPath, const std::string& newPath ) override;
+	UITab* loadDiffFromPaths( const std::string& oldPath, const std::string& newPath ) override;
 
-	void loadDiffFromMemory( const std::string& content, const std::string& originalFilePath = "",
-							 const std::string& oldFilePath = "", const std::string& repoPath = "",
-							 bool interactiveFileHeaders = false ) override;
+	UITab* loadDiffFromMemory( const std::string& content, const std::string& originalFilePath = "",
+							   const std::string& oldFilePath = "",
+							   const std::string& repoPath = "",
+							   bool interactiveFileHeaders = false ) override;
 
 	void loadDiffFromStrings( const std::string& str, const std::string& otherStr );
 	void configureDiffView( UIDiffView* diffView );

@@ -1,11 +1,17 @@
 #include "tabtransfer.hpp"
 #include "utest.hpp"
+#include <eepp/scene/eventdispatcher.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/ui/doc/textdocument.hpp>
 #include <eepp/ui/tools/uicodeeditorsplitter.hpp>
 #include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uithememanager.hpp>
+#include <eepp/window/input.hpp>
+#include <eepp/window/inputevent.hpp>
+#include <eepp/window/window.hpp>
 
 using namespace EE;
 using namespace EE::UI;
@@ -332,4 +338,215 @@ UTEST( UICodeEditorSplitter, MouseFocusPreservesScrolledViewport ) {
 	}
 
 	eeDelete( splitter );
+}
+
+static UITab* openPreview( UICodeEditorSplitter* splitter, const std::string& path ) {
+	auto d = splitter->loadFileFromPathInNewTab( path );
+	splitter->setPreviewTab( d.first );
+	return d.first;
+}
+
+UTEST( UICodeEditorSplitter, PreviewTabs ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	EditorSplitterTestClient client;
+	auto* splitter = TestableEditorSplitter::New( &client, app.getUI() );
+	auto* tabs = splitter->createEditorWithTabWidget( app.getUI(), false );
+	const std::string dir = Sys::getProcessPath() + "assets" + FileSystem::getOSSlash() +
+							"textformat" + FileSystem::getOSSlash();
+	const std::string fileA = dir + "english.utf8.crlf.nobom.txt";
+	const std::string fileB = dir + "english.utf8.lf.nobom.txt";
+	ASSERT_TRUE( FileSystem::fileExists( fileA ) );
+	ASSERT_TRUE( FileSystem::fileExists( fileB ) );
+	const auto update = [&app] { app.getUI()->update( Time::Zero ); };
+
+	// Loading the document doesn't count as a modification, and the next preview replaces it.
+	UITab* tab = openPreview( splitter, fileA );
+	EXPECT_TRUE( splitter->isPreviewTab( tab ) );
+	EXPECT_EQ( tabs->getTabCount(), 2u );
+	UICodeEditor* replaced = tab->getOwnedWidget()->asType<UICodeEditor>();
+	tab = openPreview( splitter, fileB );
+	EXPECT_EQ( tabs->getTabCount(), 2u );
+	EXPECT_EQ( splitter->getPreviewTab( tabs ), tab );
+	EXPECT_EQ( tabs->getTabSelected(), tab );
+	EXPECT_EQ( splitter->getCurEditor(), tab->getOwnedWidget()->asType<UICodeEditor>() );
+	EXPECT_TRUE( replaced->hasClass( UICodeEditorSplitter::PreviewReplacedClass ) );
+	update();
+	EXPECT_TRUE( splitter->isDocumentOpen( fileA ) == nullptr );
+
+	// An edit keeps it, and undoing the edit doesn't bring the preview back.
+	auto& doc = tab->getOwnedWidget()->asType<UICodeEditor>()->getDocument();
+	doc.textInput( "x" );
+	EXPECT_FALSE( splitter->isPreviewTab( tab ) );
+	UITab* edited = tab;
+	tab = openPreview( splitter, fileA );
+	EXPECT_EQ( tabs->getTabCount(), 3u );
+	EXPECT_TRUE( splitter->isDocumentOpen( fileB ) == edited );
+	doc.undo();
+	EXPECT_FALSE( splitter->isPreviewTab( edited ) );
+
+	// A tab with unsaved changes can't be a preview.
+	doc.textInput( "x" );
+	splitter->setPreviewTab( edited );
+	EXPECT_FALSE( splitter->isPreviewTab( edited ) );
+	EXPECT_EQ( splitter->getPreviewTab( tabs ), tab );
+
+	// A double click on the tab keeps it, the other buttons don't.
+	MouseEvent rightClick( tab, Event::MouseDoubleClick, {}, EE_BUTTON_RMASK );
+	tab->sendEvent( &rightClick );
+	EXPECT_TRUE( splitter->isPreviewTab( tab ) );
+	MouseEvent leftClick( tab, Event::MouseDoubleClick, {}, EE_BUTTON_LMASK );
+	tab->sendEvent( &leftClick );
+	EXPECT_FALSE( splitter->isPreviewTab( tab ) );
+
+	// A drag keeps the tab only when it changes its place.
+	splitter->setPreviewTab( tab );
+	MouseEvent dragStart( tab, Event::OnDragStart, {}, EE_BUTTON_LMASK );
+	MouseEvent dragStop( tab, Event::OnDragStop, {}, EE_BUTTON_LMASK );
+	tab->sendEvent( &dragStart );
+	tab->sendEvent( &dragStop );
+	EXPECT_TRUE( splitter->isPreviewTab( tab ) );
+	tab->sendEvent( &dragStart );
+	tabs->moveTab( tab, 0 );
+	tab->sendEvent( &dragStop );
+	EXPECT_FALSE( splitter->isPreviewTab( tab ) );
+
+	// Each split has its own preview, and moving one to another split keeps it.
+	splitter->setPreviewTab( tab );
+	auto* otherTabs = splitter->splitTabWidget( SplitDirection::Right, tabs );
+	UITab* otherTab = splitter->createCodeEditorInTabWidget( otherTabs ).first;
+	splitter->setPreviewTab( otherTab );
+	EXPECT_TRUE( splitter->isPreviewTab( tab ) );
+	EXPECT_TRUE( splitter->isPreviewTab( otherTab ) );
+	transferTabTo( tab, otherTabs );
+	EXPECT_EQ( tab->getTabWidget(), otherTabs );
+	EXPECT_FALSE( splitter->isPreviewTab( tab ) );
+	EXPECT_EQ( splitter->getPreviewTab( otherTabs ), otherTab );
+
+	splitter->keepAllTabs();
+	EXPECT_TRUE( splitter->getPreviewTab( otherTabs ) == nullptr );
+	update();
+
+	eeDelete( splitter );
+}
+
+// A tab gives the focus to its content when it's pressed, but the clicks are still for the tab.
+UTEST( UICodeEditorSplitter, PreviewTabIsKeptByARealDoubleClick ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	EditorSplitterTestClient client;
+	auto* splitter = TestableEditorSplitter::New( &client, app.getUI() );
+	auto* tabs = splitter->createEditorWithTabWidget( app.getUI(), false );
+	tabs->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	tabs->setSize( 600, 400 );
+	const std::string dir = Sys::getProcessPath() + "assets" + FileSystem::getOSSlash() +
+							"textformat" + FileSystem::getOSSlash();
+	UITab* tab = openPreview( splitter, dir + "english.utf8.crlf.nobom.txt" );
+	ASSERT_TRUE( splitter->isPreviewTab( tab ) );
+	auto* editor = tab->getOwnedWidget()->asType<UICodeEditor>();
+	int editorClicks = 0;
+	for ( auto type : { Event::MouseClick, Event::MouseDoubleClick } )
+		editor->on( type, [&editorClicks]( const Event* ) { editorClicks++; } );
+
+	auto* input = app.getWindow()->getInput();
+	const auto frame = [&app] { app.getUI()->update( Milliseconds( 16 ) ); };
+	const auto send = [&]( Uint32 type ) {
+		InputEvent event{};
+		event.Type = type;
+		event.WinID = app.getWindow()->getWindowID();
+		event.button.button = EE_BUTTON_LEFT;
+		input->cleanStates();
+		input->pushEvent( event );
+	};
+	frame();
+	input->cleanStates();
+	input->setMousePos( tab->convertToWorldSpace( tab->getPixelsSize() * 0.5f ).asInt() );
+	frame();
+	ASSERT_TRUE( app.getUI()->getEventDispatcher()->getMouseOverNode() == tab );
+
+	// With the press and the release in different frames, and both in the same one.
+	for ( bool sameFrame : { false, true } ) {
+		splitter->setPreviewTab( tab );
+		// Ends the double click of the previous round.
+		Sys::sleep( input->getDoubleClickInterval() + Milliseconds( 10 ) );
+		for ( int click = 0; click < 2; ++click ) {
+			EXPECT_TRUE( splitter->isPreviewTab( tab ) );
+			send( InputEvent::MouseButtonDown );
+			if ( !sameFrame )
+				frame();
+			send( InputEvent::MouseButtonUp );
+			frame();
+			EXPECT_TRUE( editor->hasFocus() );
+			// Two clicks in the same millisecond aren't a double click.
+			Sys::sleep( Milliseconds( 5 ) );
+		}
+		EXPECT_FALSE( splitter->isPreviewTab( tab ) );
+	}
+	EXPECT_EQ( editorClicks, 0 );
+
+	input->cleanStates();
+	eeDelete( splitter );
+}
+
+// The context menu of a tab takes the focus, and gives it back to the content of the selected tab.
+UTEST( UICodeEditorSplitter, TabContextMenuReturnsTheFocus ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	for ( bool effects : { false, true } ) {
+		app.getUI()->getUIThemeManager()->setDefaultEffectsEnabled( effects );
+		EditorSplitterTestClient client;
+		auto* splitter = TestableEditorSplitter::New( &client, app.getUI() );
+		auto* tabs = splitter->createEditorWithTabWidget( app.getUI(), false );
+		UITab* tab = tabs->getTab( 0 );
+		UICodeEditor* editor = editorInTab( tabs, 0 );
+		auto* other = UICodeEditor::New();
+		other->setParent( app.getUI() );
+		int selectedItems = 0;
+		tab->on( Event::OnCreateContextMenu, [&selectedItems]( const Event* event ) {
+			auto* menu = static_cast<const ContextMenuEvent*>( event )->getMenu();
+			menu->add( "Item" );
+			menu->on( Event::OnItemClicked, [&selectedItems]( const Event* ) { selectedItems++; } );
+		} );
+		const auto focused = [&app] { return app.getUI()->getEventDispatcher()->getFocusNode(); };
+		const auto key = [&app]( Keycode code ) {
+			app.getUI()->getEventDispatcher()->sendKeyDown( code, SCANCODE_UNKNOWN, 0, 0, false );
+		};
+		const auto openMenu = [&] {
+			editor->setFocus();
+			app.getUI()->getEventDispatcher()->sendMouseUp( tab, { 10, 10 }, EE_BUTTON_RMASK );
+			EXPECT_TRUE( focused()->isType( UI_TYPE_POPUPMENU ) );
+		};
+		// The menu is closed when its animation ends.
+		const auto finish = [&app] {
+			for ( int i = 0; i < 4; ++i )
+				app.getUI()->update( Seconds( 1 ) );
+		};
+
+		openMenu();
+		key( KEY_ESCAPE );
+		EXPECT_TRUE( editor->hasFocus() );
+		finish();
+		EXPECT_TRUE( editor->hasFocus() );
+
+		openMenu();
+		key( KEY_DOWN );
+		key( KEY_RETURN );
+		EXPECT_EQ( selectedItems, 1 );
+		finish();
+		EXPECT_TRUE( editor->hasFocus() );
+
+		openMenu();
+		other->setFocus();
+		EXPECT_TRUE( other->hasFocus() );
+		finish();
+		EXPECT_TRUE( other->hasFocus() );
+
+		other->close();
+		tabs->close();
+		app.getUI()->update( Time::Zero );
+		eeDelete( splitter );
+	}
 }

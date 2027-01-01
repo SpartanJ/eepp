@@ -1191,6 +1191,12 @@ Redémarrer ecode pour voir les changements.</string>
 	<string name="new_tab_position_first">En premier</string>
 	<string name="new_tab_position_last">En dernier</string>
 	<string name="new_tab_position_left_of_active">À gauche de l'onglet actif</string>
+	<string name="preview_tabs">Onglets d'aperçu</string>
+	<string name="preview_tabs_desc">Ouvre les fichiers cliqués dans l'arborescence du projet, les résultats de recherche et l'état Git dans un onglet d'aperçu, remplacé par le fichier suivant. Il reste ouvert si le fichier est modifié ou double-cliqué.</string>
+	<string name="editor_tab_menu_keep_open">Garder ouvert</string>
+	<string name="file_not_displayed">Le fichier n'est pas affiché car il est binaire ou ouvert par une autre application.</string>
+	<string name="open_as_document">Ouvrir comme document</string>
+	<string name="open_externally">Ouvrir avec une application externe</string>
 	<string name="open_documents_in_main_split">Ouvrir les documents dans la zone principale</string>
 	<string name="open_in_statusbar_panel">Ouvrir dans le panneau de la barre d'état</string>
 	<string name="open_project_in_new_window">Ouvrir le projet dans une nouvelle fenêtre</string>

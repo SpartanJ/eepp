@@ -163,6 +163,7 @@ void UIImageViewer::loadImage( std::string path, bool isContents, bool loadGalle
 		return;
 	mLoader->setVisible( true );
 	const Uint64 generation = ++mLoadGeneration;
+	mRequestedPath = isContents ? std::string{} : path;
 
 	// Gallery state belongs to the UI thread. Reuse its index without copying the cached list;
 	// newly enumerated files are moved back with the decoded image only if this request wins.
@@ -398,6 +399,7 @@ void UIImageViewer::updateImageLayout() {
 
 void UIImageViewer::reset() {
 	++mLoadGeneration;
+	mRequestedPath.clear();
 	mHasGallery = false;
 	mImage->setDrawable( DrawablePtr{} )->setVisible( false );
 	mLoader->setVisible( false );

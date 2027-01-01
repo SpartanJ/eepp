@@ -73,6 +73,8 @@ class GlobalSearchController {
 
 	void updateGlobalSearchBar();
 
+	void setPreviewOnClick( bool previewOnClick );
+
 	void initGlobalSearchBar(
 		UIGlobalSearchBar* globalSearchBar, const GlobalSearchBarConfig& globalSearchBarConfig,
 		std::unordered_map<std::string, std::string> keybindings = getDefaultKeybindings() );
@@ -128,7 +130,18 @@ class GlobalSearchController {
 	ProjectSearch::SearchConfig mLastSearchConfig;
 	ProjectSearch::FindData* mCurSearch{ nullptr };
 
-	void onLoadDone( const Variant& lineNum, const Variant& colNum );
+	struct OpeningResult {
+		std::string path;
+		Variant line;
+		Variant column;
+		bool preview{ false };
+	};
+	// The last result opened by the user.
+	OpeningResult mOpeningResult;
+
+	void openResult( OpeningResult&& result );
+
+	void onResultLoaded( UICodeEditor* editor, const OpeningResult& result );
 
 	PluginRequestHandle processMessage( const PluginMessage& msg );
 

@@ -1197,6 +1197,12 @@ Restart ecode to see the changes.</string>
 	<string name="new_tab_position_first">First</string>
 	<string name="new_tab_position_last">Last</string>
 	<string name="new_tab_position_left_of_active">Left of Active Tab</string>
+	<string name="preview_tabs">Preview Tabs</string>
+	<string name="preview_tabs_desc">Open the files clicked in the project tree, the search results and the Git status in a preview tab, which is replaced by the next file. It's kept open when the file is edited or double-clicked.</string>
+	<string name="editor_tab_menu_keep_open">Keep Open</string>
+	<string name="file_not_displayed">The file is not displayed because it is binary or it is opened by another application.</string>
+	<string name="open_as_document">Open as document</string>
+	<string name="open_externally">Open externally</string>
 	<string name="open_documents_in_main_split">Open Documents in Main Split</string>
 	<string name="open_in_statusbar_panel">Open in Status Bar Panel</string>
 	<string name="open_project_in_new_window">Open Project in New Window</string>

@@ -27,6 +27,9 @@ class UITreeViewCellGlobalSearch : public UITreeViewCell {
 
 	void toggleSelected();
 
+	/** @return True if the position, in screen coordinates, is over the check box. */
+	bool isOverCheckBox( const Vector2f& screenPos );
+
   protected:
 	std::pair<size_t, size_t> mSearchStrPos;
 	String mResultStr;

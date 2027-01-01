@@ -449,24 +449,19 @@ void App::initProjectTreeViewUI() {
 	mProjectTreeView->setHeadersVisible( false );
 	mProjectTreeView->setExpandersAsIcons( true );
 	mProjectTreeView->setSingleClickNavigation( mConfig.editor.singleClickNavigation );
+	mProjectTreeView->setPreviewOnClick( mConfig.editor.previewTabs );
 	mProjectTreeView->setScrollViewType( ScrollViewType::Overlay );
 	mProjectTreeView->on( Event::OnModelEvent, [this]( const Event* event ) {
 		const ModelEvent* modelEvent = static_cast<const ModelEvent*>( event );
 		ModelEventType type = modelEvent->getModelEventType();
-		if ( type == ModelEventType::Open || type == ModelEventType::OpenMenu ) {
+		if ( type == ModelEventType::Open || type == ModelEventType::Preview ||
+			 type == ModelEventType::OpenMenu ) {
 			Variant vPath(
 				modelEvent->getModel()->data( modelEvent->getModelIndex(), ModelRole::Custom ) );
 			if ( vPath.isValid() && vPath.isString() ) {
 				std::string path( vPath.toString() );
-				if ( type == ModelEventType::Open ) {
-					UITab* tab = mSplitter->isDocumentOpen( path );
-					if ( !tab ) {
-						FileInfo fileInfo( path );
-						if ( fileInfo.exists() && fileInfo.isRegularFile() )
-							openFileFromPath( path );
-					} else {
-						tab->getTabWidget()->setTabSelected( tab );
-					}
+				if ( type != ModelEventType::OpenMenu ) {
+					openFileFromList( path, type == ModelEventType::Preview );
 				} else if ( !mProjectTreeView->getSelection().isEmpty() ) {
 					// ModelEventType::OpenMenu
 					mSettings->createProjectTreeMenu( mProjectTreeView->getSelectionsFileInfo() );

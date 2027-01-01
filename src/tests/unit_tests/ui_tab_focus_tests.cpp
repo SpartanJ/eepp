@@ -704,6 +704,65 @@ UTEST( TabFocus, ModelViewsOpenOnceOnEnterAfterKeyboardSelection ) {
 	}
 }
 
+UTEST( TabFocus, ModelViewsPreviewOnClick ) {
+	auto app = focusApp();
+	using Abstract::ModelEventType;
+	for ( bool singleClick : { false, true } ) {
+		for ( bool tree : { false, true } ) {
+			UIAbstractTableView* view =
+				tree ? static_cast<UIAbstractTableView*>( UITreeView::New() ) : UIListView::New();
+			auto draw = [tree, view] {
+				if ( tree )
+					static_cast<UITreeView*>( view )->drawChildren();
+				else
+					static_cast<UITableView*>( view )->drawChildren();
+			};
+			view->setSize( 200, 150 );
+			view->setModel( std::make_shared<FlatRowsModel>() );
+			view->setSingleClickNavigation( singleClick );
+			std::vector<ModelEventType> events;
+			view->on( Event::OnModelEvent, [&events]( const Event* event ) {
+				events.push_back(
+					static_cast<const Abstract::ModelEvent*>( event )->getModelEventType() );
+			} );
+			view->getSelection().set( view->getModel()->index( 0 ) );
+			view->setFocus();
+			app.getUI()->update( Time::Zero );
+			draw();
+			FocusDispatcherAccess::key( app.getUI(), KEY_DOWN );
+			draw();
+			Node* cell = app.getUI()->getEventDispatcher()->getFocusNode();
+			ASSERT_TRUE( cell != nullptr && cell->isType( UI_TYPE_TABLECELL ) );
+			const auto send = [cell]( Uint32 type ) {
+				MouseEvent event( cell, type, {}, EE_BUTTON_LMASK );
+				cell->sendEvent( &event );
+			};
+			const std::vector<ModelEventType> open{ ModelEventType::Open };
+			const std::vector<ModelEventType> preview{ ModelEventType::Preview };
+			const std::vector<ModelEventType> none;
+
+			// Disabled, the single click navigation decides which click opens the item.
+			send( Event::MouseClick );
+			EXPECT_TRUE( events == ( singleClick ? open : none ) );
+			events.clear();
+			send( Event::MouseDoubleClick );
+			EXPECT_TRUE( events == ( singleClick ? none : open ) );
+			events.clear();
+
+			// Enabled, one click previews and a double click opens, whatever the navigation is.
+			view->setPreviewOnClick( true );
+			send( Event::MouseClick );
+			EXPECT_TRUE( events == preview );
+			events.clear();
+			send( Event::MouseDoubleClick );
+			EXPECT_TRUE( events == open );
+
+			view->close();
+			app.getUI()->update( Time::Zero );
+		}
+	}
+}
+
 UTEST( TabFocus, MenuButtonsTabsAndRadioMembersRemainKeyboardReachable ) {
 	auto app = focusApp();
 	app.getUI()->getUIThemeManager()->setDefaultEffectsEnabled( false );

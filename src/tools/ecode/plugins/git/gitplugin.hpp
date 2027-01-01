@@ -276,6 +276,8 @@ class GitPlugin : public PluginBase {
 	Tools::UIMergeView* mConflictView{ nullptr };
 	EventConnection mConflictViewCloseConnection;
 	Uint64 mConflictGeneration{ 0 };
+	// Incremented by each diff requested from the status tree: only the last preview is shown.
+	Uint64 mDiffPreviewGeneration{ 0 };
 	Uint32 mRepositionCbId{ 0 };
 
 	struct CustomTokenizer {
@@ -412,7 +414,19 @@ class GitPlugin : public PluginBase {
 
 	void diff( const Git::DiffMode mode, const std::string& repoPath );
 
-	void diff( const std::string& file, Git::GitStatusType status );
+	enum class DiffTab : Uint8 {
+		New,	 // Always a new tab
+		Keep,	 // The tab that already has the same diff, as a normal tab
+		Preview, // The tab that already has the same diff, or the preview tab
+	};
+
+	void diff( const std::string& file, Git::GitStatusType status, DiffTab diffTab = DiffTab::New );
+
+	/** Shows a diff that was requested with that generation.
+	 * @param id Identifies the file and the contents of the diff.
+	 * @return False if the diff wasn't loaded: it's already open or it's no longer wanted. */
+	bool openDiffTab( DiffTab diffTab, Uint64 generation, const std::string& id,
+					  const std::function<UITab*()>& load );
 
 	void diff( std::vector<Git::DiffFile> files );
 

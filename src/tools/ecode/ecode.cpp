@@ -1071,6 +1071,7 @@ void App::loadFileFromPathOrFocus(
 		loadFileFromPath( path, inNewTab, codeEditor, std::move( onLoaded ), mode );
 	} else {
 		tab->getTabWidget()->setTabSelected( tab );
+		mSplitter->keepTab( tab );
 		if ( onLoaded && tab->getOwnedWidget()->isType( UI_TYPE_CODEEDITOR ) )
 			onLoaded( tab->getOwnedWidget()->asType<UICodeEditor>(), path );
 	}
@@ -1094,6 +1095,7 @@ void App::focusOrLoadFile( const std::string& path, const TextRange& range,
 		}
 	} else {
 		tab->getTabWidget()->setTabSelected( tab );
+		mSplitter->keepTab( tab );
 		// The tab can show an SVG file as an image.
 		if ( range.isValid() && tab->getOwnedWidget()->isType( UI_TYPE_CODEEDITOR ) ) {
 			UICodeEditor* editor = tab->getOwnedWidget()->asType<UICodeEditor>();

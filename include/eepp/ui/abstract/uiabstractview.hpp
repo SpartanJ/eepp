@@ -13,7 +13,7 @@ using namespace EE::UI::Models;
 
 namespace EE { namespace UI { namespace Abstract {
 
-enum class ModelEventType { Open, OpenTree, CloseTree, OpenMenu };
+enum class ModelEventType { Open, OpenTree, CloseTree, OpenMenu, Preview };
 
 class EE_API ModelEvent : public Event {
   public:

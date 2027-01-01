@@ -1,7 +1,9 @@
 #include "appconfig.hpp"
+#include "customwidgets.hpp"
 #include "ecode.hpp"
 #include "plugins/plugin.hpp"
 #include "plugins/pluginmanager.hpp"
+#include "uifilenotdisplayed.hpp"
 #include "uimarkdownpreview.hpp"
 #include "version.hpp"
 #include <eepp/graphics/fonttruetype.hpp>
@@ -334,6 +336,7 @@ void AppConfig::load( const std::string& confPath, std::string& keybindingsPath,
 		editor.diffImagePreviewMaxHeight = UIDiffView::DefaultImagePreviewMaxHeight;
 
 	editor.singleClickNavigation = ini.getValueB( "editor", "single_click_tree_navigation", false );
+	editor.previewTabs = ini.getValueB( "editor", "preview_tabs", false );
 	editor.syncProjectTreeWithEditor =
 		ini.getValueB( "editor", "sync_project_tree_with_editor", true );
 	editor.autoCloseXMLTags = ini.getValueB( "editor", "auto_close_xml_tags", true );
@@ -566,6 +569,7 @@ void AppConfig::save( const std::vector<std::string>& recentFiles,
 																		  : "unified" );
 	ini.setValueI( "editor", "diff_image_preview_max_height", editor.diffImagePreviewMaxHeight );
 	ini.setValueB( "editor", "single_click_tree_navigation", editor.singleClickNavigation );
+	ini.setValueB( "editor", "preview_tabs", editor.previewTabs );
 	ini.setValueB( "editor", "sync_project_tree_with_editor", editor.syncProjectTreeWithEditor );
 	ini.setValueB( "editor", "auto_close_xml_tags", editor.autoCloseXMLTags );
 	ini.setValue( "editor", "line_spacing", editor.lineSpacing.toString() );
@@ -681,6 +685,11 @@ struct ProjectPath {
 };
 
 json AppConfig::saveNode( Node* node, json* programRecords ) {
+	// Saved only for the preview tabs: the rest of the tabs keep the format they always had.
+	const auto savePreview = []( json& file, const UITab* tab ) {
+		if ( tab->hasClass( UICodeEditorSplitter::PreviewTabClass ) )
+			file["preview"] = true;
+	};
 	json res;
 	if ( node->isType( UI_TYPE_SPLITTER ) ) {
 		UISplitter* splitter = node->asType<UISplitter>();
@@ -709,6 +718,7 @@ json AppConfig::saveNode( Node* node, json* programRecords ) {
 									? editor->getDocument().getLoadingFilePath()
 									: editor->getDocument().getFilePath();
 					f["selection"] = editor->getDocument().getSelections().toString();
+					savePreview( f, tabWidget->getTab( i ) );
 					files.emplace_back( f );
 				}
 			} else if ( ownedWidget->isType( UI_TYPE_TERMINAL ) ) {
@@ -733,6 +743,7 @@ json AppConfig::saveNode( Node* node, json* programRecords ) {
 				json f;
 				f["type"] = "image_viewer";
 				f["path"] = iv->getImagePath();
+				savePreview( f, tabWidget->getTab( i ) );
 				files.emplace_back( f );
 			} else if ( ownedWidget->isType( UI_TYPE_AUDIO_PLAYER ) ) {
 				UIAudioPlayer* ap = ownedWidget->asType<UIAudioPlayer>();
@@ -741,7 +752,15 @@ json AppConfig::saveNode( Node* node, json* programRecords ) {
 				json f;
 				f["type"] = "audio_player";
 				f["path"] = ap->getFilePath();
+				savePreview( f, tabWidget->getTab( i ) );
 				files.emplace_back( f );
+			} else if ( ownedWidget->isType(
+							static_cast<Uint32>( CustomWidgets::UI_TYPE_FILE_NOT_DISPLAYED ) ) ) {
+				json f;
+				f["type"] = "file_not_displayed";
+				f["path"] = static_cast<UIFileNotDisplayed*>( ownedWidget )->getFilePath();
+				savePreview( f, tabWidget->getTab( i ) );
+				files.emplace_back( std::move( f ) );
 			} else if ( ownedWidget->isWidget() &&
 						ownedWidget->asType<UIWidget>()->hasClass( "markdown-preview" ) ) {
 				auto* preview = ownedWidget->asType<UIMarkdownPreview>();
@@ -957,6 +976,12 @@ void AppConfig::loadDocuments( UICodeEditorSplitter* editorSplitter, json j,
 	if ( j["type"] == "tabwidget" ) {
 		Int64 currentPage = j["current_page"];
 		size_t totalToLoad = j["files"].size();
+		const auto restorePreview = [this, editorSplitter]( const json& file, UITab* tab ) {
+			const auto preview = file.find( "preview" );
+			if ( editor.previewTabs && preview != file.end() && preview->is_boolean() &&
+				 preview->get<bool>() )
+				editorSplitter->setPreviewTab( tab );
+		};
 		for ( const auto& file : j["files"] ) {
 			if ( !file.contains( "type" ) || file["type"] == "editor" ) {
 				std::string path( file["path"] );
@@ -981,6 +1006,7 @@ void AppConfig::loadDocuments( UICodeEditorSplitter* editorSplitter, json j,
 					teditor->setDocument(
 						tab->getOwnedWidget()->asType<UICodeEditor>()->getDocumentRef() );
 					editorSplitter->removeUnusedTab( curTabWidget );
+					restorePreview( file, tabAndEditor.first );
 					if ( !teditor->getDocument().getSelection().isValid() ||
 						 teditor->getDocument().getSelection() ==
 							 TextRange( { 0, 0 }, { 0, 0 } ) ) {
@@ -1039,6 +1065,7 @@ void AppConfig::loadDocuments( UICodeEditorSplitter* editorSplitter, json j,
 							editorLoadedCounter( app );
 						},
 						curTabWidget );
+					restorePreview( file, app->findTabFromPath( path ) );
 				}
 			} else if ( file["type"] == "terminal" ) {
 				std::unordered_map<std::string, std::string> environment;
@@ -1056,11 +1083,27 @@ void AppConfig::loadDocuments( UICodeEditorSplitter* editorSplitter, json j,
 					curTabWidget->setTabSelected(
 						eeclamp<Int32>( currentPage, 0, curTabWidget->getTabCount() - 1 ) );
 			} else if ( file["type"] == "image_viewer" ) {
-				if ( file.contains( "path" ) && file["path"].is_string() )
-					app->loadImageFromMedium( file["path"].get<std::string>(), false, false, true );
+				if ( file.contains( "path" ) && file["path"].is_string() ) {
+					const auto path = file["path"].get<std::string>();
+					app->loadImageFromMedium( path, false, false, true );
+					restorePreview( file, app->findTabFromPath( path ) );
+				}
 			} else if ( file["type"] == "audio_player" ) {
-				if ( file.contains( "path" ) && file["path"].is_string() )
-					app->loadAudioFromPath( file["path"].get<std::string>(), false );
+				if ( file.contains( "path" ) && file["path"].is_string() ) {
+					const auto path = file["path"].get<std::string>();
+					app->loadAudioFromPath( path, false );
+					restorePreview( file, app->findTabFromPath( path ) );
+				}
+			} else if ( file["type"] == "file_not_displayed" ) {
+				if ( !file.contains( "path" ) || !file["path"].is_string() )
+					continue;
+				const auto path = file["path"].get<std::string>();
+				if ( !FileSystem::fileExists( path ) )
+					continue;
+				restorePreview( file, app->createFileNotDisplayedTab( path, curTabWidget ) );
+				if ( curTabWidget->getTabCount() == totalToLoad )
+					curTabWidget->setTabSelected(
+						eeclamp<Int32>( currentPage, 0, curTabWidget->getTabCount() - 1 ) );
 			} else if ( file["type"] == "markdown_preview" ) {
 				if ( !file.contains( "path" ) || !file["path"].is_string() ||
 					 file["path"].get_ref<const std::string&>().empty() )

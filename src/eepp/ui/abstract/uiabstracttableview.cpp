@@ -1508,7 +1508,8 @@ void UIAbstractTableView::bindNavigationClick( UIWidget* widget ) {
 			if ( isEditable() && ( mEditTriggers & EditTrigger::DoubleClicked ) && getModel() &&
 				 getModel()->isEditable( cellIdx ) ) {
 				beginEditing( cellIdx, mouseEvent->getNode()->asType<UIWidget>() );
-			} else if ( ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) && !mSingleClickNavigation ) {
+			} else if ( ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) &&
+						( !mSingleClickNavigation || mPreviewOnClick ) ) {
 				onOpenModelIndex( idx, event );
 			}
 		} ) );
@@ -1519,6 +1520,8 @@ void UIAbstractTableView::bindNavigationClick( UIWidget* widget ) {
 			auto idx = mouseEvent->getNode()->getParent()->asType<UITableRow>()->getCurIndex();
 			if ( mouseEvent->getFlags() & EE_BUTTON_RMASK ) {
 				onOpenMenuModelIndex( idx, event );
+			} else if ( ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) && mPreviewOnClick ) {
+				onPreviewModelIndex( idx, event );
 			} else if ( ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) && mSingleClickNavigation ) {
 				onOpenModelIndex( idx, event );
 			} else if ( isCellSelection() && ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) ) {
@@ -1739,6 +1742,15 @@ void UIAbstractTableView::setSortIconSize( const size_t& sortIconSize ) {
 
 void UIAbstractTableView::onOpenModelIndex( const ModelIndex& index, const Event* triggerEvent ) {
 	ModelEvent event( getModel(), index, this, ModelEventType::Open, triggerEvent );
+	sendEvent( &event );
+}
+
+void UIAbstractTableView::onPreviewModelIndex( const ModelIndex& index,
+											   const Event* triggerEvent ) {
+	// With modifiers the click is selecting several items.
+	if ( getInput()->getSanitizedModState() != 0 )
+		return;
+	ModelEvent event( getModel(), index, this, ModelEventType::Preview, triggerEvent );
 	sendEvent( &event );
 }
 

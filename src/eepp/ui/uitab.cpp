@@ -470,6 +470,14 @@ bool UITab::onCreateContextMenu( const Vector2i& position, const Uint32& flags )
 	UIMenu::findBestMenuPos( pos, menu );
 	menu->setPixelsPosition( pos );
 	menu->show();
+	menu->on( Event::OnMenuHide, [tTabW, menu]( const Event* ) {
+		// A menu hidden because the focus moved to another widget must not take it back.
+		if ( tTabW->isClosing() || !menu->hasFocusWithin() )
+			return;
+		UITab* selected = tTabW->getTabSelected();
+		if ( selected && selected->getOwnedWidget() )
+			selected->getOwnedWidget()->setFocus();
+	} );
 	menu->on( Event::OnClose, [tTabW]( const Event* ) { tTabW->mCurrentMenu = nullptr; } );
 	tTabW->mCurrentMenu = menu;
 	return true;

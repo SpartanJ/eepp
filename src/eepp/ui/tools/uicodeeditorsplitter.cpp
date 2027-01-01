@@ -68,6 +68,7 @@ std::vector<std::string> UICodeEditorSplitter::getUnlockedCommands() {
 	const std::vector<std::string> unlockedCmds{ "lock-toggle",
 												 "create-new",
 												 "close-tab",
+												 "keep-tab-open",
 												 "next-tab",
 												 "previous-tab",
 												 "split-left",
@@ -637,6 +638,76 @@ bool UICodeEditorSplitter::removeTabWithOwnedWidgetId( const std::string& id, bo
 	return true;
 }
 
+void UICodeEditorSplitter::setPreviewTab( UITab* tab ) {
+	if ( !tab || isPreviewTab( tab ) || !tab->getTabWidget() || !tab->getOwnedWidget() )
+		return;
+
+	const auto isDirty = []( UITab* tab ) {
+		return tab->getOwnedWidget()->isType( UI_TYPE_CODEEDITOR ) &&
+			   tab->getOwnedWidget()->asType<UICodeEditor>()->isDirty();
+	};
+
+	if ( isDirty( tab ) )
+		return;
+
+	UITab* replaced = getPreviewTab( tab->getTabWidget() );
+	tab->addClass( PreviewTabClass );
+
+	if ( mEventCbs.find( tab ) == mEventCbs.end() ) {
+		// These stay connected until the tab is closed: keepTab() is called from them.
+		auto& connections = mEventCbs[tab];
+		connections += tab->connect( Event::MouseDoubleClick, [this]( const Event* event ) {
+			if ( event->asMouseEvent()->getFlags() & EE_BUTTON_LMASK )
+				keepTab( event->getNode()->asType<UITab>() );
+		} );
+		connections += tab->connect( Event::OnDragStart, [this]( const Event* event ) {
+			UITab* tab = event->getNode()->asType<UITab>();
+			mPreviewTabDragIndex = tab->getTabWidget()->getTabIndex( tab );
+		} );
+		// A click with a shaky hand also starts a drag: only a tab that changed its place is kept.
+		connections += tab->connect( Event::OnDragStop, [this]( const Event* event ) {
+			UITab* tab = event->getNode()->asType<UITab>();
+			if ( tab->getTabWidget() &&
+				 tab->getTabWidget()->getTabIndex( tab ) != mPreviewTabDragIndex )
+				keepTab( tab );
+		} );
+	}
+
+	if ( !replaced )
+		return;
+
+	if ( isDirty( replaced ) ) {
+		keepTab( replaced );
+		return;
+	}
+
+	UIWidget* widget = replaced->getOwnedWidget()->asType<UIWidget>();
+	widget->addClass( PreviewReplacedClass );
+	closeTab( widget, UITabWidget::FocusTabBehavior::Default );
+}
+
+void UICodeEditorSplitter::keepTab( UITab* tab ) {
+	if ( isPreviewTab( tab ) )
+		tab->removeClass( PreviewTabClass );
+}
+
+void UICodeEditorSplitter::keepAllTabs() {
+	forEachTab( [this]( UITab* tab ) { keepTab( tab ); } );
+}
+
+bool UICodeEditorSplitter::isPreviewTab( const UITab* tab ) const {
+	return tab && tab->hasClass( PreviewTabClass );
+}
+
+UITab* UICodeEditorSplitter::getPreviewTab( UITabWidget* tabWidget ) const {
+	if ( !tabWidget )
+		return nullptr;
+	for ( Uint32 i = 0; i < tabWidget->getTabCount(); i++ )
+		if ( isPreviewTab( tabWidget->getTab( i ) ) )
+			return tabWidget->getTab( i );
+	return nullptr;
+}
+
 void UICodeEditorSplitter::removeUnusedTab( UITabWidget* tabWidget, bool destroyOwnedNode,
 											bool immediateClose ) {
 	if ( tabWidget && tabWidget->getTabCount() >= 2 &&
@@ -696,6 +767,8 @@ UITabWidget* UICodeEditorSplitter::createTabWidget( Node* parent ) {
 		} );
 	tabWidgetCbs += tabWidget->connect( Event::OnTabAdded, [this]( const Event* event ) {
 		const auto* tabEvent = static_cast<const TabEvent*>( event );
+		// A new tab is never a preview yet: this one was moved from another tab widget.
+		keepTab( tabEvent->getTab() );
 		Node* ownedNode = tabEvent->getTab()->getOwnedWidget();
 		if ( ownedNode && ownedNode->isWidget() )
 			attachWidgetEvents( ownedNode->asType<UIWidget>() );
@@ -1828,6 +1901,9 @@ void UICodeEditorSplitter::attachWidgetEvents( UIWidget* widget ) {
 				saveEditorSelection( event->getNode()->asType<UICodeEditor>() );
 		} );
 		connections += editor->connect( Event::OnTextChanged, [this]( const Event* event ) {
+			UICodeEditor* editor = event->getNode()->asType<UICodeEditor>();
+			if ( editor->getDocument().isDirty() )
+				keepTab( getTabFromWidget( editor ) );
 			mClient->onDocumentModified( event->getNode()->asType<UICodeEditor>(),
 										 event->getNode()->asType<UICodeEditor>()->getDocument() );
 		} );
@@ -1882,6 +1958,7 @@ void UICodeEditorSplitter::onTabClosed( const TabEvent* tabEvent ) {
 	UIWidget* widget = tabEvent->getTab()->getOwnedWidget()->asType<UIWidget>();
 	UITabWidget* tabWidget = tabEvent->getTab()->getTabWidget();
 	detachWidgetEvents( widget );
+	detachWidgetEvents( tabEvent->getTab() );
 	if ( tabWidget->getTabCount() == 0 ) {
 		UISplitter* splitter = splitterFromWidget( widget );
 		if ( splitter ) {

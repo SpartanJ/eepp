@@ -192,25 +192,35 @@ void UITreeView::bindNavigationClick( UIWidget* widget ) {
 		}
 	};
 
+	const auto previewsIndex = [this]( const ModelIndex& idx ) {
+		if ( !mPreviewOnClick || !getModel() )
+			return false;
+		Lock l( getModel()->resourceMutex() );
+		return getModel()->rowCount( idx ) == 0;
+	};
+
 	mWidgetsClickCbId[widget].push_back(
-		widget->on( Event::MouseDoubleClick, [this, openTree]( const Event* event ) {
+		widget->on( Event::MouseDoubleClick, [this, openTree, previewsIndex]( const Event* event ) {
 			auto mouseEvent = static_cast<const MouseEvent*>( event );
 			auto cellIdx = mouseEvent->getNode()->asType<UITableCell>()->getCurIndex();
 			auto idx = mouseEvent->getNode()->getParent()->asType<UITableRow>()->getCurIndex();
 			if ( isEditable() && ( mEditTriggers & EditTrigger::DoubleClicked ) && getModel() &&
 				 getModel()->isEditable( cellIdx ) ) {
 				beginEditing( cellIdx, mouseEvent->getNode()->asType<UIWidget>() );
-			} else if ( ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) && !mSingleClickNavigation ) {
+			} else if ( ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) &&
+						( !mSingleClickNavigation || previewsIndex( idx ) ) ) {
 				openTree( idx, event );
 			}
 		} ) );
 
 	mWidgetsClickCbId[widget].push_back(
-		widget->on( Event::MouseClick, [this, openTree]( const Event* event ) {
+		widget->on( Event::MouseClick, [this, openTree, previewsIndex]( const Event* event ) {
 			auto mouseEvent = static_cast<const MouseEvent*>( event );
 			auto idx = mouseEvent->getNode()->getParent()->asType<UITableRow>()->getCurIndex();
 			if ( mouseEvent->getFlags() & EE_BUTTON_RMASK ) {
 				onOpenMenuModelIndex( idx, event );
+			} else if ( ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) && previewsIndex( idx ) ) {
+				onPreviewModelIndex( idx, event );
 			} else if ( ( mouseEvent->getFlags() & EE_BUTTON_LMASK ) && mSingleClickNavigation ) {
 				openTree( idx, event );
 			}

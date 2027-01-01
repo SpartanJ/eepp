@@ -983,6 +983,12 @@ file in the directory tree.</string>
 	<string name="new_tab_position_last">最后</string>
 	<string name="new_tab_position_left_of_active">活动标签页左侧</string>
 	<string name="no_wrap">不换行</string>
+	<string name="preview_tabs">预览标签页</string>
+	<string name="preview_tabs_desc">在预览标签页中打开在项目树、搜索结果和 Git 状态中单击的文件，下一个文件会替换它。编辑或双击该文件后，标签页将保持打开。</string>
+	<string name="editor_tab_menu_keep_open">保持打开</string>
+	<string name="file_not_displayed">未显示该文件，因为它是二进制文件或由其他应用程序打开。</string>
+	<string name="open_as_document">作为文档打开</string>
+	<string name="open_externally">在外部打开</string>
 	<string name="open_documents_in_main_split">在主编辑区打开文档</string>
 	<string name="open_files_in_new_window_enable">在新窗口中打开文件</string>
 	<string name="open_in_statusbar_panel">在状态栏面板中打开</string>

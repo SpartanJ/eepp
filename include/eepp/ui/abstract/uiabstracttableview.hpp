@@ -205,6 +205,13 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 
 	void setSingleClickNavigation( bool singleClickNavigation );
 
+	bool getPreviewOnClick() const { return mPreviewOnClick; }
+
+	/** When enabled, a left click without modifiers on an item that can't be expanded sends
+	 * ModelEventType::Preview, and a double click always sends ModelEventType::Open for it. The
+	 * items that can be expanded keep following the single click navigation. */
+	void setPreviewOnClick( bool previewOnClick ) { mPreviewOnClick = previewOnClick; }
+
 	bool getFitAllColumnsToWidget() const;
 
 	/** Tries to make all columns visible in the widget content. */
@@ -230,6 +237,8 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 
 	virtual void onOpenMenuModelIndex( const ModelIndex& index,
 									   const Event* triggerEvent = nullptr );
+
+	void onPreviewModelIndex( const ModelIndex& index, const Event* triggerEvent );
 
 	bool isRowHeaderVisible() const;
 
@@ -321,6 +330,7 @@ class EE_API UIAbstractTableView : public UIAbstractView {
 	bool mMeasuringHeaders{ false };
 	bool mRowSearchByName{ true };
 	bool mSingleClickNavigation{ false };
+	bool mPreviewOnClick{ false };
 	bool mFitAllColumnsToWidget{ false };
 	Action* mSearchTextAction{ nullptr };
 	std::string mSearchText;

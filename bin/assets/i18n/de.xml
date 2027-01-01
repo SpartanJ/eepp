@@ -1207,6 +1207,12 @@ Für sichtbare Änderung ecode neu starten.</string>
 	<string name="new_tab_position_first">Erste Position</string>
 	<string name="new_tab_position_last">Letzte Position</string>
 	<string name="new_tab_position_left_of_active">Links vom aktiven Tab</string>
+	<string name="preview_tabs">Vorschau-Tabs</string>
+	<string name="preview_tabs_desc">Öffnet im Projektbaum, in den Suchergebnissen und im Git-Status angeklickte Dateien in einem Vorschau-Tab, den die nächste Datei ersetzt. Er bleibt geöffnet, wenn die Datei bearbeitet oder doppelt angeklickt wird.</string>
+	<string name="editor_tab_menu_keep_open">Geöffnet lassen</string>
+	<string name="file_not_displayed">Die Datei wird nicht angezeigt, da sie binär ist oder von einer anderen Anwendung geöffnet wird.</string>
+	<string name="open_as_document">Als Dokument öffnen</string>
+	<string name="open_externally">Extern öffnen</string>
 	<string name="open_documents_in_main_split">Dokumente im Hauptbereich öffnen</string>
 	<string name="open_in_statusbar_panel">Im Statusleistenbereich öffnen</string>
 	<string name="open_project_in_new_window">Projekt in neuem Fenster öffnen</string>

@@ -97,6 +97,9 @@ class EE_API UIImageViewer : public UIWidget, public WidgetCommandExecuter {
 
 	std::string getImagePath() const;
 
+	/** @return The path of the last image requested from a file, also while it's still loading. */
+	const std::string& getRequestedPath() const { return mRequestedPath; }
+
 	void setDisplayOptions( Uint32 opt );
 
 	Uint32 getDisplayOptions() const;
@@ -142,6 +145,7 @@ class EE_API UIImageViewer : public UIWidget, public WidgetCommandExecuter {
 	Float mMinScale{ 0.25f };
 	Float mMaxScale{ 5.f };
 	std::string mGalleryPath;
+	std::string mRequestedPath;
 	std::vector<std::string> mGalleryFiles;
 	Int64 mGalleryImageIndex{ 0 };
 	std::atomic<Uint64> mLoadGeneration{ 0 };

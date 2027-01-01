@@ -171,15 +171,24 @@ class PluginContextProvider {
 
 	virtual void loadImageFromPath( const std::string& path ) = 0;
 
-	virtual void loadDiffFromPaths( const std::string& oldPath, const std::string& newPath ) = 0;
+	/** @return The tab of the diff, null if it couldn't be created. */
+	virtual UITab* loadDiffFromPaths( const std::string& oldPath, const std::string& newPath ) = 0;
 
 	virtual void loadDiffFromPath( const std::string& path ) = 0;
 
-	virtual void loadDiffFromMemory( const std::string& content,
-									 const std::string& originalFilePath = "",
-									 const std::string& oldFilePath = "",
-									 const std::string& repoPath = "",
-									 bool interactiveFileHeaders = false ) = 0;
+	/** @return The tab of the diff, null if it couldn't be created. */
+	virtual UITab* loadDiffFromMemory( const std::string& content,
+									   const std::string& originalFilePath = "",
+									   const std::string& oldFilePath = "",
+									   const std::string& repoPath = "",
+									   bool interactiveFileHeaders = false ) = 0;
+
+	/** Opens a file in the preview tab. The binary files and the files opened by external
+	 * applications aren't opened: their tab offers how to open them. */
+	virtual void
+	previewFileFromPath( const std::string& path,
+						 std::function<void( UICodeEditor*, const std::string& )> onLoaded = {},
+						 FileOpenMode mode = FileOpenMode::Default ) = 0;
 
 	virtual void loadFolder( std::string path, bool forceNewWindow = false ) = 0;
 

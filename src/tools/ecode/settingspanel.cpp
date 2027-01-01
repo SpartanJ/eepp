@@ -758,6 +758,14 @@ void SettingsPanel::addUserSettings( PanelState& panel ) {
 			   mApp->i18n( "open_documents_in_main_split_desc",
 						   "Open externally requested documents in the main editor split." ) },
 			 &mApp->getConfig().editor.openDocumentsInMainSplit );
+	addBool( panel,
+			 { "previewTabs", "editor.tabs", mApp->i18n( "preview_tabs", "Preview Tabs" ),
+			   mApp->i18n( "preview_tabs_desc",
+						   "Open the files clicked in the project tree, the search results and the "
+						   "Git status in a preview tab, which is replaced by the next file. It's "
+						   "kept open when the file is edited or double-clicked." ) },
+			 &mApp->getConfig().editor.previewTabs,
+			 [this]( bool value ) { mApp->setPreviewTabs( value ); } );
 	addChoice(
 		panel,
 		{ "tabJumpMode", "editor.tabs", mApp->i18n( "tab_jump_mode", "Tab Jump Mode" ),

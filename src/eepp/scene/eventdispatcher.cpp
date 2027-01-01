@@ -154,6 +154,10 @@ void EventDispatcher::update( const Time& time ) {
 
 	mJustPressed = false;
 
+	const auto takesClickFocus = []( const Node* node ) {
+		return !( node->getNodeFlags() & NODE_FLAG_DISABLE_CLICK_FOCUS );
+	};
+
 	const Uint32 wheelButtons = EE_BUTTONS_WUWD | EE_BUTTONS_WLWR;
 
 	if ( mInput->getPressTrigger() || mInput->getReleaseTrigger() )
@@ -175,8 +179,7 @@ void EventDispatcher::update( const Time& time ) {
 		if ( NULL != mFocusNode && mDownNode == mOverNode &&
 			 ( mInput->getPressTrigger() & ( EE_BUTTON_LMASK | EE_BUTTON_RMASK ) ) &&
 			 ( !nodeWasDragging || mMousePos == mLastMousePos ) &&
-			 ( mOverNode == NULL ||
-			   !( mOverNode->getNodeFlags() & NODE_FLAG_DISABLE_CLICK_FOCUS ) ) ) {
+			 ( mOverNode == NULL || takesClickFocus( mOverNode ) ) ) {
 			setFocusNode( mOverNode, NodeFocusReason::Click );
 		}
 	} else if ( NULL != mOverNode && mInput->getReleaseTrigger() &&
@@ -198,7 +201,7 @@ void EventDispatcher::update( const Time& time ) {
 
 		if ( NULL != mFocusNode && mDownNode == mOverNode &&
 			 ( mInput->getReleaseTrigger() & ( EE_BUTTON_LMASK | EE_BUTTON_RMASK ) ) &&
-			 ( !nodeWasDragging || mMousePos == mLastMousePos ) ) {
+			 ( !nodeWasDragging || mMousePos == mLastMousePos ) && takesClickFocus( mOverNode ) ) {
 			setFocusNode( mOverNode, NodeFocusReason::Click );
 		}
 	}
@@ -232,10 +235,12 @@ void EventDispatcher::update( const Time& time ) {
 
 				if ( clickedButtons && mDownNode == mOverNode ) {
 					// Only the left and right buttons move the keyboard focus. The others activate
-					// the hovered widget without changing it.
+					// the hovered widget without changing it, and some widgets never take it: a tab
+					// gives it to its content, which must not receive the clicks on the tab.
 					const bool clicksFocused =
 						( clickedButtons & ( EE_BUTTON_LMASK | EE_BUTTON_RMASK ) ) &&
-						!( clickedButtons & EE_BUTTON_MMASK );
+						!( clickedButtons & EE_BUTTON_MMASK ) &&
+						( mOverNode == NULL || takesClickFocus( mOverNode ) );
 					Node* clickNode = clicksFocused ? mLastFocusNode : mOverNode;
 					if ( clickNode ) {
 						clickNode->onMouseClick( mMousePosi, clickedButtons );

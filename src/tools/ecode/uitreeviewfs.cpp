@@ -20,6 +20,7 @@ static const KeyBindings::ShortcutMap getDefaultKeybindings() {
 		{ { KEY_DELETE }, "delete-selected-files" },
 		{ { KEY_BACKSPACE }, "delete-selected-files" },
 		{ { KEY_ESCAPE }, "reset-selection" },
+		{ { KEY_SPACE }, "preview-selected-file" },
 	};
 }
 
@@ -129,7 +130,9 @@ class UITreeViewCellFS : public UITreeViewCell {
 
 		std::string cmd = getTreeView()->getKeyBindings().getCommandFromKeyBind(
 			{ event.getKeyCode(), event.getMod() } );
-		if ( !cmd.empty() ) {
+		// Without the previews the space keeps doing what it does in any tree view.
+		if ( !cmd.empty() &&
+			 ( cmd != "preview-selected-file" || getTreeView()->getPreviewOnClick() ) ) {
 			getTreeView()->execute( cmd );
 			return 1;
 		}
@@ -208,6 +211,16 @@ UITreeViewFS::UITreeViewFS() : UITreeView(), mKeyBindings( getInput() ) {
 	};
 
 	mCommands["open-selected-files"] = [this] { openSelectedFiles(); };
+
+	mCommands["preview-selected-file"] = [this] {
+		const ModelIndex index = getSelection().first();
+		if ( !index.isValid() || !getModel() )
+			return;
+		if ( getModel()->rowCount( index ) )
+			setExpanded( index, !isExpanded( index ) );
+		else
+			onPreviewModelIndex( index, nullptr );
+	};
 
 	mCommands["delete-selected-files"] = [this] { deleteSelectedFiles(); };
 
@@ -422,7 +435,7 @@ void UITreeViewFS::openSelectedFiles() {
 		paths.emplace_back( FileInfo( getSelectionPathAtIndex( i ) ) );
 	for ( const auto& path : paths ) {
 		if ( !path.isDirectory() )
-			App::instance()->openFileFromPath( path.getFilepath() );
+			App::instance()->openFileFromList( path.getFilepath(), false );
 	}
 }
 

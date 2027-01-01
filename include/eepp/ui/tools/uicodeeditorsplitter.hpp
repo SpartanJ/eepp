@@ -50,6 +50,12 @@ class EE_API UICodeEditorSplitter {
 		virtual void onDocumentLoaded( UICodeEditor* codeEditor, const std::string& path ) = 0;
 	};
 
+	/** Class of the preview tabs. */
+	static constexpr auto PreviewTabClass = "tab_preview";
+
+	/** Class of the widget of a preview tab that is closing because another preview replaced it. */
+	static constexpr auto PreviewReplacedClass = "preview_replaced";
+
 	static std::vector<std::string> getUnlockedCommands();
 
 	static UICodeEditorSplitter* New( UICodeEditorSplitter::Client* client, UISceneNode* sceneNode,
@@ -149,6 +155,23 @@ class EE_API UICodeEditorSplitter {
 	void loadAsyncFileFromPathInNewTab(
 		const std::string& path, std::function<void( UICodeEditor*, const std::string& )> onLoaded,
 		UITabWidget* tabWidget );
+
+	/** Turns the tab into the preview tab of its tab widget, and closes the preview tab that it
+	 * replaces. The tab should be already selected. A preview tab becomes a normal tab when its
+	 * document is modified, its tab is double clicked or moved, or keepTab() is called. A tab with
+	 * unsaved changes is never a preview. */
+	void setPreviewTab( UITab* tab );
+
+	/** Turns a preview tab into a normal tab. */
+	void keepTab( UITab* tab );
+
+	/** Turns every preview tab into a normal tab. */
+	void keepAllTabs();
+
+	bool isPreviewTab( const UITab* tab ) const;
+
+	/** @return The preview tab of the tab widget, or nullptr. There is at most one. */
+	UITab* getPreviewTab( UITabWidget* tabWidget ) const;
 
 	void removeUnusedTab( UITabWidget* tabWidget, bool destroyOwnedNode = true,
 						  bool immediateClose = true );
@@ -265,6 +288,7 @@ class EE_API UICodeEditorSplitter {
 			if ( tryTabClose( mCurWidget, UITabWidget::FocusTabBehavior::Default ) )
 				closeTab( mCurWidget, UITabWidget::FocusTabBehavior::Default );
 		} );
+		t.setCommand( "keep-tab-open", [this] { keepTab( getTabFromWidget( mCurWidget ) ); } );
 		t.setCommand( "close-other-tabs", [this] {
 			tryCloseOtherTabs( mCurWidget, UITabWidget::FocusTabBehavior::Default );
 		} );
@@ -433,6 +457,7 @@ class EE_API UICodeEditorSplitter {
 	UnorderedMap<UICodeEditor*, TextRanges> mEditorSelections;
 	std::function<void( UITabWidget* )> mOnTabWidgetCreateCb;
 	Float mVisualSplitEdgePercent{ 0.1 };
+	Uint32 mPreviewTabDragIndex{ 0 };
 	TabTryCloseCallback mTabTryCloseCb;
 	std::function<bool( SplitDirection direction, UIWidget* widget )> mCanCreateSplitFn;
 	// Splitter-owned widget and tab widget callbacks. Lifetime: while the node belongs to this
