@@ -546,9 +546,10 @@ UTEST( UICodeEditorSplitter, TabContextMenuReturnsTheFocus ) {
 		EXPECT_TRUE( other->hasFocus() );
 
 		other->close();
+		// The splitter releases its tab widgets: it must be destroyed before them.
+		eeDelete( splitter );
 		tabs->close();
 		app.getUI()->update( Time::Zero );
-		eeDelete( splitter );
 	}
 }
 
@@ -625,8 +626,9 @@ UTEST( UICodeEditorSplitter, ContextMenuReplacesTheOpenOne ) {
 		app.getUI()->getEventDispatcher()->sendKeyDown( KEY_ESCAPE, SCANCODE_UNKNOWN, 0, 0, false );
 		frames();
 
+		// The splitter releases its tab widgets: it must be destroyed before them.
+		eeDelete( splitter );
 		tabs->close();
 		app.getUI()->update( Time::Zero );
-		eeDelete( splitter );
 	}
 }
