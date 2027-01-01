@@ -3190,7 +3190,8 @@ void LLMChatUI::startCompaction( LLMPrompt&& prompt, const std::vector<UIWidget*
 
 	mRequest->doneCb = [this, generation, widget, next, automatic,
 						compaction]( const LLMChatCompletionRequest&, Http::Response& response ) {
-		runOnMainThread( [this, generation, widget, next, automatic, compaction,
+		// GCC 11 keeps it const without the initializer: this lambda can't modify its captures.
+		runOnMainThread( [this, generation, widget, next, automatic, compaction = compaction,
 						  status = response.getStatus(),
 						  statusDescription = response.getStatusDescription()]() mutable {
 			if ( generation != mTurnGeneration || !mRequest )

@@ -791,8 +791,11 @@ UTEST( ResourceSchemes, FilesOfAVirtualFileSystem ) {
 	const URI large( "x-memory:///large.bin" );
 	ASSERT_TRUE( static_cast<bool>(
 		vfstest::waitFor( vfs.writeAll( small, std::string_view( "small" ) ) ) ) );
-	ASSERT_TRUE( static_cast<bool>( vfstest::waitFor( vfs.writeAll(
-		large, std::vector<Uint8>( VFSResourceLoaders::MaxResourceSize + 1, 'a' ) ) ) ) );
+	// MSVC crashes evaluating the construction of a vector of this size at compile time.
+	std::vector<Uint8> largeData;
+	largeData.resize( VFSResourceLoaders::MaxResourceSize + 1, 'a' );
+	ASSERT_TRUE(
+		static_cast<bool>( vfstest::waitFor( vfs.writeAll( large, std::move( largeData ) ) ) ) );
 	request( small );
 	ASSERT_TRUE( result.has_value() );
 	EXPECT_TRUE( result->success && result->data && *result->data == "small" );
