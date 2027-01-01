@@ -19,6 +19,14 @@ const nlohmann::json* findString( const nlohmann::json& entry, const char* key )
 	return it != entry.end() && it->is_string() ? &*it : nullptr;
 }
 
+const nlohmann::json* findNumber( const nlohmann::json& entry, const char* key ) {
+	auto it = entry.find( key );
+	return it != entry.end() && it->is_number_unsigned() &&
+				   it->get<std::uint64_t>() <= std::numeric_limits<std::size_t>::max()
+			   ? &*it
+			   : nullptr;
+}
+
 void replaceDiscoveredModels( std::vector<LLMModel>& models, std::vector<LLMModel>&& discovered ) {
 	models.erase( std::remove_if( models.begin(), models.end(),
 								  []( const LLMModel& model ) { return model.isEphemeral; } ),
@@ -119,10 +127,16 @@ LocalModelDiscovery::Models LocalModelDiscovery::parse( const std::string& provi
 			displayName = findString( entry, "display_name" );
 		if ( displayName )
 			model.displayName = displayName->get_ref<const std::string&>();
-		auto context = entry.find( "max_context_length" );
-		if ( context != entry.end() && context->is_number_unsigned() &&
-			 context->get<std::uint64_t>() <= std::numeric_limits<std::size_t>::max() )
-			model.maxOutputTokens = static_cast<std::size_t>( context->get<std::uint64_t>() );
+		if ( const auto* context = findNumber( entry, "max_context_length" ) )
+			model.maxOutputTokens = context->get<std::size_t>();
+		// The context that the server uses can be shorter than the one that the model supports.
+		const auto* loaded = findNumber( entry, "loaded_context_length" );
+		if ( !loaded && entry.contains( "meta" ) && entry["meta"].is_object() )
+			loaded = findNumber( entry["meta"], "n_ctx" );
+		if ( !loaded )
+			loaded = findNumber( entry, "max_context_length" );
+		if ( loaded )
+			model.maxTokens = loaded->get<std::size_t>();
 		models.emplace_back( std::move( model ) );
 	}
 	return Ok( std::move( models ) );

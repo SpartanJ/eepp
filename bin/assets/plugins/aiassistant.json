@@ -495,7 +495,7 @@
     },
     "llama.cpp": {
       "api_url": "http://localhost:8080/v1/chat/completions",
-      "fetch_models_url": "http://localhost:8080/api/tags",
+      "fetch_models_url": "http://localhost:8080/v1/models",
       "open_api": true
     },
     "togetherai": {

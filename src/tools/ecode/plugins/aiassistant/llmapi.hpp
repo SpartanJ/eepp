@@ -25,6 +25,8 @@ struct LLMPrompt {
 	// answers can also have a "native" field, only meaningful for the API that wrote it.
 	nlohmann::json messages = nlohmann::json::array();
 	bool tools{ false };
+	// Without it the tools are declared, to use the same cache, but they should not be called.
+	bool callTools{ true };
 	bool reasoning{ false };
 	// Ask for a readable version of the reasoning, if the API does not send it by default.
 	bool showReasoning{ false };
@@ -62,9 +64,17 @@ class LLMApi {
 	// An error that arrived inside of a successful response.
 	const std::string& getError() const { return mError; }
 
+	// Tokens of the request, including the ones that were cached. 0 if the provider did not say it.
+	std::size_t getInputTokens() const { return mInputTokens; }
+
+	// Whether the answer ended because there was no more space for it.
+	bool isCut() const { return mCut; }
+
   protected:
 	nlohmann::json mMessage;
 	std::string mError;
+	std::size_t mInputTokens{ 0 };
+	bool mCut{ false };
 
 	virtual void onEvent( const nlohmann::json& event, const Output& output ) = 0;
 

@@ -1432,4 +1432,15 @@ Redémarrer ecode pour voir les changements.</string>
 	<string name="ai_tool_allow_commands">Autoriser toutes les commandes dans cette conversation</string>
 	<string name="ai_tool_allow_edits">Autoriser toutes les modifications dans cette conversation</string>
 	<string name="ai_tool_deny">Refuser</string>
+	<string name="ai_compact_chat">Compacter la conversation</string>
+	<string name="ai_compact_chat_tooltip">Remplacer les messages envoyés au modèle par un résumé. Les messages restent dans la conversation.</string>
+	<string name="ai_compacting">Compactage de la conversation…</string>
+	<string name="ai_compacted">Conversation compactée : le modèle reçoit un résumé à la place des messages ci-dessus</string>
+	<string name="ai_compacted_incomplete">Conversation compactée, mais le modèle n’a pas eu assez de place pour finir le résumé : vérifiez qu’il ne manque rien d’important</string>
+	<string name="ai_show_summary">Afficher le résumé</string>
+	<string name="ai_hide_summary">Masquer le résumé</string>
+	<string name="ai_undo_compaction">Supprimer le résumé et envoyer à nouveau les messages ci-dessus</string>
+	<string name="ai_nothing_to_compact">Il n’y a rien à compacter</string>
+	<string name="ai_compact_failed">La conversation n’a pas pu être compactée : {error}</string>
+	<string name="ai_empty_summary">Le modèle n’a pas écrit de résumé.</string>
 </resources>

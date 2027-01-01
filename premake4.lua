@@ -3180,6 +3180,7 @@ solution "eepp"
 				"src/tools/ecode/plugins/autocomplete/usersnippetstore.cpp",
 				"src/tools/ecode/plugins/aiassistant/llmshellpolicy.cpp",
 				"src/tools/ecode/plugins/aiassistant/llmapi.cpp",
+				"src/tools/ecode/plugins/aiassistant/llmcompaction.cpp",
 				"src/tools/ecode/plugins/aiassistant/llmtoolprotocol.cpp",
 				"src/tools/ecode/plugins/aiassistant/localmodeldiscovery.cpp" }
 		if os.is("macosx") then

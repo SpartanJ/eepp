@@ -1448,4 +1448,15 @@ Für sichtbare Änderung ecode neu starten.</string>
 	<string name="ai_tool_allow_commands">Alle Befehle in diesem Chat erlauben</string>
 	<string name="ai_tool_allow_edits">Alle Bearbeitungen in diesem Chat erlauben</string>
 	<string name="ai_tool_deny">Ablehnen</string>
+	<string name="ai_compact_chat">Unterhaltung komprimieren</string>
+	<string name="ai_compact_chat_tooltip">Die an das Modell gesendeten Nachrichten durch eine Zusammenfassung ersetzen. Die Nachrichten bleiben im Chat.</string>
+	<string name="ai_compacting">Unterhaltung wird komprimiert…</string>
+	<string name="ai_compacted">Unterhaltung komprimiert: Das Modell erhält eine Zusammenfassung anstelle der obigen Nachrichten</string>
+	<string name="ai_compacted_incomplete">Unterhaltung komprimiert, aber das Modell hatte keinen Platz, um die Zusammenfassung zu beenden: Prüfen Sie, ob nichts Wichtiges fehlt</string>
+	<string name="ai_show_summary">Zusammenfassung anzeigen</string>
+	<string name="ai_hide_summary">Zusammenfassung ausblenden</string>
+	<string name="ai_undo_compaction">Zusammenfassung entfernen und die obigen Nachrichten wieder senden</string>
+	<string name="ai_nothing_to_compact">Es gibt nichts zu komprimieren</string>
+	<string name="ai_compact_failed">Die Unterhaltung konnte nicht komprimiert werden: {error}</string>
+	<string name="ai_empty_summary">Das Modell hat keine Zusammenfassung geschrieben.</string>
 </resources>
