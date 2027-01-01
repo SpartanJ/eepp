@@ -4018,12 +4018,15 @@ UTEST( UIHTML, MarkdownImagesAcceptFileURLsRelativeToTheDocument ) {
 	URI documentURL;
 	documentURL.setScheme( "file" );
 	documentURL.setPath( dir + "page.md" );
+	// The path of a local document uses the separators of the system.
+	const std::string documentPath =
+		Sys::getTempPath() + "eepp-markdown-file-images" + FileSystem::getOSSlash() + "page.md";
 	auto* markdown = UIMarkdownView::New();
 	markdown->setParent( sceneNode->getRoot() );
 	for ( const auto& location : { dir + "page.md", documentURL.toString() } ) {
 		markdown->loadFromString( content, location );
 		sceneNode->update( Seconds( 1 ) );
-		EXPECT_STDSTREQ( markdown->getDocumentPath(), dir + "page.md" );
+		EXPECT_STDSTREQ( markdown->getDocumentPath(), documentPath );
 		auto images = markdown->findAllByType( UI_TYPE_HTML_IMAGE );
 		EXPECT_EQ( images.size(), (size_t)2 );
 		for ( auto* widget : images ) {
