@@ -28,7 +28,7 @@ class EE_API DrawableResolver {
 	 * An uncached local file requires a scene with a thread pool. Other sources use resolve(). */
 	DrawablePtr resolveAsync( const std::string& name, bool firstSearchSprite = false ) const;
 
-	/** Rasterizes the SVG at @p name (a file:// or web URL, or an SVG data URI) at @p svgScale
+	/** Rasterizes the SVG at @p name (a file:// or remote URL, or an SVG data URI) at @p svgScale
 	 * texture pixels per SVG unit. Returns the raster when it is already available. Otherwise
 	 * returns nothing and calls @p ready on the UI thread once the raster is decoded on the scene's
 	 * thread pool. Web SVGs rasterize from the source their base image keeps in the web cache.
@@ -38,6 +38,11 @@ class EE_API DrawableResolver {
 								 std::function<void( TexturePtr )> ready ) const;
 
 	static bool isSvgPath( std::string_view path );
+
+	/** @return True for the URLs of any scheme but file, as "https://host/a.png", and false for
+	 * names of drawables, paths and data URIs. It is much cheaper than parsing the URI. */
+	static bool isRemoteURL( std::string_view name );
+
 	DrawablePtr resolveById( ResourceNameHash hash ) const;
 	DrawablePtr resolveById( String::HashType legacyHash ) const;
 
@@ -50,6 +55,10 @@ class EE_API DrawableResolver {
 	bool mPrintWarnings{ false };
 
   private:
+	bool canRequest( const std::string& name ) const;
+
+	bool canLoadFiles() const;
+
 	/** Decodes on the scene's thread pool and uploads on the UI thread. Returns the texture when it
 	 * is already loaded, an empty texture while it loads, and nothing without a scene or pool.
 	 * Calls @p ready on the UI thread with the texture, or with an empty one if loading failed. */

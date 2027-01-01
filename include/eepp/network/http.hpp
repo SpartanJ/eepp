@@ -104,6 +104,10 @@ class EE_API Http : NonCopyable, public std::enable_shared_from_this<Http> {
 											const std::string& body, unsigned int majorVersion = 1,
 											unsigned int minorVersion = 1 );
 
+		/** @return A response that didn't come from an HTTP server, for loaders of other
+		 * protocols. */
+		static Response create( Status status, std::string body = {}, FieldTable fields = {} );
+
 		/** @brief Default constructor
 		**  Constructs an empty response. */
 		Response();

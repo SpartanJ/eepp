@@ -41,11 +41,20 @@ bool StyleSheetStyle::declarationOrderLess( const StyleSheetProperty* lhs,
 		   rhs->getPropertyId() != PropertyId::Animation;
 }
 
+// Opens the blocks of the media queries, from the outermost one.
+static void openMediaQueries( const MediaQueryList* query, std::string& css ) {
+	if ( query == nullptr )
+		return;
+	openMediaQueries( query->getParent().get(), css );
+	if ( !query->getQueryString().empty() )
+		css += query->getQueryString() + " {\n\n";
+}
+
 std::string StyleSheetStyle::build( bool emitMediaQueryStart, bool emitMediaQueryEnd ) {
 	std::string css;
 
-	if ( emitMediaQueryStart && mMediaQueryList && !mMediaQueryList->getQueryString().empty() )
-		css += mMediaQueryList->getQueryString() + " {\n\n";
+	if ( emitMediaQueryStart )
+		openMediaQueries( mMediaQueryList.get(), css );
 
 	css += mSelector.getName() + " {\n";
 
@@ -66,8 +75,12 @@ std::string StyleSheetStyle::build( bool emitMediaQueryStart, bool emitMediaQuer
 
 	css += "}\n\n";
 
-	if ( emitMediaQueryEnd && mMediaQueryList && !mMediaQueryList->getQueryString().empty() )
-		css += "}\n\n";
+	if ( emitMediaQueryEnd ) {
+		for ( const auto* query = mMediaQueryList.get(); query; query = query->getParent().get() ) {
+			if ( !query->getQueryString().empty() )
+				css += "}\n\n";
+		}
+	}
 
 	return css;
 }

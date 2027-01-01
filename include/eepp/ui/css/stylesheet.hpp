@@ -1,6 +1,7 @@
 #ifndef EE_UI_CSS_STYLESHEET_HPP
 #define EE_UI_CSS_STYLESHEET_HPP
 
+#include <eepp/core/uri.hpp>
 #include <eepp/ui/css/elementdefinition.hpp>
 #include <eepp/ui/css/keyframesdefinition.hpp>
 #include <eepp/ui/css/mediaquery.hpp>
@@ -33,6 +34,9 @@ class EE_API StyleSheet {
 														 const bool& applyPseudo = false ) const;
 
 	const std::vector<std::shared_ptr<StyleSheetStyle>>& getStyles() const;
+
+	/** Makes absolute the relative "url()" values of the styles, from the first one given on. */
+	void resolveRelativeURLs( const URI& baseURI, size_t firstStyle = 0 );
 
 	std::vector<std::shared_ptr<StyleSheetStyle>>
 	getStylesFromSelector( const std::string& selector ) const;

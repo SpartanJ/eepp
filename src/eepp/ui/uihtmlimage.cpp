@@ -170,8 +170,14 @@ bool UIHTMLImage::applyProperty( const StyleSheetProperty& property ) {
 					path = uri.toString();
 				}
 			}
-			if ( uri.getScheme() == "http" || uri.getScheme() == "https" ) {
-				loadRemoteDrawable( uri );
+			if ( DrawableResolver::isRemoteURL( path ) ) {
+				// The document can't load the ones of some schemes.
+				if ( canRequestResource( uri ) )
+					loadRemoteDrawable( uri );
+				else
+					setDrawable( DrawablePtr{} );
+			} else if ( uri.getScheme() == "file" && !canLoadFiles() ) {
+				setDrawable( DrawablePtr{} );
 			} else if ( DrawablePtr deferred =
 							mDeferLoad && scene && uri.getScheme() == "file"
 								? scene->getDrawableResolver().resolveAsync( path )

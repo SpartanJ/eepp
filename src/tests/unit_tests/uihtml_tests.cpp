@@ -4069,15 +4069,15 @@ UTEST( UIHTML, MarkdownDocumentCanBeLocatedByItsURL ) {
 	EXPECT_TRUE( markdown->resolveURI( URI( "a.png" ) ).getScheme() == "file" );
 	markdown->loadFromString( "text", location );
 
-	// Only local documents can be read from their location.
+	// There is no loader for this scheme.
+	const std::string unknown = "x-unknown://host/docs/page.md";
 	int failed = 0;
 	markdown->on( Event::OnNavigationError, [&]( const Event* event ) {
 		EXPECT_STDSTREQ(
-			static_cast<const UIMarkdownView::NavigationEvent*>( event )->uri.toString(),
-			location );
+			static_cast<const UIMarkdownView::NavigationEvent*>( event )->uri.toString(), unknown );
 		++failed;
 	} );
-	markdown->loadFromFile( location );
+	markdown->loadFromFile( unknown );
 	sceneNode->update( Seconds( 1 ) );
 	EXPECT_EQ( failed, 1 );
 	EXPECT_STDSTREQ( markdown->getDocumentPath(), location );

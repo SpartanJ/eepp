@@ -311,6 +311,16 @@ UIWebView::UIWebView() : UIScrollView( "webview" ) {
 								   ( request.mouseButtons & EE_BUTTON_MMASK ) ||
 								   ( ( request.mouseButtons & EE_BUTTON_LMASK ) &&
 									 ( request.modifiers & KeyMod::getDefaultModifier() ) );
+		// The links of a web page can't open what the page itself can't load.
+		if ( uri.getScheme() == "file" ? !UISceneNode::canLoadFiles( docScene->getDocumentURI() )
+									   : ( !WebResourceCache::isHTTP( uri ) &&
+										   WebResourceCache::isHTTP( docScene->getDocumentURI() ) &&
+										   docScene->getWebResourceCache()->canFetch( uri ) ) ) {
+			NavigationEvent blocked( self, Event::OnNavigationError, uri, false,
+									 "A web page can't open this address" );
+			self->sendEvent( &blocked );
+			return true;
+		}
 		if ( requestNewTab ) {
 			LinkOpenEvent event( self, uri );
 			self->sendEvent( &event );
@@ -483,11 +493,12 @@ void UIWebView::loadURI( URI uri, bool isHistoryNav, const std::string& method,
 	NavigationEvent ev( this, Event::OnNavigationStarted, uri, true );
 	sendEvent( &ev );
 
-	if ( uri.getScheme() == "http" || uri.getScheme() == "https" ) {
+	const bool isLocal = uri.getScheme() == "file" || uri.getScheme().empty();
+	if ( !isLocal && canFetchDocument( uri ) ) {
 		loadDocumentAsync( uri, method, body, headers );
 	} else {
 		std::string data;
-		if ( uri.getScheme() == "file" || uri.getScheme().empty() ) {
+		if ( isLocal ) {
 			std::string path = uri.getScheme() == "file"
 								   ? uri.getFSPath()
 								   : ( uri.getPath().empty() ? uri.toString() : uri.getPath() );
@@ -501,6 +512,12 @@ void UIWebView::loadURI( URI uri, bool isHistoryNav, const std::string& method,
 			loadDocumentData( uri, std::move( data ), generation );
 		}
 	}
+}
+
+bool UIWebView::canFetchDocument( const URI& uri ) const {
+	const UISceneNode* scene = getDocumentSceneNode();
+	return WebResourceCache::isHTTP( uri ) || ( scene && scene->getWebResourceCache() &&
+												scene->getWebResourceCache()->canFetch( uri ) );
 }
 
 Uint64 UIWebView::beginNavigationLoad() {
@@ -547,21 +564,29 @@ void UIWebView::loadDocumentAsync( const URI& url, const std::string& method,
 	request.headers = std::move( reqHeaders );
 	request.body = body;
 	request.timeout = mDefaultTimeout;
+	auto resourceState = ui->getAsyncResourceLoadState();
+	const Uint64 resourceGeneration = resourceState->generation.load( std::memory_order_acquire );
 	ui->requestWebResource(
-		std::move( request ), [loadState, generation, url]( const WebResourceResult& result ) {
-			UIWebView* self = resolveNavigationLoad( loadState, generation );
-			if ( !self )
-				return;
-			if ( result.success && result.data ) {
-				std::string data( *result.data );
-				self->loadDocumentData( url, std::move( data ), generation );
-			} else {
-				if ( !self->isNavigationLoadCurrent( generation ) )
-					return;
-				self->mIsLoading = false;
-				NavigationEvent ev( self, Event::OnNavigationError, url, false, result.error );
-				self->sendEvent( &ev );
-			}
+		std::move( request ), [loadState, generation, url, resourceState,
+							   resourceGeneration]( const WebResourceResult& result ) {
+			// It completes on a worker: the view and the listeners of its events belong to the main
+			// thread.
+			UISceneNode::runAsyncResourceOnMainThread(
+				resourceState, resourceGeneration,
+				[loadState, generation, url,
+				 data = result.success ? result.data : std::shared_ptr<const std::string>{},
+				 error = result.error]( UISceneNode* ) {
+					UIWebView* self = resolveNavigationLoad( loadState, generation );
+					if ( !self )
+						return;
+					if ( data ) {
+						self->loadDocumentData( url, *data, generation );
+					} else if ( self->isNavigationLoadCurrent( generation ) ) {
+						self->mIsLoading = false;
+						NavigationEvent ev( self, Event::OnNavigationError, url, false, error );
+						self->sendEvent( &ev );
+					}
+				} );
 		} );
 }
 

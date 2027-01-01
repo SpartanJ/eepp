@@ -983,7 +983,8 @@ bool UINodeDrawable::LayerDrawable::loadRemoteDrawable( const std::string& value
 	if ( uri.getScheme().empty() )
 		uri = scene->solveRelativePath( uri );
 
-	if ( uri.getScheme() != "http" && uri.getScheme() != "https" )
+	if ( owner->isWidget() ? !owner->asType<UIWidget>()->canRequestResource( uri )
+						   : !scene->canRequestResource( uri ) )
 		return false;
 
 	const Float density = scene->getPixelDensity();

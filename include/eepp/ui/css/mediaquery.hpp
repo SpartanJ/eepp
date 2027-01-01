@@ -159,7 +159,8 @@ class EE_API MediaQueryList {
 
 	MediaQueryList( const MediaQueryList& val );
 
-	static MediaQueryList::ptr parse( const std::string& str );
+	/** @param parent The media queries of the block that contains this one. Both must match. */
+	static MediaQueryList::ptr parse( const std::string& str, MediaQueryList::ptr parent = {} );
 
 	/** Returns the result of the last applyMediaFeatures() on this standalone query.
 	 * Use StyleSheet::isMediaValid() for matches owned by a stylesheet. */
@@ -175,9 +176,12 @@ class EE_API MediaQueryList {
 
 	const std::string& getQueryString() const { return mQueryStr; }
 
+	const MediaQueryList::ptr& getParent() const { return mParent; }
+
   private:
 	Uint32 mMarker{ 0 };
 	MediaQuery::vector mQueries;
+	MediaQueryList::ptr mParent;
 	bool mUsed;
 	std::string mQueryStr;
 };

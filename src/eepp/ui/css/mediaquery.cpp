@@ -42,9 +42,8 @@ MediaQuery::ptr MediaQuery::parse( const std::string& str ) {
 		} else if ( tok.at( 0 ) == '(' ) {
 			tok.erase( 0, 1 );
 
-			if ( tok.at( tok.length() - 1 ) == ')' ) {
-				tok.erase( tok.length() - 1, 1 );
-			}
+			if ( !tok.empty() && tok.back() == ')' )
+				tok.pop_back();
 			String::trimInPlace( tok );
 
 			MediaQueryExpression expr;
@@ -139,7 +138,7 @@ bool MediaQuery::check( const MediaFeatures& features ) const {
 	return res;
 }
 
-MediaQueryList::ptr MediaQueryList::parse( const std::string& str ) {
+MediaQueryList::ptr MediaQueryList::parse( const std::string& str, MediaQueryList::ptr parent ) {
 	MediaQueryList::ptr list = std::make_shared<MediaQueryList>();
 
 	std::vector<std::string> tokens = String::split( str, "," );
@@ -160,11 +159,12 @@ MediaQueryList::ptr MediaQueryList::parse( const std::string& str ) {
 		}
 	}
 
-	if ( list->mQueries.empty() ) {
-		list = 0;
-	}
+	// Without queries of its own only the ones of the parent matter.
+	if ( list->mQueries.empty() )
+		return parent;
 
 	list->mQueryStr = str;
+	list->mParent = std::move( parent );
 
 	return list;
 }
@@ -177,6 +177,9 @@ bool MediaQueryList::applyMediaFeatures( const MediaFeatures& features ) {
 }
 
 bool MediaQueryList::matches( const MediaFeatures& features ) const {
+	if ( mParent && !mParent->matches( features ) )
+		return false;
+
 	bool apply = false;
 
 	for ( auto& query : mQueries ) {
@@ -472,6 +475,8 @@ bool MediaQueryExpression::check( const MediaFeatures& features ) const {
 MediaQueryList::MediaQueryList( const MediaQueryList& val ) {
 	mUsed = val.mUsed;
 	mQueries = val.mQueries;
+	mParent = val.mParent;
+	mQueryStr = val.mQueryStr;
 }
 
 MediaQueryList::MediaQueryList() {

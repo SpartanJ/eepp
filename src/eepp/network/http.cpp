@@ -1358,6 +1358,16 @@ Http::Response Http::Response::createFakeResponse( const Http::Response::FieldTa
 	return response;
 }
 
+Http::Response Http::Response::create( Status status, std::string body, FieldTable fields ) {
+	Response response;
+	response.mStatus = status;
+	response.mBody = std::move( body );
+	response.mFields = std::move( fields );
+	response.mMajorVersion = 1;
+	response.mMinorVersion = 1;
+	return response;
+}
+
 Http::Response::Response() : mStatus( ConnectionFailed ), mMajorVersion( 0 ), mMinorVersion( 0 ) {}
 
 const Http::Response::FieldTable& Http::Response::getHeaders() const {

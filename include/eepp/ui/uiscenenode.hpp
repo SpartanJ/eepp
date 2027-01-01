@@ -63,6 +63,10 @@ class WebResourceCache;
 struct WebResourceRequest;
 struct WebResourceResult;
 
+namespace CSS {
+class StyleSheetParser;
+}
+
 // Also declared in webresourcecache.hpp, which is not included here to keep HTTP out of every UI
 // file.
 using WebResourceCachePtr = std::shared_ptr<WebResourceCache>;
@@ -490,7 +494,8 @@ class EE_API UISceneNode : public SceneNode {
 	 */
 	void combineStyleSheet( const CSS::StyleSheet& styleSheet, bool forceReloadStyle = true,
 							URI baseURI = {},
-							std::optional<CSS::StyleSheet::SourceOrder> sourceOrder = {} );
+							std::optional<CSS::StyleSheet::SourceOrder> sourceOrder = {},
+							const URI& document = {} );
 
 	/**
 	 * @brief Combines an inline stylesheet with the existing one.
@@ -506,7 +511,8 @@ class EE_API UISceneNode : public SceneNode {
 	 */
 	void combineStyleSheet( const std::string& inlineStyleSheet, bool forceReloadStyle = true,
 							const Uint32& marker = 0, URI baseURI = {},
-							std::optional<CSS::StyleSheet::SourceOrder> sourceOrder = {} );
+							std::optional<CSS::StyleSheet::SourceOrder> sourceOrder = {},
+							const URI& document = {} );
 
 	/**
 	 * @brief Gets the reference to the current stylesheet.
@@ -1055,9 +1061,37 @@ class EE_API UISceneNode : public SceneNode {
 
 	Uint64 getDocumentGeneration() const;
 
+	/** Combines the content of a "style" element of a document (see UIWidget::getDocumentURI()). */
+	void combineDocumentStyleSheet( const std::string& css, Uint32 marker, const URI& document );
+
+	/** @return The URI of the document the scene shows. It is empty if it doesn't show one. */
+	const URI& getDocumentURI() const { return mReferer.empty() ? mURI : mReferer; }
+
+	/** @return True if a document can load the local files. Only the local documents can, and what
+	 * isn't in a document. */
+	static bool canLoadFiles( const URI& document );
+
+	/** @return True if the document of the scene can load the resource through
+	 * requestWebResource() and requestWebTexture(). There must be a loader for its scheme (see
+	 * WebResourceCache::setDefaultSchemeFetcher()), and the document must be allowed to use it:
+	 * - Every document can load http(s) resources.
+	 * - A document from http(s) can't load anything else: a page must not reach the servers and
+	 *   devices of the user.
+	 * - A document of another scheme can also load what shares its scheme and authority.
+	 * - A local document, or a scene that doesn't show a document, can load everything.
+	 * It is false for the resources that don't go through the web cache: files (see
+	 * canLoadFiles()), data URIs and the ones without a scheme. */
+	bool canRequestResource( const URI& uri ) const;
+
+	/** The same for a document that isn't the one of the scene, as the one of a markdown view. */
+	bool canRequestResource( const URI& uri, const URI& document ) const;
+
+	/** Requests a resource for the document of the scene. Anything but a document that
+	 * canRequestResource() rejects is ignored, without calling the callback. */
 	void requestWebResource( WebResourceRequest request,
 							 std::function<void( const WebResourceResult& )> callback );
 
+	/** Requests an image. It returns nothing if canRequestResource() rejects it. */
 	Graphics::TexturePtr
 	requestWebTexture( WebResourceRequest request,
 					   std::function<void( const WebResourceResult& )> callback = {} );
@@ -1163,8 +1197,8 @@ class EE_API UISceneNode : public SceneNode {
 	bool mSettlingDensityGeometry{ false };
 	bool mStyleDuringLoad{ false };
 	Uint8 mAccessibilityState{ static_cast<Uint8>( AccessibilityPolicy::Auto ) };
-	Uint32 mPendingHTTPStyleSheetLoads{ 0 };
-	bool mHTTPStyleSheetChanged{ false };
+	Uint32 mPendingRemoteStyleSheetLoads{ 0 };
+	bool mRemoteStyleSheetChanged{ false };
 	UIThemeManager* mUIThemeManager{ nullptr };
 	UIIconThemeManager* mUIIconThemeManager{ nullptr };
 	std::vector<Graphics::FontPtr> mFontFaces;
@@ -1385,11 +1419,10 @@ class EE_API UISceneNode : public SceneNode {
 	 * @param styleSheet The stylesheet to process.
 	 * @param baseURI If the resource was loaded from an URI, pass the URI in order to solve
 	 * relative paths in CSS
+	 * @param document The document that has the stylesheet, or an empty one for the application.
 	 */
-	void processStyleSheetAtRules( const CSS::StyleSheet& styleSheet, URI baseURI = {} );
-
-	/** Resolves relative URLs in all CSS property values against the stylesheet's base URI. */
-	void resolveStyleSheetRelativeURLs( CSS::StyleSheet& styleSheet, URI baseURI = {} );
+	void processStyleSheetAtRules( const CSS::StyleSheet& styleSheet, URI baseURI = {},
+								   const URI& document = {} );
 
 	/**
 	 * @brief Loads font faces from @font-face rules.
@@ -1401,7 +1434,8 @@ class EE_API UISceneNode : public SceneNode {
 	 * @param baseURI If the resource was loaded from an URI, pass the URI in order to solve
 	 * relative paths in CSS
 	 */
-	void loadFontFaces( const CSS::StyleSheetStyleVector& styles, URI baseURI = {} );
+	void loadFontFaces( const CSS::StyleSheetStyleVector& styles, URI baseURI = {},
+						const URI& document = {} );
 
 	void registerFontFaceAlias( std::string_view family, Uint32 fontStyle, FontWeight weight,
 								Font* font );
@@ -1418,13 +1452,30 @@ class EE_API UISceneNode : public SceneNode {
 	 * @param uri URI to load
 	 * @param defer Defer some specific time the CSS load (0 to just load it asynchronously)
 	 * @param sourceOrder Document order reserved when the stylesheet link was encountered.
+	 * @param document The document that has the link.
 	 */
-	void loadCSS( URI uri, std::optional<Time> defer, CSS::StyleSheet::SourceOrder sourceOrder );
+	void loadCSS( URI uri, std::optional<Time> defer, CSS::StyleSheet::SourceOrder sourceOrder,
+				  const URI& document );
 
-	void combineHTTPStyleSheet( const std::string& css, const std::string& url, URI baseURI,
-								CSS::StyleSheet::SourceOrder sourceOrder );
+	/** Whether the scene can request a resource for a document in it. */
+	bool canRequestFor( const URI& uri, const URI& document ) const {
+		return canRequestResource( uri ) && canRequestResource( uri, document );
+	}
 
-	void finishHTTPStyleSheetLoad();
+	void combineRemoteStyleSheet( const std::string& css, Uint32 marker, URI baseURI,
+								  CSS::StyleSheet::SourceOrder sourceOrder, const URI& document,
+								  UnorderedMap<std::string, std::string> imports = {} );
+
+	/** Requests the imported style sheets that the parser of css couldn't load by itself, and
+	 * combines css when it has them all. Returns false when it isn't missing any. */
+	bool deferStyleSheetImports( const CSS::StyleSheetParser& parser, const std::string& css,
+								 Uint32 marker, URI baseURI,
+								 std::optional<CSS::StyleSheet::SourceOrder> sourceOrder,
+								 const URI& document );
+
+	void addDocumentHeaders( WebResourceRequest& request ) const;
+
+	void finishRemoteStyleSheetLoad();
 
 	/**
 	 * @brief Loads glyph icons from @glyph-icon rules.

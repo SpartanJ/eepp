@@ -556,3 +556,153 @@ UTEST( WebResourceCache, rejectedRedirectNeverLendsCookiesToItsTarget ) {
 	EXPECT_STREQ( received->cookies[0].setCookie.c_str(), "session=injected" );
 	cache->destroySession( session );
 }
+
+UTEST( WebResourceCache, fetcherIsChosenByScheme ) {
+	auto cache = WebResourceCache::New();
+	std::vector<std::string> used;
+	auto fetcher = [&used]( const char* name ) {
+		return [&used, name]( const WebResourceRequest&,
+							  WebResourceCache::FetchCompletion completion ) {
+			used.emplace_back( name );
+			completion( Http::Response::create( Http::Response::Ok, name ) );
+		};
+	};
+	auto session = cache->createSession();
+	auto generation = cache->beginNavigation( session, URI( "x-one://host/" ) );
+	WebResourceResult result;
+	auto request = [&]( const char* uri ) {
+		result = {};
+		cache->requestData( session, generation, requestFor( uri ),
+							[&result]( const WebResourceResult& received ) { result = received; } );
+	};
+
+	EXPECT_TRUE( cache->canFetch( URI( "http://host/" ) ) );
+	EXPECT_TRUE( cache->canFetch( URI( "HTTPS://host/" ) ) );
+	EXPECT_FALSE( cache->canFetch( URI( "x-one://host/" ) ) );
+	request( "x-one://host/a" );
+	EXPECT_FALSE( result.success );
+	EXPECT_EQ( static_cast<int>( Http::Response::NotImplemented ), result.status );
+	EXPECT_FALSE( result.error.empty() );
+	EXPECT_EQ( 0u, cache->getInFlightCount() );
+
+	WebResourceCache::setDefaultSchemeFetcher( "X-One", fetcher( "default" ) );
+	EXPECT_TRUE( cache->canFetch( URI( "x-one://host/" ) ) );
+	EXPECT_TRUE( WebResourceCache::New()->canFetch( URI( "X-ONE://host/" ) ) );
+	EXPECT_FALSE( cache->canFetch( URI( "x-two://host/" ) ) );
+	request( "x-one://host/b" );
+	EXPECT_STDSTREQ( std::string( "default" ), result.data ? *result.data : std::string{} );
+
+	cache->setSchemeFetcher( "x-one", fetcher( "cache" ) );
+	request( "X-ONE://host/c" );
+	EXPECT_STDSTREQ( std::string( "cache" ), result.data ? *result.data : std::string{} );
+
+	cache->setFetcher( fetcher( "global" ) );
+	request( "x-one://host/d" );
+	request( "x-two://host/d" );
+	request( "https://host/d" );
+	EXPECT_TRUE( used ==
+				 ( std::vector<std::string>{ "default", "cache", "cache", "global", "global" } ) );
+
+	cache->setFetcher( {} );
+	cache->setSchemeFetcher( "x-one", {} );
+	WebResourceCache::setDefaultSchemeFetcher( "x-one", {} );
+	EXPECT_FALSE( cache->canFetch( URI( "x-one://host/" ) ) );
+}
+
+UTEST( WebResourceCache, schemeFetcherReportsItsError ) {
+	auto cache = WebResourceCache::New();
+	auto fetcher = []( const WebResourceRequest&, WebResourceCache::FetchCompletion completion ) {
+		completion( Http::Response::create( Http::Response::NotFound, "no such file" ) );
+	};
+	cache->setFetcher( fetcher );
+	auto session = cache->createSession();
+	auto generation = cache->beginNavigation( session, URI( "x-one://host/" ) );
+	std::string error;
+	auto request = [&]( const char* uri ) {
+		cache->requestData( session, generation, requestFor( uri ),
+							[&error]( const WebResourceResult& result ) { error = result.error; } );
+	};
+	request( "x-one://host/a" );
+	EXPECT_STDSTREQ( std::string( "no such file" ), error );
+	// The body of an HTTP error is a page, not a description.
+	request( "https://host/a" );
+	EXPECT_STDSTREQ(
+		std::string( Http::Response::create( Http::Response::NotFound ).getStatusDescription() ),
+		error );
+}
+
+UTEST( WebResourceCache, schemeFetcherCanBeRemovedWithRequestsInFlight ) {
+	auto cache = WebResourceCache::New();
+	std::vector<WebResourceCache::FetchCompletion> completions;
+	auto owned = std::make_shared<int>( 1 );
+	WebResourceCache::setDefaultSchemeFetcher(
+		"x-one", [&completions, owned]( const WebResourceRequest&,
+										WebResourceCache::FetchCompletion completion ) {
+			completions.emplace_back( std::move( completion ) );
+		} );
+	auto first = cache->createSession();
+	auto second = cache->createSession();
+	auto firstGeneration = cache->beginNavigation( first, URI( "x-one://host/" ) );
+	auto secondGeneration = cache->beginNavigation( second, URI( "x-one://host/" ) );
+	int delivered = 0;
+	int late = 0;
+	cache->requestData(
+		first, firstGeneration, requestFor( "x-one://host/a" ),
+		[&delivered]( const WebResourceResult& result ) { delivered += result.success; } );
+	cache->requestData( second, secondGeneration, requestFor( "x-one://host/a" ),
+						[&late]( const WebResourceResult& ) { ++late; } );
+	WebResourceCache::setDefaultSchemeFetcher( "x-one", {} );
+	EXPECT_EQ( 1, static_cast<int>( owned.use_count() ) );
+	EXPECT_FALSE( cache->canFetch( URI( "x-one://host/a" ) ) );
+	cache->destroySession( second );
+
+	ASSERT_EQ( 2u, completions.size() );
+	for ( auto& completion : completions )
+		completion( Http::Response::create( Http::Response::Ok, "body" ) );
+	EXPECT_EQ( 1, delivered );
+	EXPECT_EQ( 0, late );
+	EXPECT_EQ( 0u, cache->getInFlightCount() );
+
+	// It can outlive the cache too.
+	cache->setSchemeFetcher( "x-one", [&completions]( const WebResourceRequest&,
+													  WebResourceCache::FetchCompletion done ) {
+		completions.emplace_back( std::move( done ) );
+	} );
+	cache->requestData( first, firstGeneration, requestFor( "x-one://host/b" ),
+						[&late]( const WebResourceResult& ) { ++late; } );
+	cache.reset();
+	completions.back()( Http::Response::create( Http::Response::Ok, "body" ) );
+	EXPECT_EQ( 0, late );
+}
+
+UTEST( WebResourceCache, requestsWithoutReuseAlwaysFetch ) {
+	auto cache = WebResourceCache::New();
+	int fetches = 0;
+	cache->setFetcher(
+		[&fetches]( const WebResourceRequest&, WebResourceCache::FetchCompletion completion ) {
+			completion( Http::Response::create( Http::Response::Ok,
+												"version " + String::toString( ++fetches ) ) );
+		} );
+	auto session = cache->createSession();
+	auto generation = cache->beginNavigation( session, URI( "https://host/" ) );
+	std::string body;
+	auto load = [&]( bool reuse ) {
+		auto request = requestFor( "https://host/a" );
+		request.reuse = reuse;
+		cache->requestData( session, generation, std::move( request ),
+							[&body]( const WebResourceResult& result ) {
+								body = result.data ? *result.data : std::string{};
+							} );
+	};
+	load( false );
+	EXPECT_STDSTREQ( std::string( "version 1" ), body );
+	EXPECT_EQ( 0u, cache->getEntryCount() );
+	EXPECT_EQ( 0u, cache->getRetainedBytes() );
+	load( true );
+	load( true );
+	EXPECT_STDSTREQ( std::string( "version 2" ), body );
+	EXPECT_EQ( 9u, cache->getRetainedBytes() );
+	load( false );
+	EXPECT_STDSTREQ( std::string( "version 3" ), body );
+	EXPECT_EQ( 0u, cache->getRetainedBytes() );
+}

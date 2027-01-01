@@ -136,7 +136,9 @@ class EE_API UIWebView : public UIScrollView {
 
 	void setStyleSheetDefaultMarker( Uint32 marker );
 
-	/** Apply host-provided styles to this view's current and subsequent documents. */
+	/** Apply host-provided styles to this view's current and subsequent documents. They can load
+	 * fonts from local files, but not images when the document isn't local: use data URIs or the
+	 * drawables of the resource scope. */
 	void setDocumentStyleSheet( const CSS::StyleSheet& styles );
 
 	void setUserAgent( const std::string& userAgent );
@@ -216,6 +218,8 @@ class EE_API UIWebView : public UIScrollView {
 	loadDocumentAsync( const URI& url, const std::string& method = "GET",
 					   const std::string& body = "",
 					   const Http::Request::FieldTable& headers = Http::Request::FieldTable() );
+	/** @return True for the documents that load through the web resource cache. */
+	bool canFetchDocument( const URI& uri ) const;
 	Uint64 beginNavigationLoad();
 	bool isNavigationLoadCurrent( Uint64 generation ) const;
 	static UIWebView* resolveNavigationLoad( const std::weak_ptr<NavigationLoadState>& state,

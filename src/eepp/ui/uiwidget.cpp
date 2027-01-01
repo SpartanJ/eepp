@@ -63,6 +63,29 @@ URI UIWidget::resolveURI( URI uri ) const {
 	return scene && !scene->getURI().empty() ? scene->solveRelativePath( std::move( uri ) ) : uri;
 }
 
+URI UIWidget::getDocumentURI() const {
+	UISceneNode* scene = getUISceneNode();
+	for ( const Node* parent = getParent(); parent && parent != scene;
+		  parent = parent->getParent() ) {
+		if ( parent->isWidget() )
+			return static_cast<const UIWidget*>( parent )->getDocumentURI();
+	}
+	return scene ? scene->getDocumentURI() : URI{};
+}
+
+// A document can be inside of another: what it loads needs the permission of both.
+bool UIWidget::canRequestResource( const URI& uri ) const {
+	const UISceneNode* scene = getUISceneNode();
+	return scene && scene->canRequestResource( uri ) &&
+		   scene->canRequestResource( uri, getDocumentURI() );
+}
+
+bool UIWidget::canLoadFiles() const {
+	const UISceneNode* scene = getUISceneNode();
+	return ( !scene || UISceneNode::canLoadFiles( scene->getDocumentURI() ) ) &&
+		   UISceneNode::canLoadFiles( getDocumentURI() );
+}
+
 Uint32 UIWidget::getDefaultTextHints() const {
 	const UISceneNode* sceneNode = getUISceneNode();
 	return sceneNode ? sceneNode->getDefaultTextHints() : 0;

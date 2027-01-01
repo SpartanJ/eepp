@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <eepp/system/functionstring.hpp>
 #include <eepp/system/log.hpp>
 #include <eepp/ui/css/stylesheet.hpp>
 #include <eepp/ui/css/stylesheetproperty.hpp>
@@ -371,6 +372,60 @@ std::shared_ptr<ElementDefinition> StyleSheet::getElementStyles( UIWidget* eleme
 	mNodeCache[seed] = newDefinition;
 
 	return newDefinition;
+}
+
+static void resolvePropertyValueURLs( StyleSheetProperty& prop, const URI& baseURI ) {
+	const std::string& value = prop.getValue();
+	if ( value.find( "url(" ) == std::string::npos )
+		return;
+
+	FunctionString func = FunctionString::parse( value );
+	if ( func.getName() != "url" || func.getParameters().empty() )
+		return;
+
+	std::string param = func.getParameters()[0];
+	if ( !param.empty() && param.front() == '\'' && param.back() == '\'' )
+		param = param.substr( 1, param.size() - 2 );
+	else if ( !param.empty() && param.front() == '"' && param.back() == '"' )
+		param = param.substr( 1, param.size() - 2 );
+
+	if ( param.empty() || param[0] == '@' || String::startsWith( param, "data:image/" ) )
+		return;
+
+	URI resolved( baseURI );
+	resolved.resolve( URI( param ) );
+	if ( resolved.getScheme().empty() )
+		resolved.setScheme( resolved.getAuthority().empty() ? "file" : "https" );
+	if ( resolved != URI( param ) )
+		prop.setValue( "url(" + resolved.toString() + ")", true );
+}
+
+static void resolvePropertyRelativeURLs( StyleSheetProperty& prop, const URI& baseURI ) {
+	size_t indexCount = prop.getPropertyIndexCount();
+	if ( indexCount > 0 ) {
+		std::string newValue;
+		for ( size_t i = 0; i < indexCount; i++ ) {
+			auto* indexed = prop.getPropertyIndexRef( i );
+			if ( indexed ) {
+				resolvePropertyValueURLs( *indexed, baseURI );
+				if ( i > 0 )
+					newValue += ", ";
+				newValue += indexed->getValue();
+			}
+		}
+		prop.setValue( newValue, true );
+	} else {
+		resolvePropertyValueURLs( prop, baseURI );
+	}
+}
+
+void StyleSheet::resolveRelativeURLs( const URI& baseURI, size_t firstStyle ) {
+	if ( baseURI.empty() )
+		return;
+	for ( size_t i = firstStyle; i < mNodes.size(); ++i ) {
+		for ( auto& property : mNodes[i]->getPropertiesRef() )
+			resolvePropertyRelativeURLs( property.second, baseURI );
+	}
 }
 
 const std::vector<std::shared_ptr<StyleSheetStyle>>& StyleSheet::getStyles() const {

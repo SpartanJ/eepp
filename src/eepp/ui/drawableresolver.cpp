@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <eepp/core/small_vector.hpp>
 #include <eepp/graphics/image.hpp>
 #include <eepp/graphics/pixeldensity.hpp>
@@ -259,6 +260,31 @@ bool DrawableResolver::isSvgPath( std::string_view path ) {
 	return path.size() >= 4 && String::iequals( path.substr( path.size() - 4 ), ".svg" );
 }
 
+bool DrawableResolver::isRemoteURL( std::string_view name ) {
+	const auto colon = name.find( ':' );
+	// A single letter is a Windows drive. URI::toString() writes one slash when there is no
+	// authority, as in "zip:/file.zip!/a.png".
+	return colon != std::string_view::npos && colon > 1 && colon + 1 < name.size() &&
+		   name[colon + 1] == '/' && name.substr( 0, colon ) != "file" &&
+		   std::all_of( name.begin(), name.begin() + colon, []( unsigned char c ) {
+			   return ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) ||
+					  ( c >= '0' && c <= '9' ) || c == '+' || c == '-' || c == '.';
+		   } );
+}
+
+// Without a scene only http(s) images can be loaded.
+bool DrawableResolver::canRequest( const std::string& name ) const {
+	if ( !isRemoteURL( name ) )
+		return false;
+	if ( String::startsWith( name, "http://" ) || String::startsWith( name, "https://" ) )
+		return true;
+	return mSceneNode && mSceneNode->canRequestResource( URI( name ) );
+}
+
+bool DrawableResolver::canLoadFiles() const {
+	return !mSceneNode || UISceneNode::canLoadFiles( mSceneNode->getDocumentURI() );
+}
+
 std::optional<TexturePtr> DrawableResolver::requestDeferredTexture(
 	const std::string& key, bool sharedRaster,
 	const std::function<ResourceScope::TextureLoad()>& createLoad,
@@ -351,6 +377,8 @@ TexturePtr DrawableResolver::resolveSvgRaster( const std::string& name, Float sv
 	}
 
 	if ( String::startsWith( name, "file://" ) ) {
+		if ( !canLoadFiles() )
+			return {};
 		const std::string path = fileTexturePath( name );
 		std::string svgKey;
 		const std::string& key = fileTextureKey( path, svgScale, svgKey );
@@ -371,8 +399,7 @@ TexturePtr DrawableResolver::resolveSvgRaster( const std::string& name, Float sv
 					  : scope.publishSharedRaster( key, loadFileTexture( path, svgScale ) );
 	}
 
-	if ( mSceneNode &&
-		 ( String::startsWith( name, "http://" ) || String::startsWith( name, "https://" ) ) ) {
+	if ( mSceneNode && canRequest( name ) ) {
 		// The base image keeps its SVG source in the web cache: rasterize other sizes from it
 		// instead of downloading and pinning one entry per size.
 		WebResourceRequest request;
@@ -399,6 +426,8 @@ DrawablePtr DrawableResolver::resolveAsync( const std::string& name,
 											bool firstSearchSprite ) const {
 	if ( !String::startsWith( name, "file://" ) )
 		return resolve( name, firstSearchSprite );
+	if ( !canLoadFiles() )
+		return {};
 
 	const std::string path = fileTexturePath( name );
 	const Float density =
@@ -433,14 +462,17 @@ DrawablePtr DrawableResolver::resolve( const std::string& name, bool firstSearch
 		return drawable;
 
 	ResourceScope& resourceScope = mSceneNode ? *mSceneNode->getResourceScope() : *mResourceScope;
-	if ( String::startsWith( name, "file://" ) ) {
+	if ( String::startsWith( name, "file://" ) && !canLoadFiles() ) {
+		Log::warning( "DrawableResolver::resolve: %s can't load the local file %s",
+					  mSceneNode->getDocumentURI().toString(), name );
+	} else if ( String::startsWith( name, "file://" ) ) {
 		const std::string path = fileTexturePath( name );
 		const Float scale = isSvgPath( path ) ? PixelDensity::getPixelDensity() : 1.f;
 		std::string svgKey;
 		auto texture = resourceScope.findOrLoadTexture(
 			fileTextureKey( path, scale, svgKey ), [&] { return loadFileTexture( path, scale ); } );
 		drawable = texture ? texture->clone() : DrawablePtr{};
-	} else if ( String::startsWith( name, "http://" ) || String::startsWith( name, "https://" ) ) {
+	} else if ( canRequest( name ) ) {
 		TexturePtr texture = resourceScope.findTexture( name );
 		if ( mSceneNode && Engine::instance()->isSharedGLContextEnabled() ) {
 			if ( !texture ) {

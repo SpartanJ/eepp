@@ -82,6 +82,36 @@ std::string makeRequestKey( CachePartitionId partition, const WebResourceRequest
 	return key;
 }
 
+// The fetchers of the schemes for every cache. Its mutex can be locked while holding the one of a
+// cache, and never the other way around.
+struct DefaultSchemeFetchers {
+	std::mutex mutex;
+	UnorderedMap<std::string, WebResourceCache::Fetcher> fetchers;
+
+	static DefaultSchemeFetchers& instance() {
+		static DefaultSchemeFetchers registry;
+		return registry;
+	}
+};
+
+// Returns the replaced fetcher, to be destroyed without holding the lock.
+WebResourceCache::Fetcher
+replaceSchemeFetcher( std::mutex& mutex,
+					  UnorderedMap<std::string, WebResourceCache::Fetcher>& fetchers,
+					  std::string scheme, WebResourceCache::Fetcher fetcher ) {
+	String::toLowerInPlace( scheme );
+	std::lock_guard<std::mutex> lock( mutex );
+	auto it = fetchers.find( scheme );
+	WebResourceCache::Fetcher previous;
+	if ( it != fetchers.end() ) {
+		previous = std::move( it->second );
+		fetchers.erase( it );
+	}
+	if ( fetcher )
+		fetchers.emplace( std::move( scheme ), std::move( fetcher ) );
+	return previous;
+}
+
 } // namespace
 
 bool WebOriginKey::operator==( const WebOriginKey& other ) const {
@@ -155,6 +185,20 @@ struct WebResourceCache::Impl {
 	Uint64 cacheEpoch{ 1 };
 	Uint64 nextOperationId{ 1 };
 	Fetcher fetcher;
+	UnorderedMap<std::string, Fetcher> schemeFetchers;
+
+	// The custom fetcher of a scheme, or an empty one. URI keeps the scheme in lower case.
+	Fetcher findFetcher( const std::string& scheme ) const {
+		if ( auto it = schemeFetchers.find( scheme ); it != schemeFetchers.end() )
+			return it->second;
+		auto& defaults = DefaultSchemeFetchers::instance();
+		{
+			std::lock_guard<std::mutex> lock( defaults.mutex );
+			if ( auto it = defaults.fetchers.find( scheme ); it != defaults.fetchers.end() )
+				return it->second;
+		}
+		return fetcher;
+	}
 
 	Time now() const { return clock.getElapsedTime(); }
 
@@ -440,10 +484,11 @@ TexturePtr WebResourceCache::request( DocumentSessionId session, Uint64 generati
 			entry.texture = std::move( placeholder );
 		texture = entry.texture;
 		mImpl->lease( session, entry );
-		if ( entry.state == WebResourceLoadState::Ready ) {
+		if ( entry.state == WebResourceLoadState::Ready && request.reuse ) {
 			immediate = { true, entry.state, entry.status, {}, {}, entry.data, entry.texture };
 			hasImmediate = true;
-		} else if ( entry.state == WebResourceLoadState::Failed && entry.retryAt > mImpl->now() ) {
+		} else if ( entry.state == WebResourceLoadState::Failed && request.reuse &&
+					entry.retryAt > mImpl->now() ) {
 			immediate = { false, entry.state, entry.status, entry.error, {}, {}, entry.texture };
 			hasImmediate = true;
 		} else {
@@ -467,7 +512,14 @@ TexturePtr WebResourceCache::request( DocumentSessionId session, Uint64 generati
 				entry.error.clear();
 				++mImpl->inFlightCount;
 				startRequest = true;
-				fetcher = mImpl->fetcher;
+				fetcher = mImpl->findFetcher( request.uri.getScheme() );
+				if ( !fetcher && !isHTTP( request.uri ) ) {
+					fetcher = []( const WebResourceRequest& request, FetchCompletion completion ) {
+						completion( Http::Response::create( Http::Response::NotImplemented,
+															"There is no loader for the scheme \"" +
+																request.uri.getScheme() + "\"" ) );
+					};
+				}
 				if ( !fetcher ) {
 					auto& pool = mImpl->transports[owner.partition];
 					if ( !pool )
@@ -502,8 +554,8 @@ TexturePtr WebResourceCache::request( DocumentSessionId session, Uint64 generati
 	auto trail = std::make_shared<CookieTrail>();
 	trail->requested = request.uri;
 	auto weak = weak_from_this();
-	auto process = [weak, key, operationEpoch, operationId, trail, imageLoad,
-					kind = request.kind]( Http::Response& response ) {
+	auto process = [weak, key, operationEpoch, operationId, trail, imageLoad, kind = request.kind,
+					http = isHTTP( request.uri )]( Http::Response& response ) {
 		auto self = weak.lock();
 		if ( !self )
 			return;
@@ -534,7 +586,7 @@ TexturePtr WebResourceCache::request( DocumentSessionId session, Uint64 generati
 		std::vector<WebResourceCookies> cookies = std::move( trail->cookies );
 		// The default transport recorded every response's cookies as its headers arrived. A
 		// custom fetcher reports no progress, so its final response belongs to the request URI.
-		if ( !trail->observedHeaders && response.hasField( "set-cookie" ) ) {
+		if ( http && !trail->observedHeaders && response.hasField( "set-cookie" ) ) {
 			cookies.push_back(
 				{ trail->requested.getAuthority(), response.getField( "set-cookie" ) } );
 		}
@@ -560,8 +612,12 @@ TexturePtr WebResourceCache::request( DocumentSessionId session, Uint64 generati
 		} else if ( success ) {
 			data = std::make_shared<const std::string>( response.getBody() );
 			retainedBytes = data->size();
+		} else if ( response.isOK() ) {
+			error = "Empty response body";
 		} else {
-			error = response.getStatusDescription();
+			// The body of an HTTP error is a page for the user.
+			error = http || response.getBody().empty() ? response.getStatusDescription()
+													   : response.getBody();
 		}
 
 		if ( image && success ) {
@@ -613,6 +669,8 @@ TexturePtr WebResourceCache::request( DocumentSessionId session, Uint64 generati
 			entry.lastUsed = self->mImpl->now();
 			entry.expiresAt = entry.lastUsed + self->mImpl->ttl;
 			previousData = std::move( entry.data );
+			self->mImpl->retainedBytes -=
+				std::min( self->mImpl->retainedBytes, entry.retainedBytes );
 			entry.retainedBytes = retainedBytes;
 			if ( success ) {
 				entry.state = WebResourceLoadState::Ready;
@@ -655,6 +713,10 @@ TexturePtr WebResourceCache::request( DocumentSessionId session, Uint64 generati
 					// The key is taken: lookups use this entry until that one holds a bitmap.
 					self->mImpl->bitmapAliases[std::move( bitmapKey )] = entryIt->first;
 				}
+			}
+			if ( !completedRequest.reuse && kind != WebResourceKind::Image ) {
+				entry.activeLeases.clear();
+				entry.expiresAt = entry.lastUsed;
 			}
 			self->mImpl->pruneLocked( releasedEntries );
 		}
@@ -818,6 +880,28 @@ void WebResourceCache::setFetcher( Fetcher fetcher ) {
 		previousFetcher = std::move( mImpl->fetcher );
 		mImpl->fetcher = std::move( fetcher );
 	}
+}
+
+void WebResourceCache::setSchemeFetcher( std::string scheme, Fetcher fetcher ) {
+	replaceSchemeFetcher( mImpl->mutex, mImpl->schemeFetchers, std::move( scheme ),
+						  std::move( fetcher ) );
+}
+
+void WebResourceCache::setDefaultSchemeFetcher( std::string scheme, Fetcher fetcher ) {
+	auto& defaults = DefaultSchemeFetchers::instance();
+	replaceSchemeFetcher( defaults.mutex, defaults.fetchers, std::move( scheme ),
+						  std::move( fetcher ) );
+}
+
+bool WebResourceCache::canFetch( const URI& uri ) const {
+	if ( isHTTP( uri ) )
+		return true;
+	std::lock_guard<std::mutex> lock( mImpl->mutex );
+	return static_cast<bool>( mImpl->findFetcher( uri.getScheme() ) );
+}
+
+bool WebResourceCache::isHTTP( const URI& uri ) {
+	return uri.getScheme() == "http" || uri.getScheme() == "https";
 }
 
 }} // namespace EE::UI

@@ -1,4 +1,5 @@
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/log.hpp>
 #include <eepp/system/threadpool.hpp>
 #include <eepp/ui/doc/markdownhelper.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
@@ -7,6 +8,7 @@
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uiscrollbar.hpp>
+#include <eepp/ui/webresourcecache.hpp>
 #include <eepp/window/input.hpp>
 
 #define PUGIXML_HEADER_ONLY
@@ -42,14 +44,14 @@ static URI markdownFileURI( const std::string& path ) {
 static URI markdownDocumentURI( const std::string& location ) {
 	URI uri( location );
 	const std::string& scheme = uri.getScheme();
-	// A single letter is a Windows drive.
-	if ( scheme.size() > 1 && location.compare( scheme.size(), 3, "://" ) == 0 )
+	// A single letter is a Windows drive. URI::toString() writes only one slash when there is no
+	// authority: "mtp:///page.md" is also "mtp:/page.md".
+	if ( scheme.size() > 1 && location.compare( scheme.size(), 2, ":/" ) == 0 )
 		return uri;
 	return markdownFileURI( location );
 }
 
-// Local documents are always identified by their path and the others by their URL, as it was given:
-// URI::toString() writes "mtp:///page.md" as "mtp:/page.md".
+// Local documents are always identified by their path and the others by their URL, as it was given.
 static std::string markdownDocumentPath( const std::string& location ) {
 	const URI uri = markdownDocumentURI( location );
 	return uri.getScheme() == "file" ? uri.getFSPath() : location;
@@ -163,6 +165,34 @@ void UIMarkdownView::loadFromFile( const std::string& path ) {
 	auto resourceState = scene->getAsyncResourceLoadState();
 	const Uint64 resourceGeneration = resourceState->generation.load( std::memory_order_acquire );
 	std::string filePath = markdownDocumentPath( path );
+	const URI uri = markdownDocumentURI( filePath );
+	if ( uri.getScheme() != "file" ) {
+		if ( !scene->getWebResourceCache() || !scene->getWebResourceCache()->canFetch( uri ) ) {
+			finishNavigation( state, generation, std::move( filePath ), nullptr );
+			return;
+		}
+		WebResourceRequest request;
+		request.uri = uri;
+		request.kind = WebResourceKind::Document;
+		// The scene of an application doesn't navigate: it would keep the first version forever.
+		request.reuse = false;
+		scene->requestWebResource(
+			std::move( request ),
+			[state, generation, resourceState, resourceGeneration,
+			 filePath = std::move( filePath )]( const WebResourceResult& result ) {
+				if ( !result.success ) {
+					Log::warning( "UIMarkdownView: could not load %s: %s", filePath, result.error );
+				}
+				UISceneNode::runAsyncResourceOnMainThread(
+					resourceState, resourceGeneration,
+					[state, generation, filePath,
+					 data = result.success ? result.data
+										   : std::shared_ptr<const std::string>{}]( UISceneNode* ) {
+						finishNavigation( state, generation, filePath, data.get() );
+					} );
+			} );
+		return;
+	}
 	auto load = [state, generation, resourceState, resourceGeneration,
 				 filePath = std::move( filePath )]() mutable {
 		std::string data;
@@ -171,28 +201,33 @@ void UIMarkdownView::loadFromFile( const std::string& path ) {
 			resourceState, resourceGeneration,
 			[state, generation, filePath = std::move( filePath ), data = std::move( data ),
 			 success]( UISceneNode* ) mutable {
-				auto locked = state.lock();
-				if ( !locked || !locked->owner || locked->generation != generation )
-					return;
-				auto* view = locked->owner;
-				URI uri = markdownDocumentURI( filePath );
-				if ( success ) {
-					view->loadDocument( data, std::move( filePath ) );
-					// Document observers may close the view or replace its content again.
-					if ( locked->owner != view || locked->generation != generation + 1 ||
-						 view->isClosing() )
-						return;
-				}
-				NavigationEvent event(
-					view, success ? Event::OnNavigationCompleted : Event::OnNavigationError,
-					std::move( uri ), success );
-				view->sendEvent( &event );
+				finishNavigation( state, generation, std::move( filePath ),
+								  success ? &data : nullptr );
 			} );
 	};
 	if ( auto pool = scene->getThreadPool() )
 		pool->run( std::move( load ) );
 	else
 		load();
+}
+
+void UIMarkdownView::finishNavigation( const std::weak_ptr<NavigationLoadState>& state,
+									   Uint64 generation, std::string location,
+									   const std::string* data ) {
+	auto locked = state.lock();
+	if ( !locked || !locked->owner || locked->generation != generation )
+		return;
+	auto* view = locked->owner;
+	URI uri = markdownDocumentURI( location );
+	if ( data ) {
+		view->loadDocument( *data, std::move( location ) );
+		// Document observers may close the view or replace its content again.
+		if ( locked->owner != view || locked->generation != generation + 1 || view->isClosing() )
+			return;
+	}
+	NavigationEvent event( view, data ? Event::OnNavigationCompleted : Event::OnNavigationError,
+						   std::move( uri ), data != nullptr );
+	view->sendEvent( &event );
 }
 
 const std::string& UIMarkdownView::getDocumentPath() const {
@@ -227,6 +262,11 @@ URI UIMarkdownView::resolveURI( URI uri ) const {
 								 : resolveLink( std::move( uri ) );
 }
 
+URI UIMarkdownView::getDocumentURI() const {
+	return mDocumentPath.empty() ? UILinearLayout::getDocumentURI()
+								 : markdownDocumentURI( mDocumentPath );
+}
+
 bool UIMarkdownView::navigate( const NavigationRequest& request ) {
 	NavigationRequest resolved = request;
 	resolved.uri = resolveLink( request.uri );
@@ -239,13 +279,22 @@ bool UIMarkdownView::navigate( const NavigationRequest& request ) {
 	sendEvent( &event );
 	if ( event.handled )
 		return true;
-	const auto& uri = event.request.uri;
-	if ( !mFollowLocalLinks || uri.getScheme() != "file" || request.method != "GET" )
+	URI uri = event.request.uri;
+	const bool isLocal = uri.getScheme() == "file";
+	// A link depends on the document that has it, whatever the scene around it shows.
+	if ( isLocal && !UISceneNode::canLoadFiles( getDocumentURI() ) ) {
+		NavigationEvent blocked( this, Event::OnNavigationError, std::move( uri ), false );
+		sendEvent( &blocked );
+		return true;
+	}
+	if ( !mFollowLocalLinks || request.method != "GET" ||
+		 ( !isLocal && ( WebResourceCache::isHTTP( uri ) || !canRequestResource( uri ) ) ) )
 		return false;
 	const auto ext = FileSystem::fileExtension( uri.getPath() );
 	if ( ext != "md" && ext != "markdown" )
 		return false;
-	loadFromFile( uri.getFSPath() );
+	uri.setFragment( "" );
+	loadFromFile( isLocal ? uri.getFSPath() : uri.toString() );
 	return true;
 }
 

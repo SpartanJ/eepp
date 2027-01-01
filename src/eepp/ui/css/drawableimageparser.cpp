@@ -13,6 +13,7 @@
 #include <eepp/ui/uiiconthememanager.hpp>
 #include <eepp/ui/uinode.hpp>
 #include <eepp/ui/uiscenenode.hpp>
+#include <eepp/ui/uiwidget.hpp>
 
 using namespace EE::Graphics;
 
@@ -522,6 +523,19 @@ static RadialShapeResult parseRadialShape( const std::string& param, UINode* nod
 	return RadialShapeResult::Parsed;
 }
 
+// The resolver applies the policy of the scene: the widget can be in a document of its own.
+static DrawablePtr resolveDrawable( const std::string& source, UINode* node ) {
+	if ( node->isWidget() ) {
+		const auto* widget = node->asType<UIWidget>();
+		if ( String::startsWith( source, "file:" )
+				 ? !widget->canLoadFiles()
+				 : ( DrawableResolver::isRemoteURL( source ) &&
+					 !widget->canRequestResource( URI( source ) ) ) )
+			return {};
+	}
+	return node->getUISceneNode()->getDrawableResolver().resolve( source );
+}
+
 DrawableImageParser::DrawableImageParser() {
 	registerBaseParsers();
 }
@@ -540,8 +554,7 @@ DrawablePtr DrawableImageParser::createDrawable( const std::string& value, const
 	if ( !functionType.isEmpty() ) {
 		if ( exists( functionType.getName() ) )
 			return mFuncs[functionType.getName()]( functionType, size, node );
-	} else if ( DrawablePtr drawable =
-					node->getUISceneNode()->getDrawableResolver().resolve( value ) ) {
+	} else if ( DrawablePtr drawable = resolveDrawable( value, node ) ) {
 		return drawable;
 	}
 
@@ -967,8 +980,8 @@ void DrawableImageParser::registerBaseParsers() {
 		if ( functionType.getParameters().empty() )
 			return {};
 		const std::string source = urlSource( functionType, node );
-		return node->getUISceneNode()->getDrawableResolver().resolve(
-			source.empty() ? functionType.getParameters().front() : source );
+		return resolveDrawable( source.empty() ? functionType.getParameters().front() : source,
+								node );
 	};
 
 	mFuncs["icon"] = []( const FunctionString& functionType, const Sizef& size,

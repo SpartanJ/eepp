@@ -1198,8 +1198,6 @@ void UIRichText::loadFromXmlNode( const pugi::xml_node& node ) {
 					editor->onWidgetCreated();
 				}
 			} else if ( String::iequals( child.name(), "style" ) ) {
-				CSS::StyleSheetParser parser;
-				parser.setBaseURI( getUISceneNode()->getURI() );
 				std::string styleContent;
 				for ( pugi::xml_node styleChild = child.first_child(); styleChild;
 					  styleChild = styleChild.next_sibling() ) {
@@ -1209,10 +1207,8 @@ void UIRichText::loadFromXmlNode( const pugi::xml_node& node ) {
 					}
 				}
 
-				if ( parser.loadFromString( std::string_view{ styleContent } ) ) {
-					parser.getStyleSheet().setMarker( getUISceneNode()->getCurrentMarker() );
-					getUISceneNode()->combineStyleSheet( parser.getStyleSheet(), false );
-				}
+				getUISceneNode()->combineDocumentStyleSheet(
+					styleContent, getUISceneNode()->getCurrentMarker(), getDocumentURI() );
 				continue;
 			} else if ( String::iequals( child.name(), "script" ) ) {
 				// No plans to support it

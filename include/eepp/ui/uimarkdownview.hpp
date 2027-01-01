@@ -54,15 +54,18 @@ class EE_API UIMarkdownView : public UILinearLayout {
 
 	void loadFromString( std::string_view markdown, const std::string& documentPath );
 
-	/** Loads a local document, using the scene's worker pool when available. Failed reads preserve
-	 * the current document and emit OnNavigationError; successful loads emit OnNavigationCompleted.
-	 */
+	/** Loads a local document, using the scene's worker pool when available, or the URL of a
+	 * document of any scheme with a loader (see WebResourceCache::canFetch()). Failed reads
+	 * preserve the current document and emit OnNavigationError; successful loads emit
+	 * OnNavigationCompleted. */
 	void loadFromFile( const std::string& path );
 
 	/** @return The path of a local document, also when it was given as a file URL, or the URL of a
 	 * remote one. */
 	const std::string& getDocumentPath() const;
 
+	/** Whether the view opens the links to other markdown documents of the same place: the local
+	 * ones and the ones of another scheme than http(s) that its document can load. */
 	UIMarkdownView* setFollowLocalLinks( bool follow );
 
 	bool getFollowLocalLinks() const;
@@ -73,6 +76,9 @@ class EE_API UIMarkdownView : public UILinearLayout {
 
 	/** The images of a document that has a path are relative to it, as its links are. */
 	virtual URI resolveURI( URI uri ) const;
+
+	/** The document of the view, when it has a path. */
+	virtual URI getDocumentURI() const;
 
 	/** Returns true when this view handles the request. Unhandled links use scene navigation.
 	 * New-tab requests fall back to the same view unless a LinkOpenEvent listener accepts them. */
@@ -95,6 +101,12 @@ class EE_API UIMarkdownView : public UILinearLayout {
 	void updateNavigationInterceptor();
 
 	void loadDocument( std::string_view markdown, std::string documentPath );
+
+	/** Shows the document that loadFromFile() read, or reports that it couldn't. Without data the
+	 * read failed. */
+	static void finishNavigation( const std::weak_ptr<NavigationLoadState>& state,
+								  Uint64 generation, std::string location,
+								  const std::string* data );
 
 	virtual void onSceneChange();
 

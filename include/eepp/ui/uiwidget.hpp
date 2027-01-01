@@ -177,6 +177,17 @@ class EE_API UIWidget : public UINode {
 	 * none has a location the URI is returned as it is. */
 	virtual URI resolveURI( URI uri ) const;
 
+	/** @return The URI of the document this widget belongs to: the one of the nearest ancestor that
+	 * shows a document of its own, or of the scene. It is empty if it isn't in a document. */
+	virtual URI getDocumentURI() const;
+
+	/** @return True if the document this widget belongs to can load the resource, which must have
+	 * a scheme, through the web cache of the scene. See UISceneNode::canRequestResource(). */
+	bool canRequestResource( const URI& uri ) const;
+
+	/** @return True if the document this widget belongs to can load the local files. */
+	bool canLoadFiles() const;
+
 	/** Returns the scene-level text rendering hints inherited by this widget. */
 	Uint32 getDefaultTextHints() const;
 

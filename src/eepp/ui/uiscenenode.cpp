@@ -1022,6 +1022,12 @@ bool UISceneNode::windowExists( UIWindow* win ) {
 	return mWindowsList.end() != std::find( mWindowsList.begin(), mWindowsList.end(), win );
 }
 
+// The document of the nodes loaded into parent.
+static URI documentOf( const UISceneNode& scene, const Node* parent ) {
+	return parent->isWidget() ? static_cast<const UIWidget*>( parent )->getDocumentURI()
+							  : scene.getDocumentURI();
+}
+
 SmallVector<UIWidget*, 8> UISceneNode::loadNode( pugi::xml_node node, Node* parent,
 												 const Uint32& marker ) {
 	Uint32 oldMarker = mCurrentMarker;
@@ -1037,8 +1043,6 @@ SmallVector<UIWidget*, 8> UISceneNode::loadNode( pugi::xml_node node, Node* pare
 		clock.restart();
 
 		if ( String::iequals( widget.name(), "style" ) ) {
-			CSS::StyleSheetParser parser;
-			parser.setBaseURI( mURI );
 			std::string styleContent;
 			for ( pugi::xml_node child = widget.first_child(); child;
 				  child = child.next_sibling() ) {
@@ -1047,10 +1051,7 @@ SmallVector<UIWidget*, 8> UISceneNode::loadNode( pugi::xml_node node, Node* pare
 				}
 			}
 
-			if ( parser.loadFromString( std::string_view{ styleContent } ) ) {
-				parser.getStyleSheet().setMarker( marker );
-				combineStyleSheet( parser.getStyleSheet(), false );
-			}
+			combineDocumentStyleSheet( styleContent, marker, documentOf( *this, parent ) );
 			continue;
 		} else if ( String::iequals( widget.name(), "link" ) ) {
 			auto type = widget.attribute( "type" );
@@ -1061,7 +1062,7 @@ SmallVector<UIWidget*, 8> UISceneNode::loadNode( pugi::xml_node node, Node* pare
 				 ( String::iequals( type.value(), "text/css" ) ||
 				   String::icontains( std::string_view{ rel.value() }, "stylesheet" ) ) ) {
 				loadCSS( href.as_string(), Milliseconds( defer.as_int() ),
-						 mStyleSheet.reserveSourceOrder() );
+						 mStyleSheet.reserveSourceOrder(), documentOf( *this, parent ) );
 			}
 			continue;
 		} else if ( String::iequals( widget.name(), "meta" ) ) {
@@ -1210,11 +1211,12 @@ void UISceneNode::updateStyleSheet( bool forceReloadStyle ) {
 
 void UISceneNode::combineStyleSheet( const CSS::StyleSheet& styleSheet, bool forceReloadStyle,
 									 URI baseURI,
-									 std::optional<CSS::StyleSheet::SourceOrder> sourceOrder ) {
+									 std::optional<CSS::StyleSheet::SourceOrder> sourceOrder,
+									 const URI& document ) {
 	mStyleSheet.combineStyleSheet( styleSheet,
 								   sourceOrder ? *sourceOrder : mStyleSheet.reserveSourceOrder() );
 
-	processStyleSheetAtRules( styleSheet, baseURI );
+	processStyleSheetAtRules( styleSheet, baseURI, document );
 
 	if ( mIsLoading ) {
 		mStyleDuringLoad = true;
@@ -1228,15 +1230,96 @@ void UISceneNode::combineStyleSheet( const CSS::StyleSheet& styleSheet, bool for
 
 void UISceneNode::combineStyleSheet( const std::string& inlineStyleSheet, bool forceReloadStyle,
 									 const Uint32& marker, URI baseURI,
-									 std::optional<CSS::StyleSheet::SourceOrder> sourceOrder ) {
+									 std::optional<CSS::StyleSheet::SourceOrder> sourceOrder,
+									 const URI& document ) {
 	CSS::StyleSheetParser parser;
 	parser.setBaseURI( baseURI );
+	parser.setDeferRemoteImports( mWebResourceCache && mDocumentSessionId );
+	parser.setAllowLocalImports( canLoadFiles( document ) );
 
 	if ( parser.loadFromString( inlineStyleSheet ) ) {
+		if ( deferStyleSheetImports( parser, inlineStyleSheet, marker, baseURI, sourceOrder,
+									 document ) )
+			return;
 		parser.getStyleSheet().setMarker( marker );
-		resolveStyleSheetRelativeURLs( parser.getStyleSheet(), baseURI.empty() ? mURI : baseURI );
-		combineStyleSheet( parser.getStyleSheet(), forceReloadStyle, baseURI, sourceOrder );
+		parser.getStyleSheet().resolveRelativeURLs( baseURI.empty() ? mURI : baseURI );
+		combineStyleSheet( parser.getStyleSheet(), forceReloadStyle, baseURI, sourceOrder,
+						   document );
 	}
+}
+
+void UISceneNode::combineDocumentStyleSheet( const std::string& css, Uint32 marker,
+											 const URI& document ) {
+	CSS::StyleSheetParser parser;
+	parser.setBaseURI( mURI );
+	parser.setDeferRemoteImports( mWebResourceCache && mDocumentSessionId );
+	parser.setAllowLocalImports( canLoadFiles( document ) );
+	if ( !parser.loadFromString( css ) ||
+		 deferStyleSheetImports( parser, css, marker, mURI, {}, document ) )
+		return;
+	parser.getStyleSheet().setMarker( marker );
+	combineStyleSheet( parser.getStyleSheet(), false, {}, {}, document );
+}
+
+bool UISceneNode::deferStyleSheetImports( const CSS::StyleSheetParser& parser,
+										  const std::string& css, Uint32 marker, URI baseURI,
+										  std::optional<CSS::StyleSheet::SourceOrder> sourceOrder,
+										  const URI& document ) {
+	struct PendingImports {
+		CSS::StyleSheetParser::Imports sources;
+		std::size_t remaining;
+		std::string css;
+		URI baseURI;
+		Uint32 marker;
+		CSS::StyleSheet::SourceOrder sourceOrder;
+		URI document;
+	};
+
+	// Without a cache nothing would answer the requests.
+	if ( !mWebResourceCache || !mDocumentSessionId )
+		return false;
+	std::vector<std::string> urls;
+	for ( const auto& url : parser.getMissingImports() ) {
+		if ( canRequestFor( URI( url ), document ) &&
+			 std::find( urls.begin(), urls.end(), url ) == urls.end() )
+			urls.push_back( url );
+	}
+	if ( urls.empty() )
+		return false;
+
+	auto pending = std::make_shared<PendingImports>(
+		PendingImports{ parser.getImports(), urls.size(), css, std::move( baseURI ), marker,
+						// Keep the place of this style sheet in the cascade.
+						sourceOrder ? *sourceOrder : mStyleSheet.reserveSourceOrder(), document } );
+	auto resourceState = mAsyncResourceLoadState;
+	const Uint64 resourceGeneration =
+		resourceState ? resourceState->generation.load( std::memory_order_acquire ) : 0;
+	mPendingRemoteStyleSheetLoads++;
+	for ( const auto& url : urls ) {
+		WebResourceRequest request;
+		request.uri = URI( url );
+		request.kind = WebResourceKind::StyleSheet;
+		requestWebResource( std::move( request ), [pending, url, resourceState, resourceGeneration](
+													  const WebResourceResult& result ) {
+			std::string source;
+			if ( result.success && result.data )
+				source = *result.data;
+			else
+				Log::debug( "UISceneNode: could not import the style sheet %s - %s", url,
+							result.error );
+			UISceneNode::runAsyncResourceOnMainThread(
+				resourceState, resourceGeneration,
+				[pending, url, source = std::move( source )]( UISceneNode* scene ) mutable {
+					pending->sources[url] = std::move( source );
+					if ( --pending->remaining == 0 ) {
+						scene->combineRemoteStyleSheet(
+							pending->css, pending->marker, pending->baseURI, pending->sourceOrder,
+							pending->document, std::move( pending->sources ) );
+					}
+				} );
+		} );
+	}
+	return true;
 }
 
 CSS::StyleSheet& UISceneNode::getStyleSheet() {
@@ -1307,8 +1390,8 @@ UISceneNode* UISceneNode::setWebResourceCache( WebResourceCachePtr cache,
 }
 
 Uint64 UISceneNode::beginDocumentNavigation( const URI& uri ) {
-	mPendingHTTPStyleSheetLoads = 0;
-	mHTTPStyleSheetChanged = false;
+	mPendingRemoteStyleSheetLoads = 0;
+	mRemoteStyleSheetChanged = false;
 	return mWebResourceCache && mDocumentSessionId
 			   ? mWebResourceCache->beginNavigation( mDocumentSessionId, uri )
 			   : 0;
@@ -1325,26 +1408,63 @@ static void storeWebResourceCookies( CookieManager& cookies, const WebResourceRe
 		cookies.storeCookiesFromHeader( received.authority, received.setCookie );
 }
 
-void UISceneNode::requestWebResource( WebResourceRequest request,
-									  WebResourceCache::Callback callback ) {
-	if ( !mWebResourceCache || !mDocumentSessionId )
+bool UISceneNode::canRequestResource( const URI& uri ) const {
+	return canRequestResource( uri, getDocumentURI() );
+}
+
+bool UISceneNode::canLoadFiles( const URI& document ) {
+	return document.getScheme().empty() || document.getScheme() == "file";
+}
+
+bool UISceneNode::canRequestResource( const URI& uri, const URI& document ) const {
+	const std::string& scheme = uri.getScheme();
+	if ( scheme.empty() || scheme == "file" || scheme == "data" )
+		return false;
+	if ( WebResourceCache::isHTTP( uri ) )
+		return true;
+	if ( WebResourceCache::isHTTP( document ) || !mWebResourceCache ||
+		 !mWebResourceCache->canFetch( uri ) )
+		return false;
+	if ( canLoadFiles( document ) )
+		return true;
+	return scheme == document.getScheme() && uri.getUserInfo() == document.getUserInfo() &&
+		   String::iequals( uri.getHost(), document.getHost() ) &&
+		   uri.getPort() == document.getPort();
+}
+
+void UISceneNode::addDocumentHeaders( WebResourceRequest& request ) const {
+	if ( !WebResourceCache::isHTTP( request.uri ) )
 		return;
-	if ( !mReferer.empty() )
-		request.headers.emplace( "referer", mReferer.toString() );
+	// The location of a document that isn't from the web tells the server about the computer or
+	// the network of the user.
+	if ( WebResourceCache::isHTTP( mReferer ) ) {
+		// Its credentials are only for its own server, and the fragment is never sent.
+		URI referer( mReferer );
+		referer.setUserInfo( "" );
+		referer.setFragment( "" );
+		request.headers.emplace( "referer", referer.toString() );
+	}
 	std::string cookie = getCookieManager().getCookieHeader( request.uri.getAuthority() );
 	if ( !cookie.empty() )
 		request.headers["Cookie"] = std::move( cookie );
+}
+
+void UISceneNode::requestWebResource( WebResourceRequest request,
+									  WebResourceCache::Callback callback ) {
+	if ( !mWebResourceCache || !mDocumentSessionId ||
+		 ( request.kind != WebResourceKind::Document && !canRequestResource( request.uri ) ) )
+		return;
+	addDocumentHeaders( request );
 	auto resourceState = mAsyncResourceLoadState;
 	Uint64 resourceGeneration =
 		resourceState ? resourceState->generation.load( std::memory_order_acquire ) : 0;
-	auto wrapped = [resourceState, resourceGeneration,
+	// Data requests complete on a worker, where the scene can be destroyed at any moment: keep the
+	// cookie jar in place of asking the scene for it.
+	auto wrapped = [resourceState, resourceGeneration, cookies = mCookieManager,
 					callback = std::move( callback )]( const WebResourceResult& result ) {
 		if ( !UISceneNode::isAsyncResourceLoadCurrent( resourceState, resourceGeneration ) )
 			return;
-		UISceneNode* scene = resourceState->owner.load( std::memory_order_acquire );
-		if ( !scene )
-			return;
-		storeWebResourceCookies( scene->getCookieManager(), result );
+		storeWebResourceCookies( *cookies, result );
 		if ( callback )
 			callback( result );
 	};
@@ -1354,17 +1474,13 @@ void UISceneNode::requestWebResource( WebResourceRequest request,
 
 TexturePtr UISceneNode::requestWebTexture( WebResourceRequest request,
 										   WebResourceCache::Callback callback ) {
-	if ( !mWebResourceCache || !mDocumentSessionId )
+	if ( !mWebResourceCache || !mDocumentSessionId || !canRequestResource( request.uri ) )
 		return {};
 	const bool automaticScale = request.svgScale == 1.f;
 	if ( automaticScale )
 		request.svgScale = getPixelDensity();
 	request.kind = WebResourceKind::Image;
-	if ( !mReferer.empty() )
-		request.headers.emplace( "referer", mReferer.toString() );
-	std::string cookie = getCookieManager().getCookieHeader( request.uri.getAuthority() );
-	if ( !cookie.empty() )
-		request.headers["Cookie"] = std::move( cookie );
+	addDocumentHeaders( request );
 	auto resourceState = mAsyncResourceLoadState;
 	Uint64 resourceGeneration =
 		resourceState ? resourceState->generation.load( std::memory_order_acquire ) : 0;
@@ -1374,14 +1490,13 @@ TexturePtr UISceneNode::requestWebTexture( WebResourceRequest request,
 			resourceState, resourceGeneration,
 			[completion = std::move( completion )]( UISceneNode* ) { completion(); } );
 	};
-	auto wrapped = [resourceState, resourceGeneration,
+	// Data requests complete on a worker, where the scene can be destroyed at any moment: keep the
+	// cookie jar in place of asking the scene for it.
+	auto wrapped = [resourceState, resourceGeneration, cookies = mCookieManager,
 					callback = std::move( callback )]( const WebResourceResult& result ) {
 		if ( !UISceneNode::isAsyncResourceLoadCurrent( resourceState, resourceGeneration ) )
 			return;
-		UISceneNode* scene = resourceState->owner.load( std::memory_order_acquire );
-		if ( !scene )
-			return;
-		storeWebResourceCookies( scene->getCookieManager(), result );
+		storeWebResourceCookies( *cookies, result );
 		if ( callback )
 			callback( result );
 	};
@@ -2267,8 +2382,10 @@ const Sizef& UISceneNode::getRootPixelsSize() const {
 	return mHasLayoutViewportPixelsSize ? mLayoutViewportPixelsSize : getViewportPixelsSize();
 }
 
-void UISceneNode::processStyleSheetAtRules( const StyleSheet& styleSheet, URI baseURI ) {
-	loadFontFaces( styleSheet.getStyleSheetStyleByAtRule( AtRuleType::FontFace ), baseURI );
+void UISceneNode::processStyleSheetAtRules( const StyleSheet& styleSheet, URI baseURI,
+											const URI& document ) {
+	loadFontFaces( styleSheet.getStyleSheetStyleByAtRule( AtRuleType::FontFace ), baseURI,
+				   document );
 	loadGlyphIcon( styleSheet.getStyleSheetStyleByAtRule( AtRuleType::GlyphIcon ) );
 }
 
@@ -2307,61 +2424,6 @@ void UISceneNode::loadGlyphIcon( const StyleSheetStyleVector& styles ) {
 				getUIIconThemeManager()->getCurrentTheme()->add( UIGlyphIcon::New(
 					nameProp.asString(), static_cast<FontTrueType*>( fontSearch ), codePoint ) );
 		}
-	}
-}
-
-static void resolvePropertyValueURLs( CSS::StyleSheetProperty& prop, const URI& baseURI,
-									  UISceneNode* node ) {
-	const std::string& value = prop.getValue();
-	if ( value.find( "url(" ) == std::string::npos )
-		return;
-
-	FunctionString func = FunctionString::parse( value );
-	if ( func.getName() != "url" || func.getParameters().empty() )
-		return;
-
-	std::string param = func.getParameters()[0];
-	if ( !param.empty() && param.front() == '\'' && param.back() == '\'' )
-		param = param.substr( 1, param.size() - 2 );
-	else if ( !param.empty() && param.front() == '"' && param.back() == '"' )
-		param = param.substr( 1, param.size() - 2 );
-
-	if ( param.empty() || param[0] == '@' || String::startsWith( param, "data:image/" ) )
-		return;
-
-	URI resolved = node->solveRelativePath( param, baseURI );
-	if ( resolved != URI( param ) )
-		prop.setValue( "url(" + resolved.toString() + ")", true );
-}
-
-static void resolvePropertyRelativeURLs( CSS::StyleSheetProperty& prop, const URI& baseURI,
-										 UISceneNode* node ) {
-	size_t indexCount = prop.getPropertyIndexCount();
-	if ( indexCount > 0 ) {
-		std::string newValue;
-		for ( size_t i = 0; i < indexCount; i++ ) {
-			auto* indexed = prop.getPropertyIndexRef( i );
-			if ( indexed ) {
-				resolvePropertyValueURLs( *indexed, baseURI, node );
-				if ( i > 0 )
-					newValue += ", ";
-				newValue += indexed->getValue();
-			}
-		}
-		prop.setValue( newValue, true );
-	} else {
-		resolvePropertyValueURLs( prop, baseURI, node );
-	}
-}
-
-void UISceneNode::resolveStyleSheetRelativeURLs( CSS::StyleSheet& styleSheet, URI baseURI ) {
-	if ( baseURI.empty() )
-		return;
-
-	for ( auto& stylePtr : styleSheet.getStyles() ) {
-		auto& props = stylePtr->getPropertiesRef();
-		for ( auto& it : props )
-			resolvePropertyRelativeURLs( it.second, baseURI, this );
 	}
 }
 
@@ -2422,10 +2484,11 @@ Font* UISceneNode::getFontFaceAlias( std::string_view family, Uint32 fontStyle,
 	return nullptr;
 }
 
-void UISceneNode::loadFontFaces( const StyleSheetStyleVector& styles, URI baseURI ) {
-	auto loadFont = [this, baseURI]( const std::string& authorFamily,
-									 const CSS::StyleSheetProperty& srcProp, Uint32 fontStyle,
-									 FontWeight fontWeight ) {
+void UISceneNode::loadFontFaces( const StyleSheetStyleVector& styles, URI baseURI,
+								 const URI& document ) {
+	auto loadFont = [this, baseURI, &document]( const std::string& authorFamily,
+												const CSS::StyleSheetProperty& srcProp,
+												Uint32 fontStyle, FontWeight fontWeight ) {
 		auto makeInternalFontName = [this]( const std::string& familyName, Uint32 fontStyle,
 											FontWeight fontWeight ) {
 			return String::format( "__eepp_font_face_%p_%zu_%s_%u_%u", this,
@@ -2479,7 +2542,10 @@ void UISceneNode::loadFontFaces( const StyleSheetStyleVector& styles, URI baseUR
 		URI resolvedURI = solveRelativePath( path, baseURI );
 		path = resolvedURI.toString();
 
-		if ( String::startsWith( path, "file://" ) ) {
+		if ( resolvedURI.getScheme() == "file" && !canLoadFiles( document ) ) {
+			Log::warning( "UISceneNode::loadFontFaces: %s can't load the local file %s",
+						  document.toString(), path );
+		} else if ( String::startsWith( path, "file://" ) ) {
 			std::string filePath( resolvedURI.getFSPath() );
 
 			FontTrueTypePtr font = FontTrueType::New(
@@ -2490,15 +2556,14 @@ void UISceneNode::loadFontFaces( const StyleSheetStyleVector& styles, URI baseUR
 				runOnMainThread( [this] { mRoot->reloadFontFamily(); } );
 			} else
 				mResourceScope->eraseLocalFont( font.get() );
-		} else if ( String::startsWith( path, "http://" ) ||
-					String::startsWith( path, "https://" ) ) {
+		} else if ( canRequestFor( resolvedURI, document ) ) {
 			std::string internalFontName(
 				makeInternalFontName( authorFamily, fontStyle, fontWeight ) );
 			auto resourceState = mAsyncResourceLoadState;
 			Uint64 resourceGeneration =
 				resourceState ? resourceState->generation.load( std::memory_order_acquire ) : 0;
 			WebResourceRequest request;
-			request.uri = URI( path );
+			request.uri = resolvedURI;
 			request.kind = WebResourceKind::Font;
 			request.timeout = Seconds( 5 );
 			requestWebResource( std::move( request ), [resourceState, resourceGeneration,
@@ -2606,36 +2671,50 @@ URI UISceneNode::solveRelativePath( URI uri, URI baseURI ) {
 }
 
 void UISceneNode::loadCSS( URI uri, std::optional<Time> defer,
-						   CSS::StyleSheet::SourceOrder sourceOrder ) {
+						   CSS::StyleSheet::SourceOrder sourceOrder, const URI& document ) {
 	uri = solveRelativePath( uri );
 	std::string url = uri.toString();
 	Log::debug( "UISceneNode::loadCSS: %s", url );
 
-	if ( "file" == uri.getScheme() ||
-		 ( uri.getScheme().empty() && FileSystem::fileExists( uri.getFSPath() ) ) ) {
+	if ( "file" == uri.getScheme() && !canLoadFiles( document ) ) {
+		Log::warning( "UISceneNode::loadCSS: %s can't load the local file %s", document.toString(),
+					  url );
+	} else if ( "file" == uri.getScheme() ||
+				( uri.getScheme().empty() && FileSystem::fileExists( uri.getFSPath() ) ) ) {
 		if ( defer && mThreadPool ) {
 			auto resourceState = mAsyncResourceLoadState;
 			Uint64 resourceGeneration =
 				resourceState ? resourceState->generation.load( std::memory_order_acquire ) : 0;
 			URI baseURL = getURIFromURL( url );
 			mThreadPool->run( [resourceState, resourceGeneration, uri, url, defer, sourceOrder,
-							   baseURL = std::move( baseURL )] {
+							   baseURL = std::move( baseURL ), document,
+							   deferImports = mWebResourceCache && mDocumentSessionId] {
 				Clock c;
 				std::string filePath( uri.getFSPath() );
 				std::string css;
 				if ( FileSystem::fileExists( filePath ) && FileSystem::fileGet( filePath, css ) ) {
 					CSS::StyleSheetParser parser;
+					parser.setBaseURI( baseURL );
+					parser.setDeferRemoteImports( deferImports );
 					if ( parser.loadFromString( css ) ) {
 						parser.getStyleSheet().setMarker( String::hash( url ) );
+						parser.getStyleSheet().resolveRelativeURLs( baseURL );
+						// Only needed to parse it again.
+						if ( parser.getMissingImports().empty() )
+							css.clear();
 						auto delay = defer.has_value() ? *defer - c.getElapsedTime() : Time::Zero;
 						if ( delay < Time::Zero )
 							delay = Time::Zero;
 						UISceneNode::runAsyncResourceOnMainThread(
 							resourceState, resourceGeneration,
-							[url, baseURL, sourceOrder,
+							[url, baseURL, sourceOrder, document, css = std::move( css ),
 							 parser = std::move( parser )]( UISceneNode* scene ) mutable {
+								if ( scene->deferStyleSheetImports( parser, css,
+																	String::hash( url ), baseURL,
+																	sourceOrder, document ) )
+									return;
 								scene->combineStyleSheet( parser.getStyleSheet(), true, baseURL,
-														  sourceOrder );
+														  sourceOrder, document );
 								Log::debug( "UISceneNode::loadCSS: Loaded - %s", url );
 							},
 							delay );
@@ -2647,12 +2726,12 @@ void UISceneNode::loadCSS( URI uri, std::optional<Time> defer,
 			std::string css;
 			if ( FileSystem::fileExists( filePath ) && FileSystem::fileGet( filePath, css ) ) {
 				combineStyleSheet( css, true, String::hash( url ), getURIFromURL( url ),
-								   sourceOrder );
+								   sourceOrder, document );
 				Log::debug( "UISceneNode::loadCSS: Loaded - %s", url );
 			}
 		}
-	} else if ( "http" == uri.getScheme() || "https" == uri.getScheme() ) {
-		mPendingHTTPStyleSheetLoads++;
+	} else if ( canRequestFor( uri, document ) ) {
+		mPendingRemoteStyleSheetLoads++;
 		auto resourceState = mAsyncResourceLoadState;
 		Uint64 resourceGeneration =
 			resourceState ? resourceState->generation.load( std::memory_order_acquire ) : 0;
@@ -2661,7 +2740,7 @@ void UISceneNode::loadCSS( URI uri, std::optional<Time> defer,
 		request.uri = uri;
 		request.kind = WebResourceKind::StyleSheet;
 		request.timeout = Seconds( 5 );
-		requestWebResource( std::move( request ), [resourceState, resourceGeneration, url,
+		requestWebResource( std::move( request ), [resourceState, resourceGeneration, url, document,
 												   sourceOrder, baseURL = std::move( baseURL )](
 													  const WebResourceResult& result ) {
 			if ( !UISceneNode::isAsyncResourceLoadCurrent( resourceState, resourceGeneration ) )
@@ -2670,16 +2749,17 @@ void UISceneNode::loadCSS( URI uri, std::optional<Time> defer,
 				std::string css( *result.data );
 				UISceneNode::runAsyncResourceOnMainThread(
 					resourceState, resourceGeneration,
-					[css = std::move( css ), url, baseURL,
+					[css = std::move( css ), url, baseURL, document,
 					 sourceOrder]( UISceneNode* scene ) mutable {
-						scene->combineHTTPStyleSheet( css, url, baseURL, sourceOrder );
+						scene->combineRemoteStyleSheet( css, String::hash( url ), baseURL,
+														sourceOrder, document );
 						Log::debug( "UISceneNode::loadCSS: Loaded - %s", url );
 					} );
 			} else {
 				Log::debug( "UISceneNode::loadCSS: Failed to load %s - %s", url, result.error );
 				UISceneNode::runAsyncResourceOnMainThread(
 					resourceState, resourceGeneration,
-					[]( UISceneNode* scene ) { scene->finishHTTPStyleSheetLoad(); } );
+					[]( UISceneNode* scene ) { scene->finishRemoteStyleSheetLoad(); } );
 			}
 		} );
 	} else if ( PackFileIndex::instance()->fileExists( uri.getPath() ) ) {
@@ -2695,25 +2775,31 @@ void UISceneNode::loadCSS( URI uri, std::optional<Time> defer,
 	}
 }
 
-void UISceneNode::combineHTTPStyleSheet( const std::string& css, const std::string& url,
-										 URI baseURI, CSS::StyleSheet::SourceOrder sourceOrder ) {
+void UISceneNode::combineRemoteStyleSheet( const std::string& css, Uint32 marker, URI baseURI,
+										   CSS::StyleSheet::SourceOrder sourceOrder,
+										   const URI& document,
+										   CSS::StyleSheetParser::Imports imports ) {
 	CSS::StyleSheetParser parser;
 	parser.setBaseURI( baseURI );
-	if ( parser.loadFromString( css ) ) {
-		parser.getStyleSheet().setMarker( String::hash( url ) );
-		resolveStyleSheetRelativeURLs( parser.getStyleSheet(), baseURI.empty() ? mURI : baseURI );
+	parser.setImports( std::move( imports ) );
+	parser.setDeferRemoteImports( true );
+	parser.setAllowLocalImports( canLoadFiles( document ) );
+	if ( parser.loadFromString( css ) &&
+		 !deferStyleSheetImports( parser, css, marker, baseURI, sourceOrder, document ) ) {
+		parser.getStyleSheet().setMarker( marker );
+		parser.getStyleSheet().resolveRelativeURLs( baseURI.empty() ? mURI : baseURI );
 		mStyleSheet.combineStyleSheet( parser.getStyleSheet(), sourceOrder );
-		processStyleSheetAtRules( parser.getStyleSheet(), baseURI );
-		mHTTPStyleSheetChanged = true;
+		processStyleSheetAtRules( parser.getStyleSheet(), baseURI, document );
+		mRemoteStyleSheetChanged = true;
 	}
-	finishHTTPStyleSheetLoad();
+	finishRemoteStyleSheetLoad();
 }
 
-void UISceneNode::finishHTTPStyleSheetLoad() {
-	if ( mPendingHTTPStyleSheetLoads > 0 )
-		mPendingHTTPStyleSheetLoads--;
-	if ( mPendingHTTPStyleSheetLoads == 0 && mHTTPStyleSheetChanged ) {
-		mHTTPStyleSheetChanged = false;
+void UISceneNode::finishRemoteStyleSheetLoad() {
+	if ( mPendingRemoteStyleSheetLoads > 0 )
+		mPendingRemoteStyleSheetLoads--;
+	if ( mPendingRemoteStyleSheetLoads == 0 && mRemoteStyleSheetChanged ) {
+		mRemoteStyleSheetChanged = false;
 		updateStyleSheet( true );
 		refreshWebViewDocumentLayoutAfterStyleChange( mRoot );
 	}

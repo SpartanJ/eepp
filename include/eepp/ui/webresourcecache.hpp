@@ -134,6 +134,10 @@ struct EE_API WebResourceRequest {
 	URI proxy;
 	/** Whether HTTP redirects should be followed. */
 	bool followRedirect{ true };
+	/** Data-only option. False always fetches the resource, and doesn't keep the response after
+	 * delivering it. For documents opened by a session that doesn't navigate: its leases would
+	 * keep the first response for as long as the session lives. */
+	bool reuse{ true };
 	/** Image-only texture wrapping policy. True selects ClampToEdge. */
 	bool clampToEdge{ true };
 	/** Image-only option controlling mipmap generation. */
@@ -310,14 +314,34 @@ class EE_API WebResourceCache : public std::enable_shared_from_this<WebResourceC
 
 	/** Completion supplied to a custom Fetcher. */
 	using FetchCompletion = std::function<void( Http::Response )>;
-	/** Custom fetch implementation, primarily intended for deterministic tests.
+	/** Custom fetch implementation: the loader of a URI scheme, or a deterministic one for tests.
 	 *
-	 * The fetcher must eventually invoke FetchCompletion exactly once. Production uses
-	 * the partition's bounded Http::Pool when no custom fetcher is installed. */
+	 * The fetcher must eventually invoke FetchCompletion exactly once, from any thread. It is
+	 * called on the thread that requests the resource, usually the UI thread, so it must not
+	 * block. Http::Response::create() makes its response. The body of a failed one describes the
+	 * error. */
 	using Fetcher = std::function<void( const WebResourceRequest&, FetchCompletion )>;
 
-	/** Installs or clears a custom HTTP fetch implementation. */
+	/** Installs or clears a custom fetch implementation for every scheme that doesn't have its own.
+	 * Without it, http and https use the partition's bounded Http::Pool, and the other schemes
+	 * fail. */
 	void setFetcher( Fetcher fetcher );
+
+	/** Installs the fetcher of a URI scheme in this cache, in place of its default one, or clears
+	 * it. Requests that already started keep the fetcher they started with. */
+	void setSchemeFetcher( std::string scheme, Fetcher fetcher );
+
+	/** Installs or clears the fetcher of a URI scheme for every cache of the process, for the
+	 * modules and applications that know how to load it. A fetcher must own, or share, all what it
+	 * uses: it can be running in another thread when it is cleared. */
+	static void setDefaultSchemeFetcher( std::string scheme, Fetcher fetcher );
+
+	/** @return True if there is a way to fetch the scheme of the URI. Always true for http and
+	 * https. It doesn't tell if a document is allowed to: see UISceneNode::canRequestResource(). */
+	bool canFetch( const URI& uri ) const;
+
+	/** @return True for http and https URIs. */
+	static bool isHTTP( const URI& uri );
 
   private:
 	friend class UISceneNode;
