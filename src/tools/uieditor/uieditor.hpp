@@ -13,9 +13,9 @@
 #include <eepp/system/clock.hpp>
 #include <eepp/system/inifile.hpp>
 #include <eepp/ui/colorschemepreferences.hpp>
+#include <eepp/ui/tools/designpreviewcontroller.hpp>
 #include <eepp/ui/uifiledialog.hpp>
 #include <eepp/ui/uitheme.hpp>
-#include <efsw/efsw.hpp>
 
 namespace EE::Scene {
 
@@ -59,8 +59,6 @@ using namespace EE::UI::Tools;
 
 namespace uieditor {
 
-class UpdateListener;
-
 class App : public UICodeEditorSplitter::Client {
   public:
 	App();
@@ -92,16 +90,6 @@ class App : public UICodeEditorSplitter::Client {
 
 	virtual void onTabCreated( UITab*, UIWidget* ) {}
 
-	void loadImage( std::string path );
-
-	void loadFont( std::string path );
-
-	void loadImagesFromFolder( std::string folderPath );
-
-	void loadFontsFromFolder( std::string folderPath );
-
-	void loadLayoutsFromFolder( std::string folderPath );
-
 	void loadStyleSheet( std::string cssPath );
 
 	std::pair<UITab*, UICodeEditor*> loadLayout( std::string file );
@@ -122,20 +110,11 @@ class App : public UICodeEditorSplitter::Client {
 
 	void resizeWindowToLayout();
 
-	UIWidget* createWidget( const std::string& widgetName );
-	std::string pathFix( std::string path );
-
-	void loadUITheme( std::string themePath );
-
 	void onLayoutSelected( const Event* event );
 
 	void refreshLayoutList();
 
-	void loadProjectNodes( pugi::xml_node node );
-
 	bool onCloseRequestCallback( EE::Window::Window* );
-
-	void update();
 
 	void releaseEditor();
 
@@ -193,16 +172,6 @@ class App : public UICodeEditorSplitter::Client {
 
 	void saveAllProcess();
 
-	void updateWatches();
-
-	void invalidatePreview();
-
-	void refreshPreview();
-
-	void clearPreviewDocument();
-
-	bool readSource( const std::string& path, std::string& source );
-
 	std::pair<UITab*, UICodeEditor*> openDocument( const std::string& path );
 
 	void loadBaseStyleSheet();
@@ -213,11 +182,9 @@ class App : public UICodeEditorSplitter::Client {
 	std::unique_ptr<UIApplication> mUIApplication;
 	EE::Window::Window* mWindow{ nullptr };
 	UIMessageBox* mMsgBox{ nullptr };
-	efsw::FileWatcher* mFileWatcher{ nullptr };
-	UpdateListener* mListener{ nullptr };
 	UISceneNode* mAppUISceneNode{ nullptr };
-	UISceneNode* mPreviewScene{ nullptr };
-	UIWidget* mPreviewHost{ nullptr };
+	UIDesignPreview* mPreview{ nullptr };
+	DesignPreviewController::Changed mDocumentsChanged;
 	UIMenuBar* mUIMenuBar{ nullptr };
 	UIConsole* mConsole{ nullptr };
 	UISplitter* mProjectSplitter{ nullptr };
@@ -226,32 +193,19 @@ class App : public UICodeEditorSplitter::Client {
 	UILayout* mPreviewLayout{ nullptr };
 	UIWidget* mSidePanel{ nullptr };
 	UIThemePtr mTheme;
-	SmallVector<UIThemePtr, 2> mProjectThemes;
-	SmallVector<std::string, 2> mRegisteredCallbacks;
-	UnorderedMap<std::string, efsw::WatchID> mWatches;
-	UnorderedMap<std::string, std::string> mWidgetRegistered;
-	UnorderedMap<std::string, std::string> mLayouts;
 	UnorderedSet<Doc::TextDocument*> mTmpDocs;
 	std::vector<std::string> mRecentProjects;
 	std::vector<std::string> mRecentFiles;
-	std::string mCurrentLayout;
-	std::string mCurrentStyleSheet;
-	std::string mBaseStyleSheet;
 	std::string mResPath;
-	std::string mBasePath;
 	std::string mConfigPath;
 	std::string mColorSchemesPath;
 	IniFile mIni;
-	Clock mReloadClock;
 	size_t mMenuIconSize{ 16 };
-	Sizef mProjectScreenSize;
 	Float mDisplayDPI{ 96.f };
 	Uint32 mRecentProjectEventClickId{ 0xFFFFFFFF };
 	Uint32 mRecentFilesEventClickId{ 0xFFFFFFFF };
 	ColorSchemeExtPreference mUIColorScheme{ ColorSchemeExtPreference::System };
-	bool mPreviewDirty{ false };
-	bool mUseDefaultTheme{ true };
-	bool mUseProjectViewport{ false };
+	bool mClosingEditors{ false };
 
 	DrawablePtr findIcon( const std::string& icon );
 };

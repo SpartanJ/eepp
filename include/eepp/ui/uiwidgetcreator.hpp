@@ -16,6 +16,26 @@ class EE_API UIWidgetCreator {
 	typedef std::function<UIWidget*( const std::string& )> CustomWidgetCb;
 	typedef std::function<UIWidget*()> RegisterWidgetCb;
 
+	/** Adds a fallback factory only for the given scene and lexical scope. Nested document scenes
+	 * do not inherit it. Scoped factories leave permanent registrations and scene ABI unchanged. */
+	class EE_API ScopedCustomWidgetCallback {
+	  public:
+		ScopedCustomWidgetCallback( UISceneNode* scene, CustomWidgetCb callback );
+
+		~ScopedCustomWidgetCallback();
+
+		ScopedCustomWidgetCallback( const ScopedCustomWidgetCallback& ) = delete;
+
+		ScopedCustomWidgetCallback& operator=( const ScopedCustomWidgetCallback& ) = delete;
+
+	  private:
+		friend class UIWidgetCreator;
+		CustomWidgetCb mCallback;
+		UISceneNode* mScene;
+		ScopedCustomWidgetCallback* mPrevious;
+		static thread_local ScopedCustomWidgetCallback* sCurrent;
+	};
+
 	typedef std::unordered_map<std::string, UIWidgetCreator::CustomWidgetCb> WidgetCallbackMap;
 	typedef std::unordered_map<std::string, UIWidgetCreator::RegisterWidgetCb>
 		RegisteredWidgetCallbackMap;

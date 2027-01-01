@@ -1,6 +1,8 @@
+#include <eepp/scene/scenemanager.hpp>
 #include <eepp/ui/charts/uichart.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
 #include <eepp/ui/tools/uiaudioplayer.hpp>
+#include <eepp/ui/tools/uidesignpreview.hpp>
 #include <eepp/ui/tools/uidiffview.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
 #include <eepp/ui/tools/uimergeview.hpp>
@@ -68,6 +70,19 @@
 #include <eepp/ui/uiwindow.hpp>
 
 namespace EE { namespace UI {
+
+thread_local UIWidgetCreator::ScopedCustomWidgetCallback*
+	UIWidgetCreator::ScopedCustomWidgetCallback::sCurrent = nullptr;
+
+UIWidgetCreator::ScopedCustomWidgetCallback::ScopedCustomWidgetCallback( UISceneNode* scene,
+																		 CustomWidgetCb callback ) :
+	mCallback( std::move( callback ) ), mScene( scene ), mPrevious( sCurrent ) {
+	sCurrent = this;
+}
+
+UIWidgetCreator::ScopedCustomWidgetCallback::~ScopedCustomWidgetCallback() {
+	sCurrent = mPrevious;
+}
 
 static bool sBaseListCreated = false;
 
@@ -379,6 +394,7 @@ void UIWidgetCreator::createBaseWidgetList() {
 		registeredWidget["viewpager"] = UIViewPager::New;
 		registeredWidget["codeeditor"] = UICodeEditor::New;
 		registeredWidget["diffview"] = Tools::UIDiffView::New;
+		registeredWidget["designpreview"] = Tools::UIDesignPreview::New;
 		registeredWidget["splitter"] = UISplitter::New;
 		registeredWidget["treeview"] = UITreeView::New;
 		registeredWidget["tableview"] = UITableView::New;
@@ -529,6 +545,15 @@ UIWidget* UIWidgetCreator::createFromName( const std::string& widgetName ) {
 
 	if ( widgetCallback.find( lwidgetName ) != widgetCallback.end() ) {
 		return widgetCallback[lwidgetName]( lwidgetName );
+	}
+
+	for ( auto* scoped = ScopedCustomWidgetCallback::sCurrent; scoped;
+		  scoped = scoped->mPrevious ) {
+		if ( scoped->mScene == Scene::SceneManager::instance()->getUISceneNode() &&
+			 scoped->mCallback ) {
+			if ( auto* widget = scoped->mCallback( lwidgetName ) )
+				return widget;
+		}
 	}
 
 	eePRINTL( "UIWidgetCreator::createFromName: \"%s\" not found", widgetName.c_str() );

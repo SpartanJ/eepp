@@ -1,25 +1,18 @@
 #include "uieditor.hpp"
+#include "filewatcher.hpp"
 #include <args/args.hxx>
-#include <eepp/graphics/textureatlasloader.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/ui/tools/uiwidgetinspector.hpp>
 #include <eepp/ui/uiconsole.hpp>
-#include <eepp/ui/uiiconthememanager.hpp>
 #include <eepp/ui/uimenubar.hpp>
 #include <eepp/ui/uimenucheckbox.hpp>
 #include <eepp/ui/uimenuitem.hpp>
 #include <eepp/ui/uimenusubmenu.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
 #include <eepp/ui/uithememanager.hpp>
-#include <eepp/ui/uiwidgetcreator.hpp>
 #include <eepp/window/runtime.hpp>
-#define PUGIXML_HEADER_ONLY
-#include <array>
 #include <iostream>
-#include <mutex>
-#include <pugixml/pugixml.hpp>
-#include <utility>
 
 namespace uieditor {
 /**
@@ -58,79 +51,6 @@ customWidget are defined in the case you use special widgets in your application
 indicate a valid replacement to be able to edit the file.
 */
 
-class PreviewScene : public UISceneNode {
-  public:
-	explicit PreviewScene( EE::Window::Window* window ) : UISceneNode( window, false ) {}
-
-	void clearDocument() {
-		// Drain the close queue without running actions, timers, or scheduled document updates.
-		getRoot()->closeAllChildren();
-		checkClose();
-	}
-};
-
-// A nested scene is updated by its owner, never also registered with SceneManager.
-class PreviewHost : public UIWidget {
-  public:
-	explicit PreviewHost( App& app ) : UIWidget( "uieditor::preview" ), mApp( app ) {
-		setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
-		setClipType( ClipType::ContentBox );
-		mScene = eeNew( PreviewScene, ( getUISceneNode()->getWindow() ) );
-		mScene->setParent( this );
-		mScene->setVisibleBoundsNode( this );
-		subscribeScheduledUpdate();
-	}
-
-	UISceneNode* scene() const { return mScene; }
-
-	void scheduledUpdate( const Time& time ) {
-		mApp.update();
-		UIWidget::scheduledUpdate( time );
-		mScene->update( time );
-	}
-
-  private:
-	App& mApp;
-	UISceneNode* mScene;
-};
-
-// efsw callbacks run on a worker thread. Only the UI thread reads documents or changes scenes.
-class UpdateListener : public efsw::FileWatchListener {
-  public:
-	void setFiles( const std::string& layout, const std::string& css, const std::string& baseCSS ) {
-		std::lock_guard<Mutex> lock( mMutex );
-		// Own these paths because the UI can select a different project while efsw is notifying.
-		mFiles = { layout, css, baseCSS };
-		mChanged = false;
-	}
-
-	void handleFileAction( efsw::WatchID, const std::string& dir, const std::string& filename,
-						   efsw::Action action, const std::string& ) {
-		if ( action != efsw::Actions::Modified && action != efsw::Actions::Add &&
-			 action != efsw::Actions::Moved )
-			return;
-		std::lock_guard<Mutex> lock( mMutex );
-		for ( const auto& file : mFiles ) {
-			if ( file.size() == dir.size() + filename.size() &&
-				 file.compare( 0, dir.size(), dir ) == 0 &&
-				 file.compare( dir.size(), filename.size(), filename ) == 0 ) {
-				mChanged = true;
-				break;
-			}
-		}
-	}
-
-	bool takeChanges() {
-		std::lock_guard<Mutex> lock( mMutex );
-		return std::exchange( mChanged, false );
-	}
-
-  private:
-	Mutex mMutex;
-	std::array<std::string, 3> mFiles;
-	bool mChanged{ false };
-};
-
 static std::string absolutePath( std::string path ) {
 	if ( FileSystem::isRelativePath( path ) ) {
 		std::string base = FileSystem::getCurrentWorkingDirectory();
@@ -138,38 +58,6 @@ static std::string absolutePath( std::string path ) {
 		path = base + path;
 	}
 	return path;
-}
-
-static URI fileURI( const std::string& path ) {
-	URI uri;
-	uri.setScheme( "file" );
-	std::string uriPath = path;
-	String::replaceAll( uriPath, "\\", "/" );
-#if EE_PLATFORM == EE_PLATFORM_WIN
-	if ( !uriPath.empty() && uriPath.front() != '/' )
-		uriPath.insert( uriPath.begin(), '/' );
-#endif
-	uri.setPath( uriPath );
-	return uri;
-}
-
-void App::invalidatePreview() {
-	mPreviewDirty = true;
-	mReloadClock.restart();
-}
-
-static bool isFont( const std::string& path ) {
-	std::string ext = FileSystem::fileExtension( path );
-	return ext == "ttf" || ext == "otf" || ext == "woff" || ext == "woff2" || ext == "otb" ||
-		   ext == "bdf" || ext == "ttc";
-}
-
-static bool isXML( const std::string& path ) {
-	return FileSystem::fileExtension( path ) == "xml";
-}
-
-static bool isCSS( const std::string& path ) {
-	return FileSystem::fileExtension( path ) == "css";
 }
 
 void App::loadConfig() {
@@ -191,196 +79,48 @@ void App::saveConfig() {
 	mIni.writeFile();
 }
 
-void App::loadImage( std::string path ) {
-	std::string name = FileSystem::fileRemoveExtension( FileSystem::fileNameFromPath( path ) );
-	if ( auto texture = TextureFactory::instance()->loadFromFile( path ) ) {
-		mPreviewScene->getResourceScope()->publishLocalDrawable(
-			name, TextureRegion::New( std::move( texture ), name ) );
-	}
-}
-
 void App::createWidgetInspector() {
 	auto context = mAppUISceneNode->makeCurrent();
-	UIWidgetInspector::create( mPreviewScene, mMenuIconSize );
-}
-
-void App::loadFont( std::string path ) {
-	std::string name = FileSystem::fileRemoveExtension( FileSystem::fileNameFromPath( path ) );
-	auto font = FontTrueType::New( name, *mPreviewScene->getResourceScope() );
-	if ( !font->loadFromFile( path ) )
-		mPreviewScene->getResourceScope()->eraseLocalFont( font.get() );
-}
-
-void App::loadImagesFromFolder( std::string folderPath ) {
-	std::vector<std::string> files = FileSystem::filesGetInPath( folderPath );
-
-	FileSystem::dirAddSlashAtEnd( folderPath );
-
-	for ( auto it = files.begin(); it != files.end(); ++it )
-		if ( Image::isImageExtension( *it ) )
-			loadImage( folderPath + ( *it ) );
-}
-
-void App::loadFontsFromFolder( std::string folderPath ) {
-	std::vector<std::string> files = FileSystem::filesGetInPath( folderPath );
-
-	FileSystem::dirAddSlashAtEnd( folderPath );
-
-	for ( auto it = files.begin(); it != files.end(); ++it )
-		if ( isFont( *it ) )
-			loadFont( folderPath + ( *it ) );
-}
-
-void App::loadLayoutsFromFolder( std::string folderPath ) {
-	std::vector<std::string> files = FileSystem::filesGetInPath( folderPath );
-
-	FileSystem::dirAddSlashAtEnd( folderPath );
-
-	for ( auto it = files.begin(); it != files.end(); ++it )
-		if ( isXML( *it ) )
-			mLayouts[FileSystem::fileRemoveExtension( ( *it ) )] = ( folderPath + ( *it ) );
+	UIWidgetInspector::create( mPreview->getPreviewScene(), mMenuIconSize );
 }
 
 void App::loadBaseStyleSheet() {
-	if ( !mUseDefaultTheme )
+	if ( !mPreview->getController().getUseBaseTheme() )
 		return;
-	updateWatches();
-	openDocument( mBaseStyleSheet );
+	for ( const auto& uri : mPreview->getController().getThemeSources() )
+		openDocument( uri.getFSPath() );
 }
 
 void App::toggleAppTheme() {
-	mUseDefaultTheme = !mUseDefaultTheme;
-	mPreviewScene->getUIThemeManager()->setDefaultTheme(
-		mProjectThemes.empty() ? ( mUseDefaultTheme ? mTheme : UIThemePtr{} )
-							   : mProjectThemes.back() );
-	if ( mUseDefaultTheme )
+	mPreview->getController().setUseBaseTheme( !mPreview->getController().getUseBaseTheme() );
+	if ( mPreview->getController().getUseBaseTheme() )
 		loadBaseStyleSheet();
-	else
-		updateWatches();
-	// Native widgets retain properties with no replacement CSS declaration. Rebuild through the
-	// normal preview path so disabling Breeze also restores their unstyled defaults.
-	refreshPreview();
 }
 
-void App::loadStyleSheet( std::string cssPath ) {
-	cssPath = absolutePath( std::move( cssPath ) );
-	if ( !FileSystem::fileExists( cssPath ) )
+void App::loadStyleSheet( std::string path ) {
+	path = absolutePath( std::move( path ) );
+	if ( !FileSystem::fileExists( path ) )
 		return;
-	mCurrentStyleSheet = std::move( cssPath );
+	mPreview->getController().setStyleSheetSources( { URI::fromFSPath( path ) } );
 	loadBaseStyleSheet();
-	updateWatches();
-	openDocument( mCurrentStyleSheet );
-	refreshPreview();
-}
-
-void App::updateWatches() {
-	mListener->setFiles( mCurrentLayout, mCurrentStyleSheet,
-						 mUseDefaultTheme ? mBaseStyleSheet : std::string{} );
-	SmallVector<std::string, 3> folders;
-	for ( const auto* file : { &mCurrentLayout, &mCurrentStyleSheet, &mBaseStyleSheet } ) {
-		if ( file->empty() || ( file == &mBaseStyleSheet && !mUseDefaultTheme ) )
-			continue;
-		std::string folder = FileSystem::fileRemoveFileName( *file );
-		if ( std::find( folders.begin(), folders.end(), folder ) == folders.end() )
-			folders.emplace_back( std::move( folder ) );
-	}
-	for ( auto it = mWatches.begin(); it != mWatches.end(); ) {
-		if ( std::find( folders.begin(), folders.end(), it->first ) == folders.end() ) {
-			mFileWatcher->removeWatch( it->second );
-			it = mWatches.erase( it );
-		} else {
-			++it;
-		}
-	}
-	for ( auto& folder : folders ) {
-		if ( mWatches.find( folder ) == mWatches.end() ) {
-			auto watch = mFileWatcher->addWatch( folder, mListener );
-			if ( watch > 0 )
-				mWatches.emplace( std::move( folder ), watch );
-		}
-	}
+	openDocument( path );
 }
 
 std::pair<UITab*, UICodeEditor*> App::openDocument( const std::string& path ) {
-	if ( mSplitter->isDocumentOpen( path ) )
-		return { nullptr, mSplitter->findEditorFromPath( path ) };
 	auto context = mAppUISceneNode->makeCurrent();
-	return mSplitter->loadFileFromPathInNewTab( path );
+	return mSplitter->isDocumentOpen( path )
+			   ? std::pair<UITab*, UICodeEditor*>{ nullptr, mSplitter->findEditorFromPath( path ) }
+			   : mSplitter->loadFileFromPathInNewTab( path );
 }
 
-std::pair<UITab*, UICodeEditor*> App::loadLayout( std::string file ) {
-	file = absolutePath( std::move( file ) );
-	if ( !FileSystem::fileExists( file ) )
+std::pair<UITab*, UICodeEditor*> App::loadLayout( std::string path ) {
+	path = absolutePath( std::move( path ) );
+	if ( !FileSystem::fileExists( path ) )
 		return { nullptr, nullptr };
-	mCurrentLayout = std::move( file );
-	updateWatches();
-	refreshPreview();
-	return openDocument( mCurrentLayout );
-}
-
-bool App::readSource( const std::string& path, std::string& source ) {
-	if ( auto* editor = mSplitter->findEditorFromPath( path ); editor && editor->isDirty() ) {
-		source = editor->getDocument().getText().toUtf8();
-		return true;
-	}
-	return FileSystem::fileGet( path, source );
-}
-
-void App::refreshPreview() {
-	mPreviewDirty = false;
-	std::string layout, baseCSS, projectCSS;
-	pugi::xml_document document;
-	if ( !mCurrentLayout.empty() ) {
-		if ( !readSource( mCurrentLayout, layout ) )
-			return;
-		auto result = document.load_buffer( layout.data(), layout.size(),
-											pugi::parse_default | pugi::parse_ws_pcdata );
-		if ( !result ) {
-			// Keep the last valid preview while the user is typing incomplete XML.
-			Log::error( "Couldn't preview %s: %s (offset %d)", mCurrentLayout.c_str(),
-						result.description(), result.offset );
-			return;
-		}
-	}
-	if ( mUseDefaultTheme && !readSource( mBaseStyleSheet, baseCSS ) )
-		return;
-	if ( !mCurrentStyleSheet.empty() && !readSource( mCurrentStyleSheet, projectCSS ) )
-		return;
-
-	auto context = mPreviewScene->makeCurrent();
-	clearPreviewDocument();
-	mPreviewScene->setURIFromURL( fileURI( mCurrentLayout ) );
-	if ( mUseDefaultTheme ) {
-		mPreviewScene->combineStyleSheet( baseCSS, false, String::hash( mBaseStyleSheet ),
-										  fileURI( mBaseStyleSheet ) );
-	}
-	if ( !mCurrentStyleSheet.empty() ) {
-		mPreviewScene->combineStyleSheet( projectCSS, false, String::hash( mCurrentStyleSheet ),
-										  fileURI( mCurrentStyleSheet ) );
-	}
-	mPreviewScene->loadLayoutNodes( document.first_child(), mPreviewScene->getRoot(),
-									String::hash( mCurrentLayout ) );
-	mPreviewScene->reloadStyle( true, true, true );
-	mPreviewScene->invalidateDraw();
-}
-
-void App::clearPreviewDocument() {
-	auto context = mPreviewScene->makeCurrent();
-	// Retire deferred CSS/images/fonts before replacing the document. Project resources remain
-	// in this scene's scope until closeProject(); author font faces belong to this document.
-	mPreviewScene->invalidateAsyncResourceLoads();
-	mPreviewScene->beginDocumentNavigation( mCurrentLayout.empty() ? URI{}
-																   : fileURI( mCurrentLayout ) );
-	static_cast<PreviewScene*>( mPreviewScene )->clearDocument();
-	mPreviewScene->clearFontFaces();
-	mPreviewScene->setStyleSheet( CSS::StyleSheet{}, false );
-	// Author @glyph-icon rules can retain project fonts. Keep them in a replaceable theme, with
-	// the shell's immutable icon theme as a lookup fallback.
-	auto* icons = mPreviewScene->getUIIconThemeManager();
-	if ( auto* theme = icons->getCurrentTheme() )
-		icons->remove( theme );
-	icons->setCurrentTheme( UIIconTheme::New( "preview-icons" ) );
-	icons->setFallbackTheme( mAppUISceneNode->getUIIconThemeManager()->getCurrentThemeHandle() );
+	auto result = openDocument( path );
+	if ( result.second )
+		mPreview->getController().openDocument( result.second->getDocumentRef() );
+	return result;
 }
 
 void App::showEditor( bool show ) {
@@ -431,36 +171,20 @@ void App::updateRecentMenu( bool projects ) {
 }
 
 void App::resizeCb() {
-	if ( !mPreviewScene || !mPreviewHost )
-		return;
 	if ( auto* viewMenu = mUIMenuBar ? mUIMenuBar->getPopUpMenu( "View" ) : nullptr ) {
 		if ( auto* item = viewMenu->getItemId( "project-viewport" ) )
-			item->asType<UIMenuCheckBox>()->setActive( mUseProjectViewport );
+			item->asType<UIMenuCheckBox>()->setActive(
+				mPreview->getController().getUseProjectViewport() );
 	}
-	bool projectViewport =
-		mUseProjectViewport && mProjectScreenSize.x > 0 && mProjectScreenSize.y > 0;
-	mPreviewScene->setFollowParentSize( !projectViewport );
-	if ( !projectViewport ) {
-		if ( mPreviewScene->getScale() != 1.f )
-			mPreviewScene->setScale( 1.f );
-		mPreviewScene->setPosition( 0, 0 );
-		return;
-	}
-	Sizef available = mPreviewHost->getPixelsSize();
-	Float scale = eemin(
-		1.f, eemin( available.x / mProjectScreenSize.x, available.y / mProjectScreenSize.y ) );
-	mPreviewScene->setPixelsSize( mProjectScreenSize );
-	mPreviewScene->setScale( scale, OriginPoint( OriginPoint::OriginTopLeft ) );
-	mPreviewScene->setPosition( ( available.x - mProjectScreenSize.x * scale ) * 0.5f,
-								( available.y - mProjectScreenSize.y * scale ) * 0.5f );
 }
 
 void App::resizeWindowToLayout() {
-	if ( mProjectScreenSize.x <= 0 || mProjectScreenSize.y <= 0 )
+	const Sizef projectSize = mPreview->getController().getViewportSize();
+	if ( projectSize.x <= 0 || projectSize.y <= 0 )
 		return;
 	Sizef windowSize( mWindow->getSize().x, mWindow->getSize().y );
-	Sizef chrome = windowSize - mPreviewHost->getPixelsSize();
-	Sizef desired = mProjectScreenSize + chrome;
+	Sizef chrome = windowSize - mPreview->getPixelsSize();
+	Sizef desired = projectSize + chrome;
 	Rect border = mWindow->getBorderSize();
 	Sizei usable = Engine::instance()
 					   ->getDisplayManager()
@@ -473,205 +197,50 @@ void App::resizeWindowToLayout() {
 	mWindow->centerToDisplay();
 }
 
-UIWidget* App::createWidget( const std::string& widgetName ) {
-	auto it = mWidgetRegistered.find( widgetName );
-	return it != mWidgetRegistered.end() ? UIWidgetCreator::createFromName( it->second ) : nullptr;
-}
-
-std::string App::pathFix( std::string path ) {
-	return FileSystem::isRelativePath( path ) ? mBasePath + path : path;
-}
-
-void App::loadUITheme( std::string themePath ) {
-	TextureAtlasLoader tgl;
-	tgl.setResourceScope( mPreviewScene->getResourceScope() );
-	tgl.loadFromFile( themePath );
-
-	std::string name(
-		FileSystem::fileRemoveExtension( FileSystem::fileNameFromPath( themePath ) ) );
-
-	auto uitheme =
-		UITheme::loadFromTextureAtlas( UITheme::New( name, name ), tgl.getTextureAtlas() );
-
-	mPreviewScene->getUIThemeManager()->setDefaultTheme( uitheme )->add( uitheme );
-	mProjectThemes.emplace_back( std::move( uitheme ) );
-}
-
 void App::onLayoutSelected( const Event* event ) {
 	if ( !event->getNode()->isType( UI_TYPE_MENUCHECKBOX ) )
 		return;
-
-	const String& txt = event->getNode()->asType<UIMenuItem>()->getText();
-
-	UIPopUpMenu* uiLayoutsMenu;
-
-	if ( ( uiLayoutsMenu = mUIMenuBar->getPopUpMenu( "Layouts" ) ) &&
-		 uiLayoutsMenu->getCount() > 0 ) {
-		for ( size_t i = 0; i < uiLayoutsMenu->getCount(); i++ )
-			uiLayoutsMenu->getItem( i )->asType<UIMenuCheckBox>()->setActive( false );
-	}
-
-	UIMenuCheckBox* chk = static_cast<UIMenuCheckBox*>( event->getNode() );
-	chk->setActive( true );
-
-	UnorderedMap<std::string, std::string>::iterator it;
-
-	if ( ( it = mLayouts.find( txt.toUtf8() ) ) != mLayouts.end() )
-		loadLayout( it->second );
+	const URI uri( event->getNode()->asType<UIMenuItem>()->getId() );
+	if ( mPreview->getController().selectLayout( uri ) )
+		openDocument( uri.getFSPath() );
 }
 
 void App::refreshLayoutList() {
-	if ( NULL == mUIMenuBar )
+	if ( !mUIMenuBar || !mPreview )
 		return;
-
 	auto context = mAppUISceneNode->makeCurrent();
-
-	if ( mLayouts.size() > 0 ) {
-		UIPopUpMenu* uiLayoutsMenu = NULL;
-
-		if ( mUIMenuBar->getButton( "Layouts" ) == NULL ) {
-			uiLayoutsMenu = UIPopUpMenu::New();
-
-			mUIMenuBar->addMenuButton( "Layouts", uiLayoutsMenu );
-
-			uiLayoutsMenu->on( Event::OnItemClicked,
-							   [this]( const Event* event ) { onLayoutSelected( event ); } );
-		} else {
-			uiLayoutsMenu = mUIMenuBar->getPopUpMenu( "Layouts" );
-		}
-
-		uiLayoutsMenu->removeAll();
-
-		for ( auto it = mLayouts.begin(); it != mLayouts.end(); ++it )
-			uiLayoutsMenu->addCheckBox( it->first )->setActive( mCurrentLayout == it->second );
-	} else if ( mUIMenuBar->getButton( "Layouts" ) != NULL ) {
-		mUIMenuBar->removeMenuButton( "Layouts" );
+	const auto& layouts = mPreview->getController().getLayouts();
+	auto* menu = mUIMenuBar->getPopUpMenu( "Layouts" );
+	if ( layouts.empty() ) {
+		if ( menu )
+			mUIMenuBar->removeMenuButton( "Layouts" );
+		return;
 	}
-}
-
-void App::loadProjectNodes( pugi::xml_node node ) {
-	mPreviewScene->getUIThemeManager()->setDefaultTheme( mUseDefaultTheme ? mTheme : UIThemePtr{} );
-
-	for ( pugi::xml_node resources = node; resources; resources = resources.next_sibling() ) {
-		std::string name = String::toLower( std::string( resources.name() ) );
-
-		if ( name == "uiproject" ) {
-			pugi::xml_node basePathNode = resources.child( "basepath" );
-
-			if ( !basePathNode.empty() ) {
-				mBasePath = pathFix( basePathNode.text().as_string() );
-				FileSystem::dirAddSlashAtEnd( mBasePath );
-			}
-
-			pugi::xml_node fontNode = resources.child( "font" );
-
-			if ( !fontNode.empty() ) {
-				for ( pugi::xml_node pathNode = fontNode.child( "path" ); pathNode;
-					  pathNode = pathNode.next_sibling( "path" ) ) {
-					std::string fontPath( pathFix( pathNode.text().as_string() ) );
-
-					if ( FileSystem::isDirectory( fontPath ) ) {
-						loadFontsFromFolder( fontPath );
-					} else if ( isFont( fontPath ) ) {
-						loadFont( fontPath );
-					}
-				}
-			}
-
-			pugi::xml_node drawableNode = resources.child( "drawable" );
-
-			if ( !drawableNode.empty() ) {
-				for ( pugi::xml_node pathNode = drawableNode.child( "path" ); pathNode;
-					  pathNode = pathNode.next_sibling( "path" ) ) {
-					std::string drawablePath( pathFix( pathNode.text().as_string() ) );
-
-					if ( FileSystem::isDirectory( drawablePath ) ) {
-						loadImagesFromFolder( drawablePath );
-					} else if ( Image::isImageExtension( drawablePath ) ) {
-						loadImage( drawablePath );
-					}
-				}
-			}
-
-			pugi::xml_node widgetNode = resources.child( "widget" );
-
-			if ( !widgetNode.empty() ) {
-				for ( pugi::xml_node cwNode = widgetNode.child( "customWidget" ); cwNode;
-					  cwNode = cwNode.next_sibling( "customWidget" ) ) {
-					std::string wname( cwNode.attribute( "name" ).as_string() );
-					std::string replacement( cwNode.attribute( "replacement" ).as_string() );
-					mWidgetRegistered[String::toLower( wname )] = std::move( replacement );
-				}
-
-				for ( auto it = mWidgetRegistered.begin(); it != mWidgetRegistered.end(); ++it ) {
-					if ( !UIWidgetCreator::existsCustomWidgetCallback( it->first ) ) {
-						UIWidgetCreator::addCustomWidgetCallback(
-							it->first, [this]( const std::string& widgetName ) -> UIWidget* {
-								return createWidget( widgetName );
-							} );
-						mRegisteredCallbacks.emplace_back( it->first );
-					}
-				}
-			}
-
-			pugi::xml_node uiNode = resources.child( "uitheme" );
-
-			if ( !uiNode.empty() ) {
-				for ( pugi::xml_node uiThemeNode = uiNode; uiThemeNode;
-					  uiThemeNode = uiThemeNode.next_sibling( "uitheme" ) ) {
-					std::string uiThemePath( pathFix( uiThemeNode.text().as_string() ) );
-
-					loadUITheme( uiThemePath );
-				}
-			}
-
-			pugi::xml_node styleSheetNode = resources.child( "stylesheet" );
-
-			if ( !styleSheetNode.empty() ) {
-				std::string cssPath = pathFix( styleSheetNode.attribute( "path" ).as_string() );
-
-				if ( isCSS( cssPath ) && FileSystem::fileExists( cssPath ) )
-					loadStyleSheet( cssPath );
-			}
-
-			pugi::xml_node layoutNode = resources.child( "layout" );
-
-			if ( !layoutNode.empty() ) {
-				bool loaded = false;
-
-				Float width = layoutNode.attribute( "width" ).as_float();
-				Float height = layoutNode.attribute( "height" ).as_float();
-
-				mProjectScreenSize = { width, height };
-				mUseProjectViewport = width > 0 && height > 0;
-
-				resizeCb();
-
-				mLayouts.clear();
-
-				for ( pugi::xml_node layNode = layoutNode.child( "path" ); layNode;
-					  layNode = layNode.next_sibling( "path" ) ) {
-					std::string layoutPath( pathFix( layNode.text().as_string() ) );
-
-					if ( FileSystem::isDirectory( layoutPath ) ) {
-						loadLayoutsFromFolder( layoutPath );
-					} else if ( FileSystem::fileExists( layoutPath ) && isXML( layoutPath ) ) {
-						mLayouts[FileSystem::fileRemoveExtension(
-							FileSystem::fileNameFromPath( layoutPath ) )] = layoutPath;
-
-						if ( !loaded ) {
-							loadLayout( layoutPath );
-							loaded = true;
-						}
-					}
-				}
-
-				if ( mLayouts.size() > 0 && !loaded )
-					loadLayout( mLayouts.begin()->second );
-			}
-
-			refreshLayoutList();
+	if ( !menu ) {
+		menu = UIPopUpMenu::New();
+		mUIMenuBar->addMenuButton( "Layouts", menu );
+		menu->on( Event::OnItemClicked,
+				  [this]( const Event* event ) { onLayoutSelected( event ); } );
+	}
+	// Rebuild menu items only when source identities change; selection changes reuse the items.
+	bool unchanged = menu->getCount() == layouts.size();
+	for ( size_t i = 0; unchanged && i < layouts.size(); ++i ) {
+		auto* item = menu->getItem( i )->asType<UIMenuCheckBox>();
+		unchanged = item->getId() == layouts[i].toString();
+	}
+	if ( unchanged ) {
+		for ( size_t i = 0; i < layouts.size(); ++i ) {
+			menu->getItem( i )->asType<UIMenuCheckBox>()->setActive(
+				layouts[i] == mPreview->getController().getLayoutSource() );
 		}
+		return;
+	}
+	menu->removeAll();
+	for ( const auto& uri : layouts ) {
+		auto name =
+			FileSystem::fileRemoveExtension( FileSystem::fileNameFromPath( uri.getFSPath() ) );
+		menu->addCheckBox( name, uri == mPreview->getController().getLayoutSource() )
+			->setId( uri.toString() );
 	}
 }
 
@@ -696,40 +265,29 @@ void App::loadLayoutFile( std::string layoutPath ) {
 	}
 }
 
-void App::loadProject( std::string projectPath ) {
-	projectPath = absolutePath( std::move( projectPath ) );
-	if ( !FileSystem::fileExists( projectPath ) )
+void App::loadProject( std::string path ) {
+	path = absolutePath( std::move( path ) );
+	if ( !mPreview->getController().openProject( URI::fromFSPath( path ) ) ) {
+		Log::error( "%s", mPreview->getController().getLastError().c_str() );
 		return;
-
-	pugi::xml_document doc;
-	pugi::xml_parse_result result = doc.load_file( projectPath.c_str() );
-
-	if ( result ) {
-		closeProject();
-		mBasePath = FileSystem::fileRemoveFileName( projectPath );
-		loadProjectNodes( doc.first_child() );
-
-		for ( auto pathIt = mRecentProjects.begin(); pathIt != mRecentProjects.end(); pathIt++ ) {
-			if ( *pathIt == projectPath ) {
-				mRecentProjects.erase( pathIt );
-				break;
-			}
-		}
-
-		mRecentProjects.insert( mRecentProjects.begin(), projectPath );
-
-		if ( mRecentProjects.size() > 10 )
-			mRecentProjects.resize( 10 );
-
-		updateRecentMenu( true );
-	} else {
-		Log::error( "Couldn't load UI Layout: %s", projectPath.c_str() );
-		Log::error( "Error description: %s", result.description() );
-		Log::error( "Error offset: %d", result.offset );
 	}
+	closeEditors();
+	loadBaseStyleSheet();
+	for ( const auto& uri : mPreview->getController().getStyleSheetSources() )
+		openDocument( uri.getFSPath() );
+	if ( !mPreview->getController().getLayoutSource().empty() )
+		openDocument( mPreview->getController().getLayoutSource().getFSPath() );
+	auto it = std::find( mRecentProjects.begin(), mRecentProjects.end(), path );
+	if ( it != mRecentProjects.end() )
+		mRecentProjects.erase( it );
+	mRecentProjects.insert( mRecentProjects.begin(), std::move( path ) );
+	if ( mRecentProjects.size() > 10 )
+		mRecentProjects.resize( 10 );
+	updateRecentMenu( true );
 }
 
 void App::closeEditors() {
+	mClosingEditors = true;
 	auto context = mAppUISceneNode->makeCurrent();
 	std::vector<UICodeEditor*> editors = mSplitter->getAllEditors();
 	while ( !editors.empty() ) {
@@ -742,35 +300,14 @@ void App::closeEditors() {
 	};
 	if ( !mSplitter->getTabWidgets().empty() && mSplitter->getTabWidgets()[0]->getTabCount() == 0 )
 		mSplitter->createCodeEditorInTabWidget( mSplitter->getTabWidgets()[0] );
+	mClosingEditors = false;
 }
 
 void App::closeProject() {
-	mPreviewDirty = false;
-	mCurrentLayout.clear();
-	mCurrentStyleSheet.clear();
-	mBasePath.clear();
-	mLayouts.clear();
 	mTmpDocs.clear();
-	mProjectScreenSize = {};
-	mUseProjectViewport = false;
-	clearPreviewDocument();
-	mPreviewScene->setURI( URI{} );
-	for ( const auto& theme : mProjectThemes )
-		mPreviewScene->getUIThemeManager()->remove( theme.get() );
-	mProjectThemes.clear();
-	mPreviewScene->getUIThemeManager()->setDefaultTheme( mUseDefaultTheme ? mTheme : UIThemePtr{} );
-	// Scope ownership releases all project assets together, including loaded texture atlases.
-	mPreviewScene->getResourceScope()->clearLocal();
-	for ( const auto& name : mRegisteredCallbacks )
-		UIWidgetCreator::removeCustomWidgetCallback( name );
-	mRegisteredCallbacks.clear();
-	mWidgetRegistered.clear();
+	mPreview->getController().close();
 	closeEditors();
-	refreshLayoutList();
-	updateWatches();
 	loadBaseStyleSheet();
-	resizeCb();
-	invalidatePreview();
 }
 
 bool App::onCloseRequestCallback( EE::Window::Window* ) {
@@ -793,21 +330,12 @@ bool App::onCloseRequestCallback( EE::Window::Window* ) {
 	return false;
 }
 
-void App::update() {
-	if ( !mWindow->isOpen() )
-		return;
-	if ( mListener->takeChanges() )
-		invalidatePreview();
-	if ( mPreviewDirty && mReloadClock.getElapsedTime() >= Milliseconds( 350 ) )
-		refreshPreview();
-}
-
 void App::imagePathOpen( const Event* event ) {
-	loadImagesFromFolder( event->getNode()->asType<UIFileDialog>()->getFullPath() );
+	mPreview->getController().addImages( event->getNode()->asType<UIFileDialog>()->getFullPath() );
 }
 
 void App::fontPathOpen( const Event* event ) {
-	loadFontsFromFolder( event->getNode()->asType<UIFileDialog>()->getFullPath() );
+	mPreview->getController().addFonts( event->getNode()->asType<UIFileDialog>()->getFullPath() );
 }
 
 void App::styleSheetPathOpen( const Event* event ) {
@@ -867,17 +395,9 @@ UIFileDialog* App::saveFileDialog( UICodeEditor* editor, bool focusOnClose ) {
 					editor->getDocument().setDeleteOnClose( false );
 					if ( wasTemporary && oldPath != path )
 						FileSystem::fileRemove( oldPath );
-					if ( mCurrentLayout == oldPath )
-						mCurrentLayout = path;
-					if ( mCurrentStyleSheet == oldPath )
-						mCurrentStyleSheet = path;
-					if ( mBaseStyleSheet == oldPath )
-						mBaseStyleSheet = path;
 					UITab* tab = mSplitter->isDocumentOpen( path );
 					if ( tab )
 						tab->setTooltipText( editor->getDocument().getFilePath() );
-					updateWatches();
-					invalidatePreview();
 					updateEditorState();
 				} else {
 					UIMessageBox* msg =
@@ -956,12 +476,16 @@ void App::executeCommand( const std::string& command ) {
 	} else if ( "toggle-editor" == command ) {
 		toggleEditor();
 	} else if ( "highlight-focus" == command ) {
-		mPreviewScene->setHighlightFocusRecursive( !mPreviewScene->getHighlightFocus() );
-		mPreviewScene->setHighlightOverRecursive( !mPreviewScene->getHighlightOver() );
+		mPreview->getPreviewScene()->setHighlightFocusRecursive(
+			!mPreview->getPreviewScene()->getHighlightFocus() );
+		mPreview->getPreviewScene()->setHighlightOverRecursive(
+			!mPreview->getPreviewScene()->getHighlightOver() );
 	} else if ( "debug-boxes" == command ) {
-		mPreviewScene->setDrawBoxesRecursive( !mPreviewScene->getDrawBoxes() );
+		mPreview->getPreviewScene()->setDrawBoxesRecursive(
+			!mPreview->getPreviewScene()->getDrawBoxes() );
 	} else if ( "debug-data" == command ) {
-		mPreviewScene->setDrawDebugDataRecursive( !mPreviewScene->getDrawDebugData() );
+		mPreview->getPreviewScene()->setDrawDebugDataRecursive(
+			!mPreview->getPreviewScene()->getDrawDebugData() );
 	} else if ( "inspect-widgets" == command ) {
 		createWidgetInspector();
 	} else if ( "save-doc" == command ) {
@@ -976,14 +500,15 @@ void App::executeCommand( const std::string& command ) {
 		mUIMenuBar->getPopUpMenu( "View" )
 			->getItemId( "use-app-theme" )
 			->asType<UIMenuCheckBox>()
-			->setActive( mUseDefaultTheme );
+			->setActive( mPreview->getController().getUseBaseTheme() );
 	} else if ( "project-viewport" == command ) {
-		mUseProjectViewport = !mUseProjectViewport;
+		mPreview->getController().setUseProjectViewport(
+			!mPreview->getController().getUseProjectViewport() );
 		resizeCb();
 	} else if ( "resize-preview" == command ) {
 		resizeWindowToLayout();
 	} else if ( "reload-style-state" == command ) {
-		mPreviewScene->getRoot()->reportStyleStateChangeRecursive();
+		mPreview->getPreviewScene()->getRoot()->reportStyleStateChangeRecursive();
 	}
 }
 
@@ -1064,16 +589,18 @@ void App::createAppMenu() {
 			return;
 		UIMenuItem* item = event->getNode()->asType<UIMenuItem>();
 		mUIColorScheme = ColorSchemePreferences::fromStringExt( item->getId() );
-		mPreviewScene->setColorSchemePreference( mUIColorScheme );
-		invalidatePreview();
+		mPreview->getPreviewScene()->setColorSchemePreference( mUIColorScheme );
+		mPreview->getController().invalidate();
 	} );
 
 	UIPopUpMenu* viewMenu = UIPopUpMenu::New();
 	viewMenu->addSubMenu( i18n( "ui_prefers_color_scheme", "UI Prefers Color Scheme" ),
 						  findIcon( "color-scheme" ), colorsMenu );
 	viewMenu->addSeparator();
-	viewMenu->addCheckBox( "Use app theme (Breeze)", mUseDefaultTheme )->setId( "use-app-theme" );
-	viewMenu->addCheckBox( "Use project viewport", mUseProjectViewport )
+	viewMenu->addCheckBox( "Use app theme (Breeze)", mPreview->getController().getUseBaseTheme() )
+		->setId( "use-app-theme" );
+	viewMenu
+		->addCheckBox( "Use project viewport", mPreview->getController().getUseProjectViewport() )
 		->setId( "project-viewport" );
 	viewMenu->addSeparator();
 	viewMenu->add( "Highlight Focus & Hover", nullptr, "F6" )->setId( "highlight-focus" );
@@ -1093,12 +620,8 @@ void App::createAppMenu() {
 App::App() {}
 
 App::~App() {
-	// Stop and join the producer before destroying the queue or anything referenced by callbacks.
-	delete mFileWatcher;
-	delete mListener;
 	saveConfig();
 	releaseEditor();
-	mProjectThemes.clear();
 	mTheme.reset();
 	// Destroy scenes while this client's callback state is still alive.
 	mUIApplication.reset();
@@ -1108,15 +631,13 @@ void App::releaseEditor() {
 	if ( mMsgBox )
 		mMsgBox->clearEventListener();
 	mMsgBox = nullptr;
-	for ( const auto& name : mRegisteredCallbacks )
-		UIWidgetCreator::removeCustomWidgetCallback( name );
-	mRegisteredCallbacks.clear();
+	// Ends the preview session before the splitter that provides its documents.
+	eeSAFE_DELETE( mPreview );
 	eeSAFE_DELETE( mSplitter );
 }
 
 int App::init( const Float& pixelDensityConf, const bool& useAppTheme, std::string cssFile,
 			   std::string xmlFile, std::string projectFile, const std::string& colorScheme ) {
-	mUseDefaultTheme = useAppTheme;
 	// UIApplication selects the resource working directory; CLI files belong to the caller's cwd.
 	if ( !cssFile.empty() )
 		cssFile = absolutePath( std::move( cssFile ) );
@@ -1148,9 +669,6 @@ int App::init( const Float& pixelDensityConf, const bool& useAppTheme, std::stri
 	if ( !mWindow || !mWindow->isOpen() || !mAppUISceneNode )
 		return EXIT_FAILURE;
 
-	mFileWatcher = new efsw::FileWatcher();
-	mListener = new UpdateListener();
-	mFileWatcher->watch();
 	mWindow->setCloseRequestCallback(
 		[this]( auto* window ) -> bool { return onCloseRequestCallback( window ); } );
 	mWindow->setQuitCallback( [this]( EE::Window::Window* win ) {
@@ -1163,7 +681,6 @@ int App::init( const Float& pixelDensityConf, const bool& useAppTheme, std::stri
 	auto context = mAppUISceneNode->makeCurrent();
 	mAppUISceneNode->enableDrawInvalidation();
 	mDisplayDPI = mAppUISceneNode->getDPI();
-	mBaseStyleSheet = mResPath + "ui/breeze.css";
 	mTheme = mAppUISceneNode->getUIThemeManager()->getDefaultThemeHandle();
 	mMenuIconSize =
 		StyleSheetLength( 11, StyleSheetLength::Dp ).asPixels( 0, Sizef(), mDisplayDPI );
@@ -1180,6 +697,38 @@ int App::init( const Float& pixelDensityConf, const bool& useAppTheme, std::stri
 	</vbox>
 	)xml";
 	mAppUISceneNode->loadLayoutFromString( baseUI );
+
+	mAppUISceneNode->bind( "preview_container", mPreviewLayout );
+	mPreview = UIDesignPreview::New();
+	mPreview->setParent( mPreviewLayout );
+	mPreview->getPreviewScene()->setId( "previewScene" );
+	mPreview->getPreviewScene()->setColorSchemePreference( mUIColorScheme );
+	DesignPreviewController::HostServices services;
+	services.findDocument = [this]( const URI& uri ) -> std::shared_ptr<TextDocument> {
+		if ( !mSplitter )
+			return {};
+		if ( auto* editor = mSplitter->findEditorFromPath( uri.getFSPath() ) )
+			return editor->getDocumentRef();
+		return {};
+	};
+	services.subscribeDocuments = [this]( DesignPreviewController::Changed changed ) {
+		mDocumentsChanged = std::move( changed );
+		return [this] { mDocumentsChanged = {}; };
+	};
+	services.subscribeFiles =
+		[watcher = std::make_shared<FileWatcher>()]( const FileWatcher::WatchList& paths,
+													 FileWatcher::FileChanged changed ) {
+			return watcher->subscribe( paths, std::move( changed ) );
+		};
+	services.reloadUnmodifiedDocuments = true;
+	mPreview->getController().setHostServices( std::move( services ) );
+	mPreview->getController().setBaseTheme( mTheme );
+	mPreview->getController().setThemeSources( { URI::fromFSPath( mTheme->getStyleSheetPath() ) } );
+	mPreview->getController().setUseBaseTheme( useAppTheme );
+	mPreview->getController().setOnStateChanged( [this] {
+		refreshLayoutList();
+		resizeCb();
+	} );
 
 	createAppMenu();
 	createKeyBindings();
@@ -1198,23 +747,11 @@ int App::init( const Float& pixelDensityConf, const bool& useAppTheme, std::stri
 		}
 	}
 	mAppUISceneNode->bind( "code_container", mBaseLayout );
-	mAppUISceneNode->bind( "preview_container", mPreviewLayout );
 	mAppUISceneNode->bind( "project_splitter", mProjectSplitter );
 	mSidePanel = mProjectSplitter->getFirstWidget();
 	mSplitter = UICodeEditorSplitter::New( this, mAppUISceneNode, nullptr, colorSchemes, "eepp" );
 	mSplitter->setHideTabBarOnSingleTab( false );
 	mSplitter->createEditorWithTabWidget( mBaseLayout );
-	mPreviewHost = eeNew( PreviewHost, ( *this ) );
-	mPreviewHost->setParent( mPreviewLayout );
-	mPreviewScene = static_cast<PreviewHost*>( mPreviewHost )->scene();
-	mPreviewScene->setId( "previewScene" );
-	mPreviewScene->getResourceScope()->importCatalog( defaultResourceScope().getLocalCatalog() );
-	mPreviewScene->getUIIconThemeManager()->setFallbackTheme(
-		mAppUISceneNode->getUIIconThemeManager()->getCurrentThemeHandle() );
-	mPreviewScene->setColorSchemePreference( mUIColorScheme );
-	mPreviewScene->enableDrawInvalidation();
-	mPreviewScene->getUIThemeManager()->setDefaultTheme( mUseDefaultTheme ? mTheme : UIThemePtr{} );
-	mPreviewHost->on( Event::OnSizeChange, [this]( const Event* ) { resizeCb(); } );
 	mProjectSplitter->setSplitPartition( StyleSheetLength( 30, StyleSheetLength::Percentage ) );
 	updateRecentMenu( true );
 	updateRecentMenu( false );
@@ -1274,16 +811,8 @@ void App::onDocumentSelectionChange( UICodeEditor* editor, TextDocument& ) {
 	tryUpdateEditorTitle( editor );
 }
 
-void App::onDocumentModified( UICodeEditor* editor, TextDocument& doc ) {
+void App::onDocumentModified( UICodeEditor* editor, TextDocument& ) {
 	tryUpdateEditorTitle( editor );
-
-	if ( doc.getFilePath() == mCurrentLayout ) {
-		invalidatePreview();
-	} else if ( doc.getFilePath() == mCurrentStyleSheet ) {
-		invalidatePreview();
-	} else if ( mUseDefaultTheme && doc.getFilePath() == mBaseStyleSheet ) {
-		invalidatePreview();
-	}
 }
 
 void App::onDocumentUndoRedo( UICodeEditor* editor, TextDocument& doc ) {
@@ -1291,6 +820,8 @@ void App::onDocumentUndoRedo( UICodeEditor* editor, TextDocument& doc ) {
 }
 
 void App::onDocumentLoaded( UICodeEditor* editor, const std::string& path ) {
+	if ( mDocumentsChanged )
+		mDocumentsChanged();
 	mSplitter->removeUnusedTab( mSplitter->tabWidgetFromEditor( editor ) );
 
 	updateEditorTabTitle( editor );
@@ -1367,9 +898,12 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 }
 
 void App::onCodeEditorFocusChange( UICodeEditor* editor ) {
+	if ( mClosingEditors || !mPreview )
+		return;
 	std::string ext( FileSystem::fileExtension( editor->getDocument().getFilePath() ) );
 	if ( ext == "xml" && !editor->getDocument().isEmpty() &&
-		 editor->getDocument().getFilePath() != mCurrentLayout )
+		 URI::fromFSPath( editor->getDocument().getFilePath() ) !=
+			 mPreview->getController().getLayoutSource() )
 		loadLayout( editor->getDocument().getFilePath() );
 }
 

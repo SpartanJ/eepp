@@ -3102,6 +3102,7 @@ solution "eepp"
 			includedirs { systemaudio_src }
 			files { "src/tests/unit_tests/systemaudio/*.cpp", "src/tools/eemix/mixercontroller.cpp" }
 		end
+		files { "src/tools/uieditor/filewatcher.cpp" }
 		eepp_module_globalshortcuts_add()
 		includedirs { "src/modules/globalshortcuts/src" }
 		files { "src/tests/unit_tests/globalshortcuts/*.cpp" }

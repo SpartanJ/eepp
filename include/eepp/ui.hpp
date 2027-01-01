@@ -92,6 +92,8 @@
 #include <eepp/ui/radialgradientdrawable.hpp>
 #include <eepp/ui/splitdirection.hpp>
 #include <eepp/ui/tablelayouter.hpp>
+#include <eepp/ui/tools/designpreviewcontroller.hpp>
+#include <eepp/ui/tools/designproject.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
 #include <eepp/ui/tools/keybindingsconfig.hpp>
 #include <eepp/ui/tools/keybindingsconfigdata.hpp>
@@ -99,6 +101,7 @@
 #include <eepp/ui/tools/uiaudioplayer.hpp>
 #include <eepp/ui/tools/uicodeeditorsplitter.hpp>
 #include <eepp/ui/tools/uicolorpicker.hpp>
+#include <eepp/ui/tools/uidesignpreview.hpp>
 #include <eepp/ui/tools/uidiffview.hpp>
 #include <eepp/ui/tools/uidocfindreplace.hpp>
 #include <eepp/ui/tools/uifontpickerdialog.hpp>

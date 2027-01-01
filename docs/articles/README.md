@@ -12,6 +12,7 @@ supported behavior; class headers and current source code remain the reference f
 | Preview and edit native XML/CSS layouts | [UI editor](ui_editor.md) | [Application UI authoring](ui_authoring.md), [Runtime UI inspector](ui_inspector.md) |
 | Translate application text and format localized numbers | [Localization with Locale and Translator](localization.md) | [Date and time controls](ui_date_time_pickers.md), [UI direction and RTL](ui_rtl.md) |
 | Support right-to-left languages or logical `start`/`end` layouts | [UI direction and RTL](ui_rtl.md) | [CSS specification](css_specification.md#direction) for `direction` and flow-relative properties |
+| Embed a native XML/CSS design preview | [Design preview component](ui_design_preview.md) | [Application UI authoring](ui_authoring.md), [Runtime UI inspector](ui_inspector.md) |
 | Inspect or automate a running UI | [Runtime UI inspector](ui_inspector.md) | [Application UI authoring](ui_authoring.md) for a layout debugging workflow |
 | Look up environment variables, defaults, or runtime overrides | [Environment variables](environment_variables.md) | [Runtime UI inspector](ui_inspector.md) for automation, [UI introduction](ui_introduction.md) for rendering preferences |
 | Bind application data or commands to widgets | [UI data binding](ui_databinding.md) | [Application UI authoring](ui_authoring.md) for screen structure |
