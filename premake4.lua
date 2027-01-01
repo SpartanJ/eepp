@@ -1195,8 +1195,16 @@ function vfs_sftp_enabled()
 	return _OPTIONS["without-vfs-sftp"] == nil and not os.is_real("emscripten")
 end
 
-function eepp_module_vfs_dependencies()
+local function efsw_link()
 	links { "efsw-static" }
+	-- The native Haiku backend uses the node monitor and BLooper from libbe.
+	if os.is_real("haiku") then
+		links { "be" }
+	end
+end
+
+function eepp_module_vfs_dependencies()
+	efsw_link()
 	includedirs { "src/modules/vfs/include/", "src/thirdparty/efsw/include" }
 	-- VFS and efsw create threads directly; FreeBSD requires an explicit libpthread link.
 	if os.is_real("bsd") then
@@ -2348,7 +2356,7 @@ solution "eepp"
 		targetdir(build_output .. "bin/")
 		includedirs { "src/thirdparty/efsw/include", "src/thirdparty/efsw/src" }
 		files { "src/thirdparty/efsw/src/agent/*.cpp" }
-		links { "efsw-static" }
+		efsw_link()
 		if not is_vs() then
 			buildoptions{ "-std=c++20" }
 		end
@@ -2834,7 +2842,8 @@ solution "eepp"
 		language "C++"
 		eepp_module_backward_add( false )
 		includedirs { "src/thirdparty/efsw/include", "src/thirdparty" }
-		links { "efsw-static", "pugixml-static" }
+		efsw_link()
+		links { "pugixml-static" }
 		if not os.is_real("windows") and not os.is_real("haiku") then
 			links { "pthread" }
 		end
@@ -2850,7 +2859,8 @@ solution "eepp"
 		files { "src/tools/ecode/**.cpp" }
 		eepp_module_backward_add( true )
 		includedirs { "src/thirdparty/efsw/include", "src/thirdparty", "src/modules/languages-syntax-highlighting/src" }
-		links { "efsw-static", "languages-syntax-highlighting-static", "libyaml-static", "tinyexpr-static" }
+		efsw_link()
+		links { "languages-syntax-highlighting-static", "libyaml-static", "tinyexpr-static" }
 		eepp_module_eterm_add()
 		if os.is("windows") then
 			links { "gumbo-parser-static" }
@@ -2906,7 +2916,7 @@ solution "eepp"
 		language "C++"
 		eepp_module_backward_add( false )
 		files { "src/tools/eterm/**.cpp" }
-		links { "efsw-static" }
+		efsw_link()
 		eepp_module_eterm_add()
 		includedirs { "src/thirdparty/efsw/include", "src/thirdparty" }
 		if os.is_real("linux") or os.is_real("bsd") then
@@ -3188,7 +3198,7 @@ solution "eepp"
 			links { "Cocoa.framework" }
 		end
 		eepp_module_vfs_add()
-		links { "efsw-static" }
+		efsw_link()
 		eepp_module_backward_add( false )
 		eepp_module_system_metrics_add()
 		includedirs { "src/modules/system-metrics/src" }

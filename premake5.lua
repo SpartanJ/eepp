@@ -1117,8 +1117,16 @@ function vfs_sftp_enabled()
 	return _OPTIONS["without-vfs-sftp"] == nil and not os.istarget("emscripten")
 end
 
-function eepp_module_vfs_dependencies()
+local function efsw_link()
 	links { "efsw-static" }
+	-- The native Haiku backend uses the node monitor and BLooper from libbe.
+	if os.istarget("haiku") then
+		links { "be" }
+	end
+end
+
+function eepp_module_vfs_dependencies()
+	efsw_link()
 	incdirs { "src/modules/vfs/include/", "src/thirdparty/efsw/include" }
 	-- VFS and efsw create threads directly; FreeBSD requires an explicit libpthread link.
 	filter "system:bsd"
@@ -2330,7 +2338,7 @@ workspace "eepp"
 		targetdir(build_output .. "bin")
 		incdirs { "src/thirdparty/efsw/include", "src/thirdparty/efsw/src" }
 		files { "src/thirdparty/efsw/src/agent/*.cpp" }
-		links { "efsw-static" }
+		efsw_link()
 		build_base_cpp_configuration( "efsw-agent" )
 		set_mingw_static_runtime()
 		filter { "system:not windows", "system:not haiku" }
@@ -2814,7 +2822,8 @@ workspace "eepp"
 		language "C++"
 		eepp_module_backward_add( false )
 		incdirs { "src/thirdparty/efsw/include", "src/thirdparty" }
-		links { "efsw-static", "pugixml-static" }
+		efsw_link()
+		links { "pugixml-static" }
 		files { "src/tools/uieditor/*.cpp" }
 		build_link_configuration( "eepp-UIEditor", true )
 		filter "system:macosx"
@@ -2828,7 +2837,8 @@ workspace "eepp"
 		files { "src/tools/ecode/**.cpp" }
 		eepp_module_backward_add( true )
 		incdirs { "src/thirdparty/efsw/include", "src/thirdparty", "src/modules/languages-syntax-highlighting/src" }
-		links { "efsw-static", "languages-syntax-highlighting-static", "libyaml-static", "tinyexpr-static" }
+		efsw_link()
+		links { "languages-syntax-highlighting-static", "libyaml-static", "tinyexpr-static" }
 		eepp_module_eterm_add()
 		build_link_configuration( "ecode", false )
 		filter { "system:windows" }
@@ -2878,7 +2888,7 @@ workspace "eepp"
 		eepp_module_backward_add( false )
 		incdirs { "src/thirdparty/efsw/include", "src/thirdparty" }
 		files { "src/tools/eterm/**.cpp" }
-		links { "efsw-static" }
+		efsw_link()
 		eepp_module_eterm_add()
 		build_link_configuration( "eterm", false )
 		filter { "system:windows", "action:vs*" }
@@ -3175,7 +3185,7 @@ workspace "eepp"
 			links { "util" }
 		filter {}
 		eepp_module_vfs_add()
-		links { "efsw-static" }
+		efsw_link()
 		eepp_module_backward_add( false )
 		eepp_module_system_metrics_add()
 		incdirs { "src/modules/system-metrics/src" }

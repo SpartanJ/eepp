@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     efsw = {
-      url = "github:SpartanJ/efsw/22f17a0bcdf3a4edf61f8b14328391463389e548";
+      url = "github:SpartanJ/efsw/5d0643cece7ff99a0c9006f3d0b2bfffe8e03d24";
       flake = false;
     };
     soil2 = {

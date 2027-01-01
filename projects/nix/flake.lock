@@ -3,17 +3,17 @@
     "efsw": {
       "flake": false,
       "locked": {
-        "lastModified": 1768918917,
-        "narHash": "sha256-BuuQDpqtVMuWrhkNnELnz8JlFGv0fE0Rdtkgad0Wprs=",
+        "lastModified": 1798664698,
+        "narHash": "sha256-T/c+63cgKvoGZtPzymxcWnmaelh3FQ07rRqzTyk0up8=",
         "owner": "SpartanJ",
         "repo": "efsw",
-        "rev": "22f17a0bcdf3a4edf61f8b14328391463389e548",
+        "rev": "5d0643cece7ff99a0c9006f3d0b2bfffe8e03d24",
         "type": "github"
       },
       "original": {
         "owner": "SpartanJ",
         "repo": "efsw",
-        "rev": "22f17a0bcdf3a4edf61f8b14328391463389e548",
+        "rev": "5d0643cece7ff99a0c9006f3d0b2bfffe8e03d24",
         "type": "github"
       }
     },
