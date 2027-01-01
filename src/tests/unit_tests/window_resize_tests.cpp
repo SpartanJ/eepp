@@ -28,7 +28,7 @@ UTEST( WindowResize, ProgrammaticResizeKeepsDrawableAndSceneInPixels ) {
 UTEST( WindowResize, ProgrammaticResizeKeepsThePosition ) {
 	// Hidden windows do not report where they move.
 	if ( Runtime::forceHiddenWindows() )
-		UTEST_SKIP( "Needs a visible window" );
+		UTEST_SKIP( "Needs a visible window: set EEPP_WINDOW_HIDDEN=0" );
 	UIApplication app( WindowSettings{ 320, 240, "Resize in place", WindowStyle::Titlebar },
 					   UIApplication::Settings{}, ContextSettings( false, 0, 0 ) );
 	auto* window = app.getWindow();

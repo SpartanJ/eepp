@@ -102,6 +102,8 @@ jobs:
         SDL_AUDIODRIVER: dummy
         SDL_AUDIO_DRIVER: dummy
         ALSOFT_DRIVERS: "null"
+        # Also run the tests that need a visible window, which are skipped by default.
+        EEPP_WINDOW_HIDDEN: "0"
       run: |
         set +e
         cd bin/unit_tests

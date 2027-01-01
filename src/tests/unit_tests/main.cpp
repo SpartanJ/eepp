@@ -31,6 +31,11 @@ EE_MAIN_FUNC int main( int argc, char* argv[] ) {
 	// Keep native rendering while isolating automatic PRIMARY publication from the desktop.
 	EE::System::Sys::setEnv( "EEPP_DISABLE_NATIVE_PRIMARY_SELECTION", "1" );
 
+	// The suite usually runs while the desktop is in use: no test can show a window, whatever style
+	// it asks for. Tests that need a visible one are skipped, unless EEPP_WINDOW_HIDDEN=0 is set.
+	if ( !std::getenv( "EEPP_WINDOW_HIDDEN" ) )
+		EE::System::Sys::setEnv( "EEPP_WINDOW_HIDDEN", "1" );
+
 #if EE_PLATFORM == EE_PLATFORM_MACOS
 	// Temporary workaround for accelerated Cocoa OpenGL context churn, which can stall the
 	// desktop even when SDL successfully destroys the contexts. The longer-term fix is to

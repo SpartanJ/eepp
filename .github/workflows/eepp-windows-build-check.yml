@@ -136,6 +136,8 @@ jobs:
         SDL_AUDIODRIVER: dummy
         SDL_AUDIO_DRIVER: dummy
         ALSOFT_DRIVERS: "null"
+        # Also run the tests that need a visible window, which are skipped by default.
+        EEPP_WINDOW_HIDDEN: "0"
       run: |
         projects/scripts/ci/run-with-timeout.ps1 -Program bin\unit_tests\eepp-unit_tests.exe -Seconds 900 -DumpDir bin\unit_tests\output
     - name: Windows UI Automation accessibility tests

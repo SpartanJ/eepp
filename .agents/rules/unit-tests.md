@@ -19,7 +19,10 @@ The required default workflow is:
 1. Build the release unit-test target (use ninja build).
 2. On a usable desktop, run `bin/unit_tests/eepp-unit_tests` directly, without
    Xvfb. The unit-test build defines `EE_UNIT_TESTS`, making `WindowStyle::Default` include
-   `WindowStyle::Hidden`; native test windows remain hidden and do not take desktop focus.
+   `WindowStyle::Hidden`, and the harness sets `EEPP_WINDOW_HIDDEN=1`, so native test windows remain
+   hidden and do not take desktop focus. The tests that need a visible window are skipped: run them
+   with `EEPP_WINDOW_HIDDEN=0`, under Xvfb unless the user agrees to see windows. The CI unit-test
+   steps set it.
 3. If sandbox restrictions prevent access to the host display, retry the same native command with
    elevated permissions. A sandbox display failure does not establish that the host lacks a display.
 4. When no usable display is available, use `EEPP_RUNTIME=headless bin/unit_tests/eepp-unit_tests`.
