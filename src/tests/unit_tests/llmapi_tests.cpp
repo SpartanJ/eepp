@@ -450,3 +450,76 @@ UTEST( LLMApi, onlyConversationsUseTheCache ) {
 	for ( const char* url : { CHAT, RESPONSES, MESSAGES, INTERACTIONS } )
 		EXPECT_TRUE( write( url, prompt ).dump().find( "cache" ) == std::string::npos );
 }
+
+UTEST( LLMApi, readsTheTokensOfTheRequest ) {
+	const auto tokens = []( const char* url, const char* event ) {
+		const auto api = LLMApi::create( url );
+		api->read( json::parse( event ), []( const std::string&, bool ) {} );
+		return api->getInputTokens();
+	};
+	EXPECT_EQ( 12u, tokens( CHAT, R"({"choices":[],"usage":{"prompt_tokens":12}})" ) );
+	EXPECT_EQ( 0u, tokens( CHAT, R"({"choices":[],"usage":null})" ) );
+	EXPECT_EQ( 9u, tokens( "http://localhost/api/chat",
+						   R"({"message":{"content":""},"done":true,"prompt_eval_count":9})" ) );
+	EXPECT_EQ(
+		30u,
+		tokens( RESPONSES,
+				R"({"type":"response.completed","response":{"usage":{"input_tokens":30}}})" ) );
+	EXPECT_EQ( 0u, tokens( RESPONSES, R"({"type":"response.completed","response":{}})" ) );
+	// The cached tokens are not part of input_tokens.
+	EXPECT_EQ(
+		111u,
+		tokens(
+			MESSAGES,
+			R"({"type":"message_start","message":{"usage":{"input_tokens":1,"cache_creation_input_tokens":10,"cache_read_input_tokens":100}}})" ) );
+	EXPECT_EQ(
+		7u,
+		tokens(
+			INTERACTIONS,
+			R"({"event_type":"interaction.completed","interaction":{"status":"completed","usage":{"total_input_tokens":7}}})" ) );
+}
+
+UTEST( LLMApi, knowsIfTheAnswerWasCut ) {
+	const auto isCut = []( const char* url, const char* event ) {
+		const auto api = LLMApi::create( url );
+		api->read( json::parse( event ), []( const std::string&, bool ) {} );
+		return api->isCut();
+	};
+	EXPECT_TRUE( isCut( CHAT, R"({"choices":[{"delta":{},"finish_reason":"length"}]})" ) );
+	EXPECT_FALSE( isCut( CHAT, R"({"choices":[{"delta":{},"finish_reason":"stop"}]})" ) );
+	EXPECT_FALSE( isCut( CHAT, R"({"choices":[{"delta":{},"finish_reason":null}]})" ) );
+	EXPECT_TRUE( isCut( "http://localhost/api/chat",
+						R"({"message":{"content":""},"done":true,"done_reason":"length"})" ) );
+	EXPECT_TRUE( isCut( RESPONSES, R"({"type":"response.incomplete","response":{}})" ) );
+	EXPECT_FALSE( isCut( RESPONSES, R"({"type":"response.completed","response":{}})" ) );
+	EXPECT_TRUE(
+		isCut( MESSAGES, R"({"type":"message_delta","delta":{"stop_reason":"max_tokens"}})" ) );
+	EXPECT_FALSE(
+		isCut( MESSAGES, R"({"type":"message_delta","delta":{"stop_reason":"end_turn"}})" ) );
+	EXPECT_TRUE( isCut(
+		INTERACTIONS,
+		R"({"event_type":"interaction.completed","interaction":{"status":"incomplete"}})" ) );
+}
+
+UTEST( LLMApi, declaresToolsThatCannotBeCalled ) {
+	auto prompt = promptWith( json::array( { user( "hi" ) } ) );
+	EXPECT_FALSE( write( CHAT, prompt ).contains( "tool_choice" ) );
+	prompt.callTools = false;
+	for ( const auto* url : { CHAT, RESPONSES } ) {
+		const auto body = write( url, prompt );
+		EXPECT_TRUE( body.contains( "tools" ) );
+		EXPECT_TRUE( body["tool_choice"] == "none" );
+	}
+	// Changing it discards the cache of the messages.
+	EXPECT_FALSE( write( MESSAGES, prompt ).contains( "tool_choice" ) );
+}
+
+UTEST( LLMApi, mistralNeedsAnAnswerAfterATool ) {
+	auto prompt =
+		promptWith( json::array( { user( "hi" ), toolResult( "a", "x" ), user( "no" ) } ) );
+	EXPECT_EQ( 4u, write( CHAT, prompt )["messages"].size() );
+	prompt.model.provider = "mistral";
+	const auto messages = write( CHAT, prompt )["messages"];
+	ASSERT_EQ( 5u, messages.size() );
+	EXPECT_TRUE( messages[3]["role"] == "assistant" );
+}

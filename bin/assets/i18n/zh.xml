@@ -1238,4 +1238,15 @@ file in the directory tree.</string>
 	<string name="ai_tool_allow_commands">在此对话中允许所有命令</string>
 	<string name="ai_tool_allow_edits">在此对话中允许所有编辑</string>
 	<string name="ai_tool_deny">拒绝</string>
+	<string name="ai_compact_chat">压缩对话</string>
+	<string name="ai_compact_chat_tooltip">用摘要替换发送给模型的消息。消息仍保留在对话中。</string>
+	<string name="ai_compacting">正在压缩对话…</string>
+	<string name="ai_compacted">对话已压缩：模型将收到摘要，而不是上方的消息</string>
+	<string name="ai_compacted_incomplete">对话已压缩，但模型没有足够的空间写完摘要：请检查是否遗漏了重要内容</string>
+	<string name="ai_show_summary">显示摘要</string>
+	<string name="ai_hide_summary">隐藏摘要</string>
+	<string name="ai_undo_compaction">删除摘要并重新发送上方的消息</string>
+	<string name="ai_nothing_to_compact">没有可压缩的内容</string>
+	<string name="ai_compact_failed">无法压缩对话：{error}</string>
+	<string name="ai_empty_summary">模型没有写出摘要。</string>
 </resources>

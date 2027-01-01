@@ -86,7 +86,7 @@ static std::initializer_list<std::string> AIAssistantCommandList = {
 	"ai-clone-chat",   "ai-settings",	  "ai-toggle-private-chat", "ai-save-chat",
 	"ai-rename-chat",  "ai-show-menu",	  "ai-chat-toggle-role",	"ai-refresh-local-models",
 	"ai-add-chat",	   "ai-select-model", "ai-toggle-agent-mode",	"ai-agent-config",
-	"new-ai-assistant"
+	"ai-compact-chat", "new-ai-assistant"
 
 };
 
@@ -690,6 +690,7 @@ void AIAssistantPlugin::loadAIAssistantConfig( const std::string& path, bool upd
 		mKeyBindings["ai-select-model"] = "mod+shift+x";
 		mKeyBindings["ai-toggle-agent-mode"] = "mod+shift+d";
 		mKeyBindings["ai-agent-config"] = "shift+alt+c";
+		mKeyBindings["ai-compact-chat"] = "shift+alt+k";
 		mKeyBindings["ai-add-chat"] = "mod+shift+return";
 	}
 

@@ -34,6 +34,18 @@ LLMProviders providers() {
 
 } // namespace
 
+UTEST( LocalModelDiscovery, usesTheContextOfTheServer ) {
+	auto result = LocalModelDiscovery::parse( "local", R"({"data":[
+			{"id":"a","max_context_length":131072,"loaded_context_length":8192},
+			{"id":"b","meta":{"n_ctx_train":131072,"n_ctx":16384}},
+			{"id":"c","meta":{"n_ctx_train":131072}}]})" );
+	ASSERT_TRUE( result );
+	ASSERT_EQ( 3u, result.value().size() );
+	EXPECT_EQ( 8192u, result.value()[0].maxTokens.value_or( 0 ) );
+	EXPECT_EQ( 16384u, result.value()[1].maxTokens.value_or( 0 ) );
+	EXPECT_FALSE( result.value()[2].maxTokens );
+}
+
 UTEST( LocalModelDiscovery, parsesSupportedWireFormats ) {
 	for (
 		const auto* body :
@@ -50,6 +62,7 @@ UTEST( LocalModelDiscovery, parsesSupportedWireFormats ) {
 		EXPECT_STREQ( "Test", model.displayName->c_str() );
 		ASSERT_TRUE( model.maxOutputTokens );
 		EXPECT_EQ( 4096u, *model.maxOutputTokens );
+		EXPECT_EQ( 4096u, model.maxTokens.value_or( 0 ) );
 		EXPECT_TRUE( model.isEphemeral );
 		EXPECT_EQ(
 			hashCombine( std::hash<std::string>()( "test" ), std::hash<std::string>()( "local" ) ),

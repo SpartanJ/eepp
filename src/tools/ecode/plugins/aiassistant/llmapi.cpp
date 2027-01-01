@@ -29,6 +29,11 @@ static std::string stringOf( const json& object, const char* key ) {
 	return it != object.end() && it->is_string() ? it->get<std::string>() : std::string{};
 }
 
+static std::size_t numberOf( const json& object, const char* key ) {
+	const auto it = object.find( key );
+	return it != object.end() && it->is_number_unsigned() ? it->get<std::size_t>() : 0;
+}
+
 static bool isBlank( const std::string& text ) {
 	return text.find_first_not_of( " \t\r\n" ) == std::string::npos;
 }
@@ -116,8 +121,17 @@ class ChatCompletionsApi : public LLMApi {
 				messages.insert( messages.begin(), system );
 			}
 		}
-		if ( prompt.tools )
+		if ( prompt.tools ) {
 			body["tools"] = LLMToolProtocol::definitions();
+			if ( !prompt.callTools )
+				body["tool_choice"] = "none";
+		}
+		if ( model.provider == "mistral" )
+			answerTools( messages );
+		// The others send it anyway, or could reject the field.
+		if ( model.provider == "openai" || model.provider == "deepseek" ||
+			 model.provider == "llama.cpp" || model.provider == "lmstudio" )
+			body["stream_options"] = { { "include_usage", true } };
 		if ( model.maxOutputTokens )
 			body["max_tokens"] = *model.maxOutputTokens;
 		if ( !prompt.conversation.empty() )
@@ -150,6 +164,17 @@ class ChatCompletionsApi : public LLMApi {
 	bool mFirstMessage{ true };
 	bool mReasoning{ false };
 
+	// Mistral rejects a message of the user after the result of a tool, which happens when the user
+	// stops the model and writes something else.
+	static void answerTools( json& messages ) {
+		for ( std::size_t i = 1; i < messages.size(); ++i ) {
+			if ( messages[i]["role"] == "user" && messages[i - 1]["role"] == "tool" ) {
+				const json answer{ { "role", "assistant" }, { "content", "OK." } };
+				messages.insert( messages.begin() + i, answer );
+			}
+		}
+	}
+
 	// The cache is automatic in most providers. These fields make it more likely to be found, but
 	// they are not part of the common API: other providers could reject them.
 	static void addCache( json& body, const LLMPrompt& prompt ) {
@@ -165,13 +190,22 @@ class ChatCompletionsApi : public LLMApi {
 	}
 
 	void onEvent( const json& event, const Output& output ) override {
+		if ( event.contains( "usage" ) && event["usage"].is_object() )
+			mInputTokens = numberOf( event["usage"], "prompt_tokens" );
+		else if ( event.contains( "prompt_eval_count" ) )
+			mInputTokens = numberOf( event, "prompt_eval_count" );
 		const auto choices = event.find( "choices" );
 		if ( choices != event.end() && choices->is_array() ) {
-			for ( const auto& choice : *choices )
-				if ( choice.is_object() && choice.contains( "delta" ) &&
-					 choice["delta"].is_object() )
+			for ( const auto& choice : *choices ) {
+				if ( !choice.is_object() )
+					continue;
+				if ( stringOf( choice, "finish_reason" ) == "length" )
+					mCut = true;
+				if ( choice.contains( "delta" ) && choice["delta"].is_object() )
 					onDelta( choice["delta"], output );
+			}
 		} else if ( event.contains( "message" ) && event["message"].is_object() ) {
+			mCut = stringOf( event, "done_reason" ) == "length";
 			onOllamaMessage( stringOf( event["message"], "content" ), output );
 		}
 	}
@@ -225,6 +259,8 @@ class ResponsesApi : public LLMApi {
 				tool["strict"] = false;
 				tools.push_back( std::move( tool ) );
 			}
+			if ( !prompt.callTools )
+				body["tool_choice"] = "none";
 		}
 		if ( model.maxOutputTokens )
 			body["max_output_tokens"] = *model.maxOutputTokens;
@@ -339,6 +375,10 @@ class ResponsesApi : public LLMApi {
 		} else if ( type == "response.completed" || type == "response.incomplete" ) {
 			mEnded = true;
 			mIncomplete = type == "response.incomplete";
+			mCut = mIncomplete;
+			const auto& response = event.at( "response" );
+			if ( response.contains( "usage" ) && response["usage"].is_object() )
+				mInputTokens = numberOf( response["usage"], "input_tokens" );
 		} else if ( type == "response.failed" ) {
 			const auto& response = event.at( "response" );
 			mError = response.contains( "error" ) && response["error"].is_object()
@@ -600,7 +640,14 @@ class MessagesApi : public LLMApi {
 
 	void onEvent( const json& event, const Output& output ) override {
 		const auto type = stringOf( event, "type" );
-		if ( type == "content_block_start" ) {
+		if ( type == "message_start" ) {
+			const auto& message = event.at( "message" );
+			if ( message.contains( "usage" ) && message["usage"].is_object() ) {
+				for ( const char* key :
+					  { "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens" } )
+					mInputTokens += numberOf( message["usage"], key );
+			}
+		} else if ( type == "content_block_start" ) {
 			auto& block = mBlocks[event.at( "index" ).get<int>()];
 			block = { event.at( "content_block" ), {} };
 			mNewText = true;
@@ -625,6 +672,7 @@ class MessagesApi : public LLMApi {
 			const auto reason = stringOf( event.at( "delta" ), "stop_reason" );
 			if ( !reason.empty() )
 				mStopReason = reason;
+			mCut = mStopReason == "max_tokens" || mStopReason == "model_context_window_exceeded";
 		} else if ( type == "message_stop" ) {
 			mEnded = true;
 		}
@@ -869,7 +917,11 @@ class InteractionsApi : public LLMApi {
 				step.arguments += stringOf( delta, "arguments" );
 			}
 		} else if ( type == "interaction.completed" ) {
-			mStatus = stringOf( event.at( "interaction" ), "status" );
+			const auto& interaction = event.at( "interaction" );
+			mStatus = stringOf( interaction, "status" );
+			mCut = mStatus == "incomplete";
+			if ( interaction.contains( "usage" ) && interaction["usage"].is_object() )
+				mInputTokens = numberOf( interaction["usage"], "total_input_tokens" );
 		}
 	}
 

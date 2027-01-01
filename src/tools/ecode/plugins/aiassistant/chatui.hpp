@@ -3,6 +3,7 @@
 #include "../pluginmanager.hpp"
 #include "acp/agentsession.hpp"
 #include "llmchatcompletionrequest.hpp"
+#include "llmcompaction.hpp"
 #include "llmtools.hpp"
 #include "localmodeldiscovery.hpp"
 #include "protocol.hpp"
@@ -199,6 +200,8 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 	// Tools of the chats without an agent
 	std::unique_ptr<LLMTools> mTools;
 	UnorderedMap<UIWidget*, AssistantTurn> mAssistantTurns;
+	// What the user allowed is only valid in the project where it was allowed.
+	std::string mAllowedProject;
 	UnorderedSet<std::string> mAllowedCommands;
 	UnorderedSet<std::string> mAllowedPrefixes;
 	CancellationSource mToolCancel;
@@ -211,6 +214,12 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 	bool mEditsAllowed{ false };
 	bool mCommandsAllowed{ false };
 
+	// The chats before the last one of these widgets are not sent: its summary replaces them.
+	UnorderedMap<UIWidget*, LLMCompaction> mCompactions;
+	// Tokens that the conversation used after it was compacted.
+	std::size_t mCompactedTokens{ 0 };
+	double mTokensPerByte{ 0.3 };
+
 	LLMModel findModel( const std::string& provider, const std::string& model );
 
 	LLMModel getDefaultModel();
@@ -221,16 +230,37 @@ class LLMChatUI : public UILinearLayout, public WidgetCommandExecuter {
 
 	void showMsg( String msg );
 
-	LLMPrompt getPrompt();
+	// The summary of a compacted conversation has to be merged before sending the prompt. Sources
+	// gets the first widget of each message.
+	LLMPrompt getPrompt( std::vector<UIWidget*>& sources );
 
-	nlohmann::json chatToJson( bool forRequest );
+	nlohmann::json chatToJson( bool forRequest, std::vector<UIWidget*>* sources = nullptr );
 
 	std::string prepareApiUrl( const std::string& apiKey );
 
 	void doRequest();
 
 	// Sends the conversation to the model. A turn sends it again after each round of tools.
-	void sendRequest();
+	void sendRequest( bool canCompact = true );
+
+	std::string getRequestError( const std::string& statusDescription ) const;
+
+	// Learns the size of the context from the error of a server that rejected a longer request.
+	bool learnContextSize( std::size_t promptSize );
+
+	void compactChat();
+
+	// Asks for a summary of the messages before split, and continues the turn if it is automatic.
+	void startCompaction( LLMPrompt&& prompt, const std::vector<UIWidget*>& sources,
+						  std::size_t split, bool automatic );
+
+	UIWidget* addCompaction();
+
+	void setCompaction( UIWidget* widget, LLMCompaction&& compaction );
+
+	void clearAllowed();
+
+	void updateAllowedProject();
 
 	void finishTurn( bool success );
 

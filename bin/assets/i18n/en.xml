@@ -1441,4 +1441,15 @@ Restart ecode to see the changes.</string>
 	<string name="ai_tool_allow_commands">Allow All Commands in This Chat</string>
 	<string name="ai_tool_allow_edits">Allow All Edits in This Chat</string>
 	<string name="ai_tool_deny">Deny</string>
+	<string name="ai_compact_chat">Compact Conversation</string>
+	<string name="ai_compact_chat_tooltip">Replace the messages that are sent to the model with a summary. The messages stay in the chat.</string>
+	<string name="ai_compacting">Compacting the conversation…</string>
+	<string name="ai_compacted">Conversation compacted: the model gets a summary instead of the messages above</string>
+	<string name="ai_compacted_incomplete">Conversation compacted, but the model had no space to finish the summary: check that nothing important is missing</string>
+	<string name="ai_show_summary">Show Summary</string>
+	<string name="ai_hide_summary">Hide Summary</string>
+	<string name="ai_undo_compaction">Remove the summary and send the messages above again</string>
+	<string name="ai_nothing_to_compact">There is nothing to compact</string>
+	<string name="ai_compact_failed">The conversation could not be compacted: {error}</string>
+	<string name="ai_empty_summary">The model did not write a summary.</string>
 </resources>

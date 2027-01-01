@@ -57,6 +57,11 @@ class LLMChatCompletionRequest {
 	// An error that arrived inside of a successful response.
 	const std::string& getStreamError() const { return mApi->getError(); }
 
+	std::size_t getInputTokens() const { return mApi->getInputTokens(); }
+
+	// Whether the answer ended because there was no more space for it.
+	bool isCut() const { return mApi->isCut(); }
+
 	// Whether cancel() was called, even if the response completed first.
 	bool isCancelRequested() const { return mCancel; }
 
