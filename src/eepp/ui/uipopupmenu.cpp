@@ -113,6 +113,12 @@ void UIPopUpMenu::close() {
 			subMenu->close();
 }
 
+void UIPopUpMenu::dismiss() {
+	// OnMenuHide is sent from here, so the owner of the menu gets the focus back as usual.
+	hide();
+	close();
+}
+
 bool UIPopUpMenu::isHiding() const {
 	return mHidingAction != nullptr;
 }

@@ -85,6 +85,9 @@ void UIConsole::onPixelDensityChange( Float oldDensity, Float newDensity ) {
 }
 
 UIConsole::~UIConsole() {
+	// The popup lives under the scene, so its callbacks must not outlive this widget.
+	if ( mCurrentMenu )
+		mCurrentMenu->clearEventListener();
 	if ( Log::existsSingleton() )
 		Log::instance()->removeLogReader( this );
 }
@@ -1342,8 +1345,11 @@ UIMenuItem* UIConsole::menuAdd( UIPopUpMenu* menu, const String& translateString
 }
 
 bool UIConsole::onCreateContextMenu( const Vector2i& position, const Uint32& flags ) {
-	if ( mCurrentMenu )
-		return false;
+	// The close of the menu is deferred, and a menu can be requested while another one is open.
+	if ( mCurrentMenu ) {
+		mCurrentMenu->dismiss();
+		mCurrentMenu = nullptr;
+	}
 
 	UIPopUpMenu* menu = UIPopUpMenu::New();
 
@@ -1378,11 +1384,13 @@ bool UIConsole::onCreateContextMenu( const Vector2i& position, const Uint32& fla
 		menu->show();
 		mCurrentMenu = menu;
 	} );
-	menu->on( Event::OnMenuHide, [this]( const Event* ) {
-		if ( !isClosing() )
+	menu->on( Event::OnMenuHide, [this, menu]( const Event* ) {
+		// A menu hidden because the focus moved to another widget must not take it back.
+		if ( !isClosing() && menu->hasFocusWithin() )
 			setFocus();
 	} );
-	menu->on( Event::OnClose, [this]( const Event* ) { mCurrentMenu = nullptr; } );
+	mMenuCloseConnection =
+		menu->connect( Event::OnClose, [this]( const Event* ) { mCurrentMenu = nullptr; } );
 	return true;
 }
 

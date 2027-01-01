@@ -916,8 +916,11 @@ UIMenuItem* UITerminal::menuAdd( UIPopUpMenu* menu, const String& translateStrin
 }
 
 bool UITerminal::onCreateContextMenu( const Vector2i& position, const Uint32& flags ) {
-	if ( mCurrentMenu )
-		return false;
+	// The close of the menu is deferred, and a menu can be requested while another one is open.
+	if ( mCurrentMenu ) {
+		mCurrentMenu->dismiss();
+		mCurrentMenu = nullptr;
+	}
 
 	UIPopUpMenu* menu = UIPopUpMenu::New();
 
@@ -955,7 +958,7 @@ bool UITerminal::onCreateContextMenu( const Vector2i& position, const Uint32& fl
 	UIMenu::findBestMenuPos( pos, menu );
 	menu->setPixelsPosition( pos );
 	menu->show();
-	menu->on( Event::OnClose, [this]( const Event* ) {
+	mMenuCloseConnection = menu->connect( Event::OnClose, [this]( const Event* ) {
 		mCurrentMenu = nullptr;
 		mContextLink = {};
 	} );

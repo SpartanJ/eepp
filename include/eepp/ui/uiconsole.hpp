@@ -219,6 +219,7 @@ class EE_API UIConsole : public UIWidget,
 	Uint64 mLastExecuteEventId{ 0 };
 	String::HashType mLastCmdHash{ 0 };
 	UIPopUpMenu* mCurrentMenu{ nullptr };
+	EventConnection mMenuCloseConnection;
 	size_t mMenuIconSize{ 16 };
 
 	UIConsole( Font* Font, const bool& makeDefaultCommands = true, const bool& attachToLog = true,

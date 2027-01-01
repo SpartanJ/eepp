@@ -1046,6 +1046,7 @@ class EE_API UICodeEditor : public UITouchDraggableWidget, public TextDocument::
 	Float mGlyphWidth{ 0 };
 	size_t mMenuIconSize{ 16 };
 	UIPopUpMenu* mCurrentMenu{ nullptr };
+	EventConnection mMenuCloseConnection;
 	MinimapConfig mMinimapConfig;
 	Int64 mMinimapScrollOffset{ 0 };
 	std::unordered_map<Int64, std::pair<String::HashType, Float>> mLinesWidthCache;

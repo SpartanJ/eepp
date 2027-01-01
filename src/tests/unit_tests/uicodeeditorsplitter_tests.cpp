@@ -8,6 +8,7 @@
 #include <eepp/ui/tools/uicodeeditorsplitter.hpp>
 #include <eepp/ui/uiapplication.hpp>
 #include <eepp/ui/uipopupmenu.hpp>
+#include <eepp/ui/uitextinput.hpp>
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/window/input.hpp>
 #include <eepp/window/inputevent.hpp>
@@ -545,6 +546,85 @@ UTEST( UICodeEditorSplitter, TabContextMenuReturnsTheFocus ) {
 		EXPECT_TRUE( other->hasFocus() );
 
 		other->close();
+		tabs->close();
+		app.getUI()->update( Time::Zero );
+		eeDelete( splitter );
+	}
+}
+
+// A right click opens the menu of the clicked widget, also when the menu of another one is open.
+UTEST( UICodeEditorSplitter, ContextMenuReplacesTheOpenOne ) {
+	UIApplication app(
+		WindowSettings( 800, 600, "eepp - unit tests" ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	for ( bool effects : { false, true } ) {
+		app.getUI()->getUIThemeManager()->setDefaultEffectsEnabled( effects );
+		EditorSplitterTestClient client;
+		auto* splitter = TestableEditorSplitter::New( &client, app.getUI() );
+		auto* tabs = splitter->createEditorWithTabWidget( app.getUI(), false );
+		tabs->add( "Other", UICodeEditor::New() );
+		tabs->setTabSelected( tabs->getTab( 0 ) );
+		ASSERT_EQ( 2u, tabs->getTabCount() );
+		tabs->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		tabs->setPixelsSize( 600, 400 );
+		auto* input = UITextInput::New();
+		input->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+		input->setPixelsSize( 200, 30 );
+		input->setParent( app.getUI() );
+		UICodeEditor* editor = editorInTab( tabs, tabs->getTabSelectedIndex() );
+		UIPopUpMenu* menu = nullptr;
+		Node* owner = nullptr;
+		const auto onMenu = [&]( const Event* event ) {
+			menu = static_cast<const ContextMenuEvent*>( event )->getMenu();
+			menu->add( "Item" );
+			owner = event->getNode();
+		};
+		const std::vector<Node*> nodes{ tabs->getTab( 0 ), tabs->getTab( 1 ), editor, input };
+		for ( Node* node : nodes )
+			node->on( Event::OnCreateContextMenu, onMenu );
+		const auto frames = [&app] {
+			for ( int i = 0; i < 4; ++i )
+				app.getUI()->update( Seconds( 1 ) );
+		};
+		const auto visibleMenus = [&app] {
+			int visible = 0;
+			for ( auto* popup : app.getUI()->getRoot()->findAllByType( UI_TYPE_POPUPMENU ) )
+				visible += popup->isVisible() && !popup->isClosing() ? 1 : 0;
+			return visible;
+		};
+		const auto rightClick = [&app]( Node* node ) {
+			const auto size = node->getPixelsSize();
+			const auto center = node->convertToWorldSpace( { size.x * 0.5f, size.y * 0.5f } );
+			app.getUI()->getEventDispatcher()->sendMouseUp( node, center.asInt(), EE_BUTTON_RMASK );
+		};
+		for ( Node* first : nodes ) {
+			for ( Node* second : nodes ) {
+				editor->setFocus();
+				rightClick( first );
+				frames();
+				EXPECT_EQ( 1, visibleMenus() );
+				menu = nullptr;
+				rightClick( second );
+				ASSERT_TRUE( menu != nullptr );
+				EXPECT_TRUE( owner == second );
+				frames();
+				EXPECT_EQ( 1, visibleMenus() );
+				EXPECT_TRUE( menu->isVisible() );
+				EXPECT_TRUE( menu->hasFocus() );
+				app.getUI()->getEventDispatcher()->sendKeyDown( KEY_ESCAPE, SCANCODE_UNKNOWN, 0, 0,
+																false );
+				frames();
+				EXPECT_EQ( 0, visibleMenus() );
+				EXPECT_TRUE( second == input ? input->hasFocus() : editor->hasFocus() );
+			}
+		}
+		// The input is destroyed with its menu open.
+		rightClick( input );
+		input->close();
+		frames();
+		app.getUI()->getEventDispatcher()->sendKeyDown( KEY_ESCAPE, SCANCODE_UNKNOWN, 0, 0, false );
+		frames();
+
 		tabs->close();
 		app.getUI()->update( Time::Zero );
 		eeDelete( splitter );

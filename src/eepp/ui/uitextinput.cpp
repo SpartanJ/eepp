@@ -93,6 +93,9 @@ void UITextInput::onDefaultFontChange( Font* font, Float size ) {
 }
 
 UITextInput::~UITextInput() {
+	// The popup lives under the scene, so its callbacks must not outlive this widget.
+	if ( mCurrentMenu )
+		mCurrentMenu->clearEventListener();
 	PrimarySelection::cancel( this );
 	eeSAFE_DELETE( mHintCache );
 	eeSAFE_DELETE( mPassCache );
@@ -1159,8 +1162,11 @@ void UITextInput::createDefaultContextMenuOptions( UIPopUpMenu* menu ) {
 }
 
 bool UITextInput::onCreateContextMenu( const Vector2i& position, const Uint32& flags ) {
-	if ( mCurrentMenu )
-		return false;
+	// The close of the menu is deferred, and a menu can be requested while another one is open.
+	if ( mCurrentMenu ) {
+		mCurrentMenu->dismiss();
+		mCurrentMenu = nullptr;
+	}
 
 	UIPopUpMenu* menu = UIPopUpMenu::New();
 
@@ -1190,7 +1196,13 @@ bool UITextInput::onCreateContextMenu( const Vector2i& position, const Uint32& f
 	UIMenu::findBestMenuPos( pos, menu );
 	menu->setPixelsPosition( pos );
 	menu->show();
-	menu->on( Event::OnClose, [this]( const Event* ) { mCurrentMenu = nullptr; } );
+	menu->on( Event::OnMenuHide, [this, menu]( const Event* ) {
+		// A menu hidden because the focus moved to another widget must not take it back.
+		if ( !isClosing() && menu->hasFocusWithin() )
+			setFocus();
+	} );
+	mMenuCloseConnection =
+		menu->connect( Event::OnClose, [this]( const Event* ) { mCurrentMenu = nullptr; } );
 	mCurrentMenu = menu;
 	selCurInit( init );
 	selCurEnd( end );

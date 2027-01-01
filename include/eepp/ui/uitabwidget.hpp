@@ -331,6 +331,7 @@ class EE_API UITabWidget : public UIWidget {
 	std::deque<UITab*> mFocusHistory;
 	std::deque<UITab*> mFocusHistoryFreezed;
 	UIPopUpMenu* mCurrentMenu{ nullptr };
+	EventConnection mMenuCloseConnection;
 	SplitFunctionCb mSplitFn;
 	Float mSplitEdgePercent{ 0.1 };
 	UIListView* mTabSwitcher{ nullptr };

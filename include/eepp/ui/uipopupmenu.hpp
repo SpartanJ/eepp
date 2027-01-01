@@ -25,6 +25,10 @@ class EE_API UIPopUpMenu : public UIMenu {
 
 	bool isHiding() const;
 
+	/** Hides and closes the menu without waiting for the hide animation, because another context
+	 * menu is going to replace it. */
+	void dismiss();
+
 	bool closeOnHide() const;
 
 	void setCloseOnHide( bool closeOnHide );

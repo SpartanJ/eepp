@@ -452,8 +452,11 @@ bool UITab::onCreateContextMenu( const Vector2i& position, const Uint32& flags )
 	if ( !tTabW )
 		return false;
 
-	if ( tTabW->mCurrentMenu )
-		return false;
+	// The close of the menu is deferred, and a menu can be requested while another one is open.
+	if ( tTabW->mCurrentMenu ) {
+		tTabW->mCurrentMenu->dismiss();
+		tTabW->mCurrentMenu = nullptr;
+	}
 
 	UIPopUpMenu* menu = UIPopUpMenu::New();
 	ContextMenuEvent event( this, menu, Event::OnCreateContextMenu, position, flags );
@@ -478,7 +481,8 @@ bool UITab::onCreateContextMenu( const Vector2i& position, const Uint32& flags )
 		if ( selected && selected->getOwnedWidget() )
 			selected->getOwnedWidget()->setFocus();
 	} );
-	menu->on( Event::OnClose, [tTabW]( const Event* ) { tTabW->mCurrentMenu = nullptr; } );
+	tTabW->mMenuCloseConnection =
+		menu->connect( Event::OnClose, [tTabW]( const Event* ) { tTabW->mCurrentMenu = nullptr; } );
 	tTabW->mCurrentMenu = menu;
 	return true;
 }

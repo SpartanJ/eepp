@@ -170,6 +170,7 @@ class EE_API UITextInput : public UITextView, public TextDocument::Client {
 	Clock mLastDoubleClick;
 	size_t mMenuIconSize{ 16 };
 	UIPopUpMenu* mCurrentMenu{ nullptr };
+	EventConnection mMenuCloseConnection;
 	Uint64 mLastExecuteEventId{ 0 };
 	String::HashType mLastCmdHash{ 0 };
 	HintDisplay mHintDisplay{ HintDisplay::Always };
