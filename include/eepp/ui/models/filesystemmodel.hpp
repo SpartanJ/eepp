@@ -235,6 +235,27 @@ class EE_API FileSystemModel : public Model {
 	 */
 	bool handleFileEvent( const FileEvent& event, const FileInfo& file );
 
+	/**
+	 * @brief Applies ordered filesystem events immediately, but coalesces the full model update
+	 * until the batch ends or changes model. Individual row operations, persistent indexes and
+	 * selection maintenance are not deferred. Use on the main thread, within a single drain.
+	 */
+	class EE_API EventBatch {
+	  public:
+		EventBatch() = default;
+		~EventBatch();
+
+		EventBatch( const EventBatch& ) = delete;
+		EventBatch& operator=( const EventBatch& ) = delete;
+
+		bool handleFileEvent( std::shared_ptr<FileSystemModel> model, const FileEvent& event,
+							  const FileInfo& file );
+
+	  private:
+		std::shared_ptr<FileSystemModel> mPendingModel;
+		void flush();
+	};
+
 	virtual bool isValid( const ModelIndex& index ) const;
 
 	virtual bool classModelRoleEnabled() { return true; }
@@ -269,7 +290,8 @@ class EE_API FileSystemModel : public Model {
 
 	bool handleFileEventLocked( const FileEvent& event, const FileInfo* preparedFile = nullptr );
 
-	bool handleFileEvent( const FileEvent& event, const FileInfo* preparedFile );
+	bool handleFileEvent( const FileEvent& event, const FileInfo* preparedFile,
+						  bool notifyUpdate = true );
 
 	void setupColumnNames( Translator* translator );
 };

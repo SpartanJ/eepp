@@ -1069,7 +1069,29 @@ bool FileSystemModel::handleFileEvent( const FileEvent& event, const FileInfo& f
 	return handleFileEvent( event, &file );
 }
 
-bool FileSystemModel::handleFileEvent( const FileEvent& event, const FileInfo* preparedFile ) {
+FileSystemModel::EventBatch::~EventBatch() {
+	flush();
+}
+
+void FileSystemModel::EventBatch::flush() {
+	// Keep the model alive during callbacks and clear the pending state before notifying them.
+	if ( auto model = std::move( mPendingModel ) )
+		model->invalidate( UpdateFlag::DontInvalidateIndexes );
+}
+
+bool FileSystemModel::EventBatch::handleFileEvent( std::shared_ptr<FileSystemModel> model,
+												   const FileEvent& event, const FileInfo& file ) {
+	if ( mPendingModel && mPendingModel != model )
+		flush();
+	if ( !model || !model->handleFileEvent( event, &file, false ) )
+		return false;
+	if ( !mPendingModel )
+		mPendingModel = std::move( model );
+	return true;
+}
+
+bool FileSystemModel::handleFileEvent( const FileEvent& event, const FileInfo* preparedFile,
+									   bool notifyUpdate ) {
 	if ( !mInitOK )
 		return false;
 
@@ -1087,7 +1109,7 @@ bool FileSystemModel::handleFileEvent( const FileEvent& event, const FileInfo* p
 		ret = handleFileEventLocked( event, preparedFile );
 	}
 
-	if ( ret )
+	if ( ret && notifyUpdate )
 		invalidate( UpdateFlag::DontInvalidateIndexes );
 
 	return ret;

@@ -132,8 +132,11 @@ void FileSystemListener::drainFileActions() {
 	SmallVector<PendingFileAction, MaxEventsPerDrain> events;
 	mPendingEvents.popUpTo( events, MaxEventsPerDrain );
 
-	for ( auto& event : events )
-		processFileAction( std::move( event ) );
+	{
+		FileSystemModel::EventBatch batch;
+		for ( auto& event : events )
+			processFileAction( std::move( event ), batch );
+	}
 
 	if ( mPendingEvents.finishDrain() ) {
 		if ( auto* scene = SceneManager::instance()->getUISceneNode() ) {
@@ -149,7 +152,8 @@ void FileSystemListener::drainFileActions() {
 	}
 }
 
-void FileSystemListener::processFileAction( PendingFileAction&& pending ) {
+void FileSystemListener::processFileAction( PendingFileAction&& pending,
+											FileSystemModel::EventBatch& batch ) {
 	eeASSERT( Engine::isMainThread() );
 	FileEvent& event = pending.event;
 	const std::string& eventPath = pending.file.getFilepath();
@@ -171,8 +175,7 @@ void FileSystemListener::processFileAction( PendingFileAction&& pending ) {
 				Log::debug( txt );
 			}
 
-			if ( mFileSystemModel )
-				mFileSystemModel->handleFileEvent( event, file );
+			batch.handleFileEvent( mFileSystemModel, event, file );
 
 			if ( action == efsw::Actions::Moved ) {
 				FileInfo oldFile( FileSystem::isRelativePath( event.oldFilename )

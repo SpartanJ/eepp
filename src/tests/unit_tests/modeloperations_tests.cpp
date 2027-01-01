@@ -428,6 +428,77 @@ UTEST( FileSystemModelEvents, addsFileAndDirectoryAtRoot ) {
 	ASSERT_TRUE( model->getNodeFromPath( directoryPath.string(), true, false ) != nullptr );
 }
 
+UTEST( FileSystemModelEvents, batchesFullUpdatesButKeepsOrderedRowNotifications ) {
+	TempTree tree;
+	TempTree other;
+	const std::string directory( tree.path.string() + FileSystem::getOSSlash() );
+	auto model = FileSystemModel::New( tree.path.string() );
+	auto otherModel = FileSystemModel::New( other.path.string() );
+	struct Client : Model::Client {
+		std::string events;
+		void onModelUpdated( unsigned ) override { events += "U"; }
+		void modelDidInsertRows( const ModelIndex&, int, int ) override { events += "A"; }
+		void modelDidMoveRows( const ModelIndex&, int, int, const ModelIndex&, int ) override {
+			events += "M";
+		}
+		void modelDidDeleteRows( const ModelIndex&, int, int ) override { events += "D"; }
+	} client, otherClient;
+	model->registerClient( &client );
+	otherModel->registerClient( &otherClient );
+
+	const auto create = []( const std::filesystem::path& path ) {
+		if ( auto* file = std::fopen( path.string().c_str(), "wb" ) )
+			std::fclose( file );
+		return FileInfo( path.string(), false );
+	};
+	{
+		FileSystemModel::EventBatch batch;
+		auto added = create( tree.path / "a" );
+		EXPECT_TRUE(
+			batch.handleFileEvent( model, { FileSystemEventType::Add, directory, "a" }, added ) );
+		EXPECT_FALSE(
+			batch.handleFileEvent( model, { FileSystemEventType::Add, directory, "a" }, added ) );
+		auto second = create( tree.path / "b" );
+		EXPECT_TRUE(
+			batch.handleFileEvent( model, { FileSystemEventType::Add, directory, "b" }, second ) );
+		EXPECT_EQ( model->rowCount(), (size_t)2 );
+		PersistentModelIndex moved( model->index( 1 ) );
+		const auto* movedNode = static_cast<ModelIndex>( moved ).internalData();
+		std::filesystem::rename( tree.path / "b", tree.path / "0" );
+		EXPECT_TRUE( batch.handleFileEvent( model,
+											{ FileSystemEventType::Moved, directory, "0", "b" },
+											FileInfo( ( tree.path / "0" ).string(), false ) ) );
+		std::filesystem::remove( tree.path / "a" );
+		EXPECT_TRUE( batch.handleFileEvent( model, { FileSystemEventType::Delete, directory, "a" },
+											added ) );
+		EXPECT_STDSTREQ( client.events, "AAMD" );
+		EXPECT_EQ( moved.row(), 0 );
+		EXPECT_EQ( static_cast<ModelIndex>( moved ).internalData(), movedNode );
+		EXPECT_EQ( model->rowCount(), (size_t)1 );
+		EXPECT_STDSTREQ( model->node( model->index( 0 ) ).getName(), "0" );
+		// A model change flushes the old model before applying the next event.
+		const std::string otherDirectory( other.path.string() + FileSystem::getOSSlash() );
+		EXPECT_TRUE( batch.handleFileEvent( otherModel,
+											{ FileSystemEventType::Add, otherDirectory, "d" },
+											create( other.path / "d" ) ) );
+		EXPECT_STDSTREQ( client.events, "AAMDU" );
+		EXPECT_STDSTREQ( otherClient.events, "A" );
+	}
+	EXPECT_STDSTREQ( otherClient.events, "AU" );
+	// Empty and duplicate batches do not notify; unbatched callers remain synchronous.
+	{
+		FileSystemModel::EventBatch batch;
+		EXPECT_FALSE( batch.handleFileEvent( model, { FileSystemEventType::Add, directory, "0" },
+											 FileInfo( ( tree.path / "0" ).string(), false ) ) );
+	}
+	EXPECT_STDSTREQ( client.events, "AAMDU" );
+	EXPECT_TRUE( model->handleFileEvent( { FileSystemEventType::Add, directory, "e" },
+										 create( tree.path / "e" ) ) );
+	EXPECT_STDSTREQ( client.events, "AAMDUAU" );
+	model->unregisterClient( &client );
+	otherModel->unregisterClient( &otherClient );
+}
+
 // Every event must leave the rows in the order of a model that lists the directory from scratch.
 UTEST( FileSystemModelEvents, keepsTheOrderOfTheListing ) {
 	for ( bool foldersFirst : { true, false } ) {

@@ -82,7 +82,7 @@ class FileSystemListener : public efsw::FileWatchListener {
 
 	void drainFileActions();
 
-	void processFileAction( PendingFileAction&& event );
+	void processFileAction( PendingFileAction&& event, FileSystemModel::EventBatch& batch );
 
 	void dispatchCallbacks( ThreadAffinity affinity, const FileEvent& event, const FileInfo& file,
 							const std::string& eventPath, bool resolveLinks = false );
