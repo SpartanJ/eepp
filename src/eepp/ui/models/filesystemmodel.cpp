@@ -737,39 +737,25 @@ void FileSystemModel::setPreviouslySelectedIndex( const ModelIndex& previouslySe
 
 size_t FileSystemModel::getFileIndex( Node* parent, const FileInfo& file,
 									  const Node* excludedNode ) {
-	std::vector<FileInfo> files;
-	files.reserve( parent->mChildren.size() + 1 );
-
-	for ( Node* nodeFile : parent->mChildren ) {
-		if ( nodeFile == excludedNode )
+	const auto& displayCfg = getDisplayConfig();
+	const bool foldersFirst = displayCfg.foldersFirst;
+	const bool sortByName = displayCfg.sortByName;
+	const auto& name = file.getFileName();
+	const bool isDirectory = file.isDirectory();
+	size_t pos = 0;
+	for ( const auto* node : parent->mChildren ) {
+		if ( node == excludedNode )
 			continue;
-		files.emplace_back( nodeFile->info() );
-
-		if ( nodeFile->info().getFileName() == file.getFileName() )
+		const auto& other = node->info();
+		if ( other.getFileName() == name )
 			return INDEX_ALREADY_EXISTS;
-	}
-
-	files.emplace_back( file );
-
-	std::sort( files.begin(), files.end(), []( const FileInfo& a, const FileInfo& b ) {
-		return std::strncmp( a.getFileName().c_str(), b.getFileName().c_str(),
-							 a.getFileName().size() ) < 0;
-	} );
-
-	if ( getDisplayConfig().foldersFirst ) {
-		std::stable_partition( files.begin(), files.end(),
-							   []( const FileInfo& info ) { return info.isDirectory(); } );
-	}
-
-	size_t pos = parent->childCount();
-
-	for ( size_t i = 0; i < files.size(); ++i ) {
-		if ( file.getFileName() == files[i].getFileName() ) {
-			pos = i;
-			break;
+		if ( foldersFirst && other.isDirectory() != isDirectory ) {
+			if ( other.isDirectory() )
+				++pos;
+		} else if ( !sortByName || other.getFileName() < name ) {
+			++pos;
 		}
 	}
-
 	return pos;
 }
 
@@ -787,6 +773,11 @@ bool FileSystemModel::handleFileEventLocked( const FileEvent& event,
 				 ( getDisplayConfig().ignoreHidden && file.isHidden() ) )
 				return false;
 
+			const auto& displayCfg = getDisplayConfig();
+
+			if ( displayCfg.fileIsVisibleFn && !displayCfg.fileIsVisibleFn( file.getFilepath() ) )
+				return false;
+
 			auto* parent = getNodeFromPath(
 				file.isDirectory() ? FileSystem::removeLastFolderFromPath( file.getDirectoryPath() )
 								   : file.getDirectoryPath(),
@@ -801,11 +792,6 @@ bool FileSystemModel::handleFileEventLocked( const FileEvent& event,
 				return false;
 
 			size_t pos = getFileIndex( parent, file );
-
-			const auto& displayCfg = getDisplayConfig();
-
-			if ( displayCfg.fileIsVisibleFn && !displayCfg.fileIsVisibleFn( file.getFilepath() ) )
-				return false;
 
 			if ( pos == INDEX_ALREADY_EXISTS )
 				return false;

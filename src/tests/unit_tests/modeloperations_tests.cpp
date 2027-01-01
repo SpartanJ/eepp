@@ -428,6 +428,79 @@ UTEST( FileSystemModelEvents, addsFileAndDirectoryAtRoot ) {
 	ASSERT_TRUE( model->getNodeFromPath( directoryPath.string(), true, false ) != nullptr );
 }
 
+// Every event must leave the rows in the order of a model that lists the directory from scratch.
+UTEST( FileSystemModelEvents, keepsTheOrderOfTheListing ) {
+	for ( bool foldersFirst : { true, false } ) {
+		TempTree tree;
+		const std::string directory( tree.path.string() + FileSystem::getOSSlash() );
+		const FileSystemModel::DisplayConfig config( true, foldersFirst, false );
+		const auto list = [&] {
+			return FileSystemModel::New( tree.path.string(),
+										 FileSystemModel::Mode::FilesAndDirectories, config );
+		};
+		const auto names = []( const FileSystemModel& model ) {
+			std::string names;
+			for ( size_t row = 0; row < model.rowCount(); ++row )
+				names += model.node( model.index( row ) ).getName() + "|";
+			return names;
+		};
+		const auto create = [&tree]( const std::string& name, bool isDirectory ) {
+			if ( isDirectory )
+				std::filesystem::create_directory( tree.path / name );
+			else if ( std::FILE* file = std::fopen( ( tree.path / name ).string().c_str(), "wb" ) )
+				std::fclose( file );
+		};
+		create( "conf", false );
+		create( "src", true );
+		auto model = list();
+
+		// Names that start with another one.
+		const std::vector<std::pair<std::string, bool>> added{
+			{ "conftest.o", false }, { "conftest", false }, { "co", false },
+			{ "src-old", true },	 { "sr", true },		{ "conftest.dir", true },
+			{ "zeta", true },		 { "README", false } };
+		for ( const auto& [name, isDirectory] : added ) {
+			create( name, isDirectory );
+			ASSERT_TRUE( model->handleFileEvent( { FileSystemEventType::Add, directory, name } ) );
+			ASSERT_STDSTREQ( names( *model ), names( *list() ) );
+			// Repeated events don't add it again.
+			ASSERT_FALSE( model->handleFileEvent( { FileSystemEventType::Add, directory, name } ) );
+		}
+
+		const std::vector<std::pair<std::string, std::string>> moved{
+			{ "co", "conftest.c" }, { "conftest.c", "zz" }, { "zz", "a" }, { "src", "srca" } };
+		for ( const auto& [from, to] : moved ) {
+			std::filesystem::rename( tree.path / from, tree.path / to );
+			ASSERT_TRUE(
+				model->handleFileEvent( { FileSystemEventType::Moved, directory, to, from } ) );
+			ASSERT_STDSTREQ( names( *model ), names( *list() ) );
+		}
+	}
+}
+
+// Without an order the new files go last, after the folders if those go first.
+UTEST( FileSystemModelEvents, appendsToAnUnsortedListing ) {
+	TempTree tree;
+	const std::string directory( tree.path.string() + FileSystem::getOSSlash() );
+	std::filesystem::create_directory( tree.path / "m" );
+	auto model = FileSystemModel::New(
+		tree.path.string(), FileSystemModel::Mode::FilesAndDirectories, { false, true, false } );
+	ASSERT_EQ( model->rowCount(), (size_t)1 );
+	for ( const char* name : { "z", "b" } ) {
+		std::FILE* file = std::fopen( ( tree.path / name ).string().c_str(), "wb" );
+		ASSERT_TRUE( file != nullptr );
+		std::fclose( file );
+		ASSERT_TRUE( model->handleFileEvent( { FileSystemEventType::Add, directory, name } ) );
+	}
+	std::filesystem::create_directory( tree.path / "a" );
+	ASSERT_TRUE( model->handleFileEvent( { FileSystemEventType::Add, directory, "a" } ) );
+
+	std::string names;
+	for ( size_t row = 0; row < model->rowCount(); ++row )
+		names += model->node( model->index( row ) ).getName() + "|";
+	EXPECT_STDSTREQ( names, "m|a|z|b|" );
+}
+
 UTEST( FileSystemModelMove, addsFileMovedFromOutsideProjectToRoot ) {
 	TempTree tree;
 	TempTree outside;
