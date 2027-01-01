@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <eepp/ui/css/stylesheetselectorrule.hpp>
-#include <eepp/ui/uihtmlwidget.hpp>
 #include <eepp/ui/uiwidget.hpp>
 
 namespace EE { namespace UI { namespace CSS {
@@ -36,10 +35,6 @@ static bool isStructuralPseudoClass( const std::string& pseudoClass ) {
 	}
 
 	return false;
-}
-
-static bool isDataAttributeName( std::string_view name ) {
-	return String::istartsWith( name, "data-" );
 }
 
 static bool containsWord( const std::string& string, const std::string& word ) {
@@ -184,10 +179,7 @@ void StyleSheetSelectorRule::parseFragment( const std::string& selectorFragment 
 				attr.name = String::trim( buffer );
 				attr.op = AttributeOperator::None;
 			}
-			attr.isDataAttribute = isDataAttributeName( attr.name );
-			if ( !attr.isDataAttribute )
-				attr.propertyDefinition =
-					StyleSheetSpecification::instance()->getProperty( attr.name );
+			attr.propertyDefinition = StyleSheetSpecification::instance()->getProperty( attr.name );
 
 			mAttributeSelectors.emplace_back( std::move( attr ) );
 			mSpecificity += SpecificityClass;
@@ -382,14 +374,12 @@ bool StyleSheetSelectorRule::matches( UIWidget* element, const bool& applyPseudo
 			const std::string* elVal;
 			std::string elValStorage;
 
-			if ( attr.isDataAttribute && element->isType( UI_TYPE_HTML_WIDGET ) ) {
-				auto* htmlElement = element->asType<UIHTMLWidget>();
-				const auto* property = htmlElement->getDataProperty( attr.name );
-				if ( property == nullptr )
+			if ( attr.propertyDefinition == nullptr ) {
+				elVal = element->getCustomAttribute( attr.name );
+				if ( elVal == nullptr )
 					return false;
 				if ( attr.op == AttributeOperator::None )
 					continue;
-				elVal = &property->value();
 			} else {
 				elValStorage = element->getPropertyString( attr.propertyDefinition );
 				if ( elValStorage.empty() )

@@ -120,9 +120,9 @@ class EE_API StyleSheetSelectorRule {
 	struct AttributeSelector {
 		std::string name;
 		std::string value;
+		// Null for a custom attribute, such as "data-*".
 		const PropertyDefinition* propertyDefinition{ nullptr };
 		AttributeOperator op{ AttributeOperator::None };
-		bool isDataAttribute{ false };
 	};
 
 	static PseudoClasses toPseudoClass( std::string_view cls );

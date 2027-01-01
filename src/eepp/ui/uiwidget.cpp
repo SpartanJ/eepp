@@ -15,7 +15,6 @@
 #include <eepp/ui/css/transitiondefinition.hpp>
 #include <eepp/ui/uiborderdrawable.hpp>
 #include <eepp/ui/uieventdispatcher.hpp>
-#include <eepp/ui/uihtmlwidget.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiscenenode.hpp>
 #include <eepp/ui/uistyle.hpp>
@@ -95,18 +94,6 @@ void UIWidget::onTextHintsChanged() {
 	invalidateDraw();
 }
 
-static bool isDataAttributeName( std::string_view name ) {
-	return String::istartsWith( String::trim( name ), "data-" );
-}
-
-static UIWidget* getCSSContainingBlockParent( const UIWidget* widget ) {
-	Node* parent = widget->getParent();
-	while ( parent && parent->isWidget() && parent->isType( UI_TYPE_HTML_WIDGET ) &&
-			static_cast<UIHTMLWidget*>( parent )->isInline() )
-		parent = parent->getParent();
-	return parent && parent->isWidget() ? parent->asType<UIWidget>() : nullptr;
-}
-
 static bool hasDefiniteCSSHeight( UIWidget* widget ) {
 	if ( !widget || widget->getLayoutHeightPolicy() != SizePolicy::Fixed )
 		return false;
@@ -149,8 +136,9 @@ static bool isUnresolvableHTMLPercentageHeight( const UIWidget* widget,
 		 !StyleSheetLength::isPercentage( property.value() ) )
 		return false;
 
-	UIWidget* parent = getCSSContainingBlockParent( widget );
-	return parent && !hasDefiniteCSSHeight( parent );
+	Node* container = widget->getPercentageContainer();
+	return container && container->isWidget() &&
+		   !hasDefiniteCSSHeight( container->asType<UIWidget>() );
 }
 
 UIWidget* UIWidget::New() {
@@ -2016,16 +2004,7 @@ bool UIWidget::isWidgetElement() const {
 }
 
 bool UIWidget::isInlineDisplay() const {
-	if ( isTextNode() )
-		return true;
-	if ( isType( UI_TYPE_HTML_WIDGET ) ) {
-		auto* htmlWidget = static_cast<const UIHTMLWidget*>( this );
-		if ( htmlWidget->getCSSFloat() != CSSFloat::None || htmlWidget->isOutOfFlow() )
-			return false;
-		CSSDisplay d = htmlWidget->getDisplay();
-		return d == CSSDisplay::Inline || d == CSSDisplay::InlineBlock;
-	}
-	return false;
+	return isTextNode();
 }
 
 Uint32 UIWidget::getElementIndex() const {
@@ -2889,8 +2868,8 @@ std::vector<PropertyId> UIWidget::getPropertiesImplemented() const {
 }
 
 std::string UIWidget::getPropertyString( const std::string& property ) const {
-	if ( isType( UI_TYPE_HTML_WIDGET ) && isDataAttributeName( property ) )
-		return asConstType<UIHTMLWidget>()->getDataPropertyString( property );
+	if ( const std::string* attribute = getCustomAttribute( property ) )
+		return *attribute;
 	return getPropertyString( StyleSheetSpecification::instance()->getProperty( property ) );
 }
 
@@ -4009,10 +3988,8 @@ void UIWidget::loadFromXmlNode( const pugi::xml_node& node ) {
 
 	for ( pugi::xml_attribute_iterator ait = node.attributes_begin(); ait != node.attributes_end();
 		  ++ait ) {
-		if ( isType( UI_TYPE_HTML_WIDGET ) && isDataAttributeName( ait->name() ) ) {
-			asType<UIHTMLWidget>()->setDataProperty( ait->name(), ait->value() );
+		if ( setCustomAttribute( ait->name(), ait->value() ) )
 			continue;
-		}
 
 		if ( String::iequals( ait->name(), "style" ) ) {
 			StyleSheetPropertiesParser propertiesParser;

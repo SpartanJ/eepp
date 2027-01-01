@@ -87,17 +87,26 @@ static std::string normalizeDataPropertyName( std::string_view name ) {
 	return normalizedName;
 }
 
+// Selectors ask for normalized names: only the others pay for more than one check.
+static const StyleSheetProperty*
+findDataProperty( const UnorderedMap<std::string, StyleSheetProperty>& properties,
+				  const std::string& name ) {
+	auto it = properties.end();
+	if ( isNormalizedDataPropertyName( name ) )
+		it = properties.find( name );
+	else if ( isDataPropertyName( name ) )
+		it = properties.find( normalizeDataPropertyName( name ) );
+	return it != properties.end() ? &it->second : nullptr;
+}
+
 static bool isAtomicInlineAutoDisplay( CSSDisplay display ) {
 	return display == CSSDisplay::InlineBlock || display == CSSDisplay::InlineFlex ||
 		   display == CSSDisplay::InlineGrid;
 }
 
 static UIWidget* getHTMLContainingBlockParent( const UIWidget* widget ) {
-	Node* parent = widget->getParent();
-	while ( parent && parent->isWidget() && parent->isType( UI_TYPE_HTML_WIDGET ) &&
-			static_cast<UIHTMLWidget*>( parent )->isInline() )
-		parent = parent->getParent();
-	return parent && parent->isWidget() ? parent->asType<UIWidget>() : nullptr;
+	Node* container = widget->getPercentageContainer();
+	return container && container->isWidget() ? container->asType<UIWidget>() : nullptr;
 }
 
 static bool hasDefiniteCSSHeight( UIWidget* widget ) {
@@ -1996,6 +2005,24 @@ bool UIHTMLWidget::establishesBlockFormattingContext() const {
 	return mOverflowCreatesBlockFormattingContext;
 }
 
+bool UIHTMLWidget::isInlineDisplay() const {
+	if ( mFloat != CSSFloat::None || isOutOfFlow() )
+		return false;
+	return mDisplay == CSSDisplay::Inline || mDisplay == CSSDisplay::InlineBlock;
+}
+
+bool UIHTMLWidget::setCustomAttribute( std::string_view name, std::string_view value ) {
+	if ( !isDataPropertyName( name ) )
+		return false;
+	setDataProperty( std::string( name ), std::string( value ) );
+	return true;
+}
+
+const std::string* UIHTMLWidget::getCustomAttribute( const std::string& name ) const {
+	const StyleSheetProperty* property = findDataProperty( mDataProperties, name );
+	return property ? &property->value() : nullptr;
+}
+
 bool UIHTMLWidget::hasDataProperty( const std::string& name ) const {
 	if ( isNormalizedDataPropertyName( name ) )
 		return mDataProperties.find( name ) != mDataProperties.end();
@@ -2003,10 +2030,7 @@ bool UIHTMLWidget::hasDataProperty( const std::string& name ) const {
 }
 
 const StyleSheetProperty* UIHTMLWidget::getDataProperty( const std::string& name ) const {
-	auto it = isNormalizedDataPropertyName( name )
-				  ? mDataProperties.find( name )
-				  : mDataProperties.find( normalizeDataPropertyName( name ) );
-	return it != mDataProperties.end() ? &it->second : nullptr;
+	return findDataProperty( mDataProperties, name );
 }
 
 std::string UIHTMLWidget::getDataPropertyString( const std::string& name,

@@ -1258,6 +1258,13 @@ class EE_API UINode : public Node {
 	 */
 	virtual Node* setFocus( NodeFocusReason reason = NodeFocusReason::Unknown );
 
+	/** @return Whether the percentages of the descendants can resolve against this node. An inline
+	 * HTML element can't, and they skip it. */
+	virtual bool isPercentageContainer() const { return true; }
+
+	/** @return The nearest ancestor that the percentages of this node resolve against, or null. */
+	Node* getPercentageContainer() const;
+
 	/**
 	 * @brief Gets a property's value relative to a container length.
 	 *

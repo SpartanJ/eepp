@@ -1366,6 +1366,18 @@ class EE_API UIWidget : public UINode {
 	 */
 	std::string getPropertyString( const std::string& property ) const;
 
+	/** Sets an attribute that has no property, such as "data-*" in the HTML elements.
+	 * @return Whether the widget keeps it. Otherwise it's handled as a property. */
+	virtual bool setCustomAttribute( std::string_view /*name*/, std::string_view /*value*/ ) {
+		return false;
+	}
+
+	/** @return The value of an attribute that has no property, or null if the widget doesn't have
+	 * it. @see setCustomAttribute */
+	virtual const std::string* getCustomAttribute( const std::string& /*name*/ ) const {
+		return nullptr;
+	}
+
 	/**
 	 * @brief Gets a property value as a string with property definition.
 	 *

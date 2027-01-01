@@ -1578,6 +1578,73 @@ UTEST( UIHTML, DataProperties ) {
 	Engine::destroySingleton();
 }
 
+UTEST( UIHTML, DataAttributesOnlyBelongToHTMLWidgets ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	sceneNode->loadLayoutFromString( R"xml(
+		<LinearLayout>
+			<TextView id="native" data-role="hero" text="Native" />
+			<div id="html" DATA-Role="hero"></div>
+		</LinearLayout>
+	)xml" );
+
+	auto* native = sceneNode->getRoot()->find( "native" )->asType<UIWidget>();
+	auto* html = sceneNode->getRoot()->find( "html" )->asType<UIWidget>();
+	ASSERT_TRUE( native != nullptr );
+	ASSERT_TRUE( html != nullptr );
+
+	EXPECT_TRUE( native->getCustomAttribute( "data-role" ) == nullptr );
+	EXPECT_TRUE( native->getPropertyString( "data-role" ).empty() );
+	EXPECT_FALSE( native->setCustomAttribute( "data-role", "hero" ) );
+	EXPECT_TRUE( native->getPropertyString( "text" ) == "Native" );
+
+	ASSERT_TRUE( html->getCustomAttribute( "data-role" ) != nullptr );
+	EXPECT_TRUE( *html->getCustomAttribute( "data-role" ) == "hero" );
+	EXPECT_TRUE( html->getPropertyString( "data-role" ) == "hero" );
+	EXPECT_TRUE( html->getPropertyString( "data-missing" ).empty() );
+	EXPECT_FALSE( html->setCustomAttribute( "role", "hero" ) );
+
+	auto matches = sceneNode->getRoot()->querySelectorAll( "[data-role=\"hero\"]" );
+	ASSERT_EQ( matches.size(), (size_t)1 );
+	EXPECT_TRUE( matches[0] == html );
+
+	Engine::destroySingleton();
+}
+
+UTEST( UIHTML, PercentagesSkipInlineAncestors ) {
+	init_ui_test();
+	auto* sceneNode = SceneManager::instance()->getUISceneNode();
+	sceneNode->loadLayoutFromString( HTMLFormatter::HTMLtoXML( R"html(
+		<div id="block" style="width: 400px; height: 200px;">
+			<span id="outer"><b id="inner"><div id="target" style="display: inline-block; width: 50%; height: 25%;"></div></b></span>
+		</div>
+	)html" ) );
+	sceneNode->updateDirtyLayouts();
+
+	auto* block = sceneNode->getRoot()->find( "block" )->asType<UIWidget>();
+	auto* outer = sceneNode->getRoot()->find( "outer" )->asType<UIWidget>();
+	auto* target = sceneNode->getRoot()->find( "target" )->asType<UIWidget>();
+	ASSERT_TRUE( block != nullptr );
+	ASSERT_TRUE( outer != nullptr );
+	ASSERT_TRUE( target != nullptr );
+
+	EXPECT_TRUE( block->isPercentageContainer() );
+	EXPECT_FALSE( outer->isPercentageContainer() );
+	EXPECT_TRUE( target->getPercentageContainer() == block );
+	EXPECT_NEAR(
+		target->lengthFromValue( "50%", CSS::PropertyRelativeTarget::ContainingBlockWidth ),
+		block->getPixelsSize().getWidth() * 0.5f, 0.5f );
+	EXPECT_NEAR(
+		target->lengthFromValue( "25%", CSS::PropertyRelativeTarget::ContainingBlockHeight ),
+		block->getPixelsSize().getHeight() * 0.25f, 0.5f );
+	EXPECT_NEAR( target->getPixelsSize().getWidth(), block->getPixelsSize().getWidth() * 0.5f,
+				 1.f );
+	EXPECT_NEAR( target->getPixelsSize().getHeight(), block->getPixelsSize().getHeight() * 0.25f,
+				 1.f );
+
+	Engine::destroySingleton();
+}
+
 UTEST( UIHTMLDetails, closedByDefault ) {
 	init_ui_test();
 	auto* sceneNode = SceneManager::instance()->getUISceneNode();

@@ -419,6 +419,10 @@ class EE_API UIHTMLWidget : public UILayout {
 
 	virtual bool isInline() const { return false; }
 
+	virtual bool isPercentageContainer() const { return !isInline(); }
+
+	virtual bool isInlineDisplay() const;
+
 	virtual String getFormValue() const { return String(); }
 
 	virtual void invalidateIntrinsicSize();
@@ -428,6 +432,11 @@ class EE_API UIHTMLWidget : public UILayout {
 	}
 
 	bool establishesBlockFormattingContext() const;
+
+	/** Keeps the "data-*" attributes. */
+	virtual bool setCustomAttribute( std::string_view name, std::string_view value );
+
+	virtual const std::string* getCustomAttribute( const std::string& name ) const;
 
 	bool hasDataProperty( const std::string& name ) const;
 

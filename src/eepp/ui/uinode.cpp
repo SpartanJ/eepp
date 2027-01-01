@@ -14,7 +14,6 @@
 #include <eepp/system/scopedop.hpp>
 #include <eepp/ui/css/stylesheetspecification.hpp>
 #include <eepp/ui/uiborderdrawable.hpp>
-#include <eepp/ui/uihtmlwidget.hpp>
 #include <eepp/ui/uinode.hpp>
 #include <eepp/ui/uinodedrawable.hpp>
 #include <eepp/ui/uiscenenode.hpp>
@@ -2124,25 +2123,27 @@ Node* UINode::setFocus( NodeFocusReason reason ) {
 	return this;
 }
 
+Node* UINode::getPercentageContainer() const {
+	Node* parent = getParent();
+	while ( parent && parent->isUINode() &&
+			!static_cast<const UINode*>( parent )->isPercentageContainer() )
+		parent = parent->getParent();
+	return parent;
+}
+
 Float UINode::getPropertyRelativeTargetContainerLength(
 	const PropertyRelativeTarget& relativeTarget, const Float& defaultValue,
 	const Uint32& propertyIndex ) const {
 	Float containerLength = defaultValue;
 	switch ( relativeTarget ) {
 		case PropertyRelativeTarget::ContainingBlockWidth: {
-			Node* parent = getParent();
-			while ( parent && parent->isWidget() && parent->isType( UI_TYPE_HTML_WIDGET ) &&
-					static_cast<UIHTMLWidget*>( parent )->isInline() )
-				parent = parent->getParent();
-			containerLength = parent ? parent->getPixelsSize().getWidth() : 0;
+			const Node* container = getPercentageContainer();
+			containerLength = container ? container->getPixelsSize().getWidth() : 0;
 			break;
 		}
 		case PropertyRelativeTarget::ContainingBlockHeight: {
-			Node* parent = getParent();
-			while ( parent && parent->isWidget() && parent->isType( UI_TYPE_HTML_WIDGET ) &&
-					static_cast<UIHTMLWidget*>( parent )->isInline() )
-				parent = parent->getParent();
-			containerLength = parent ? parent->getPixelsSize().getHeight() : 0;
+			const Node* container = getPercentageContainer();
+			containerLength = container ? container->getPixelsSize().getHeight() : 0;
 			break;
 		}
 		case PropertyRelativeTarget::LocalBlockWidth:
