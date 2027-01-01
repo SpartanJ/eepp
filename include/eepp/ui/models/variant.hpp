@@ -220,11 +220,14 @@ class EE_API Variant {
 			case Type::StringPtr:
 				return asStringPtr();
 			case Type::Drawable:
+				// Models return null drawables and icons for the rows that don't have one.
+				if ( !asDrawable() )
+					return "";
 				return asDrawable()->isDrawableResource()
 						   ? static_cast<DrawableResource*>( asDrawable().get() )->getName()
 						   : "Drawable";
 			case Type::Icon:
-				return asIcon()->getName();
+				return asIcon() ? asIcon()->getName() : "";
 			case Type::DataPtr:
 				return String::format( "%p", asDataPtr() );
 			case Type::Vector2f:
@@ -355,7 +358,7 @@ class EE_API Variant {
 			case Type::Drawable:
 				return sizeof( mValue.asDrawable );
 			case Type::Icon:
-				return asIcon()->getName().size();
+				return asIcon() ? asIcon()->getName().size() : 0;
 			case Type::DataPtr:
 				return sizeof( mValue.asDataPtr );
 			case Type::Vector2f:

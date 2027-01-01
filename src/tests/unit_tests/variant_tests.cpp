@@ -228,3 +228,19 @@ UTEST( Variant, drawableOwnershipLifecycle ) {
 	original.reset();
 	EXPECT_EQ( drawable.use_count(), initialRefs );
 }
+
+// Models return them for the rows that don't have an icon.
+UTEST( Variant, nullIconsAndDrawablesAreEmpty ) {
+	const Variant icon( static_cast<UIIcon*>( nullptr ) );
+	EXPECT_TRUE( icon.is( Variant::Type::Icon ) );
+	EXPECT_TRUE( icon.toString().empty() );
+	EXPECT_EQ( icon.size(), (size_t)0 );
+
+	const Variant drawable{ DrawablePtr() };
+	EXPECT_TRUE( drawable.is( Variant::Type::Drawable ) );
+	EXPECT_TRUE( drawable.toString().empty() );
+
+	// Comparing values of different types converts them to strings.
+	EXPECT_TRUE( icon == drawable );
+	EXPECT_TRUE( icon < Variant( "a" ) );
+}
