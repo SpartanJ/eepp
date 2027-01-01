@@ -149,8 +149,10 @@ class PersistentRowsModel : public Model {
 struct TempTree {
 	TempTree() {
 		static unsigned long long id = 0;
+		// Other test processes can be running at the same time.
 		path = std::filesystem::temp_directory_path() /
-			   ( "eepp-filesystem-model-move-" + std::to_string( ++id ) );
+			   ( "eepp-filesystem-model-move-" + std::to_string( Sys::getProcessID() ) + "-" +
+				 std::to_string( ++id ) );
 		FileSystem::dirRemoveAll( path.string() );
 		std::filesystem::create_directories( path );
 	}
