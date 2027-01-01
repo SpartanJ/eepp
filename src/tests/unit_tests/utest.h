@@ -883,18 +883,45 @@ utest_strncpy_gcc(char *const dst, const char *const src, const size_t size) {
 #define ASSERT_FALSE(x) UTEST_FALSE(x, "", 1)
 #define ASSERT_FALSE_MSG(x, msg) UTEST_FALSE(x, msg, 1)
 
+/* The strings are compared and printed inside a function call, so the macros can receive pointers to
+   the contents of temporaries, such as `getString().c_str()`: those are destroyed at the end of the
+   full expression, and storing the pointers to use them in the next statement reads freed memory.
+   Returns non-zero when the check passes. */
+static UTEST_INLINE int utest_check_str(const char *file, int line,
+                                        const char *x, const char *y,
+                                        int expect_equal, const char *msg) {
+  if (UTEST_NULL != x && UTEST_NULL != y &&
+      (0 == strcmp(x, y)) == (0 != expect_equal)) {
+    return 1;
+  }
+  UTEST_PRINTF("%s:%i: Failure\n", file, line);
+  UTEST_PRINTF("  Expected : \"%s\"\n", x ? x : "(null)");
+  UTEST_PRINTF("    Actual : \"%s\"\n", y ? y : "(null)");
+  if (strlen(msg) > 0) {
+    UTEST_PRINTF("   Message : %s\n", msg);
+  }
+  return 0;
+}
+
+static UTEST_INLINE int utest_check_strn(const char *file, int line,
+                                         const char *x, const char *y, size_t n,
+                                         int expect_equal, const char *msg) {
+  if (UTEST_NULL != x && UTEST_NULL != y &&
+      (0 == UTEST_STRNCMP(x, y, n)) == (0 != expect_equal)) {
+    return 1;
+  }
+  UTEST_PRINTF("%s:%i: Failure\n", file, line);
+  UTEST_PRINTF("  Expected : \"%.*s\"\n", UTEST_CAST(int, n), x ? x : "(null)");
+  UTEST_PRINTF("    Actual : \"%.*s\"\n", UTEST_CAST(int, n), y ? y : "(null)");
+  if (strlen(msg) > 0) {
+    UTEST_PRINTF("   Message : %s\n", msg);
+  }
+  return 0;
+}
+
 #define UTEST_STREQ(x, y, msg, is_assert)                                      \
   UTEST_SURPRESS_WARNING_BEGIN do {                                            \
-    const char *xEval = (x);                                                   \
-    const char *yEval = (y);                                                   \
-    if (UTEST_NULL == xEval || UTEST_NULL == yEval ||                          \
-        0 != strcmp(xEval, yEval)) {                                           \
-      UTEST_PRINTF("%s:%i: Failure\n", __FILE__, __LINE__);                    \
-      UTEST_PRINTF("  Expected : \"%s\"\n", xEval);                            \
-      UTEST_PRINTF("    Actual : \"%s\"\n", yEval);                            \
-      if (strlen(msg) > 0) {                                                   \
-        UTEST_PRINTF("   Message : %s\n", msg);                                \
-      }                                                                        \
+    if (!utest_check_str(__FILE__, __LINE__, (x), (y), 1, msg)) {              \
       *utest_result = UTEST_TEST_FAILURE;                                      \
       if (is_assert) {                                                         \
         return;                                                                \
@@ -911,16 +938,7 @@ utest_strncpy_gcc(char *const dst, const char *const src, const size_t size) {
 
 #define UTEST_STRNE(x, y, msg, is_assert)                                      \
   UTEST_SURPRESS_WARNING_BEGIN do {                                            \
-    const char *xEval = (x);                                                   \
-    const char *yEval = (y);                                                   \
-    if (UTEST_NULL == xEval || UTEST_NULL == yEval ||                          \
-        0 == strcmp(xEval, yEval)) {                                           \
-      UTEST_PRINTF("%s:%i: Failure\n", __FILE__, __LINE__);                    \
-      UTEST_PRINTF("  Expected : \"%s\"\n", xEval);                            \
-      UTEST_PRINTF("    Actual : \"%s\"\n", yEval);                            \
-      if (strlen(msg) > 0) {                                                   \
-        UTEST_PRINTF("   Message : %s\n", msg);                                \
-      }                                                                        \
+    if (!utest_check_str(__FILE__, __LINE__, (x), (y), 0, msg)) {              \
       *utest_result = UTEST_TEST_FAILURE;                                      \
       if (is_assert) {                                                         \
         return;                                                                \
@@ -937,17 +955,7 @@ utest_strncpy_gcc(char *const dst, const char *const src, const size_t size) {
 
 #define UTEST_STRNEQ(x, y, n, msg, is_assert)                                  \
   UTEST_SURPRESS_WARNING_BEGIN do {                                            \
-    const char *xEval = (x);                                                   \
-    const char *yEval = (y);                                                   \
-    const size_t nEval = UTEST_CAST(size_t, n);                                \
-    if (UTEST_NULL == xEval || UTEST_NULL == yEval ||                          \
-        0 != UTEST_STRNCMP(xEval, yEval, nEval)) {                             \
-      UTEST_PRINTF("%s:%i: Failure\n", __FILE__, __LINE__);                    \
-      UTEST_PRINTF("  Expected : \"%.*s\"\n", UTEST_CAST(int, nEval), xEval);  \
-      UTEST_PRINTF("    Actual : \"%.*s\"\n", UTEST_CAST(int, nEval), yEval);  \
-      if (strlen(msg) > 0) {                                                   \
-        UTEST_PRINTF("   Message : %s\n", msg);                                \
-      }                                                                        \
+    if (!utest_check_strn(__FILE__, __LINE__, (x), (y), UTEST_CAST(size_t, n), 1, msg)) {\
       *utest_result = UTEST_TEST_FAILURE;                                      \
       if (is_assert) {                                                         \
         return;                                                                \
@@ -964,17 +972,7 @@ utest_strncpy_gcc(char *const dst, const char *const src, const size_t size) {
 
 #define UTEST_STRNNE(x, y, n, msg, is_assert)                                  \
   UTEST_SURPRESS_WARNING_BEGIN do {                                            \
-    const char *xEval = (x);                                                   \
-    const char *yEval = (y);                                                   \
-    const size_t nEval = UTEST_CAST(size_t, n);                                \
-    if (UTEST_NULL == xEval || UTEST_NULL == yEval ||                          \
-        0 == UTEST_STRNCMP(xEval, yEval, nEval)) {                             \
-      UTEST_PRINTF("%s:%i: Failure\n", __FILE__, __LINE__);                    \
-      UTEST_PRINTF("  Expected : \"%.*s\"\n", UTEST_CAST(int, nEval), xEval);  \
-      UTEST_PRINTF("    Actual : \"%.*s\"\n", UTEST_CAST(int, nEval), yEval);  \
-      if (strlen(msg) > 0) {                                                   \
-        UTEST_PRINTF("   Message : %s\n", msg);                                \
-      }                                                                        \
+    if (!utest_check_strn(__FILE__, __LINE__, (x), (y), UTEST_CAST(size_t, n), 0, msg)) {\
       *utest_result = UTEST_TEST_FAILURE;                                      \
       if (is_assert) {                                                         \
         return;                                                                \
