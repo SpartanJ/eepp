@@ -499,6 +499,33 @@ error may follow earlier completed renames, which remain applied. The result ret
 so callers can refresh selection and relocate open locations after partial completion. This is a
 sequence of provider operations, not a transaction against concurrent writers.
 
+## Images, style sheets and documents of the UI
+
+The UI can load its resources from every registered provider, wherever it accepts an `http(s)` URL:
+
+```cpp
+#include <eepp/vfs/ui/vfsresourceloaders.hpp>
+
+VFSResourceLoaders::install( vfs );
+markdownView->loadFromFile( "sftp://makyo/docs/README.md" ); // With its images.
+image->setProperty( "src", "zip:///home/black/icons.zip!/folder.svg" );
+
+// Before destroying the VFS:
+VFSResourceLoaders::uninstall();
+```
+
+It covers `UIImage`, `<img>`, CSS backgrounds, fonts, style sheets and their `@import` rules, and the
+documents of `UIWebView` and `UIMarkdownView`. Call `install()` again after registering a provider
+with a new scheme. Files over 64 MiB fail to load. `file` keeps its own loader.
+
+What a document can load depends on where it comes from: a web page can only load `http(s)`
+resources, a document of another scheme also those that share its scheme and authority, and local
+documents and application widgets everything. Only the last two can load local files. See
+`UISceneNode::canRequestResource()` and `UISceneNode::canLoadFiles()`.
+
+Applications can load other schemes without this module, with
+`WebResourceCache::setDefaultSchemeFetcher()`.
+
 ## VFSDirectoryModel
 
 A `UI::Models::Model` for one directory of any scheme:

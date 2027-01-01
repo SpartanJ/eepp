@@ -10,6 +10,7 @@
 #include <eepp/network/cookiemanager.hpp>
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
+#include <eepp/system/zip.hpp>
 #include <eepp/ui/css/stylesheetparser.hpp>
 #include <eepp/ui/tools/htmlformatter.hpp>
 #include <eepp/ui/uihtmlimage.hpp>
@@ -20,6 +21,7 @@
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uiwebview.hpp>
 #include <eepp/ui/webresourcecache.hpp>
+#include <eepp/vfs/ui/vfsresourceloaders.hpp>
 #include <eepp/window/engine.hpp>
 #include <functional>
 #include <map>
@@ -720,4 +722,107 @@ UTEST( ResourceSchemes, MarkdownDocuments ) {
 	test.pump();
 	EXPECT_EQ( test.requestsOf( "x-test" ), requests );
 	EXPECT_FALSE( view->canRequestResource( URI( "x-test://host/img/a.png" ) ) );
+}
+
+UTEST( ResourceSchemes, FilesOfAVirtualFileSystem ) {
+	vfstest::TempDir dir;
+	const std::string archive = dir.path + "docs.zip";
+	const std::string png = pngBytes( 20, 10 );
+	{
+		Zip zip;
+		ASSERT_TRUE( zip.create( archive ) );
+		const auto add = [&zip]( const std::string& name, const std::string& data ) {
+			return zip.addFile( reinterpret_cast<const Uint8*>( data.data() ), data.size(), name );
+		};
+		ASSERT_TRUE( add( "docs/page.md", "![one](../img/a.png)\n\n![two](missing.png)" ) );
+		ASSERT_TRUE( add( "img/a.png", png ) );
+		ASSERT_TRUE( zip.close() );
+	}
+	SchemeFixture test;
+	VirtualFileSystem vfs;
+	VFSResourceLoaders::install( vfs );
+	EXPECT_TRUE( test.cache->canFetch( URI( "zip:///a.zip!/a" ) ) );
+	EXPECT_FALSE( test.cache->canFetch( URI( "file:///a" ) ) );
+
+	const auto page = ZipProvider::makeURI( URI::fromFSPath( archive ), "/docs/page.md" );
+	auto* view = UIMarkdownView::New();
+	view->setParent( test.scene->getRoot() );
+	int loaded = 0;
+	view->on( Event::OnNavigationCompleted, [&]( const Event* ) { ++loaded; } );
+	view->loadFromFile( page.toString() );
+	ASSERT_TRUE( test.pumpUntil( [&] { return loaded == 1; } ) );
+	auto images = view->findAllByType( UI_TYPE_HTML_IMAGE );
+	ASSERT_EQ( images.size(), (size_t)2 );
+	EXPECT_TRUE( test.pumpUntil( [&] {
+		return SchemeFixture::sizeOf( images[0]->asType<UIHTMLImage>()->getDrawable() ) ==
+				   Sizef( 20, 10 ) &&
+			   images[1]->asType<UIHTMLImage>()->getDrawable() == nullptr;
+	} ) );
+
+	std::mutex mutex;
+	std::optional<WebResourceResult> result;
+	const auto request = [&]( const URI& uri ) {
+		WebResourceRequest request;
+		request.uri = uri;
+		request.kind = WebResourceKind::Font;
+		result.reset();
+		test.scene->requestWebResource( std::move( request ),
+										[&]( const WebResourceResult& received ) {
+											std::lock_guard<std::mutex> lock( mutex );
+											result = received;
+										} );
+		test.pumpUntil( [&] {
+			std::lock_guard<std::mutex> lock( mutex );
+			return result.has_value();
+		} );
+	};
+	request( ZipProvider::makeURI( URI::fromFSPath( archive ), "/none" ) );
+	ASSERT_TRUE( result.has_value() );
+	EXPECT_FALSE( result->success );
+	EXPECT_EQ( result->status, static_cast<int>( Http::Response::NotFound ) );
+	EXPECT_TRUE( String::contains( result->error, "NotFound" ) );
+
+	// A provider registered later.
+	vfs.registerProvider( std::make_shared<MemoryProvider>( "x-memory" ) );
+	EXPECT_FALSE( test.cache->canFetch( URI( "x-memory:///a" ) ) );
+	VFSResourceLoaders::install( vfs );
+	EXPECT_TRUE( test.cache->canFetch( URI( "x-memory:///a" ) ) );
+	const URI small( "x-memory:///small.bin" );
+	const URI large( "x-memory:///large.bin" );
+	ASSERT_TRUE( static_cast<bool>(
+		vfstest::waitFor( vfs.writeAll( small, std::string_view( "small" ) ) ) ) );
+	ASSERT_TRUE( static_cast<bool>( vfstest::waitFor( vfs.writeAll(
+		large, std::vector<Uint8>( VFSResourceLoaders::MaxResourceSize + 1, 'a' ) ) ) ) );
+	request( small );
+	ASSERT_TRUE( result.has_value() );
+	EXPECT_TRUE( result->success && result->data && *result->data == "small" );
+	request( large );
+	ASSERT_TRUE( result.has_value() );
+	EXPECT_FALSE( result->success );
+	EXPECT_TRUE( String::contains( result->error, "maximum" ) );
+
+	VFSResourceLoaders::uninstall();
+	EXPECT_FALSE( test.cache->canFetch( URI( "zip:///a.zip!/a" ) ) );
+}
+
+UTEST( ResourceSchemes, UninstallingCompletesWhatIsLoading ) {
+	auto cache = WebResourceCache::New();
+	auto session = cache->createSession();
+	auto generation = cache->beginNavigation( session, URI() );
+	std::atomic<int> completed{ 0 };
+	for ( int round = 0; round < 20; ++round ) {
+		VirtualFileSystem vfs;
+		vfs.registerProvider( std::make_shared<MemoryProvider>( "x-memory" ) );
+		vfstest::waitFor( vfs.writeAll( URI( "x-memory:///a" ), std::string_view( "a" ) ) );
+		VFSResourceLoaders::install( vfs );
+		for ( int i = 0; i < 20; ++i ) {
+			WebResourceRequest request;
+			request.uri = URI( String::format( "x-memory:///a?%d-%d", round, i ) );
+			cache->requestData( session, generation, std::move( request ),
+								[&completed]( const WebResourceResult& ) { ++completed; } );
+		}
+		VFSResourceLoaders::uninstall();
+	}
+	EXPECT_EQ( completed.load(), 400 );
+	EXPECT_EQ( cache->getInFlightCount(), 0u );
 }
