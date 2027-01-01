@@ -112,11 +112,15 @@ const std::vector<const char*> GEMINI_CALL{
 } // namespace
 
 UTEST( LLMApi, isChosenByTheUrl ) {
-	EXPECT_TRUE( write( CHAT, promptWith( { user( "a" ) } ) )["messages"].size() == 2 );
-	EXPECT_TRUE( write( RESPONSES, promptWith( { user( "a" ) } ) ).contains( "input" ) );
-	EXPECT_TRUE( write( MESSAGES, promptWith( { user( "a" ) } ) ).contains( "system" ) );
-	EXPECT_TRUE( write( "https://host/v1/messages/?a=b", promptWith( { user( "a" ) } ) )
-					 .contains( "system" ) );
+	EXPECT_TRUE( write( CHAT, promptWith( json::array( { user( "a" ) } ) ) )["messages"].size() ==
+				 2 );
+	EXPECT_TRUE(
+		write( RESPONSES, promptWith( json::array( { user( "a" ) } ) ) ).contains( "input" ) );
+	EXPECT_TRUE(
+		write( MESSAGES, promptWith( json::array( { user( "a" ) } ) ) ).contains( "system" ) );
+	EXPECT_TRUE(
+		write( "https://host/v1/messages/?a=b", promptWith( json::array( { user( "a" ) } ) ) )
+			.contains( "system" ) );
 	EXPECT_TRUE( LLMApi::create( CHAT )->supportsTools() );
 	EXPECT_FALSE( LLMApi::create( "http://localhost:11434/api/chat" )->supportsTools() );
 }
@@ -158,7 +162,8 @@ UTEST( LLMApi, messagesSendsBackWhatItGot ) {
 }
 
 UTEST( LLMApi, messagesOnlySendsThinkingAfterTheSameConversation ) {
-	const auto got = answer( MESSAGES, promptWith( { user( "q" ) } ), CLAUDE_CALLS ).message;
+	const auto got =
+		answer( MESSAGES, promptWith( json::array( { user( "q" ) } ) ), CLAUDE_CALLS ).message;
 	const auto thinks = []( const LLMPrompt& prompt ) {
 		return write( MESSAGES, prompt )["messages"][1]["content"][0]["type"] == "thinking";
 	};
@@ -181,7 +186,7 @@ UTEST( LLMApi, messagesOnlySendsThinkingAfterTheSameConversation ) {
 }
 
 UTEST( LLMApi, messagesThinkingOptions ) {
-	auto prompt = promptWith( { user( "q" ) } );
+	auto prompt = promptWith( json::array( { user( "q" ) } ) );
 	prompt.reasoning = true;
 	prompt.showReasoning = true;
 	prompt.reasoningEffort = "high";
@@ -258,8 +263,9 @@ UTEST( LLMApi, responsesSendsBackWhatItGot ) {
 }
 
 UTEST( LLMApi, conversationsMoveBetweenProviders ) {
-	auto claude = answer( MESSAGES, promptWith( { user( "q" ) } ), CLAUDE_CALLS ).message;
-	auto gpt = answer( RESPONSES, promptWith( { user( "q" ) } ), GPT_CALL ).message;
+	auto claude =
+		answer( MESSAGES, promptWith( json::array( { user( "q" ) } ) ), CLAUDE_CALLS ).message;
+	auto gpt = answer( RESPONSES, promptWith( json::array( { user( "q" ) } ) ), GPT_CALL ).message;
 	LLMToolProtocol::finalize( claude );
 	LLMToolProtocol::finalize( gpt );
 	const json local = json::parse(
@@ -321,7 +327,7 @@ UTEST( LLMApi, conversationsMoveBetweenProviders ) {
 }
 
 UTEST( LLMApi, reportsErrors ) {
-	const auto prompt = promptWith( { user( "q" ) } );
+	const auto prompt = promptWith( json::array( { user( "q" ) } ) );
 	const auto errorOf = [&prompt]( const char* url, const std::vector<const char*>& events ) {
 		return answer( url, prompt, events ).error;
 	};
@@ -360,7 +366,7 @@ UTEST( LLMApi, reportsErrors ) {
 }
 
 UTEST( LLMApi, readsChatCompletionsAndOllama ) {
-	const auto prompt = promptWith( { user( "q" ) } );
+	const auto prompt = promptWith( json::array( { user( "q" ) } ) );
 	auto got = answer( CHAT, prompt,
 					   { R"({"choices":[{"delta":{"role":"assistant","reasoning_content":"hm"}}]})",
 						 R"({"choices":[{"delta":{"content":"a"}}]})",
@@ -423,7 +429,7 @@ UTEST( LLMApi, interactionsSendsBackWhatItGot ) {
 
 UTEST( LLMApi, onlyConversationsUseTheCache ) {
 	const auto chat = []( const char* provider, const char* model, const char* conversation ) {
-		auto prompt = promptWith( { user( "q" ) }, model );
+		auto prompt = promptWith( json::array( { user( "q" ) } ), model );
 		prompt.model.provider = provider;
 		prompt.conversation = conversation;
 		return write( CHAT, prompt );
@@ -437,7 +443,7 @@ UTEST( LLMApi, onlyConversationsUseTheCache ) {
 	// Unknown servers can reject fields that are not part of the API.
 	EXPECT_TRUE( chat( "custom", "m", "id" ).size() == chat( "custom", "m", "" ).size() );
 
-	auto prompt = promptWith( { user( "q" ) } );
+	auto prompt = promptWith( json::array( { user( "q" ) } ) );
 	prompt.tools = false;
 	EXPECT_TRUE( write( MESSAGES, prompt ).dump().find( "cache_control" ) != std::string::npos );
 	prompt.conversation.clear();

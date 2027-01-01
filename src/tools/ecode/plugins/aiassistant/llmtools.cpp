@@ -373,7 +373,7 @@ LLMTools::ResultTask LLMTools::search( const json& args, CancellationToken token
 				Int64 lastLine = -1;
 				for ( const auto& match : file->results ) {
 					const auto line = match.position.start().line();
-					if ( line == lastLine || match.line.find( '\0' ) != String::InvalidPos )
+					if ( line == lastLine || match.line.find( U'\0' ) != String::InvalidPos )
 						continue;
 					lastLine = line;
 					if ( count++ >= MAX_SEARCH_RESULTS )
