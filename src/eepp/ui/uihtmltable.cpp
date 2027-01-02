@@ -277,7 +277,7 @@ std::string UIHTMLTableCell::getPropertyString( const PropertyDefinition* proper
 		case PropertyId::ColSpan:
 			return String::format( "%lld", mColSpan );
 		default:
-			return UIHTMLWidget::getPropertyString( propertyDef, propertyIndex );
+			return UIRichText::getPropertyString( propertyDef, propertyIndex );
 	}
 }
 

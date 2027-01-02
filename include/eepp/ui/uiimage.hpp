@@ -21,6 +21,8 @@ class EE_API UIImage : public UIWidget {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UIImage ); }
+
 	virtual void draw();
 
 	const DrawablePtr& getDrawable() const;

@@ -663,6 +663,24 @@ bool UIRichText::applyProperty( const StyleSheetProperty& attribute ) {
 	return true;
 }
 
+bool UIRichText::getPropertyValue( const PropertyDefinition* propertyDef,
+								   const Uint32& propertyIndex, PropertyValue& value ) const {
+	switch ( propertyDef->getPropertyId() ) {
+		case PropertyId::Color:
+			value = PropertyValue::fromColor( getFontColor() );
+			return true;
+		case PropertyId::FontSize:
+			value = PropertyValue::fromNumber( PixelDensity::pxToDp( getFontSize() ),
+											   PropertyValue::Unit::Dp );
+			return true;
+		case PropertyId::BackgroundColor:
+			value = PropertyValue::fromColor( getFontBackgroundColor() );
+			return true;
+		default:
+			return UIHTMLWidget::getPropertyValue( propertyDef, propertyIndex, value );
+	}
+}
+
 std::string UIRichText::getPropertyString( const PropertyDefinition* propertyDef,
 										   const Uint32& propertyIndex ) const {
 	if ( NULL == propertyDef )

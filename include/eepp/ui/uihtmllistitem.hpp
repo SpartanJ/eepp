@@ -15,6 +15,8 @@ class EE_API UIHTMLListItem : public UIRichText {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UIHTMLListItem ); }
+
 	virtual void draw();
 
 	virtual bool applyProperty( const StyleSheetProperty& attribute );

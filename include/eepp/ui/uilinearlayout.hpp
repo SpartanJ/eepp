@@ -22,6 +22,8 @@ class EE_API UILinearLayout : public UILayout {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UILinearLayout ); }
+
 	UIOrientation getOrientation() const;
 
 	UILinearLayout* setOrientation( const UIOrientation& getOrientation );

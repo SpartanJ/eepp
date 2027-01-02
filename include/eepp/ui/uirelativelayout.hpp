@@ -13,6 +13,10 @@ class EE_API UIRelativeLayout : public UILayout {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const {
+		return typeid( UIRelativeLayout );
+	}
+
 	UIRelativeLayout* add( UIWidget* widget );
 
 	virtual void updateLayout();

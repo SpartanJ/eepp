@@ -684,6 +684,19 @@ UIPushButton* UIPushButton::setExpandTextView( bool expand ) {
 	return this;
 }
 
+bool UIPushButton::getPropertyValue( const PropertyDefinition* propertyDef,
+									 const Uint32& propertyIndex, PropertyValue& value ) const {
+	// Only what the text view holds and gives as a color or a number. The rest of its properties
+	// are read as text, and the button's own ones are in UIWidget.
+	switch ( propertyDef->getPropertyId() ) {
+		case PropertyId::Color:
+		case PropertyId::FontSize:
+			return mTextBox->readPropertyValue( propertyDef, propertyIndex, value );
+		default:
+			return UIWidget::getPropertyValue( propertyDef, propertyIndex, value );
+	}
+}
+
 std::string UIPushButton::getPropertyString( const PropertyDefinition* propertyDef,
 											 const Uint32& propertyIndex ) const {
 	if ( NULL == propertyDef )

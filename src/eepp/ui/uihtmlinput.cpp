@@ -265,6 +265,18 @@ bool UIHTMLInput::applyProperty( const StyleSheetProperty& attribute ) {
 	return UIHTMLWidget::applyProperty( attribute );
 }
 
+bool UIHTMLInput::getPropertyValue( const PropertyDefinition* propertyDef,
+									const Uint32& propertyIndex, PropertyValue& value ) const {
+	// The control shows the style, unless it has no value of its own for the property.
+	if ( mChildWidget ) {
+		if ( mChildWidget->readPropertyValue( propertyDef, propertyIndex, value ) )
+			return true;
+		if ( !mChildWidget->getPropertyString( propertyDef, propertyIndex ).empty() )
+			return false;
+	}
+	return UIHTMLWidget::getPropertyValue( propertyDef, propertyIndex, value );
+}
+
 std::string UIHTMLInput::getPropertyString( const PropertyDefinition* propertyDef,
 											const Uint32& propertyIndex ) const {
 	if ( !propertyDef )

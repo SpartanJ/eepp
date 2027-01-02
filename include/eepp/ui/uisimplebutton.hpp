@@ -20,6 +20,8 @@ class EE_API UISimpleButton : public UITextView {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UISimpleButton ); }
+
 	virtual void setTheme( UITheme* theme );
 
   protected:

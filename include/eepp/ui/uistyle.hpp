@@ -6,6 +6,7 @@
 #include <eepp/ui/css/animationdefinition.hpp>
 #include <eepp/ui/css/elementdefinition.hpp>
 #include <eepp/ui/css/propertyidset.hpp>
+#include <eepp/ui/css/propertyvalue.hpp>
 #include <eepp/ui/css/stylesheetproperty.hpp>
 #include <eepp/ui/css/stylesheetstyle.hpp>
 #include <eepp/ui/css/transitiondefinition.hpp>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <variant>
 
 namespace EE { namespace Graphics {
 class Font;
@@ -257,8 +259,8 @@ class EE_API UIStyle : public UIState {
 	SmallVector<PropertyFallback, 0> mPropertyFallbacks;
 	/** The widget's own values of the properties stylesheets declare, as they were before the
 	 * first declaration applied, restored once no rule declares them, as after a theme change.
-	 * Every styled widget saves a couple dozen, nearly all as short as "0px" and never restored,
-	 * so their text is packed in one buffer. */
+	 * Every styled widget saves a couple dozen, nearly all never restored: most are saved as
+	 * numbers, and only those that are not take text, packed in one buffer. */
 	class EE_API BaseValues {
 	  public:
 		struct Record {
@@ -267,8 +269,11 @@ class EE_API UIStyle : public UIState {
 			bool fromCode;
 			// For a layer property, the layer: a layer the widget had of its own keeps it.
 			Uint32 index;
-			Uint32 textOffset;
-			Uint32 textLength;
+			struct Text {
+				Uint32 offset;
+				Uint32 length;
+			};
+			std::variant<CSS::PropertyValue, Text> value;
 		};
 
 		bool empty() const { return mRecords.empty(); }
@@ -282,12 +287,12 @@ class EE_API UIStyle : public UIState {
 
 		const Record* find( PropertyId propertyId, Uint32 index ) const;
 
-		std::string_view getText( const Record& record ) const {
-			return { mText.data() + record.textOffset, record.textLength };
-		}
+		std::string getText( const Record& record ) const;
 
 		void add( PropertyId propertyId, std::string_view text, bool fromCode = false,
 				  Uint32 index = 0 );
+
+		void add( PropertyId propertyId, const CSS::PropertyValue& value, bool fromCode = false );
 
 		void erase( const Record* record );
 

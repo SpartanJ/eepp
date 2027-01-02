@@ -37,6 +37,7 @@
 #include <eepp/ui/uithememanager.hpp>
 #include <eepp/ui/uitooltip.hpp>
 #include <eepp/ui/uiwidget.hpp>
+#include <eepp/ui/uiwidgetcreator.hpp>
 #include <eepp/window/input.hpp>
 #include <random>
 
@@ -4592,4 +4593,208 @@ UTEST( ThemeSwitch, LaidOutTextTakesTheNewColorOfItsBlock ) {
 	check( Color( 255, 0, 0 ) );
 	switchStyleSheet( ui, "#lt_block { color: #0000ff; }" );
 	check( Color( 0, 0, 255 ) );
+}
+
+// The values styles save without writing their text must be the ones the text of the property has.
+UTEST( UIStyle, PropertyValuesAreTheOnesOfTheirText ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	const std::string style( R"css( {
+		color: #10203040; background-color: #50607080; foreground-color: #90a0b0; font-size: 17dp;
+		skin-color: #0a0b0c; margin: 1dp 2px 3.5dp auto; padding: 5dp 6px 7.25dp 8dp;
+		border-color: #010203 #04050607 #08090a #0b0c0d; border-width: 1px 2px 3px 4px;
+		border-radius: 3px 4px 5px 6px; opacity: 0.4; layout-weight: 0.3; min-width: 11dp;
+		min-height: 50%; } )css" );
+	const auto* specification = StyleSheetSpecification::instance();
+	size_t values = 0;
+	for ( const auto& name : UIWidgetCreator::getWidgetNames() ) {
+		for ( const bool styled : { false, true } ) {
+			ui->setStyleSheet( styled ? "#pv_widget" + style : std::string() );
+			UIWidget* widget = UIWidgetCreator::createFromName( name );
+			ASSERT_TRUE_MSG( widget != nullptr, name.c_str() );
+			widget->setId( "pv_widget" );
+			// A window is a child of the scene, and a tooltip of nothing but its owner.
+			if ( nullptr == widget->getParent() )
+				widget->setParent( ui->getRoot() );
+			ui->flushDirtyStyleAndLayout();
+			for ( Uint16 id = 0; id < static_cast<Uint16>( PropertyId::NumDefinedIds ); ++id ) {
+				const auto* definition =
+					specification->getProperty( static_cast<PropertyId>( id ) );
+				PropertyValue value;
+				if ( nullptr == definition || !widget->getPropertyValue( definition, 0, value ) )
+					continue;
+				++values;
+				const std::string text( widget->getPropertyString( definition ) );
+				EXPECT_STDSTREQ_MSG( text, value.toString(),
+									 ( name + " " + definition->getName() ).c_str() );
+			}
+			// Without an update: an item out of its menu can't be hovered.
+			eeDelete( widget );
+		}
+	}
+	EXPECT_GT( values, size_t{ 1000 } );
+}
+
+// The values the application gave come back exactly once no rule declares the property, whether
+// they are saved as numbers or as text, in any order.
+UTEST( ThemeSwitch, ValuesFromCodeComeBack ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	// Without the rules of the default theme, which already declare some of these.
+	const std::string none( "#vc_none { color: #ffffff; }" );
+	ui->setStyleSheet( none );
+	ui->loadLayoutFromString( R"xml(<vbox><TextView id="vc_text" text="Text" /></vbox>)xml" );
+	auto* text = ui->find<UITextView>( "vc_text" );
+	ASSERT_TRUE( text != nullptr );
+	text->setFontColor( Color( 16, 32, 48, 64 ) );
+	text->setBackgroundColor( Color( 80, 96, 112, 128 ) );
+	text->setPadding( Rectf( 1.5f, 2, 3, 4 ) );
+	text->setLayoutMargin( Rectf( 5, 6, 7.25f, 8 ) );
+	text->setFontSize( 19 );
+	text->setAlpha( 51 );
+	text->setLayoutWeight( 0.25f );
+	text->setBorderColor( Color( 1, 2, 3, 4 ) );
+	text->applyProperty( StyleSheetProperty( "border-top-width", "3px" ) );
+	text->applyProperty( StyleSheetProperty( "border-top-left-radius", "4px 5px" ) );
+	ui->update( Milliseconds( 16 ) );
+	const PropertyId ids[] = {
+		PropertyId::Color,		   PropertyId::BackgroundColor, PropertyId::PaddingLeft,
+		PropertyId::PaddingBottom, PropertyId::MarginTop,		PropertyId::MarginRight,
+		PropertyId::FontSize,	   PropertyId::Opacity,			PropertyId::LayoutWeight,
+		PropertyId::FontStyle,	   PropertyId::Cursor,			PropertyId::BorderLeftColor,
+		PropertyId::TextOverflow,  PropertyId::BorderTopWidth,	PropertyId::BorderTopLeftRadius };
+	const auto read = [&] {
+		std::vector<std::string> values;
+		for ( PropertyId id : ids )
+			values.push_back(
+				text->getPropertyString( StyleSheetSpecification::instance()->getProperty( id ) ) );
+		return values;
+	};
+	const auto own = read();
+	const std::string every( R"css( #vc_text {
+		color: #ff0000; background-color: #00ff00; padding: 20dp; margin: 21dp; font-size: 22dp;
+		opacity: 1; layout-weight: 2; font-style: italic; cursor: hand; border-color: #0000ff;
+		text-overflow: ellipsis; border-width: 9px; border-radius: 9px; } )css" );
+	for ( int round = 0; round < 2; ++round ) {
+		switchStyleSheet( ui, every );
+		const auto styled = read();
+		for ( size_t i = 0; i < own.size(); ++i )
+			EXPECT_TRUE_MSG( own[i] != styled[i], own[i].c_str() );
+		// Some go first, out of the order they were saved in, and the rest later.
+		switchStyleSheet( ui, "#vc_text { cursor: hand; color: #ff0000; opacity: 1; "
+							  "border-width: 9px; text-overflow: ellipsis; }" );
+		switchStyleSheet( ui, "#vc_text { text-overflow: ellipsis; }" );
+		switchStyleSheet( ui, none );
+		const auto restored = read();
+		for ( size_t i = 0; i < own.size(); ++i )
+			EXPECT_STDSTREQ( own[i], restored[i] );
+	}
+}
+
+// A table cell applies the properties of its text, and reads them back as they are.
+UTEST( UIHTMLTable, CellsReadTheirTextProperties ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( "#ct_cell { color: #102030; font-size: 17dp; }" );
+	ui->loadLayoutFromString( R"xml(<table><tr><td id="ct_cell">Cell</td></tr></table>)xml" );
+	ui->update( Milliseconds( 16 ) );
+	auto* cell = ui->find<UIWidget>( "ct_cell" );
+	ASSERT_TRUE( cell != nullptr );
+	EXPECT_STDSTREQ( std::string( "#102030" ), cell->getPropertyString( "color" ) );
+	EXPECT_STDSTREQ( std::string( "17dp" ), cell->getPropertyString( "font-size" ) );
+}
+
+namespace {
+
+// What a custom widget may do: a value of its own, which it only gives and takes as text.
+template <typename Base> class OwnColorWidget : public Base {
+  public:
+	static OwnColorWidget* New() { return eeNew( OwnColorWidget, () ); }
+
+	std::string getPropertyString( const PropertyDefinition* definition,
+								   const Uint32& index = 0 ) const override {
+		return definition->getPropertyId() == PropertyId::BackgroundColor
+				   ? mOwnColor.toHexString()
+				   : Base::getPropertyString( definition, index );
+	}
+
+	bool applyProperty( const StyleSheetProperty& property ) override {
+		if ( property.getPropertyId() != PropertyId::BackgroundColor )
+			return Base::applyProperty( property );
+		mOwnColor = property.asColor();
+		return true;
+	}
+
+	Color mOwnColor{ 255, 0, 0 };
+};
+
+template <typename Base> bool ownColorComesBack( UISceneNode* ui ) {
+	auto* widget = OwnColorWidget<Base>::New();
+	widget->setParent( ui->getRoot() );
+	ui->update( Milliseconds( 16 ) );
+	widget->addClass( "own_blue" );
+	ui->update( Milliseconds( 16 ) );
+	const bool styled = widget->mOwnColor == Color( 0, 0, 255 );
+	widget->removeClass( "own_blue" );
+	ui->update( Milliseconds( 16 ) );
+	return styled && widget->mOwnColor == Color( 255, 0, 0 );
+}
+
+} // namespace
+
+// A subclass that only overrides the text of a property gets its own value back.
+UTEST( UIStyle, ValuesGivenOnlyAsTextComeBack ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( ".own_blue { background-color: #0000ff; }" );
+	EXPECT_TRUE( ownColorComesBack<UIWidget>( ui ) );
+	EXPECT_TRUE( ownColorComesBack<UITextView>( ui ) );
+	EXPECT_TRUE( ownColorComesBack<UIRichText>( ui ) );
+}
+
+namespace {
+
+// A text that only gives its own color as text, whatever color it draws with.
+class OwnFontColorText : public UITextView {
+  public:
+	static OwnFontColorText* New() { return eeNew( OwnFontColorText, () ); }
+
+	std::string getPropertyString( const PropertyDefinition* definition,
+								   const Uint32& index = 0 ) const override {
+		return definition->getPropertyId() == PropertyId::Color
+				   ? mOwnColor.toHexString()
+				   : UITextView::getPropertyString( definition, index );
+	}
+
+	bool applyProperty( const StyleSheetProperty& property ) override {
+		if ( property.getPropertyId() == PropertyId::Color )
+			mOwnColor = property.asColor();
+		return UITextView::applyProperty( property );
+	}
+
+	Color mOwnColor{ 255, 0, 0 };
+};
+
+} // namespace
+
+// The same for the text view given to a button, which is a button like any other itself.
+UTEST( UIStyle, ValuesOfTheTextGivenToAButtonComeBack ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( ".own_blue { color: #0000ff; }" );
+	OwnFontColorText* text = nullptr;
+	auto* button = UIPushButton::NewWithOpt(
+		"pushbutton", [&text]( UIPushButton* ) { return text = OwnFontColorText::New(); } );
+	button->setParent( ui->getRoot() );
+	ASSERT_TRUE( text != nullptr );
+	text->setFontColor( Color( 0, 255, 0 ) );
+	text->mOwnColor = Color( 255, 0, 0 );
+	ui->update( Milliseconds( 16 ) );
+	ASSERT_TRUE( text->mOwnColor == Color( 255, 0, 0 ) );
+	button->addClass( "own_blue" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( text->mOwnColor == Color( 0, 0, 255 ) );
+	button->removeClass( "own_blue" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( text->mOwnColor == Color( 255, 0, 0 ) );
 }

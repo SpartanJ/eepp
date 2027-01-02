@@ -36,10 +36,15 @@ class EE_API UIHTMLInput : public UIHTMLWidget {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UIHTMLInput ); }
+
 	virtual bool applyProperty( const StyleSheetProperty& attribute );
 
 	virtual std::string getPropertyString( const PropertyDefinition* propertyDef,
 										   const Uint32& propertyIndex = 0 ) const;
+
+	virtual bool getPropertyValue( const PropertyDefinition* propertyDef,
+								   const Uint32& propertyIndex, CSS::PropertyValue& value ) const;
 
 	virtual std::vector<PropertyId> getPropertiesImplemented() const;
 

@@ -41,6 +41,8 @@ class EE_API UITextSpan : public UIRichText {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UITextSpan ); }
+
 	virtual bool isInline() const;
 
 	virtual bool isInlineBlock() const;
@@ -53,6 +55,9 @@ class EE_API UITextSpan : public UIRichText {
 
 	virtual std::string getPropertyString( const PropertyDefinition* propertyDef,
 										   const Uint32& propertyIndex = 0 ) const;
+
+	virtual bool getPropertyValue( const PropertyDefinition* propertyDef,
+								   const Uint32& propertyIndex, CSS::PropertyValue& value ) const;
 
 	virtual std::vector<PropertyId> getPropertiesImplemented() const;
 
@@ -181,6 +186,8 @@ class EE_API UIAnchorSpan : public UITextSpan {
 	virtual Uint32 getType() const;
 
 	virtual bool isType( const Uint32& type ) const;
+
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UIAnchorSpan ); }
 
 	/** Activates through the scene's navigation/interception path. */
 	bool activateLink( Uint32 modifiers = 0, Uint32 mouseButtons = 0 );

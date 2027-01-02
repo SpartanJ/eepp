@@ -1284,8 +1284,7 @@ void UIStyle::resetUndeclaredLayerProperty(
 			continue;
 		// The widget's own value for a layer it had, or the initial one.
 		const auto* base = mBaseValues.find( id, static_cast<Uint32>( index ) );
-		const std::string restored( base ? mBaseValues.getText( *base )
-										 : std::string_view( initial ) );
+		const std::string restored( base ? mBaseValues.getText( *base ) : initial );
 		if ( base )
 			mBaseValues.erase( base );
 		if ( mWidget->getPropertyString( definition, index ) == restored )
@@ -1397,8 +1396,13 @@ bool UIStyle::restorePropertyFallbacks( PropertyId propertyId,
 
 void UIStyle::BaseValues::reserve( size_t count ) {
 	mRecords.reserve( mRecords.size() + count );
-	// The common ones take from 3 ("0px") to 9 ("#00000000") characters.
-	mText.reserve( mText.size() + count * 8 );
+}
+
+std::string UIStyle::BaseValues::getText( const Record& record ) const {
+	if ( const auto* value = std::get_if<PropertyValue>( &record.value ) )
+		return value->toString();
+	const auto& text = std::get<Record::Text>( record.value );
+	return { mText.data() + text.offset, text.length };
 }
 
 const UIStyle::BaseValues::Record* UIStyle::BaseValues::find( PropertyId propertyId ) const {
@@ -1420,19 +1424,27 @@ const UIStyle::BaseValues::Record* UIStyle::BaseValues::find( PropertyId propert
 
 void UIStyle::BaseValues::add( PropertyId propertyId, std::string_view text, bool fromCode,
 							   Uint32 index ) {
-	mRecords.push_back( { propertyId, fromCode, index, static_cast<Uint32>( mText.size() ),
-						  static_cast<Uint32>( text.size() ) } );
+	mRecords.push_back( { propertyId, fromCode, index,
+						  Record::Text{ static_cast<Uint32>( mText.size() ),
+										static_cast<Uint32>( text.size() ) } } );
 	mText.insert( mText.end(), text.begin(), text.end() );
 }
 
+void UIStyle::BaseValues::add( PropertyId propertyId, const PropertyValue& value, bool fromCode ) {
+	mRecords.push_back( { propertyId, fromCode, 0, value } );
+}
+
 void UIStyle::BaseValues::erase( const Record* record ) {
-	const Uint32 offset = record->textOffset;
-	const Uint32 length = record->textLength;
-	mText.erase( mText.begin() + offset, mText.begin() + offset + length );
+	const auto* text = std::get_if<Record::Text>( &record->value );
+	const Record::Text erased = text ? *text : Record::Text{ 0, 0 };
 	mRecords.erase( mRecords.begin() + ( record - mRecords.data() ) );
+	if ( 0 == erased.length )
+		return;
+	mText.erase( mText.begin() + erased.offset, mText.begin() + erased.offset + erased.length );
 	for ( auto& other : mRecords ) {
-		if ( other.textOffset > offset )
-			other.textOffset -= length;
+		auto* otherText = std::get_if<Record::Text>( &other.value );
+		if ( otherText && otherText->offset > erased.offset )
+			otherText->offset -= erased.length;
 	}
 }
 
@@ -1475,7 +1487,7 @@ void UIStyle::captureBaseValue( PropertyId propertyId ) {
 		const PropertyId other =
 			propertyId == PropertyId::Visible ? PropertyId::Visibility : PropertyId::Visible;
 		if ( const auto* base = mBaseValues.find( other ) ) {
-			const std::string_view value( mBaseValues.getText( *base ) );
+			const std::string value( mBaseValues.getText( *base ) );
 			const bool visible = other == PropertyId::Visible ? value == "true" : value != "hidden";
 			mBaseValues.add( propertyId, propertyId == PropertyId::Visible
 											 ? ( visible ? "true" : "false" )
@@ -1491,7 +1503,15 @@ void UIStyle::captureBaseValue( PropertyId propertyId ) {
 		( propertyId == PropertyId::MinHeight && mWidget->getMinHeightEq().empty() );
 
 	// An edge a logical declaration holds has the widget's own value under it.
-	mBaseValues.add( propertyId, mWidget->getOwnEdgeValue( definition ), fromCode );
+	PropertyValue value;
+	if ( const std::string* replaced = mWidget->getReplacedEdgeValue( propertyId ) )
+		mBaseValues.add( propertyId, *replaced, fromCode );
+	else if ( mWidget->readPropertyValue( definition, 0, value ) ) {
+		eeASSERTM( value.toString() == mWidget->getPropertyString( definition ),
+				   "getPropertyValue() and getPropertyString() give different values" );
+		mBaseValues.add( propertyId, value, fromCode );
+	} else
+		mBaseValues.add( propertyId, mWidget->getPropertyString( definition ), fromCode );
 }
 
 void UIStyle::captureLayerBaseValues( const StyleSheetProperty& property ) {

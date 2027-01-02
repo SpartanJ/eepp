@@ -63,6 +63,10 @@ class EE_API UIHTMLTableCell : public UIRichText {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const {
+		return typeid( UIHTMLTableCell );
+	}
+
 	virtual std::vector<PropertyId> getPropertiesImplemented() const;
 
 	virtual std::string getPropertyString( const PropertyDefinition* propertyDef,
@@ -91,6 +95,8 @@ class EE_API UIHTMLTableRow : public UIHTMLWidget {
 	virtual Uint32 getType() const;
 
 	virtual bool isType( const Uint32& type ) const;
+
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UIHTMLTableRow ); }
 };
 
 class EE_API UIHTMLTableHead : public UIHTMLWidget {

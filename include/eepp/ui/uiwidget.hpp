@@ -5,6 +5,7 @@
 #include <eepp/core/small_vector.hpp>
 #include <eepp/ui/accessibility/accessibility.hpp>
 #include <eepp/ui/css/propertydefinition.hpp>
+#include <eepp/ui/css/propertyvalue.hpp>
 #include <eepp/ui/css/stylesheetproperty.hpp>
 #include <eepp/ui/css/stylesheetselector.hpp>
 #include <eepp/ui/layoutinvalidation.hpp>
@@ -12,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <typeinfo>
 
 namespace EE {
 class URI;
@@ -1392,6 +1394,45 @@ class EE_API UIWidget : public UINode {
 										   const Uint32& propertyIndex = 0 ) const;
 
 	/**
+	 * @brief Gets a property value as a color or as numbers, without writing its text.
+	 *
+	 * Styles read the widget's own values this way before replacing them, and only write the text
+	 * of those they restore. They do it in the classes that getPropertyValueClass() tells, where
+	 * the text of a value is always the one getPropertyString() returns.
+	 *
+	 * @param propertyDef The property definition.
+	 * @param propertyIndex The property index (for multi-value properties).
+	 * @param value Receives the value.
+	 * @return False if the value of the property has to be read with getPropertyString().
+	 */
+	virtual bool getPropertyValue( const PropertyDefinition* propertyDef,
+								   const Uint32& propertyIndex, CSS::PropertyValue& value ) const;
+
+	/**
+	 * @brief Gets the class whose getPropertyValue() is known to match its getPropertyString().
+	 *
+	 * readPropertyValue() only uses getPropertyValue() in widgets of exactly this class. A class
+	 * that derives from it may override getPropertyString() alone, so it is read as text, which is
+	 * slower, unless it overrides this function to return its own type. Debug builds check those
+	 * that do.
+	 */
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UIWidget ); }
+
+	/**
+	 * @brief Reads a property with getPropertyValue(), if it can be trusted in this widget.
+	 *
+	 * Any other widget must be read with this function, also by one that gives the value of a
+	 * widget inside it as its own.
+	 *
+	 * @return False if the value of the property has to be read with getPropertyString().
+	 */
+	bool readPropertyValue( const PropertyDefinition* propertyDef, const Uint32& propertyIndex,
+							CSS::PropertyValue& value ) const {
+		return typeid( *this ) == getPropertyValueClass() &&
+			   getPropertyValue( propertyDef, propertyIndex, value );
+	}
+
+	/**
 	 * @brief Gets the list of properties implemented by this widget.
 	 *
 	 * Returns a vector of property IDs that this widget implements.
@@ -1777,9 +1818,9 @@ class EE_API UIWidget : public UINode {
 
 	void refreshLogicalBoxProperties();
 
-	/** The value of a physical edge as the widget's own: where a logical declaration holds the
-	 * edge, the one it had before, which it gets back once that declaration leaves. */
-	std::string getOwnEdgeValue( const PropertyDefinition* physicalEdge ) const;
+	/** Where a logical declaration holds a physical edge, the value the edge had before, which it
+	 * gets back once that declaration leaves; null where none does. */
+	const std::string* getReplacedEdgeValue( PropertyId physicalEdge ) const;
 
 	/** Parses a gravity list ("start|center_vertical"), returning physical bits. */
 	Uint32 parseGravity( std::string_view gravity, UIHorizontalAlignment& horizontal,

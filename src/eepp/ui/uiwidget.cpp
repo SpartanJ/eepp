@@ -1002,13 +1002,13 @@ void UIWidget::resolveLogicalBoxEdges() {
 	}
 }
 
-std::string UIWidget::getOwnEdgeValue( const PropertyDefinition* physicalEdge ) const {
+const std::string* UIWidget::getReplacedEdgeValue( PropertyId physicalEdge ) const {
 	if ( mLogicalBox ) {
-		const int edge = physicalEdgeSlot( physicalEdge->getPropertyId() );
+		const int edge = physicalEdgeSlot( physicalEdge );
 		if ( edge >= 0 && ( mLogicalBox->claimed & ( 1 << edge ) ) )
-			return mLogicalBox->fallbacks[edge];
+			return &mLogicalBox->fallbacks[edge];
 	}
-	return getPropertyString( physicalEdge );
+	return nullptr;
 }
 
 void UIWidget::refreshLogicalBoxProperties() {
@@ -2906,14 +2906,121 @@ static std::string getLayerImage( UINodeDrawable* drawable, Uint32 index ) {
 	return ref.empty() ? std::string( "none" ) : ref;
 }
 
+bool UIWidget::getPropertyValue( const PropertyDefinition* propertyDef, const Uint32&,
+								 PropertyValue& value ) const {
+	using Unit = PropertyValue::Unit;
+	// An edge reads as it was given: auto, which has no value here, in pixels where it was given
+	// in pixels, or in dp, so that it can be given back as it was at any density.
+	const auto setEdge = [this, &value]( Float dp, Float px, Uint8 physicalBit ) {
+		value = ( mPhysicalEdges & physicalBit ) ? PropertyValue::fromNumber( px, Unit::Px )
+												 : PropertyValue::fromNumber( dp, Unit::Dp );
+		return true;
+	};
+	const auto setColor = [&value]( const Color& color ) {
+		value = PropertyValue::fromColor( color );
+		return true;
+	};
+	const auto setNumber = [&value]( Float number, Unit unit ) {
+		value = PropertyValue::fromNumber( number, unit );
+		return true;
+	};
+	const auto setRadius = [&value]( const Sizef& radius ) {
+		value = PropertyValue::fromPair( radius.x, radius.y, Unit::Px );
+		return true;
+	};
+
+	switch ( propertyDef->getPropertyId() ) {
+		case PropertyId::MarginLeft:
+			return !( mMarginAuto & MarginAuto::Left ) &&
+				   setEdge( mLayoutMargin.Left, mLayoutMarginPx.Left, 0x10 );
+		case PropertyId::MarginTop:
+			return !( mMarginAuto & MarginAuto::Top ) &&
+				   setEdge( mLayoutMargin.Top, mLayoutMarginPx.Top, 0x40 );
+		case PropertyId::MarginRight:
+			return !( mMarginAuto & MarginAuto::Right ) &&
+				   setEdge( mLayoutMargin.Right, mLayoutMarginPx.Right, 0x20 );
+		case PropertyId::MarginBottom:
+			return !( mMarginAuto & MarginAuto::Bottom ) &&
+				   setEdge( mLayoutMargin.Bottom, mLayoutMarginPx.Bottom, 0x80 );
+		case PropertyId::PaddingLeft:
+			return setEdge( mPadding.Left, mPaddingPx.Left, 0x01 );
+		case PropertyId::PaddingTop:
+			return setEdge( mPadding.Top, mPaddingPx.Top, 0x04 );
+		case PropertyId::PaddingRight:
+			return setEdge( mPadding.Right, mPaddingPx.Right, 0x02 );
+		case PropertyId::PaddingBottom:
+			return setEdge( mPadding.Bottom, mPaddingPx.Bottom, 0x08 );
+		case PropertyId::BackgroundColor:
+			return setColor( getBackgroundColor() );
+		case PropertyId::ForegroundColor:
+			return setColor( getForegroundColor() );
+		case PropertyId::SkinColor:
+			return setColor( getSkinColor() );
+		case PropertyId::Opacity:
+			return setNumber( getAlpha() / 255.f, Unit::None );
+		case PropertyId::LayoutWeight:
+			return setNumber( getLayoutWeight(), Unit::None );
+		case PropertyId::MinWidth:
+			return sizeLimits().minWidthEq.empty() &&
+				   setNumber( sizeLimits().minSize.getWidth(), Unit::Dp );
+		case PropertyId::MinHeight:
+			return sizeLimits().minHeightEq.empty() &&
+				   setNumber( sizeLimits().minSize.getHeight(), Unit::Dp );
+		case PropertyId::BorderLeftColor:
+			return setColor( mBorder ? mBorder->getColorLeft() : Color::Transparent );
+		case PropertyId::BorderRightColor:
+			return setColor( mBorder ? mBorder->getColorRight() : Color::Transparent );
+		case PropertyId::BorderTopColor:
+			return setColor( mBorder ? mBorder->getColorTop() : Color::Transparent );
+		case PropertyId::BorderBottomColor:
+			return setColor( mBorder ? mBorder->getColorBottom() : Color::Transparent );
+		case PropertyId::BorderLeftWidth:
+			return setNumber(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::LeftWidth ).left.width : 0,
+				Unit::Px );
+		case PropertyId::BorderRightWidth:
+			return setNumber(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::RightWidth ).right.width : 0,
+				Unit::Px );
+		case PropertyId::BorderTopWidth:
+			return setNumber( mBorder ? mBorder->getBorders( UIBorderDrawable::TopWidth ).top.width
+									  : 0,
+							  Unit::Px );
+		case PropertyId::BorderBottomWidth:
+			return setNumber(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::BottomWidth ).bottom.width : 0,
+				Unit::Px );
+		case PropertyId::BorderTopLeftRadius:
+			return setRadius(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::TopLeftRadius ).radius.topLeft
+						: Sizef() );
+		case PropertyId::BorderTopRightRadius:
+			return setRadius(
+				mBorder ? mBorder->getBorders( UIBorderDrawable::TopRightRadius ).radius.topRight
+						: Sizef() );
+		case PropertyId::BorderBottomLeftRadius:
+			return setRadius(
+				mBorder
+					? mBorder->getBorders( UIBorderDrawable::BottomLeftRadius ).radius.bottomLeft
+					: Sizef() );
+		case PropertyId::BorderBottomRightRadius:
+			return setRadius(
+				mBorder
+					? mBorder->getBorders( UIBorderDrawable::BottomRightRadius ).radius.bottomRight
+					: Sizef() );
+		default:
+			return false;
+	}
+}
+
 std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 										 const Uint32& propertyIndex ) const {
 	if ( NULL == propertyDef )
 		return "";
-	const auto edgeString = [this]( Float dp, Float px, Uint8 physicalBit ) {
-		return ( mPhysicalEdges & physicalBit ) ? String::fromFloat( px, "px" )
-												: String::fromFloat( dp, "dp" );
-	};
+
+	PropertyValue value;
+	if ( UIWidget::getPropertyValue( propertyDef, propertyIndex, value ) )
+		return value.toString();
 
 	switch ( propertyDef->getPropertyId() ) {
 		case PropertyId::Tooltip:
@@ -2926,32 +3033,12 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return String::fromFloat( getSize().getWidth(), "dp" );
 		case PropertyId::Height:
 			return String::fromFloat( getSize().getHeight(), "dp" );
-		// An edge reads as it was given: auto, in pixels where it was given in pixels, or in dp,
-		// so that it can be given back as it was at any density.
+		// The lengths are read by getPropertyValue().
 		case PropertyId::MarginLeft:
-			return ( mMarginAuto & MarginAuto::Left )
-					   ? std::string( "auto" )
-					   : edgeString( mLayoutMargin.Left, mLayoutMarginPx.Left, 0x10 );
 		case PropertyId::MarginTop:
-			return ( mMarginAuto & MarginAuto::Top )
-					   ? std::string( "auto" )
-					   : edgeString( mLayoutMargin.Top, mLayoutMarginPx.Top, 0x40 );
 		case PropertyId::MarginRight:
-			return ( mMarginAuto & MarginAuto::Right )
-					   ? std::string( "auto" )
-					   : edgeString( mLayoutMargin.Right, mLayoutMarginPx.Right, 0x20 );
 		case PropertyId::MarginBottom:
-			return ( mMarginAuto & MarginAuto::Bottom )
-					   ? std::string( "auto" )
-					   : edgeString( mLayoutMargin.Bottom, mLayoutMarginPx.Bottom, 0x80 );
-		case PropertyId::PaddingLeft:
-			return edgeString( mPadding.Left, mPaddingPx.Left, 0x01 );
-		case PropertyId::PaddingTop:
-			return edgeString( mPadding.Top, mPaddingPx.Top, 0x04 );
-		case PropertyId::PaddingRight:
-			return edgeString( mPadding.Right, mPaddingPx.Right, 0x02 );
-		case PropertyId::PaddingBottom:
-			return edgeString( mPadding.Bottom, mPaddingPx.Bottom, 0x08 );
+			return "auto";
 		case PropertyId::MarginInlineStart:
 			return String::fromFloat( isRTL() ? getLayoutMargin().Right : getLayoutMargin().Left,
 									  "dp" );
@@ -2966,12 +3053,8 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return UIDirectionHelper::toString( getDirectionOverride() );
 		case PropertyId::MirrorOnRTL:
 			return isMirroredOnRTL() ? "true" : "false";
-		case PropertyId::BackgroundColor:
-			return getBackgroundColor().toHexString();
 		case PropertyId::BackgroundTint:
 			return getBackgroundTint( propertyIndex ).toHexString();
-		case PropertyId::ForegroundColor:
-			return getForegroundColor().toHexString();
 		case PropertyId::ForegroundTint:
 			return getForegroundTint( propertyIndex ).toHexString();
 		case PropertyId::ForegroundTopLeftRadius:
@@ -2993,14 +3076,10 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 		case PropertyId::BorderType:
 			return Borders::fromBorderType( mBorder ? mBorder->getBorderType()
 													: BorderType::Inside );
-		case PropertyId::SkinColor:
-			return getSkinColor().toHexString();
 		case PropertyId::Rotation:
 			return String::fromFloat( getRotation() );
 		case PropertyId::Scale:
 			return String::fromFloat( getScale().x ) + " " + String::fromFloat( getScale().y );
-		case PropertyId::Opacity:
-			return String::fromFloat( getAlpha() / 255.f );
 		case PropertyId::Cursor:
 			return Cursor::toName( getCursor() );
 		case PropertyId::Visible:
@@ -3023,8 +3102,6 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 			return getLayerRepeat( getBackground()->getLayer( propertyIndex ) );
 		case PropertyId::ForegroundRepeat:
 			return getLayerRepeat( getForeground()->getLayer( propertyIndex ) );
-		case PropertyId::LayoutWeight:
-			return String::fromFloat( getLayoutWeight() );
 		case PropertyId::LayoutGravity:
 			return getLayoutGravityString();
 		case PropertyId::LayoutWidth:
@@ -3073,39 +3150,13 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 		case PropertyId::BlendMode:
 			return "";
 		case PropertyId::MinWidth:
-			return !sizeLimits().minWidthEq.empty()
-					   ? sizeLimits().minWidthEq
-					   : String::fromFloat( sizeLimits().minSize.getWidth(), "dp" );
+			return sizeLimits().minWidthEq;
 		case PropertyId::MaxWidth:
 			return sizeLimits().maxWidthEq;
 		case PropertyId::MinHeight:
-			return !sizeLimits().minHeightEq.empty()
-					   ? sizeLimits().minHeightEq
-					   : String::fromFloat( sizeLimits().minSize.getHeight(), "dp" );
+			return sizeLimits().minHeightEq;
 		case PropertyId::MaxHeight:
 			return sizeLimits().maxHeightEq;
-		case PropertyId::BorderLeftColor:
-			return ( mBorder ? mBorder->getColorLeft() : Color::Transparent ).toHexString();
-		case PropertyId::BorderRightColor:
-			return ( mBorder ? mBorder->getColorRight() : Color::Transparent ).toHexString();
-		case PropertyId::BorderTopColor:
-			return ( mBorder ? mBorder->getColorTop() : Color::Transparent ).toHexString();
-		case PropertyId::BorderBottomColor:
-			return ( mBorder ? mBorder->getColorBottom() : Color::Transparent ).toHexString();
-		case PropertyId::BorderLeftWidth:
-			return String::fromFloat(
-				mBorder ? mBorder->getBorders( UIBorderDrawable::LeftWidth ).left.width : 0, "px" );
-		case PropertyId::BorderRightWidth:
-			return String::fromFloat(
-				mBorder ? mBorder->getBorders( UIBorderDrawable::RightWidth ).right.width : 0,
-				"px" );
-		case PropertyId::BorderTopWidth:
-			return String::fromFloat(
-				mBorder ? mBorder->getBorders( UIBorderDrawable::TopWidth ).top.width : 0, "px" );
-		case PropertyId::BorderBottomWidth:
-			return String::fromFloat(
-				mBorder ? mBorder->getBorders( UIBorderDrawable::BottomWidth ).bottom.width : 0,
-				"px" );
 		case PropertyId::BorderLeftStyle:
 		case PropertyId::BorderRightStyle:
 		case PropertyId::BorderTopStyle:
@@ -3129,33 +3180,6 @@ std::string UIWidget::getPropertyString( const PropertyDefinition* propertyDef,
 				}
 			}
 			return Borders::fromBorderStyle( style );
-		}
-		case PropertyId::BorderTopLeftRadius:
-		case PropertyId::BorderTopRightRadius:
-		case PropertyId::BorderBottomLeftRadius:
-		case PropertyId::BorderBottomRightRadius: {
-			Sizef radius;
-			if ( mBorder ) {
-				switch ( propertyDef->getPropertyId() ) {
-					case PropertyId::BorderTopLeftRadius:
-						radius =
-							mBorder->getBorders( UIBorderDrawable::TopLeftRadius ).radius.topLeft;
-						break;
-					case PropertyId::BorderTopRightRadius:
-						radius =
-							mBorder->getBorders( UIBorderDrawable::TopRightRadius ).radius.topRight;
-						break;
-					case PropertyId::BorderBottomLeftRadius:
-						radius = mBorder->getBorders( UIBorderDrawable::BottomLeftRadius )
-									 .radius.bottomLeft;
-						break;
-					default:
-						radius = mBorder->getBorders( UIBorderDrawable::BottomRightRadius )
-									 .radius.bottomRight;
-						break;
-				}
-			}
-			return String::fromFloat( radius.x, "px" ) + " " + String::fromFloat( radius.y, "px" );
 		}
 		case PropertyId::BorderSmooth:
 			return mBorder ? ( mBorder->isSmooth() ? "true" : "false" ) : "false";

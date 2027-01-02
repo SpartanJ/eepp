@@ -974,6 +974,21 @@ bool UITextView::applyProperty( const StyleSheetProperty& attribute ) {
 	return true;
 }
 
+bool UITextView::getPropertyValue( const PropertyDefinition* propertyDef,
+								   const Uint32& propertyIndex, PropertyValue& value ) const {
+	switch ( propertyDef->getPropertyId() ) {
+		case PropertyId::Color:
+			value = PropertyValue::fromColor( getFontColor() );
+			return true;
+		case PropertyId::FontSize:
+			value = PropertyValue::fromNumber( PixelDensity::pxToDp( getFontSize() ),
+											   PropertyValue::Unit::Dp );
+			return true;
+		default:
+			return UIWidget::getPropertyValue( propertyDef, propertyIndex, value );
+	}
+}
+
 std::string UITextView::getPropertyString( const PropertyDefinition* propertyDef,
 										   const Uint32& propertyIndex ) const {
 	if ( NULL == propertyDef )

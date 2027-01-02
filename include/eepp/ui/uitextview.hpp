@@ -21,6 +21,8 @@ class EE_API UITextView : public UIWidget {
 
 	virtual bool isType( const Uint32& type ) const;
 
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UITextView ); }
+
 	virtual void draw();
 
 	Graphics::Font* getFont() const;
@@ -97,6 +99,9 @@ class EE_API UITextView : public UIWidget {
 
 	virtual std::string getPropertyString( const PropertyDefinition* propertyDef,
 										   const Uint32& propertyIndex = 0 ) const;
+
+	virtual bool getPropertyValue( const PropertyDefinition* propertyDef,
+								   const Uint32& propertyIndex, CSS::PropertyValue& value ) const;
 
 	virtual std::vector<PropertyId> getPropertiesImplemented() const;
 

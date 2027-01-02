@@ -84,6 +84,8 @@ class EE_API UIRichText : public UIHTMLWidget {
 		return UIRichText::getType() == type || UIHTMLWidget::isType( type );
 	}
 
+	virtual const std::type_info& getPropertyValueClass() const { return typeid( UIRichText ); }
+
 	virtual void draw();
 
 	virtual void loadFromXmlNode( const pugi::xml_node& node );
@@ -96,6 +98,9 @@ class EE_API UIRichText : public UIHTMLWidget {
 
 	virtual std::string getPropertyString( const PropertyDefinition* propertyDef,
 										   const Uint32& propertyIndex = 0 ) const;
+
+	virtual bool getPropertyValue( const PropertyDefinition* propertyDef,
+								   const Uint32& propertyIndex, CSS::PropertyValue& value ) const;
 
 	virtual std::vector<PropertyId> getPropertiesImplemented() const;
 
