@@ -388,6 +388,21 @@ StyleSheetLength StyleSheetLength::fromString( const std::string& str, const Flo
 	return fromString( std::string_view{ str }, defaultValue, pxAsDp );
 }
 
+bool StyleSheetLength::parsePlain( std::string_view str, StyleSheetLength& length ) {
+	const std::string_view value = String::trim( str );
+	const size_t numberLength = numericPrefixLength( value );
+	if ( numberLength == 0 )
+		return false;
+	std::string_view number = value.substr( 0, numberLength );
+	if ( number.front() == '+' )
+		number.remove_prefix( 1 );
+	Float parsedValue = 0;
+	if ( !String::fromString( parsedValue, number ) )
+		return false;
+	length.setValue( parsedValue, unitFromString( value.substr( numberLength ) ) );
+	return true;
+}
+
 StyleSheetLength StyleSheetLength::fromString( std::string_view str, const Float& defaultValue,
 											   bool pxAsDp ) {
 	StyleSheetLength length;
@@ -407,20 +422,7 @@ StyleSheetLength StyleSheetLength::fromString( std::string_view str, const Float
 	}
 
 	if ( !value.empty() ) {
-		const char first = value.front();
-		const bool startsNumeric =
-			( first >= '0' && first <= '9' ) || first == '.' || first == '-' || first == '+';
-		if ( startsNumeric ) {
-			const size_t numberLength = numericPrefixLength( value );
-			if ( numberLength != 0 ) {
-				std::string_view number = value.substr( 0, numberLength );
-				if ( number.front() == '+' )
-					number.remove_prefix( 1 );
-				Float parsedValue = 0;
-				if ( String::fromString( parsedValue, number ) )
-					length.setValue( parsedValue, unitFromString( value.substr( numberLength ) ) );
-			}
-		} else {
+		if ( !parsePlain( value, length ) ) {
 			switch ( isPercentagePosition( String::hashToLower( value ) ) ) {
 				case PercentagePositions::Center:
 					length.setValue( 50, Unit::Percentage );

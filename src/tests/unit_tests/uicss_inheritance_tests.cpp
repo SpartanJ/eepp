@@ -4780,6 +4780,64 @@ UTEST( UIStyle, SharedVariablesFollowTheAncestors ) {
 	EXPECT_STDSTREQ( std::string( "#00ffff " ), colors( holder ) );
 }
 
+// A property keeps its value parsed: it must be parsed again once the value changes, and read as
+// any type whatever it was read as before.
+UTEST( StyleSheetProperty, KeepsTheParsedValueOfItsText ) {
+	using Unit = StyleSheetLength::Unit;
+	StyleSheetProperty property( "padding-left", "5dp" );
+	const auto isLength = [&property]( Float value, Unit unit ) {
+		const StyleSheetLength length( property.asStyleSheetLength( 7 ) );
+		return length == StyleSheetLength( value, unit ) &&
+			   length == StyleSheetLength( property.getValue(), 7 );
+	};
+	for ( int read = 0; read < 2; ++read ) {
+		EXPECT_TRUE( isLength( 5, Unit::Dp ) );
+		EXPECT_TRUE( property.isPlainLength() );
+	}
+	property.setValue( "-2.5px" );
+	EXPECT_TRUE( isLength( -2.5f, Unit::Px ) );
+	EXPECT_TRUE( property.getPlainLengthUnit() == Unit::Px );
+	property.setValue( "+1e2%" );
+	EXPECT_TRUE( isLength( 100, Unit::Percentage ) );
+	// These are no plain lengths: a position, a default and a function.
+	property.setValue( "center" );
+	EXPECT_FALSE( property.isPlainLength() );
+	EXPECT_TRUE( isLength( 50, Unit::Percentage ) );
+	property.setValue( "auto" );
+	EXPECT_TRUE( isLength( 7, Unit::Px ) );
+	EXPECT_TRUE( property.asStyleSheetLength( 9 ) == StyleSheetLength( 9, Unit::Px ) );
+	property.setValue( "calc(1px + 2dp)" );
+	EXPECT_FALSE( property.isPlainLength() );
+	EXPECT_TRUE( property.asStyleSheetLength().getUnit() == Unit::Calc );
+	property.setValue( "3px !important" );
+	EXPECT_TRUE( property.asStyleSheetLength() == StyleSheetLength( property.getValue() ) );
+
+	StyleSheetProperty color( "color", "#ff0000" );
+	EXPECT_TRUE( color.asColor() == Color( 255, 0, 0 ) );
+	EXPECT_TRUE( color.asColor() == Color( 255, 0, 0 ) );
+	const StyleSheetProperty copy( color );
+	color.setValue( "#01020304" );
+	EXPECT_TRUE( color.asColor() == Color( 1, 2, 3, 4 ) );
+	EXPECT_TRUE( copy.asColor() == Color( 255, 0, 0 ) );
+	EXPECT_FALSE( color.isPlainLength() );
+	EXPECT_TRUE( color.asColor() == Color( 1, 2, 3, 4 ) );
+	color.setValue( "12px" );
+	EXPECT_TRUE( color.isPlainLength() );
+	EXPECT_TRUE( color.asColor() == Color::fromString( "12px" ) );
+	EXPECT_TRUE( color.asStyleSheetLength() == StyleSheetLength( 12, Unit::Px ) );
+}
+
+// A registered color can be registered again as another one.
+UTEST( StyleSheetProperty, RegisteredColorsAreReadEachTime ) {
+	Color::registerColor( "review_color", Color::Red );
+	const StyleSheetProperty color( "color", "@color/review_color" );
+	EXPECT_TRUE( color.asColor() == Color::Red );
+	Color::registerColor( "review_color", Color::Blue );
+	EXPECT_TRUE( color.asColor() == Color::Blue );
+	Color::unregisterColor( "review_color" );
+	EXPECT_TRUE( color.asColor() == Color::Transparent );
+}
+
 // The variables of a widget told to ignore the style sheet are gone for its children, even when it
 // did not apply its own style again.
 UTEST( UIStyle, SharedVariablesFollowTheIgnoredStyleSheet ) {
@@ -4806,6 +4864,43 @@ UTEST( UIStyle, SharedVariablesFollowTheIgnoredStyleSheet ) {
 		item->asType<UIWidget>()->reloadStyle( false, true, true, true );
 	ui->update( Milliseconds( 16 ) );
 	EXPECT_TRUE( allAre( Color( 0, 0, 255 ) ) );
+}
+
+// The declarations of a definition can be edited: nothing found in the old text is used again.
+UTEST( UIStyle, EditedDeclarationsAreReadAgain ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#ed { --ed-a: #ff0000; --ed-b: #0000ff; font-size: 12px; padding-left: 4dp;
+			  background-color: var(--ed-a); }
+		#ed.big { font-size: 20px; }
+	)css" );
+	ui->loadLayoutFromString( R"xml(<TextView id="ed" text="text" />)xml" );
+	auto* text = ui->find<UITextView>( "ed" );
+	ASSERT_TRUE( text != nullptr );
+	ui->update( Milliseconds( 16 ) );
+	// Both definitions are used, so what they keep is known.
+	const auto edit = [text]( PropertyId id, const std::string& value ) {
+		const auto definition = text->getUIStyle()->getDefinition();
+		auto* property = definition ? definition->getProperty( id ) : nullptr;
+		if ( property )
+			property->setValue( value );
+		return property != nullptr;
+	};
+	text->addClass( "big" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( edit( PropertyId::PaddingLeft, "2em" ) );
+	text->removeClass( "big" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( edit( PropertyId::PaddingLeft, "2em" ) );
+	EXPECT_TRUE( edit( PropertyId::BackgroundColor, "var(--ed-b)" ) );
+	text->reloadStyle( false, true, true, true );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( text->getPixelsPadding().Left, 24.f, 0.01f );
+	EXPECT_TRUE( text->getBackgroundColor() == Color( 0, 0, 255 ) );
+	text->addClass( "big" );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_NEAR( text->getPixelsPadding().Left, 40.f, 0.01f );
 }
 
 namespace {

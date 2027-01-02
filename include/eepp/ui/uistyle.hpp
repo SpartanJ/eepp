@@ -395,9 +395,6 @@ class EE_API UIStyle : public UIState {
 
 	bool isTransientProperty( PropertyId propertyId ) const;
 
-	/** @return True if a value has a length in em, ex or ch, which follows the font size. */
-	static bool usesFontRelativeLength( const CSS::StyleSheetProperty& property );
-
 	/** The properties of an image layer: the image and those that place and color it. */
 	static std::span<const PropertyId> getLayerProperties( bool background );
 

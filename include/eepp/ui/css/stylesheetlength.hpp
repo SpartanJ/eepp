@@ -65,6 +65,11 @@ class EE_API StyleSheetLength {
 		return fromString( std::string_view{ str }, defaultValue, pxAsDp );
 	}
 
+	/** Parses a number and its unit, as "5dp".
+	 * @return False, leaving @p length as it is, if the text is anything else, such as a keyword
+	 * or a function. */
+	static bool parsePlain( std::string_view str, StyleSheetLength& length );
+
 	StyleSheetLength();
 
 	StyleSheetLength( const Float& val, const Unit& unit );

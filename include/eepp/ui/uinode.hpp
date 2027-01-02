@@ -1383,6 +1383,11 @@ class EE_API UINode : public Node {
 	Float lengthFromValueAsDp( const CSS::StyleSheetProperty& property,
 							   const Float& defaultValue = 0 ) const;
 
+	/** The length of a property in pixels, whatever the property: lengthFromValue() measures a font
+	 * size against the parent's. */
+	Float convertPropertyLength( const CSS::StyleSheetProperty& property,
+								 Float defaultValue ) const;
+
 	/**
 	 * @brief Gets the UISceneNode that contains this node.
 	 *

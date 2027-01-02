@@ -343,13 +343,11 @@ Float UIHTMLWidget::lengthFromValueForCSS( const StyleSheetProperty& property,
 	if ( property.getPropertyDefinition() ) {
 		switch ( property.getPropertyDefinition()->getRelativeTarget() ) {
 			case PropertyRelativeTarget::ContainingBlockWidth:
-				return convertLength(
-					StyleSheetLength::fromString( property.getValue(), defaultValue ),
-					getContainingBlockContentWidth() );
+				return convertLength( property.asStyleSheetLength( defaultValue ),
+									  getContainingBlockContentWidth() );
 			case PropertyRelativeTarget::ContainingBlockHeight:
-				return convertLength(
-					StyleSheetLength::fromString( property.getValue(), defaultValue ),
-					getContainingBlockContentHeight() );
+				return convertLength( property.asStyleSheetLength( defaultValue ),
+									  getContainingBlockContentHeight() );
 			default:
 				break;
 		}

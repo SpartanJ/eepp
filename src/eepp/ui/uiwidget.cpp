@@ -109,17 +109,12 @@ static bool hasDefiniteCSSHeight( UIWidget* widget ) {
 // A length given in pixels, which a widget keeps in pixels at any density, as it does when given
 // one in code.
 static bool isPixelLength( const StyleSheetProperty& property ) {
-	const std::string& value = property.getValue();
-	// A number, signed or not: a keyword parses as px too.
-	const size_t first = !value.empty() && ( value[0] == '-' || value[0] == '+' ) ? 1 : 0;
-	return first < value.size() &&
-		   ( std::isdigit( static_cast<unsigned char>( value[first] ) ) || value[first] == '.' ) &&
-		   StyleSheetLength::fromString( value ).getUnit() == StyleSheetLength::Unit::Px;
+	return property.isPlainLength() && property.getPlainLengthUnit() == StyleSheetLength::Unit::Px;
 }
 
 static Float sizeLengthAsDp( const UIWidget* widget, const StyleSheetProperty& property ) {
 	const Float length = widget->lengthFromValueAsDp( property );
-	switch ( StyleSheetLength::fromString( property.getValue() ).getUnit() ) {
+	switch ( property.asStyleSheetLength().getUnit() ) {
 		case StyleSheetLength::Unit::Px:
 		case StyleSheetLength::Unit::Dpr:
 		case StyleSheetLength::Unit::Dprd:

@@ -193,8 +193,8 @@ class EE_API StyleSheetProperty {
 	/** @return A new process-wide declaration order value (saturates at the field capacity). */
 	static Uint64 nextDeclarationOrder();
 
-	/** Largest declaration order the 59-bit field can store. */
-	static constexpr Uint64 MaxDeclarationOrder = ( Uint64( 1 ) << 59 ) - 1;
+	/** Largest declaration order the 58-bit field can store. */
+	static constexpr Uint64 MaxDeclarationOrder = ( Uint64( 1 ) << 58 ) - 1;
 
 	Float asDpDimension( UINode* node, const std::string& defaultValue = "" ) const;
 
@@ -220,7 +220,21 @@ class EE_API StyleSheetProperty {
 
 	Sizei asSizei( UINode* node, const Sizei& defaultValue = Sizei::Zero ) const;
 
-	StyleSheetLength asStyleSheetLength() const;
+	/** @return The value as a length. A plain one, as "5dp", is parsed once and kept: the widgets
+	 * with the same style share its properties. */
+	StyleSheetLength asStyleSheetLength( Float defaultValue = 0 ) const;
+
+	/** @return Whether the value is a number with a unit, of any sign: a keyword is not. */
+	bool isPlainLength() const { return parsed() == Parsed::Length; }
+
+	/** @return The unit of a plain length (see isPlainLength()). */
+	StyleSheetLength::Unit getPlainLengthUnit() const {
+		return static_cast<StyleSheetLength::Unit>( mParsedUnit );
+	}
+
+	/** @return Whether the value has a length measured in the font size of the element, in em, ex
+	 * or ch, or may have one once its variables are resolved. */
+	bool usesFontRelativeLength() const;
 
 	const String::HashType& getValueHash() const;
 
@@ -241,6 +255,10 @@ class EE_API StyleSheetProperty {
 	Uint32 mIndex{ 0 };
 	std::string mValue;
 	String::HashType mValueHash{ 0 };
+	using ParsedBits = std::conditional_t<sizeof( Float ) == sizeof( Uint64 ), Uint64, Uint32>;
+	/** The value parsed, as mParsed tells: a color, or the bits of the number of a length. It takes
+	 * the padding after the hash. */
+	mutable ParsedBits mParsedBits{ 0 };
 	Int64 mSpecificity{ 0 };
 	// Flags share one 64-bit storage unit with the declaration order. All bit-fields use the
 	// same underlying type so every supported ABI packs them together.
@@ -251,12 +269,26 @@ class EE_API StyleSheetProperty {
 	Uint64 mCachedProperty : 1 { false };
 	// A string value given whole in quotes: text, in which no function is called.
 	Uint64 mIsLiteralString : 1 { false };
-	Uint64 mDeclarationOrder : 59 { 0 };
+	Uint64 mDeclarationOrder : 58 { 0 };
 	const PropertyDefinition* mPropertyDefinition{ nullptr };
 	const ShorthandDefinition* mShorthandDefinition{ nullptr };
 	std::vector<StyleSheetProperty> mIndexedProperty;
 	std::vector<VariableFunctionCache> mVarCache;
-	size_t mVarCacheSize{ 0 };
+	Uint32 mVarCacheSize{ 0 };
+
+	enum class Parsed : Uint8 { No, Length, Color, Other };
+	enum class FontRelative : Uint8 { Unknown, No, Yes };
+
+	// What was learned from the value, kept until it changes (see forgetParsed()). Even the const
+	// functions write it, so a property is read from one thread: the one that applies the styles,
+	// or the one that parses them until it hands them over. Kept out of the flags above, which
+	// share their memory.
+	mutable Parsed mParsed{ Parsed::No };
+	/** The StyleSheetLength::Unit of a length. */
+	mutable Uint8 mParsedUnit{ 0 };
+	mutable FontRelative mFontRelative{ FontRelative::Unknown };
+	/** Whether what its definition keeps as the resolved value comes from this value. */
+	mutable bool mResolutionKept{ false };
 
 	explicit StyleSheetProperty( bool isVolatile, const PropertyDefinition* definition,
 								 const std::string& value, const Int64& specificity = 0,
@@ -266,7 +298,20 @@ class EE_API StyleSheetProperty {
 	void checkImportant();
 	void createIndexed();
 	void checkVars();
-	std::string& mutableValue() { return mValue; }
+
+	/** Parses the value as a plain length, if it was not parsed yet. */
+	Parsed parsed() const;
+
+	void forgetParsed() {
+		mParsed = Parsed::No;
+		mFontRelative = FontRelative::Unknown;
+		mResolutionKept = false;
+	}
+
+	std::string& mutableValue() {
+		forgetParsed();
+		return mValue;
+	}
 };
 
 typedef UnorderedMap<Uint32, StyleSheetProperty> StyleSheetProperties;

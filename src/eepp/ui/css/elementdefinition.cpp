@@ -24,6 +24,13 @@ const PropertyIdSet& ElementDefinition::getPropertyIds() const {
 	return mPropertyIds;
 }
 
+void ElementDefinition::addFontRelativeIds( PropertyIdSet& ids ) const {
+	for ( const StyleSheetProperty* property : mSlotProperties ) {
+		if ( property->usesFontRelativeLength() )
+			ids.insert( property->getPropertyId() );
+	}
+}
+
 const StyleSheetProperties& ElementDefinition::getProperties() const {
 	return mProperties;
 }

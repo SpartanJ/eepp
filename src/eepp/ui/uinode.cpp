@@ -2130,6 +2130,12 @@ Node* UINode::getPercentageContainer() const {
 	return parent;
 }
 
+/** @return Whether the length depends on nothing but the pixel density. */
+static bool isAbsoluteLength( const StyleSheetLength& length ) {
+	return length.getUnit() == StyleSheetLength::Unit::Dp ||
+		   length.getUnit() == StyleSheetLength::Unit::Px;
+}
+
 Float UINode::getPropertyRelativeTargetContainerLength(
 	const PropertyRelativeTarget& relativeTarget, const Float& defaultValue,
 	const Uint32& propertyIndex ) const {
@@ -2195,7 +2201,7 @@ Float UINode::lengthFromValue( const StyleSheetProperty& property,
 							   const Float& defaultValue ) const {
 	if ( property.getPropertyDefinition() &&
 		 property.getPropertyDefinition()->getPropertyId() == PropertyId::FontSize ) {
-		StyleSheetLength length( property.value() );
+		StyleSheetLength length( property.asStyleSheetLength() );
 		auto parentFontSize = [this]() {
 			Float fontSize = 12.f * PixelDensity::getPixelDensity();
 			Node* parentNode = getParent();
@@ -2225,8 +2231,10 @@ Float UINode::lengthFromValue( const StyleSheetProperty& property,
 			"xx-small", "x-small",	"small",	 "medium",	"large",
 			"x-large",	"xx-large", "xxx-large", "smaller", "larger" };
 
-		auto it = std::find( std::begin( FontSizeNames ), std::end( FontSizeNames ),
-							 property.getValue() );
+		auto it = property.isPlainLength()
+					  ? std::end( FontSizeNames )
+					  : std::find( std::begin( FontSizeNames ), std::end( FontSizeNames ),
+								   property.getValue() );
 
 		if ( it != std::end( FontSizeNames ) ) {
 			std::string_view keyword = *it;
@@ -2275,9 +2283,19 @@ Float UINode::lengthFromValue( const StyleSheetProperty& property,
 
 		return resolveFontRelativeLength( length );
 	}
-	return lengthFromValue( property.getValue(),
-							property.getPropertyDefinition()->getRelativeTarget(), defaultValue,
-							property.getIndex() );
+	return convertPropertyLength( property, defaultValue );
+}
+
+Float UINode::convertPropertyLength( const StyleSheetProperty& property,
+									 Float defaultValue ) const {
+	const StyleSheetLength length( property.asStyleSheetLength( defaultValue ) );
+	// The container has no say in an absolute length.
+	const Float containerLength = isAbsoluteLength( length )
+									  ? 0.f
+									  : getPropertyRelativeTargetContainerLength(
+											property.getPropertyDefinition()->getRelativeTarget(),
+											defaultValue, property.getIndex() );
+	return convertLength( length, containerLength );
 }
 
 Float UINode::lengthFromValueAsDp( const std::string& value,
@@ -2291,9 +2309,7 @@ Float UINode::lengthFromValueAsDp( const std::string& value,
 
 Float UINode::lengthFromValueAsDp( const StyleSheetProperty& property,
 								   const Float& defaultValue ) const {
-	return lengthFromValueAsDp( property.getValue(),
-								property.getPropertyDefinition()->getRelativeTarget(), defaultValue,
-								property.getIndex() );
+	return PixelDensity::pxToDp( convertPropertyLength( property, defaultValue ) );
 }
 
 Uint32 UINode::onFocus( NodeFocusReason reason ) {
@@ -2343,6 +2359,14 @@ void UINode::onParentTreeChange() {
 
 Float UINode::convertLength( const CSS::StyleSheetLength& length,
 							 const Float& containerLength ) const {
+	// Most of the lengths: they need nothing from the scene.
+	if ( isAbsoluteLength( length ) ) {
+		// In an HTML element a px is scaled as a dp.
+		return length.getUnit() == StyleSheetLength::Unit::Dp || ( mFlags & UI_HTML_ELEMENT )
+				   ? PixelDensity::dpToPx( length.getValue() )
+				   : length.getValue();
+	}
+
 	Float rootFontSize = 12.f * PixelDensity::getPixelDensity();
 	Float elFontSize = rootFontSize;
 
@@ -2371,13 +2395,8 @@ Float UINode::convertLength( const CSS::StyleSheetLength& length,
 
 	const Sizef& viewportSize = getUISceneNode() ? getUISceneNode()->getViewportPixelsSize()
 												 : getSceneNode()->getPixelsSize();
-	auto ret = length.asPixels( containerLength, viewportSize, getSceneNode()->getDPI(), elFontSize,
-								rootFontSize, font );
-
-	if ( ( mFlags & UI_HTML_ELEMENT ) && length.getUnit() == StyleSheetLength::Unit::Px )
-		ret = PixelDensity::dpToPx( ret ); // scale px as if where dp in HTML elements
-
-	return ret;
+	return length.asPixels( containerLength, viewportSize, getSceneNode()->getDPI(), elFontSize,
+							rootFontSize, font );
 }
 
 std::string UINode::pixelsLengthToString( Float pixels ) const {

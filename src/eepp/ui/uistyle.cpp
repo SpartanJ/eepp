@@ -867,14 +867,8 @@ void UIStyle::onStateChange() {
 		}
 
 		// Lengths in em measure again with another font size, even unchanged themselves.
-		if ( newDefinition && changedProperties.contains( PropertyId::FontSize ) ) {
-			for ( const auto& declared : newDefinition->getProperties() ) {
-				if ( declared.second.getPropertyDefinition() &&
-					 usesFontRelativeLength( declared.second ) )
-					changedProperties.insert(
-						declared.second.getPropertyDefinition()->getPropertyId() );
-			}
-		}
+		if ( newDefinition && changedProperties.contains( PropertyId::FontSize ) )
+			newDefinition->addFontRelativeIds( changedProperties );
 
 		mDefinition = newDefinition;
 		mCountedStateless = nullptr;
@@ -1176,24 +1170,6 @@ void UIStyle::capturePropertyFallback( const StyleSheetProperty& property ) {
 										asDeclaredValue( definition, std::move( value ) ),
 										inherited } );
 	}
-}
-
-bool UIStyle::usesFontRelativeLength( const StyleSheetProperty& property ) {
-	// What a variable holds is only known once it is resolved.
-	if ( property.needsValueSubstitution() )
-		return true;
-	const std::string& value = property.getValue();
-	for ( size_t i = 1; i + 1 < value.size(); ++i ) {
-		if ( !std::isdigit( static_cast<unsigned char>( value[i - 1] ) ) && value[i - 1] != '.' )
-			continue;
-		const std::string_view unit( std::string_view( value ).substr( i, 2 ) );
-		if ( ( String::iequals( unit, "em" ) || String::iequals( unit, "ex" ) ||
-			   String::iequals( unit, "ch" ) ) &&
-			 ( i + 2 == value.size() ||
-			   !std::isalnum( static_cast<unsigned char>( value[i + 2] ) ) ) )
-			return true;
-	}
-	return false;
 }
 
 std::span<const PropertyId> UIStyle::getLayerProperties( bool background ) {
@@ -2107,7 +2083,7 @@ UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
 	};
 
 	auto& shared = definition.mResolvedProperties[slot];
-	if ( shared && isCurrent( *shared ) ) {
+	if ( shared && property->mResolutionKept && isCurrent( *shared ) ) {
 		if ( !ownVariables )
 			shared->checkedRound = definition.mCheckedRound;
 		return shared;
@@ -2122,6 +2098,7 @@ UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
 	shared->inputs.clear();
 	shared->checkedRound = ownVariables ? 0 : definition.mCheckedRound;
 	substituteVarValues( &shared->property, &shared->inputs );
+	property->mResolutionKept = true;
 	return shared;
 }
 

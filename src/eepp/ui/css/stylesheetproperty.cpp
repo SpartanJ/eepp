@@ -1,5 +1,6 @@
 #include "cssfunctionbounds.hpp"
 #include <atomic>
+#include <bit>
 #include <eepp/core/string.hpp>
 #include <eepp/graphics/pixeldensity.hpp>
 #include <eepp/graphics/text.hpp>
@@ -168,6 +169,7 @@ void StyleSheetProperty::setName( const std::string& name ) {
 
 void StyleSheetProperty::setValue( const std::string& value, bool updateHash ) {
 	mValue = value;
+	forgetParsed();
 	if ( updateHash )
 		mValueHash = String::hash( value );
 	mIsVarValue = false;
@@ -229,6 +231,7 @@ void StyleSheetProperty::checkImportant() {
 		mSpecificity += StyleSheetSelectorRule::SpecificityImportant;
 		mValue = String::trim( mValue.substr( 0, mValue.size() - 10 /*!important*/ ) );
 		mValueHash = String::hash( mValue );
+		forgetParsed();
 	}
 }
 
@@ -375,7 +378,15 @@ bool StyleSheetProperty::asBool( bool defaultValue ) const {
 }
 
 Color StyleSheetProperty::asColor() const {
-	return Color::fromString( mValue );
+	// Only these are the same whenever they are read: a name may be registered again as another
+	// color (see Color::registerColor()), and a function may be given one.
+	if ( mValue.empty() || mValue[0] != '#' )
+		return Color::fromString( mValue );
+	if ( mParsed != Parsed::Color ) {
+		mParsedBits = Color::fromString( mValue ).getValue();
+		mParsed = Parsed::Color;
+	}
+	return Color( static_cast<Uint32>( mParsedBits ) );
 }
 
 Float StyleSheetProperty::asDpDimension( const std::string& defaultValue ) const {
@@ -661,7 +672,7 @@ Uint64 StyleSheetProperty::nextDeclarationOrder() {
 	// Declarations can be parsed from worker threads (async stylesheet loading). Only the
 	// relative order matters, so relaxed ordering is enough. The counter starts at 1 because
 	// zero marks declarations with an unknown order. Every parsed declaration and XML attribute
-	// consumes a value for the whole process lifetime, so the field is 59 bits wide: even
+	// consumes a value for the whole process lifetime, so the field is 58 bits wide: even
 	// long-running sessions that keep re-rendering documents cannot exhaust it. It still
 	// saturates instead of wrapping, which would degrade ties to "first applied" rather than
 	// invert them.
@@ -682,6 +693,7 @@ void StyleSheetProperty::cleanValue() {
 		return;
 
 	mValue = CSSFunctionBounds::unquoteString( mValue );
+	forgetParsed();
 	mIsLiteralString = true;
 }
 
@@ -774,8 +786,45 @@ Sizei StyleSheetProperty::asSizei( UINode* node, const Sizei& defaultValue ) con
 	return Sizei( asVector2i( node, defaultValue ) );
 }
 
-StyleSheetLength StyleSheetProperty::asStyleSheetLength() const {
-	return StyleSheetLength( mValue );
+bool StyleSheetProperty::usesFontRelativeLength() const {
+	if ( mFontRelative != FontRelative::Unknown )
+		return mFontRelative == FontRelative::Yes;
+	// What a variable holds is only known once it is resolved.
+	bool relative = needsValueSubstitution();
+	for ( size_t i = 1; !relative && i + 1 < mValue.size(); ++i ) {
+		if ( !std::isdigit( static_cast<unsigned char>( mValue[i - 1] ) ) && mValue[i - 1] != '.' )
+			continue;
+		const std::string_view unit( std::string_view( mValue ).substr( i, 2 ) );
+		relative = ( String::iequals( unit, "em" ) || String::iequals( unit, "ex" ) ||
+					 String::iequals( unit, "ch" ) ) &&
+				   ( i + 2 == mValue.size() ||
+					 !std::isalnum( static_cast<unsigned char>( mValue[i + 2] ) ) );
+	}
+	mFontRelative = relative ? FontRelative::Yes : FontRelative::No;
+	return relative;
+}
+
+StyleSheetLength StyleSheetProperty::asStyleSheetLength( Float defaultValue ) const {
+	if ( parsed() == Parsed::Length )
+		return StyleSheetLength( std::bit_cast<Float>( mParsedBits ), getPlainLengthUnit() );
+	return StyleSheetLength( mValue, defaultValue );
+}
+
+StyleSheetProperty::Parsed StyleSheetProperty::parsed() const {
+	const Parsed known = mParsed;
+	if ( known == Parsed::Length || known == Parsed::Other )
+		return known;
+	// Not a color: a property is read as one or as the other. Text that is not a number depends on
+	// the default, or is a function.
+	StyleSheetLength length;
+	Parsed result = Parsed::Other;
+	if ( StyleSheetLength::parsePlain( mValue, length ) ) {
+		mParsedBits = std::bit_cast<ParsedBits>( length.getValue() );
+		mParsedUnit = static_cast<Uint8>( length.getUnit() );
+		result = Parsed::Length;
+	}
+	mParsed = result;
+	return result;
 }
 
 const String::HashType& StyleSheetProperty::getValueHash() const {

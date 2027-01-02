@@ -30,6 +30,10 @@ class EE_API ElementDefinition : NonCopyable {
 
 	const PropertyIdSet& getPropertyIds() const;
 
+	/** Adds the properties with a length that follows the font size of the element
+	 * (see StyleSheetProperty::usesFontRelativeLength()). */
+	void addFontRelativeIds( PropertyIdSet& ids ) const;
+
 	const StyleSheetProperties& getProperties() const;
 
 	const std::vector<const CSS::StyleSheetProperty*>& getTransitionProperties() const;
