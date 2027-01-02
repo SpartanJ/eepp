@@ -3,9 +3,8 @@ R"xml(
 #quick_preview, #quick_look_content {
 	background-color: var(--back);
 }
-#quick_look_content { border-left-width: 0; }
 #quick_look_backdrop { background-color: #00000066; }
-#quick_preview {
+#preview_splitter > #quick_preview {
 	border-left-width: 1dp;
 	border-left-color: var(--button-border);
 }
