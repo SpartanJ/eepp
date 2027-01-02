@@ -33,7 +33,6 @@ class EE_API UIWidgetCreator {
 		CustomWidgetCb mCallback;
 		UISceneNode* mScene;
 		ScopedCustomWidgetCallback* mPrevious;
-		static thread_local ScopedCustomWidgetCallback* sCurrent;
 	};
 
 	typedef std::unordered_map<std::string, UIWidgetCreator::CustomWidgetCb> WidgetCallbackMap;

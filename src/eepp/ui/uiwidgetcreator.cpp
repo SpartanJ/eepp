@@ -71,17 +71,17 @@
 
 namespace EE { namespace UI {
 
-thread_local UIWidgetCreator::ScopedCustomWidgetCallback*
-	UIWidgetCreator::ScopedCustomWidgetCallback::sCurrent = nullptr;
+// Not a static member: Windows can't export thread local data from a DLL.
+static thread_local UIWidgetCreator::ScopedCustomWidgetCallback* sCurrentScopedCallback = nullptr;
 
 UIWidgetCreator::ScopedCustomWidgetCallback::ScopedCustomWidgetCallback( UISceneNode* scene,
 																		 CustomWidgetCb callback ) :
-	mCallback( std::move( callback ) ), mScene( scene ), mPrevious( sCurrent ) {
-	sCurrent = this;
+	mCallback( std::move( callback ) ), mScene( scene ), mPrevious( sCurrentScopedCallback ) {
+	sCurrentScopedCallback = this;
 }
 
 UIWidgetCreator::ScopedCustomWidgetCallback::~ScopedCustomWidgetCallback() {
-	sCurrent = mPrevious;
+	sCurrentScopedCallback = mPrevious;
 }
 
 static bool sBaseListCreated = false;
@@ -547,8 +547,7 @@ UIWidget* UIWidgetCreator::createFromName( const std::string& widgetName ) {
 		return widgetCallback[lwidgetName]( lwidgetName );
 	}
 
-	for ( auto* scoped = ScopedCustomWidgetCallback::sCurrent; scoped;
-		  scoped = scoped->mPrevious ) {
+	for ( auto* scoped = sCurrentScopedCallback; scoped; scoped = scoped->mPrevious ) {
 		if ( scoped->mScene == Scene::SceneManager::instance()->getUISceneNode() &&
 			 scoped->mCallback ) {
 			if ( auto* widget = scoped->mCallback( lwidgetName ) )
