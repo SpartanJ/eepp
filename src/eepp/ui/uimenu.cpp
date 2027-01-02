@@ -518,6 +518,23 @@ void UIMenu::prevSel() {
 	}
 }
 
+void UIMenu::selectInOpenedSubMenu() {
+	if ( nullptr == mItemSelected || !mItemSelected->isType( UI_TYPE_MENUSUBMENU ) )
+		return;
+	// The mouse can be anywhere when the keyboard is used: the selection keeps the submenu open.
+	auto* subMenu = mItemSelected->asType<UIMenuSubMenu>()->getSubMenu();
+	if ( subMenu && subMenu->isVisible() && !subMenu->getItemSelected() )
+		subMenu->nextSel();
+}
+
+void UIMenu::hideAndSelectOwner() {
+	hide();
+	// Hiding a submenu unselects its item, but the keyboard navigation continues from it.
+	if ( mOwnerNode && mOwnerNode->isType( UI_TYPE_MENUSUBMENU ) )
+		mOwnerNode->getParent()->asType<UIMenu>()->setItemSelected(
+			mOwnerNode->asType<UIWidget>() );
+}
+
 Uint32 UIMenu::onKeyDown( const KeyEvent& event ) {
 	switch ( event.getKeyCode() ) {
 		case KEY_DOWN:
@@ -533,20 +550,21 @@ Uint32 UIMenu::onKeyDown( const KeyEvent& event ) {
 			const bool towardEnd = ( event.getKeyCode() == KEY_RIGHT ) == isLTR();
 			Node* ownerParent = getOwnerNode() ? getOwnerNode()->getParent() : nullptr;
 			if ( towardEnd ) {
-				if ( nullptr != mItemSelected && mItemSelected->isType( UI_TYPE_MENUSUBMENU ) )
+				if ( nullptr != mItemSelected && mItemSelected->isType( UI_TYPE_MENUSUBMENU ) ) {
 					mItemSelected->asType<UIMenuSubMenu>()->showSubMenu();
-				else if ( ownerParent && ownerParent->isType( UI_TYPE_MENUBAR ) )
+					selectInOpenedSubMenu();
+				} else if ( ownerParent && ownerParent->isType( UI_TYPE_MENUBAR ) )
 					ownerParent->asType<UIMenuBar>()->showNextMenu();
 			} else {
 				if ( ownerParent && ownerParent->isType( UI_TYPE_MENUBAR ) )
 					ownerParent->asType<UIMenuBar>()->showPrevMenu();
 				else if ( ownerParent && ownerParent->isType( UI_TYPE_MENU ) )
-					hide();
+					hideAndSelectOwner();
 			}
 			break;
 		}
 		case KEY_ESCAPE:
-			hide();
+			hideAndSelectOwner();
 			if ( mOwnerNode && mOwnerNode->hasVisibility() && mOwnerNode->isEnabled() )
 				mOwnerNode->setFocus();
 			return 1;
@@ -562,6 +580,7 @@ Uint32 UIMenu::onKeyDown( const KeyEvent& event ) {
 				if ( mItemSelected ) {
 					mItemSelected->forceKeyDown( event );
 				}
+				selectInOpenedSubMenu();
 			}
 			break;
 		default:
@@ -727,7 +746,7 @@ void UIMenu::scheduledUpdate( const Time& ) {
 	if ( !mVisible )
 		return;
 	Node* node = getEventDispatcher()->getMouseOverNode();
-	if ( node && ( isChildOrSubMenu( node ) || getItemSelected() ) )
+	if ( getItemSelected() || ( node && isChildOrSubMenu( node ) ) )
 		mInactiveTime.restart();
 	if ( mInactiveTime.getElapsedTime() > Seconds( 1 ) )
 		hide();

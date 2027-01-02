@@ -167,6 +167,12 @@ class EE_API UIMenu : public UIWidget {
 
 	void nextSel();
 
+	/** Selects the first item of the submenu just opened with the keyboard. */
+	void selectInOpenedSubMenu();
+
+	/** Goes back to the menu that opened this one, when it is a submenu. */
+	void hideAndSelectOwner();
+
 	void trySelect( UIWidget* node, bool up );
 
 	void safeHide();

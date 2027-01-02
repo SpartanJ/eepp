@@ -308,6 +308,81 @@ UTEST( UIMenu, KeyboardNavigationSkipsUnselectableItems ) {
 	EXPECT_TRUE( popup->getItemSelected() == last );
 }
 
+UTEST( UIMenu, SubmenuOpenedWithTheKeyboardStaysOpen ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Keyboard Submenu Test", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* popup = UIPopUpMenu::New();
+	popup->setParent( app.getUI()->getRoot() );
+	auto* subMenu = UIPopUpMenu::New();
+	auto* disabled = subMenu->add( "Disabled" );
+	disabled->setEnabled( false );
+	auto* first = subMenu->add( "First" );
+	popup->addSubMenu( "Submenu", {}, subMenu );
+	popup->show();
+	auto press = []( UIMenu* menu, Keycode key, Scancode scancode ) {
+		menu->forceKeyDown( KeyEvent( menu, Event::KeyDown, key, scancode, 0, KEYMOD_NONE ) );
+	};
+	for ( auto [key, scancode] : { std::make_pair( KEY_RIGHT, SCANCODE_RIGHT ),
+								   std::make_pair( KEY_RETURN, SCANCODE_RETURN ) } ) {
+		press( popup, KEY_DOWN, SCANCODE_DOWN );
+		press( popup, key, scancode );
+		ASSERT_TRUE( subMenu->isVisible() );
+		EXPECT_TRUE( subMenu->getItemSelected() == first );
+		// It used to be hidden after a second without the mouse over it.
+		Sys::sleep( Milliseconds( 1100 ) );
+		app.getUI()->update( Milliseconds( 16 ) );
+		EXPECT_TRUE( subMenu->isVisible() );
+		press( subMenu, KEY_LEFT, SCANCODE_LEFT );
+		for ( int i = 0; i < 10 && subMenu->isVisible(); ++i )
+			app.getUI()->update( Seconds( 1 ) );
+		ASSERT_FALSE( subMenu->isVisible() );
+	}
+}
+
+UTEST( UIMenu, ClosingASubmenuWithTheKeyboardKeepsItsParentSelected ) {
+	UIApplication app(
+		WindowSettings( 320, 240, "eepp - Keyboard Submenu Back Test", WindowStyle::Default,
+						WindowBackend::Default, 32, {}, 1, false, true ),
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1 ) );
+	auto* popup = UIPopUpMenu::New();
+	popup->setParent( app.getUI()->getRoot() );
+	auto* child = UIPopUpMenu::New();
+	auto* grandchild = UIPopUpMenu::New();
+	grandchild->add( "Item" );
+	child->add( "First" );
+	auto* childItem = child->addSubMenu( "Grandchild", {}, grandchild );
+	auto* popupItem = popup->addSubMenu( "Child", {}, child );
+	popup->show();
+	auto press = []( UIMenu* menu, Keycode key, Scancode scancode ) {
+		menu->forceKeyDown( KeyEvent( menu, Event::KeyDown, key, scancode, 0, KEYMOD_NONE ) );
+	};
+	auto waitUntilHidden = [&app]( UIMenu* menu ) {
+		for ( int i = 0; i < 10 && menu->isVisible(); ++i )
+			app.getUI()->update( Seconds( 1 ) );
+		return !menu->isVisible();
+	};
+	press( popup, KEY_DOWN, SCANCODE_DOWN );
+	press( popup, KEY_RIGHT, SCANCODE_RIGHT );
+	press( child, KEY_DOWN, SCANCODE_DOWN );
+	for ( auto [key, scancode] : { std::make_pair( KEY_LEFT, SCANCODE_LEFT ),
+								   std::make_pair( KEY_ESCAPE, SCANCODE_ESCAPE ) } ) {
+		press( child, KEY_RIGHT, SCANCODE_RIGHT );
+		ASSERT_TRUE( grandchild->isVisible() );
+		press( grandchild, key, scancode );
+		ASSERT_TRUE( waitUntilHidden( grandchild ) );
+		EXPECT_TRUE( child->getItemSelected() == childItem );
+		Sys::sleep( Milliseconds( 1100 ) );
+		app.getUI()->update( Milliseconds( 16 ) );
+		ASSERT_TRUE( child->isVisible() );
+	}
+	press( child, KEY_LEFT, SCANCODE_LEFT );
+	ASSERT_TRUE( waitUntilHidden( child ) );
+	EXPECT_TRUE( popup->getItemSelected() == popupItem );
+	EXPECT_TRUE( popup->isVisible() );
+}
+
 UTEST( UIMenu, NestedMenuBarAndSubmenuAtHighDensity ) {
 	UIApplication app(
 		WindowSettings( 800, 600, "eepp - Menu DPI Test", WindowStyle::Default,
