@@ -32,7 +32,8 @@ and stylesheet inputs.
 The view drives the controller's debounce from its scheduled update, then updates its nested scene
 once. Do not register that scene with `SceneManager` or add a host refresh loop. Its stylesheet and
 resource scope remain isolated; embedded WebViews retain their own document scenes.
-`getPreviewScene()` provides borrowed access for inspection and interaction.
+`getPreviewScene()` provides borrowed access for inspection and interaction. Out of the process, the
+[UI inspector](ui_inspector.md) exposes that scene as the `documentScene` of the widget.
 
 ## Host services and document discovery
 
@@ -110,6 +111,7 @@ the widgets are only recreated if the sources or resources have changed. `invali
 rebuild after the same interval in any case, and `refresh()` rebuilds immediately. Invalid or
 unreadable layout sources preserve the last valid view. `getLastError()` reports the problems of the
 last refresh, including those that do not prevent rendering, such as a missing stylesheet.
+`getRefreshCount()` counts the finished refreshes, failed ones included.
 `setOnStateChanged()` is called once per operation and lets the host update selectors, controls
 and diagnostics without duplicating session state. `close()` ends the layout/project session while
 preserving base theme configuration and host services.

@@ -19,6 +19,8 @@
 #include <eepp/scene/scenemanager.hpp>
 #include <eepp/system/filesystem.hpp>
 #include <eepp/system/sys.hpp>
+#include <eepp/ui/tools/designpreviewcontroller.hpp>
+#include <eepp/ui/tools/uidesignpreview.hpp>
 #include <eepp/ui/tools/uiinspector.hpp>
 #include <eepp/ui/uirichtext.hpp>
 #include <eepp/ui/uitextnode.hpp>
@@ -526,6 +528,15 @@ struct UIInspectorServer::Impl {
 		return content.toUtf8();
 	}
 
+	/** @return The scene of the document shown by the widget, if it is a widget that embeds one. */
+	static UISceneNode* documentScene( UIWidget* widget ) {
+		if ( widget->isType( UI_TYPE_WEBVIEW ) )
+			return widget->asType<UIWebView>()->getDocumentSceneNode();
+		if ( widget->isType( UI_TYPE_DESIGNPREVIEW ) )
+			return widget->asType<Tools::UIDesignPreview>()->getPreviewScene();
+		return nullptr;
+	}
+
 	json summary( UIWidget* widget, bool includeText = true ) {
 		auto* scene = widget->getUISceneNode();
 		auto bounds = widget->getWorldBounds();
@@ -544,10 +555,8 @@ struct UIInspectorServer::Impl {
 					   { "enabled", widget->isEnabled() },
 					   { "focused", scene && scene->getEventDispatcher() &&
 										scene->getEventDispatcher()->getFocusNode() == widget } };
-		if ( widget->isType( UI_TYPE_WEBVIEW ) ) {
-			if ( auto* document = widget->asType<UIWebView>()->getDocumentSceneNode() )
-				value["documentScene"] = inspector.sceneHandle( document );
-		}
+		if ( auto* document = documentScene( widget ) )
+			value["documentScene"] = inspector.sceneHandle( document );
 		if ( includeText ) {
 			bool truncated = false;
 			json content = textValue( widget, 256, &truncated );
@@ -705,8 +714,7 @@ struct UIInspectorServer::Impl {
 			if ( parent && !owner ) {
 				for ( auto* child = scene->getParent(); child; child = child->getParent() ) {
 					if ( child->isWidget() &&
-						 child->asType<UIWidget>()->isType( UI_TYPE_WEBVIEW ) &&
-						 child->asType<UIWebView>()->getDocumentSceneNode() == scene ) {
+						 documentScene( child->asType<UIWidget>() ) == scene ) {
 						owner = child->asType<UIWidget>();
 						break;
 					}
@@ -718,9 +726,10 @@ struct UIInspectorServer::Impl {
 				{ "window", scene->getWindow()
 								? json( inspector.windowHandle( scene->getWindow() ) )
 								: json( nullptr ) },
-				{ "kind", !parent									  ? "top-level"
-						  : owner && owner->isType( UI_TYPE_WEBVIEW ) ? "webview"
-																	  : "nested" },
+				{ "kind", !parent											? "top-level"
+						  : owner && owner->isType( UI_TYPE_WEBVIEW )		? "webview"
+						  : owner && owner->isType( UI_TYPE_DESIGNPREVIEW ) ? "designpreview"
+																			: "nested" },
 				{ "parentScene",
 				  parent ? json( inspector.sceneHandle( parent ) ) : json( nullptr ) },
 				{ "owner", owner ? json( inspector.widgetHandle( owner ) ) : json( nullptr ) },
@@ -728,6 +737,13 @@ struct UIInspectorServer::Impl {
 										   : json( nullptr ) } };
 			if ( owner && owner->isType( UI_TYPE_WEBVIEW ) )
 				entry["uri"] = owner->asType<UIWebView>()->getCurrentURI().toString();
+			if ( owner && owner->isType( UI_TYPE_DESIGNPREVIEW ) ) {
+				const auto& controller = owner->asType<Tools::UIDesignPreview>()->getController();
+				entry["uri"] = controller.getLayoutSource().toString();
+				entry["refreshCount"] = controller.getRefreshCount();
+				if ( !controller.getLastError().empty() )
+					entry["error"] = controller.getLastError();
+			}
 			newScenes.emplace( entry["handle"].get<std::string>(), entry );
 			scenes.push_back( std::move( entry ) );
 			for ( auto* nested : scene->getChildUISceneNodes() ) {

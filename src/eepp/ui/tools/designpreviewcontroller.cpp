@@ -214,6 +214,7 @@ struct DesignPreviewController::Impl {
 	Clock clock;
 	Time delay{ Milliseconds( 350 ) };
 	Uint64 observedRevision{ 0 };
+	Uint64 refreshCount{ 0 };
 	std::size_t renderedFingerprint{ 0 };
 	std::optional<Sizef> viewportOverride;
 	bool useBaseTheme{ true };
@@ -529,6 +530,7 @@ bool DesignPreviewController::Impl::refresh() {
 	const bool success = gather( inputs ) && commit( inputs );
 	if ( !error.empty() && error != previousError )
 		Log::warning( "%s", error.c_str() );
+	++refreshCount;
 	notify();
 	return success;
 }
@@ -745,6 +747,10 @@ bool DesignPreviewController::refresh() {
 
 const std::string& DesignPreviewController::getLastError() const {
 	return mImpl->error;
+}
+
+Uint64 DesignPreviewController::getRefreshCount() const {
+	return mImpl->refreshCount;
 }
 
 void DesignPreviewController::setOnStateChanged( Changed callback ) {

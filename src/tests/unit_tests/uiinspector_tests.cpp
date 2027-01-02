@@ -10,10 +10,14 @@
 #include <eepp/system/monotonicclock.hpp>
 #include <eepp/system/sys.hpp>
 #include <eepp/system/time.hpp>
+#include <eepp/ui/doc/textdocument.hpp>
+#include <eepp/ui/tools/designpreviewcontroller.hpp>
+#include <eepp/ui/tools/uidesignpreview.hpp>
 #include <eepp/ui/tools/uiimageviewer.hpp>
 #include <eepp/ui/tools/uiinspector.hpp>
 #include <eepp/ui/tools/uiinspectorserver.hpp>
 #include <eepp/ui/uiapplication.hpp>
+#include <eepp/ui/uipushbutton.hpp>
 #include <eepp/ui/uirichtext.hpp>
 #include <eepp/ui/uitextinput.hpp>
 #include <eepp/ui/uitextnode.hpp>
@@ -752,6 +756,112 @@ UTEST( UIInspector, WebViewSecondaryWindowAndDeferredBatch ) {
 	EXPECT_TRUE( batch["result"]["results"].contains( "state" ) );
 	UIInspectorServer::stop();
 	Engine::destroySingleton();
+}
+
+UTEST( UIInspector, DesignPreviewsExposeTheirScene ) {
+	UIApplication app( WindowSettings( 420, 240, "Inspector Design Preview", WindowStyle::Default,
+									   WindowBackend::Default, 32, {}, 1, false, true ),
+					   UIApplication::Settings(
+						   Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f, true ),
+					   ContextSettings( false, 0, 0, GLv_default, true, false ) );
+	auto* scene = app.getUI();
+	const auto addPreview = [scene]( const std::string& id, Float x, const String& layout ) {
+		auto doc = std::make_shared<Doc::TextDocument>( false );
+		doc->textInput( layout );
+		auto* preview = Tools::UIDesignPreview::New();
+		preview->setId( id );
+		preview->setParent( scene->getRoot() );
+		preview->setPixelsSize( 200, 150 );
+		preview->setPixelsPosition( x, 20 );
+		// Only the explicit refreshes must be counted.
+		preview->getController().setRefreshDelay( Seconds( 60.f ) );
+		preview->getController().openDocument( doc, URI( "file:///" + id + ".xml" ) );
+		return std::make_pair( preview, doc );
+	};
+	auto first = addPreview( "first", 0,
+							 "<vbox><TextView id='name' text='One' />"
+							 "<PushButton id='target' text='Press' /></vbox>" );
+	auto second = addPreview( "second", 210,
+							  "<vbox><TextView id='name' text='Two' />"
+							  "<PushButton id='target' text='Press' /></vbox>" );
+	// Twice the size of the view: it is shown at half of its scale.
+	second.first->getController().setViewportSize( { 400, 300 } );
+	ASSERT_TRUE( first.first->getController().refresh() );
+	ASSERT_TRUE( second.first->getController().refresh() );
+	app.getUI()->update( Milliseconds( 16 ) );
+
+	ASSERT_TRUE( UIInspectorServer::start( scene, { "127.0.0.1", 0, false, "design-token" } ) );
+	InspectorClient client( UIInspectorServer::instance()->getPort() );
+	ASSERT_TRUE( client.connected );
+	ASSERT_TRUE( connectInspector( client, "design-token" ) );
+	int id = 1;
+	const auto request = [&client, &id]( const char* method, json params ) {
+		client.send( { { "id", ++id }, { "method", method }, { "params", std::move( params ) } } );
+		return client.receive();
+	};
+	const auto findScene = [&request]( const std::string& handle ) {
+		json contexts = request( "ui.contexts", json::object() );
+		for ( const auto& item : contexts["result"]["scenes"] )
+			if ( item["handle"] == handle )
+				return item;
+		return json();
+	};
+
+	json views = request( "ui.query", { { "selector", "designpreview" } } );
+	ASSERT_TRUE( views.contains( "result" ) );
+	ASSERT_EQ( views["result"]["total"].get<int>(), 2 );
+	for ( const auto& view : views["result"]["nodes"] ) {
+		ASSERT_TRUE( view.contains( "documentScene" ) );
+		const auto handle = view["documentScene"].get<std::string>();
+		const bool isFirst = view["id"] == "first";
+		json context = findScene( handle );
+		ASSERT_TRUE( context.is_object() );
+		EXPECT_TRUE( context["kind"] == "designpreview" );
+		EXPECT_TRUE( context["owner"] == view["handle"] );
+		EXPECT_FALSE( context.contains( "error" ) );
+
+		json name = request( "ui.query", { { "scene", handle }, { "selector", "#name" } } );
+		ASSERT_TRUE( name.contains( "result" ) );
+		ASSERT_EQ( name["result"]["total"].get<int>(), 1 );
+		EXPECT_TRUE( name["result"]["nodes"][0]["text"] == ( isFirst ? "One" : "Two" ) );
+
+		int clicks = 0;
+		auto* button = ( isFirst ? first : second )
+						   .first->getPreviewScene()
+						   ->getRoot()
+						   ->find<UIPushButton>( "target" );
+		ASSERT_TRUE( button != nullptr );
+		button->onClick( [&clicks]( const MouseEvent* ) { ++clicks; } );
+		json click = request( "input.click", { { "scene", handle }, { "selector", "#target" } } );
+		EXPECT_TRUE( click.contains( "result" ) );
+		EXPECT_EQ( clicks, 1 );
+
+		json image = request( "ui.screenshot", { { "scene", handle } } );
+		ASSERT_TRUE( image.contains( "result" ) );
+		EXPECT_TRUE( image["result"]["sizePx"] == json::array( { 200, 150 } ) );
+		FileSystem::fileRemove( image["result"]["path"].get<std::string>() );
+	}
+
+	// The scene stays valid when its layout is broken and when it is fixed again.
+	const auto handle = views["result"]["nodes"][0]["documentScene"].get<std::string>();
+	auto& edited = views["result"]["nodes"][0]["id"] == "first" ? first : second;
+	edited.second->selectAll();
+	edited.second->textInput( "<vbox><broken" );
+	const auto count = findScene( handle )["refreshCount"].get<Uint64>();
+	EXPECT_FALSE( edited.first->getController().refresh() );
+	json broken = findScene( handle );
+	EXPECT_TRUE( broken.contains( "error" ) );
+	EXPECT_TRUE( broken["refreshCount"] == count + 1 );
+	edited.second->selectAll();
+	edited.second->textInput( "<vbox><TextView id='fixed' text='Fixed' /></vbox>" );
+	EXPECT_TRUE( edited.first->getController().refresh() );
+	json repaired = findScene( handle );
+	EXPECT_FALSE( repaired.contains( "error" ) );
+	EXPECT_TRUE( repaired["refreshCount"] == count + 2 );
+	json fixed = request( "ui.query", { { "scene", handle }, { "selector", "#fixed" } } );
+	ASSERT_TRUE( fixed.contains( "result" ) );
+	EXPECT_EQ( fixed["result"]["total"].get<int>(), 1 );
+	UIInspectorServer::stop();
 }
 
 UTEST( UIInspector, KeyBindingsKeepAliasesAndSceneScopeInReadOnlyMode ) {

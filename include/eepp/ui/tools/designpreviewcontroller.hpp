@@ -118,6 +118,10 @@ class EE_API DesignPreviewController {
 	 * broken project manifest do not prevent rendering the layout. */
 	const std::string& getLastError() const;
 
+	/** Number of finished refreshes, including the ones that kept the last valid view or found
+	 * nothing to rebuild. It tells when a change in the sources was processed. */
+	Uint64 getRefreshCount() const;
+
 	/** UI-thread callback for layout/source/settings changes and refresh diagnostics. Called once
 	 * per operation, when the whole state is already updated. */
 	void setOnStateChanged( Changed callback );

@@ -144,7 +144,7 @@ Every command may have a post-command `delay` such as `"100ms"` or `"1s"`. The c
 
 Handles are opaque: `win:*` identifies a native window, `scene:*` a `UISceneNode`, `w:*` a widget, and `sub:*` a watch subscription. Window, scene, and widget IDs are monotonic for the server's lifetime and valid across client reconnections while the objects live. Destroyed objects invalidate their handles. Subscription IDs belong to one connection and are released on disconnect. Handles never contain pointers and do not survive server restarts.
 
-Each selector executes in **exactly one scene**. An omitted scene means the stable `defaultScene` from the handshake, never the currently active scene. If that scene is destroyed, omission returns `default-scene-unavailable`. A scene determines its native window; a widget handle determines its scene and window. `ui.contexts` reports all discovered top-level and nested scenes. A `UIWebView` document is a separate scene and is classified `webview`, with its owner widget and parent scene. Other embedded scenes are classified `nested`.
+Each selector executes in **exactly one scene**. An omitted scene means the stable `defaultScene` from the handshake, never the currently active scene. If that scene is destroyed, omission returns `default-scene-unavailable`. A scene determines its native window; a widget handle determines its scene and window. `ui.contexts` reports all discovered top-level and nested scenes. A `UIWebView` document is a separate scene and is classified `webview`, with its owner widget and parent scene. The layout shown by a `UIDesignPreview` is classified `designpreview` in the same way. Other embedded scenes are classified `nested`.
 
 For example, discover the WebView in its parent scene, then query its document scene:
 
@@ -160,6 +160,29 @@ The returned WebView summary includes `"documentScene":"scene:2"`. Then:
 ```
 
 `#preview p` in the parent scene never enters the HTML document. `ui.contexts` also reveals secondary native windows and their scenes; pass the secondary `scene:*` to query or act there.
+
+### Design previews
+
+A [design preview](ui_design_preview.md), such as the UIEditor one, works like a WebView. Its
+`designpreview` widget returns the `documentScene` with the previewed layout, and the `ui.contexts`
+entry of that scene includes the layout `uri` and its `owner`, which tell apart several open
+previews:
+
+```sh
+python3 projects/scripts/eepp-inspect.py query designpreview
+python3 projects/scripts/eepp-inspect.py query --scene scene:2 '#title' --properties geometry.size css.color
+python3 projects/scripts/eepp-inspect.py click --scene scene:2 '#accept'
+python3 projects/scripts/eepp-inspect.py screenshot --scene scene:2
+```
+
+Edit the XML and CSS files with any tool: the preview updates after a short delay, 350 ms without
+changes by default. To know when an edit was processed, read the `refreshCount` of the scene entry
+before the edit and wait until it increases. It counts every finished refresh, including the failed
+ones, so check `error` next: when it is present, the last refresh found a problem and the preview can
+still be showing the last valid layout.
+
+The scene handle stays valid, but the widgets of the layout can be recreated: query them again by
+selector instead of keeping their handles.
 
 ## Method reference
 
@@ -187,7 +210,9 @@ All examples below omit `id` where the surrounding explanation is enough; real r
 density diagnostics: `pixelDensity`, `pixelDensityMode`, `pixelDensityReferencePPI`, `pixelDensityOverride`, `displayScale`,
 `framebufferScale`, `physicalDPI` (zero if unavailable), `displayIndex`, and `displayMetricsVersion`.
 Scene entries include handle, window, kind, parent scene, owner widget, root widget, and effective
-`pixelDensity`; WebView scenes include URI. The `revision` increases on observed topology changes.
+`pixelDensity`. WebView and design preview scenes include `uri`. Design preview scenes also include
+`refreshCount`, and `error` if the last refresh found a problem. The `revision` increases on observed
+topology changes.
 Create/destroy events are checked periodically while clients are connected; `ui.contexts` is the
 authoritative current snapshot.
 
