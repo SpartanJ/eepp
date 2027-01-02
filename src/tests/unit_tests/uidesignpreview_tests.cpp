@@ -243,7 +243,9 @@ UTEST( DesignPreviewController, SharedWatcherAndBoundBuffersHaveIndependentLifet
 	// Host-managed reload policy: even a clean bound buffer remains authoritative until reloaded.
 	EXPECT_TRUE( first->getPreviewScene()->getRoot()->find( "disk-initial" ) != nullptr );
 	EXPECT_FALSE( doc->isDirty() );
+	doc->setDirtyOnFileSystem( true );
 	ASSERT_EQ( doc->reload(), TextDocument::LoadStatus::Loaded );
+	EXPECT_FALSE( doc->isDirtyOnFileSystem() );
 	app.getUI()->update( Milliseconds( 16 ) );
 	EXPECT_TRUE( first->getPreviewScene()->getRoot()->find( "disk-external-change" ) != nullptr );
 	replaceText( *doc, "<widget id='unsaved'/>" );

@@ -1014,6 +1014,8 @@ TextDocument::LoadStatus TextDocument::reload() {
 		ret = loadFromStream( file, path, false );
 		mFileRealPath = FileInfo::isLink( mFilePath ) ? FileInfo( FileInfo( mFilePath ).linksTo() )
 													  : FileInfo( mFilePath );
+		if ( ret == LoadStatus::Loaded )
+			mDirtyOnFileSystem = false;
 		resetSyntax();
 		notifyDocumentReloaded();
 		setSelection( sanitizeRange( selection ) );
