@@ -238,6 +238,7 @@ Menu::RadioButton::text,
 Menu::SubMenu::text,
 MenuBar::button,
 ProgressBar,
+SimpleButton,
 PushButton,
 RadioButton,
 RichText,
@@ -373,6 +374,7 @@ MarkdownView mark,
 
 /* Text colors */
 
+simplebutton,
 pushbutton,
 selectbutton,
 tableview::cell,
@@ -394,6 +396,7 @@ DropDownList::ListBox::item,
 ListBox::item,
 Menu::item::text,
 Menu::item::shortcut,
+SimpleButton,
 PushButton,
 RadioButton,
 SelectButton,
@@ -452,6 +455,7 @@ Anchor:hover {
    it straddles the edge, because layouts clip what their children draw outside, and it has to show
    on a control that touches the edge of its layout. */
 
+SimpleButton,
 PushButton,
 SelectButton,
 DropDownList,
@@ -471,6 +475,7 @@ DropDownModelList {
 	tint: var(--font);
 }
 
+SimpleButton,
 PushButton,
 SelectButton {
 	padding: 1.5dp 10dp 1.5dp 10dp;
@@ -489,6 +494,7 @@ ComboBox::DropDownList {
 	max-visible-items: 15;
 }
 
+SimpleButton:pressed,
 PushButton:pressed,
 SelectButton:pressed,
 DropDownList:pressed,
@@ -497,12 +503,14 @@ DropDownModelList:pressed {
 }
 
 /* The default button, and toggled ones. */
+SimpleButton.primary,
 PushButton.primary {
 	background-image: linear-gradient( to bottom, var(--accent-top), var(--accent-bottom) );
 	color: var(--font-on-accent);
 	tint: var(--font-on-accent);
 }
 
+SimpleButton.primary:pressed,
 PushButton.primary:pressed {
 	background-image: linear-gradient( to bottom, var(--accent-pressed-top), var(--accent-pressed-bottom) );
 }
@@ -517,6 +525,7 @@ SelectButton:selected:pressed {
 	background-image: linear-gradient( to bottom, var(--accent-pressed-top), var(--accent-pressed-bottom) );
 }
 
+SimpleButton:focus-visible,
 PushButton:focus-visible,
 SelectButton:focus-visible,
 DropDownList:focus-visible,
@@ -529,10 +538,12 @@ DropDownModelList:focus-visible {
 	border-radius: 7dp;
 }
 
+SimpleButton:disabled,
 PushButton:disabled,
 SelectButton:disabled,
 DropDownList:disabled,
 DropDownModelList:disabled,
+SimpleButton.primary:disabled,
 PushButton.primary:disabled,
 SelectButton:selected:disabled {
 	background-color: var(--control-disabled);

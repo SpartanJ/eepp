@@ -214,6 +214,7 @@ MarkdownView mark,
 
 /* Text colors */
 
+simplebutton,
 pushbutton,
 selectbutton,
 tableview::cell,
@@ -235,6 +236,7 @@ DropDownList::ListBox::item,
 ListBox::item,
 Menu::item::text,
 Menu::item::shortcut,
+SimpleButton,
 PushButton,
 RadioButton,
 SelectButton,
@@ -288,6 +290,7 @@ Anchor:hover {
 
 /* Buttons: filled pills; pressed and selected ones take the accent gradient. */
 
+SimpleButton,
 PushButton,
 SelectButton {
 	padding-left: 12dp;
@@ -325,7 +328,9 @@ ComboBox::DropDownList {
 	max-visible-items: 6;
 }
 
+SimpleButton:hover,
 PushButton:hover,
+SimpleButton:focus,
 PushButton:focus,
 SelectButton:hover,
 SelectButton:focus,
@@ -336,6 +341,7 @@ DropDownModelList:focus {
 	border-color: var(--primary);
 }
 
+SimpleButton:pressed,
 PushButton:pressed,
 SelectButton:pressed,
 SelectButton:selected,
@@ -347,6 +353,7 @@ SelectButton:selected:pressed {
 	tint: var(--font-selected-pressed);
 }
 
+simplebutton:disabled,
 pushbutton:disabled,
 selectbutton:disabled,
 DropDownList:disabled,

@@ -322,6 +322,11 @@ visible items, both horizontal margins contribute, including the last item's tra
 The same rule applies to `UISelectButton` and tabs; declared margins remain unchanged when items
 are hidden or shown.
 
+`UISimpleButton` (`<SimpleButton text="Save" />`) only has a text, and no inner widgets: it's cheaper
+to create, style, and lay out, which matters when a view has thousands of buttons. Themes give it the
+look of a `PushButton`, `.primary` included, but rules written for `PushButton` don't match it. It has
+no icon: use `UIPushButton` for that.
+
 ### Padding
 
 Padding belongs to the container/widget.

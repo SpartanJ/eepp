@@ -183,6 +183,7 @@
 #include <eepp/ui/uiscrollcontroller.hpp>
 #include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uiselectbutton.hpp>
+#include <eepp/ui/uisimplebutton.hpp>
 #include <eepp/ui/uiskin.hpp>
 #include <eepp/ui/uiskinstate.hpp>
 #include <eepp/ui/uislider.hpp>

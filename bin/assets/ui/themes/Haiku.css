@@ -615,6 +615,7 @@ Anchor:hover {
 /* Buttons: Haiku's glossy button. The border is the recessed edge; the frame, the bevel and the
    fill are layers. Focus colors the frame with the keyboard navigation color. */
 
+SimpleButton,
 PushButton,
 SelectButton {
 	padding-left: 10dp;
@@ -636,21 +637,25 @@ SelectButton {
 	tint: var(--button-font);
 }
 
+SimpleButton:hover,
 PushButton:hover,
 SelectButton:hover {
 	background-image: var(--button-layers-hover);
 }
 
+SimpleButton:focus,
 PushButton:focus,
 SelectButton:focus {
 	background-image: var(--button-layers-focus);
 }
 
+SimpleButton:focus:hover,
 PushButton:focus:hover,
 SelectButton:focus:hover {
 	background-image: var(--button-layers-focus-hover);
 }
 
+SimpleButton:pressed,
 PushButton:pressed,
 SelectButton:pressed,
 SelectButton:selected,
@@ -659,6 +664,7 @@ SelectButton:selected:pressed {
 	background-image: var(--button-layers-pressed);
 }
 
+simplebutton:disabled,
 pushbutton:disabled,
 selectbutton:disabled {
 	color: var(--disabled-color);

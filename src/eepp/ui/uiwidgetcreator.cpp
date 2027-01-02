@@ -43,6 +43,7 @@
 #include <eepp/ui/uiscrollbar.hpp>
 #include <eepp/ui/uiscrollview.hpp>
 #include <eepp/ui/uiselectbutton.hpp>
+#include <eepp/ui/uisimplebutton.hpp>
 #include <eepp/ui/uislider.hpp>
 #include <eepp/ui/uispinbox.hpp>
 #include <eepp/ui/uisplitter.hpp>
@@ -355,6 +356,7 @@ void UIWidgetCreator::createBaseWidgetList() {
 		registeredWidget["relativelayout"] = UIRelativeLayout::New;
 		registeredWidget["textview"] = UITextView::New;
 		registeredWidget["pushbutton"] = UIPushButton::New;
+		registeredWidget["simplebutton"] = UISimpleButton::New;
 		registeredWidget["checkbox"] = UICheckBox::New;
 		registeredWidget["toggleswitch"] = UIToggleSwitch::New;
 		registeredWidget["radiobutton"] = UIRadioButton::New;

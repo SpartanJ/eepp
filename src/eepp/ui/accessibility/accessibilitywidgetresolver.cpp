@@ -261,7 +261,7 @@ AccessibilityRole AccessibilityWidgetResolver::getRole( const UIWidget* widget )
 		role = AccessibilityRole::ProgressBar;
 	else if ( widget->isType( UI_TYPE_WINDOW ) )
 		role = AccessibilityRole::Window;
-	else if ( widget->isType( UI_TYPE_PUSHBUTTON ) )
+	else if ( widget->isType( UI_TYPE_PUSHBUTTON ) || widget->isType( UI_TYPE_SIMPLEBUTTON ) )
 		role = AccessibilityRole::Button;
 	else if ( widget->isType( UI_TYPE_TEXTVIEW ) )
 		role = AccessibilityRole::Label;
@@ -732,7 +732,8 @@ AccessibilityActions AccessibilityWidgetResolver::getActions( const UIWidget* wi
 	if ( isRoot( widget ) ||
 		 ( widget->isType( UI_TYPE_TEXTVIEW ) && !widget->isType( UI_TYPE_CHECKBOX ) &&
 		   !widget->isType( UI_TYPE_RADIOBUTTON ) && !widget->isType( UI_TYPE_TEXTINPUT ) &&
-		   !widget->isType( UI_TYPE_LISTBOXITEM ) && !widget->isType( UI_TYPE_ANCHOR ) ) )
+		   !widget->isType( UI_TYPE_LISTBOXITEM ) && !widget->isType( UI_TYPE_ANCHOR ) &&
+		   !widget->isType( UI_TYPE_SIMPLEBUTTON ) ) )
 		return scroll;
 	auto actions = baseActions( widget ) | scroll;
 	if ( hasHref( widget ) )
@@ -743,7 +744,7 @@ AccessibilityActions AccessibilityWidgetResolver::getActions( const UIWidget* wi
 		actions |= accessibilityActionMask( AccessibilityAction::Select );
 	} else if ( widget->isType( UI_TYPE_TAB ) || widget->isType( UI_TYPE_SELECTBUTTON ) ) {
 		actions |= accessibilityActionMask( AccessibilityAction::Select );
-	} else if ( widget->isType( UI_TYPE_PUSHBUTTON ) ) {
+	} else if ( widget->isType( UI_TYPE_PUSHBUTTON ) || widget->isType( UI_TYPE_SIMPLEBUTTON ) ) {
 		actions |= accessibilityActionMask( AccessibilityAction::Press );
 	} else if ( widget->isType( UI_TYPE_MENUITEM ) ) {
 		actions |= accessibilityActionMask( AccessibilityAction::Press );
@@ -949,8 +950,9 @@ bool AccessibilityWidgetResolver::performAction( UIWidget* widget,
 		}
 		return false;
 	}
-	if ( request.action == AccessibilityAction::Press && widget->isType( UI_TYPE_PUSHBUTTON ) ) {
-		static_cast<UIPushButton*>( widget )->onMouseClick( Vector2i(), EE_BUTTON_LMASK );
+	if ( request.action == AccessibilityAction::Press &&
+		 ( widget->isType( UI_TYPE_PUSHBUTTON ) || widget->isType( UI_TYPE_SIMPLEBUTTON ) ) ) {
+		widget->onMouseClick( Vector2i(), EE_BUTTON_LMASK );
 		return true;
 	}
 	if ( request.action == AccessibilityAction::Select && widget->isType( UI_TYPE_SELECTBUTTON ) ) {

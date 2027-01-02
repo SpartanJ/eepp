@@ -208,6 +208,7 @@ MarkdownView code,
 MarkdownView mark,
 .markdown-content mark { background-color: var(--theme-warning); }
 
+simplebutton,
 pushbutton,
 selectbutton,
 tableview::cell,
@@ -242,6 +243,7 @@ DropDownList::ListBox::item,
 ListBox::item,
 Menu::item::text,
 Menu::item::shortcut,
+SimpleButton,
 PushButton,
 RadioButton,
 SelectButton,
@@ -294,6 +296,7 @@ Anchor:hover {
 	cursor: hand;
 }
 
+SimpleButton,
 PushButton,
 SelectButton,
 DropDownList,
@@ -317,7 +320,9 @@ ComboBox::DropDownList {
 	max-visible-items: 6;
 }
 
+SimpleButton:hover,
 PushButton:hover,
+SimpleButton:focus,
 PushButton:focus,
 DropDownList:hover,
 DropDownList:focus,
@@ -330,6 +335,7 @@ ComboBox:focus {
 	border-color: var(--primary);
 }
 
+SimpleButton:pressed,
 PushButton:pressed,
 SelectButton:pressed,
 SelectButton:selected,
@@ -339,6 +345,7 @@ SelectButton:selected:pressed {
 	tint: var(--font-selected-pressed);
 }
 
+simplebutton:disabled,
 pushbutton:disabled,
 selectbutton:disabled,
 textinput:disabled, datetimeedit:disabled, datepicker:disabled, timepicker:disabled, datetimepicker:disabled,

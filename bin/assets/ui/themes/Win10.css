@@ -330,6 +330,7 @@ MarkdownView mark,
 
 /* Text colors */
 
+simplebutton,
 pushbutton,
 selectbutton,
 tableview::cell,
@@ -351,6 +352,7 @@ DropDownList::ListBox::item,
 ListBox::item,
 Menu::item::text,
 Menu::item::shortcut,
+SimpleButton,
 PushButton,
 RadioButton,
 SelectButton,
@@ -406,6 +408,7 @@ Anchor:hover {
 
 /* Buttons: Button/PUSHBUTTON. Drop-down lists are drawn as buttons too (ComboBox/READONLY). */
 
+SimpleButton,
 PushButton,
 SelectButton,
 DropDownList,
@@ -419,6 +422,7 @@ DropDownModelList {
 	tint: var(--font);
 }
 
+SimpleButton,
 PushButton,
 SelectButton {
 	padding: 3dp 12dp 4dp 12dp;
@@ -435,6 +439,7 @@ ComboBox::DropDownList {
 	max-visible-items: 30;
 }
 
+SimpleButton:hover,
 PushButton:hover,
 SelectButton:hover,
 DropDownList:hover,
@@ -444,32 +449,38 @@ DropDownModelList:hover {
 }
 
 /* The default button: a two-pixel accent border, with the fill of the others. */
+SimpleButton.primary,
 PushButton.primary {
 	border-color: var(--button-default-border);
 	border-width: var(--button-default-width);
 }
 
+SimpleButton.primary:hover,
 PushButton.primary:hover {
 	border-color: var(--button-hover-border);
 	border-width: 1dp;
 }
 
 /* A checked push-like button keeps the pressed look. */
+SimpleButton:pressed,
 PushButton:pressed,
 SelectButton:pressed,
 SelectButton:selected,
 SelectButton:selected:hover,
 DropDownList:pressed,
 DropDownModelList:pressed,
+SimpleButton.primary:pressed,
 PushButton.primary:pressed {
 	background-color: var(--button-pressed);
 	border-color: var(--button-pressed-border);
 	border-width: 1dp;
 }
 
+simplebutton:disabled,
 pushbutton:disabled,
 selectbutton:disabled,
 SelectButton:selected:disabled,
+SimpleButton.primary:disabled,
 PushButton.primary:disabled,
 DropDownList:disabled,
 DropDownModelList:disabled {
@@ -482,6 +493,7 @@ DropDownModelList:disabled {
 
 /* Keyboard focus. The border covers the first pixel of the dotted sides and the two trimming layers
    the second. */
+SimpleButton,
 PushButton,
 SelectButton {
 	foreground-image: none;
@@ -491,18 +503,21 @@ SelectButton {
 	foreground-repeat: no-repeat, no-repeat, repeat-x, repeat-x, repeat-y, repeat-y;
 }
 
+SimpleButton:focus-visible,
 PushButton:focus-visible,
 SelectButton:focus-visible {
 	foreground-image: rectangle(solid, var(--button-back)), rectangle(solid, var(--button-back)),
 		var(--focus-h), var(--focus-h), var(--focus-v), var(--focus-v);
 }
 
+SimpleButton:focus-visible:hover,
 PushButton:focus-visible:hover,
 SelectButton:focus-visible:hover {
 	foreground-image: rectangle(solid, var(--button-hover)), rectangle(solid, var(--button-hover)),
 		var(--focus-h), var(--focus-h), var(--focus-v), var(--focus-v);
 }
 
+SimpleButton:focus-visible:pressed,
 PushButton:focus-visible:pressed,
 SelectButton:focus-visible:pressed,
 SelectButton:selected:focus-visible,

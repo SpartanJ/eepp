@@ -263,6 +263,7 @@ MarkdownView mark,
 
 /* Text colors */
 
+simplebutton,
 pushbutton,
 selectbutton,
 tableview::cell,
@@ -284,6 +285,7 @@ DropDownList::ListBox::item,
 ListBox::item,
 Menu::item::text,
 Menu::item::shortcut,
+SimpleButton,
 PushButton,
 RadioButton,
 SelectButton,
@@ -340,6 +342,7 @@ Anchor:hover {
 /* Buttons. The border is the elevation stroke: a hairline, stronger on the lit edge in dark mode
    and on the shaded edge in light mode. Changing a border's width moves no content. */
 
+SimpleButton,
 PushButton,
 SelectButton,
 DropDownList,
@@ -356,6 +359,7 @@ DropDownModelList {
 	tint: var(--font);
 }
 
+SimpleButton,
 PushButton,
 SelectButton {
 	padding: 5dp 11dp 6dp 11dp;
@@ -372,6 +376,7 @@ ComboBox::DropDownList {
 	max-visible-items: 15;
 }
 
+SimpleButton:hover,
 PushButton:hover,
 SelectButton:hover,
 DropDownList:hover,
@@ -379,6 +384,7 @@ DropDownModelList:hover {
 	background-color: var(--control-fill-hover);
 }
 
+SimpleButton:focus-visible,
 PushButton:focus-visible,
 SelectButton:focus-visible,
 DropDownList:focus-visible,
@@ -390,6 +396,7 @@ DropDownModelList:focus-visible {
 }
 
 /* The inner tone: hairlines inside the ring, whose border covers their ends. */
+SimpleButton,
 PushButton,
 SelectButton {
 	foreground-image: none;
@@ -398,17 +405,20 @@ SelectButton {
 	foreground-position-y: 0, 0, 2dp, bottom 2dp;
 }
 
+SimpleButton:focus-visible,
 PushButton:focus-visible,
 SelectButton:focus-visible {
 	foreground-image: var(--focus-inner-ring);
 }
 
+SimpleButton:pressed,
 PushButton:pressed,
 SelectButton:pressed {
 	foreground-image: none;
 }
 
 /* Pressing dims the label and flattens the elevation. */
+SimpleButton:pressed,
 PushButton:pressed,
 SelectButton:pressed,
 DropDownList:pressed,
@@ -424,6 +434,7 @@ DropDownModelList:pressed {
 
 /* ToggleButton, and the accent button. */
 SelectButton:selected,
+SimpleButton.primary,
 PushButton.primary {
 	background-color: var(--primary);
 	border-color: var(--accent-stroke);
@@ -434,6 +445,7 @@ PushButton.primary {
 }
 
 SelectButton:selected:hover,
+SimpleButton.primary:hover,
 PushButton.primary:hover {
 	background-color: var(--accent-fill-hover);
 	color: var(--font-selected-pressed);
@@ -441,6 +453,7 @@ PushButton.primary:hover {
 }
 
 SelectButton:selected:focus-visible,
+SimpleButton.primary:focus-visible,
 PushButton.primary:focus-visible {
 	border-color: var(--focus-outer);
 	border-top-color: var(--focus-outer);
@@ -448,6 +461,7 @@ PushButton.primary:focus-visible {
 }
 
 SelectButton:selected:pressed,
+SimpleButton.primary:pressed,
 PushButton.primary:pressed {
 	background-color: var(--accent-fill-pressed);
 	border-color: transparent;
@@ -457,6 +471,7 @@ PushButton.primary:pressed {
 	tint: var(--font-on-accent-pressed);
 }
 
+simplebutton:disabled,
 pushbutton:disabled,
 selectbutton:disabled,
 DropDownList:disabled,
@@ -470,6 +485,7 @@ DropDownModelList:disabled {
 }
 
 SelectButton:selected:disabled,
+SimpleButton.primary:disabled,
 PushButton.primary:disabled {
 	color: var(--font-on-accent-disabled);
 	tint: var(--font-on-accent-disabled);

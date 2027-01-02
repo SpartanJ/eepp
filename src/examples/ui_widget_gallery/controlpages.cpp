@@ -56,6 +56,24 @@ std::vector<GalleryPage> buttonPages() {
 					  gallery.log( String::format( "PushButton clicked (%d)", count ) );
 				  } );
 		  } },
+		{ "SimpleButton",
+		  "A button with only a text. It's a single widget, cheaper than a PushButton when many of "
+		  "them are needed.",
+		  R"xml(
+			<vbox layout_width="match_parent">
+				<hbox class="demo-hrow">
+					<SimpleButton id="simple" text="Push me" />
+					<SimpleButton class="primary" text="Primary" />
+					<SimpleButton text="Disabled" enabled="false" />
+					<SimpleButton text="Wide button" layout_width="240dp" />
+				</hbox>
+			</vbox>
+		  )xml",
+		  []( UIWidget* preview, Gallery& gallery ) {
+			  preview->find( "simple" )->onClick( [&gallery]( const MouseEvent* ) {
+				  gallery.log( "SimpleButton clicked" );
+			  } );
+		  } },
 		{ "SelectButton",
 		  "A button that keeps a selected state, useful for toggles and segmented "
 		  "controls.",
