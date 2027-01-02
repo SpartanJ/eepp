@@ -390,7 +390,8 @@ EE_MAIN_FUNC int main( int argc, char** argv ) {
 			  body * {
 			    color: #dcdccc !important;
 			  }
-			  body,
+			  /* The cells too: on days of mourning a black bar is the first row, above the header. */
+			  body, body td,
 			  #hnmain {
 			    background-color: #404040 !important;
 			  }
