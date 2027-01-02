@@ -427,15 +427,17 @@ void UIFileDialog::refreshFolder( bool resetScroll ) {
 				patterns[i] = FileSystem::fileExtension( String::trim( patterns[i] ) );
 		}
 
+		const auto mode = getShowOnlyFolders() ? FileSystemModel::Mode::DirectoriesOnly
+											   : FileSystemModel::Mode::FilesAndDirectories;
+		const FileSystemModel::DisplayConfig displayConfig(
+			getSortAlphabetically(), getFoldersFirst(), !getShowHidden(), patterns );
+
 		if ( !mModel ) {
-			mModel = FileSystemModel::New(
-				mCurPath,
-				getShowOnlyFolders() ? FileSystemModel::Mode::DirectoriesOnly
-									 : FileSystemModel::Mode::FilesAndDirectories,
-				FileSystemModel::DisplayConfig( getSortAlphabetically(), getFoldersFirst(),
-												!getShowHidden(), patterns ),
-				&getUISceneNode()->getTranslator() );
+			mModel = FileSystemModel::New( mCurPath, mode, displayConfig,
+										   &getUISceneNode()->getTranslator() );
 		} else {
+			mModel->setMode( mode );
+			mModel->setDisplayConfig( displayConfig );
 			mModel->setRootPath( mCurPath );
 		}
 
