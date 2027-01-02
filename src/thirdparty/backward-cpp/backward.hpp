@@ -4334,6 +4334,15 @@ private:
 #endif
   static void
   sig_handler(int signo, siginfo_t *info, void *_ctx) {
+    // Printing the trace allocates memory: it deadlocks if the crash happened inside the
+    // allocator. Let the default action of SIGALRM, blocked by our mask, end the process.
+    sigset_t alarm_set;
+    sigemptyset(&alarm_set);
+    sigaddset(&alarm_set, SIGALRM);
+    signal(SIGALRM, SIG_DFL);
+    pthread_sigmask(SIG_UNBLOCK, &alarm_set, nullptr);
+    alarm(10);
+
     handleSignal(signo, info, _ctx);
 
     // try to forward the signal.
