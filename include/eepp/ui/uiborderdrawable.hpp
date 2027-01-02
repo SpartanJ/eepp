@@ -40,6 +40,7 @@ class EE_API UIBorderDrawable : public Drawable {
 
 	void setRadius( const Int32& radius );
 
+	/** The color set to each side, without the alpha of the widget that it's drawn with. */
 	Color getColorLeft() const;
 
 	void setColorLeft( const Color& colorLeft );

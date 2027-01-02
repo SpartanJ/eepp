@@ -179,7 +179,7 @@ void UIBorderDrawable::setRadius( const Int32& radius ) {
 }
 
 Color UIBorderDrawable::getColorLeft() const {
-	return mBorders.left.color;
+	return mBorders.left.realColor;
 }
 
 void UIBorderDrawable::setColorLeft( const Color& colorLeft ) {
@@ -192,7 +192,7 @@ void UIBorderDrawable::setColorLeft( const Color& colorLeft ) {
 }
 
 Color UIBorderDrawable::getColorRight() const {
-	return mBorders.right.color;
+	return mBorders.right.realColor;
 }
 
 void UIBorderDrawable::setColorRight( const Color& colorRight ) {
@@ -205,7 +205,7 @@ void UIBorderDrawable::setColorRight( const Color& colorRight ) {
 }
 
 Color UIBorderDrawable::getColorTop() const {
-	return mBorders.top.color;
+	return mBorders.top.realColor;
 }
 
 void UIBorderDrawable::setColorTop( const Color& colorTop ) {
@@ -218,7 +218,7 @@ void UIBorderDrawable::setColorTop( const Color& colorTop ) {
 }
 
 Color UIBorderDrawable::getColorBottom() const {
-	return mBorders.bottom.color;
+	return mBorders.bottom.realColor;
 }
 
 void UIBorderDrawable::setColorBottom( const Color& colorBottom ) {

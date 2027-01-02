@@ -444,3 +444,25 @@ UTEST( UIDropDownList, FocusesAsAButtonUnlessEditable ) {
 		EXPECT_EQ( typed, widget->getDocument().hasSelection() );
 	}
 }
+
+// Transitions start from these values: the opacity of the widget, or a border that wasn't drawn
+// yet, must not change them.
+UTEST( UIBorder, ColorsAreReadAsTheyWereSet ) {
+	UIApplication app( WidgetStates::window(), WidgetStates::settings() );
+	auto* ui = app.getUI();
+	auto* widget = UIWidget::New();
+	widget->setParent( ui->getRoot() );
+	widget->setLayoutSizePolicy( SizePolicy::Fixed, SizePolicy::Fixed );
+	widget->setPixelsSize( 40, 40 );
+	widget->setStyleSheetInlineProperty( "border", "1dp solid #ff8040" );
+	ui->updateDirtyStyles();
+	for ( Float alpha : { 255.f, 128.f, 0.f } ) {
+		for ( const char* side : { "left", "right", "top", "bottom" } ) {
+			EXPECT_STDSTREQ( std::string( "#ff8040" ), widget->getPropertyString( String::format(
+														   "border-%s-color", side ) ) );
+		}
+		widget->setAlpha( alpha );
+		ui->update( Milliseconds( 16 ) );
+		ui->draw();
+	}
+}
