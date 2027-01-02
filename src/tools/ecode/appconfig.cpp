@@ -3,6 +3,7 @@
 #include "ecode.hpp"
 #include "plugins/plugin.hpp"
 #include "plugins/pluginmanager.hpp"
+#include "uidesignpreviewtab.hpp"
 #include "uifilenotdisplayed.hpp"
 #include "uimarkdownpreview.hpp"
 #include "version.hpp"
@@ -771,6 +772,17 @@ json AppConfig::saveNode( Node* node, json* programRecords ) {
 				f["path"] = preview->getMarkdownView()->getDocumentPath();
 				f["source_path"] = preview->getSourcePath();
 				files.emplace_back( std::move( f ) );
+			} else if ( ownedWidget->isWidget() && ownedWidget->asType<UIWidget>()->hasClass(
+													   UIDesignPreviewTab::ClassName ) ) {
+				auto* preview = static_cast<UIDesignPreviewTab*>( ownedWidget );
+				auto path = preview->getLayoutPath();
+				if ( path.empty() )
+					continue;
+				json f;
+				f["type"] = "design_preview";
+				f["path"] = std::move( path );
+				f["stylesheets"] = preview->getStyleSheetPaths();
+				files.emplace_back( std::move( f ) );
 			} else if ( node->isWidget() ) {
 				UIWidget* widget = ownedWidget->asType<UIWidget>();
 				if ( widget->getClasses().size() == 1 ) {
@@ -1121,6 +1133,20 @@ void AppConfig::loadDocuments( UICodeEditorSplitter* editorSplitter, json j,
 					curTabWidget->setTabSelected(
 						eeclamp<Int32>( currentPage, 0, curTabWidget->getTabCount() - 1 ) );
 				}
+			} else if ( file["type"] == "design_preview" ) {
+				const auto path = file.value( "path", "" );
+				if ( path.empty() || !FileSystem::fileExists( path ) )
+					continue;
+				app->createDesignPreview(
+					curTabWidget,
+					eeNew(
+						UIDesignPreviewTab,
+						( *app, path, file.value( "stylesheets", std::vector<std::string>{} ) ) ),
+					FileSystem::fileNameFromPath( path ), false );
+				editorSplitter->removeUnusedTab( curTabWidget, true, false );
+				if ( curTabWidget->getTabCount() == totalToLoad )
+					curTabWidget->setTabSelected(
+						eeclamp<Int32>( currentPage, 0, curTabWidget->getTabCount() - 1 ) );
 			} else {
 				auto found = tabWidgetTypes.find( file["type"] );
 				if ( found != tabWidgetTypes.end() ) {

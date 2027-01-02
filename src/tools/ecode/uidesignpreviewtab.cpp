@@ -66,7 +66,7 @@ bool UIDesignPreviewTab::isLayout( const TextDocument& doc ) {
 	return false;
 }
 
-UIDesignPreviewTab::UIDesignPreviewTab( App& app, const std::shared_ptr<TextDocument>& doc ) :
+UIDesignPreviewTab::UIDesignPreviewTab( App& app ) :
 	mApp( app ), mColorScheme( app.getUIColorScheme() ), mAppColorScheme( mColorScheme ) {
 	addClass( ClassName );
 	setLayoutSizePolicy( SizePolicy::MatchParent, SizePolicy::MatchParent );
@@ -91,6 +91,11 @@ UIDesignPreviewTab::UIDesignPreviewTab( App& app, const std::shared_ptr<TextDocu
 	} );
 	controller.setHostServices( createHostServices() );
 	refreshAppearance();
+}
+
+UIDesignPreviewTab::UIDesignPreviewTab( App& app, const std::shared_ptr<TextDocument>& doc ) :
+	UIDesignPreviewTab( app ) {
+	auto& controller = mPreview->getController();
 	// By convention, layout.xml is styled by the layout.css at its side.
 	if ( doc->hasFilepath() ) {
 		const auto path = FileSystem::fileRemoveExtension( doc->getFilePath() ) + ".css";
@@ -98,6 +103,15 @@ UIDesignPreviewTab::UIDesignPreviewTab( App& app, const std::shared_ptr<TextDocu
 			controller.addStyleSheet( URI::fromFSPath( path ) );
 	}
 	controller.openDocument( doc );
+}
+
+UIDesignPreviewTab::UIDesignPreviewTab( App& app, const std::string& layoutPath,
+										const std::vector<std::string>& styleSheetPaths ) :
+	UIDesignPreviewTab( app ) {
+	auto& controller = mPreview->getController();
+	for ( const auto& path : styleSheetPaths )
+		controller.addStyleSheet( URI::fromFSPath( path ) );
+	controller.openLayout( URI::fromFSPath( layoutPath ) );
 }
 
 UIDesignPreviewTab::~UIDesignPreviewTab() {
@@ -304,6 +318,18 @@ void UIDesignPreviewTab::refreshAppearance() {
 		mTheme = theme;
 		controller.setBaseTheme( std::move( theme ) );
 	}
+}
+
+std::string UIDesignPreviewTab::getLayoutPath() const {
+	const auto& uri = mPreview->getController().getLayoutSource();
+	return uri.getScheme() == "file" ? uri.getFSPath() : std::string{};
+}
+
+std::vector<std::string> UIDesignPreviewTab::getStyleSheetPaths() const {
+	std::vector<std::string> paths;
+	for ( const auto& uri : mPreview->getController().getStyleSheetSources() )
+		paths.emplace_back( uri.getFSPath() );
+	return paths;
 }
 
 bool UIDesignPreviewTab::usesDocument( const TextDocument& doc ) const {

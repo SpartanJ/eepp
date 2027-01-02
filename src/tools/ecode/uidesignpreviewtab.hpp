@@ -24,6 +24,10 @@ class UIDesignPreviewTab : public UIVLinearLayoutCommandExecuter {
 
 	UIDesignPreviewTab( App& app, const std::shared_ptr<Doc::TextDocument>& doc );
 
+	/** Restores the preview of a layout, that can be closed in the editor. */
+	UIDesignPreviewTab( App& app, const std::string& layoutPath,
+						const std::vector<std::string>& styleSheetPaths );
+
 	~UIDesignPreviewTab();
 
 	/** Follows the changes of the theme and color scheme of the application. */
@@ -31,6 +35,11 @@ class UIDesignPreviewTab : public UIVLinearLayoutCommandExecuter {
 
 	/** Must be called when a document is opened: it can be a source of the preview. */
 	void onDocumentOpened();
+
+	/** @return The path of the layout. Empty if it was never saved. */
+	std::string getLayoutPath() const;
+
+	std::vector<std::string> getStyleSheetPaths() const;
 
 	/** @return If the document is the layout or one of the stylesheets of the preview. */
 	bool usesDocument( const Doc::TextDocument& doc ) const;
@@ -51,6 +60,8 @@ class UIDesignPreviewTab : public UIVLinearLayoutCommandExecuter {
 	ColorSchemeExtPreference mColorScheme;
 	/** The application setting last seen: the selector moves with it when it changes. */
 	ColorSchemeExtPreference mAppColorScheme;
+
+	explicit UIDesignPreviewTab( App& app );
 
 	DesignPreviewController::HostServices createHostServices();
 

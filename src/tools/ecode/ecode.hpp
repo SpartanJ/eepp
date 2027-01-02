@@ -255,7 +255,8 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void downloadFileWebDialog();
 
-	void showGlobalSearch( bool searchAndReplace, std::optional<std::string> pathFilters = {} ) override;
+	void showGlobalSearch( bool searchAndReplace,
+						   std::optional<std::string> pathFilters = {} ) override;
 
 	void showFindView();
 
@@ -479,6 +480,9 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 	void bindMarkdownPreviewSources();
 
 	UITab* createDesignPreview( UITabWidget* tabWidget, UICodeEditor* editor );
+
+	UITab* createDesignPreview( UITabWidget* tabWidget, UIDesignPreviewTab* preview,
+								const std::string& filename, bool focus );
 
 	void forEachDesignPreview( const std::function<void( UIDesignPreviewTab* )>& run );
 

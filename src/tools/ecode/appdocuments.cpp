@@ -1237,10 +1237,15 @@ void App::bindMarkdownPreviewSources() {
 }
 
 UITab* App::createDesignPreview( UITabWidget* tabWidget, UICodeEditor* editor ) {
-	auto* preview = eeNew( UIDesignPreviewTab, ( *this, editor->getDocumentRef() ) );
-	auto title = i18n( "design_live_preview_colon", "Design Live Preview:" ) + " " +
-				 editor->getDocument().getFilename();
-	auto [tab, _] = getSplitter()->createWidgetInTabWidget( tabWidget, preview, title, true );
+	return createDesignPreview( tabWidget,
+								eeNew( UIDesignPreviewTab, ( *this, editor->getDocumentRef() ) ),
+								editor->getDocument().getFilename(), true );
+}
+
+UITab* App::createDesignPreview( UITabWidget* tabWidget, UIDesignPreviewTab* preview,
+								 const std::string& filename, bool focus ) {
+	auto title = i18n( "design_live_preview_colon", "Design Live Preview:" ) + " " + filename;
+	auto [tab, _] = getSplitter()->createWidgetInTabWidget( tabWidget, preview, title, focus );
 	tab->setIcon( findIcon( "filetype-xml" ) );
 	tab->setTooltipText( title );
 	registerUnlockedCommands( *preview );
