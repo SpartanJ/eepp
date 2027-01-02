@@ -1,6 +1,7 @@
 #ifndef EE_UI_UISTYLE_HPP
 #define EE_UI_UISTYLE_HPP
 
+#include <atomic>
 #include <eepp/graphics/fontstyleconfig.hpp>
 #include <eepp/math/ease.hpp>
 #include <eepp/ui/css/animationdefinition.hpp>
@@ -103,6 +104,10 @@ class EE_API UIStyle : public UIState {
 	void resetCachedProperties();
 
 	void applyInheritedProperties();
+
+	/** Tells that the flags of a widget changed: with UI_IGNORE_GLOBAL_CSS it no longer declares
+	 * the variables of the rules it matches, which its descendants may be using. */
+	static void onFlagsChange( Uint64 before, Uint64 after );
 
 	const std::shared_ptr<ElementDefinition> getDefinition() const { return mDefinition; }
 
@@ -340,6 +345,10 @@ class EE_API UIStyle : public UIState {
 	const StyleSheetVariable* getVariableRef( String::HashType nameHash,
 											  UIStyle** owner = nullptr );
 
+	/** Counts the changes of the variables any element declares, by its rules or its own, so what
+	 * was resolved from them before is known to need a check. */
+	static std::atomic<Uint64> sVariableChanges;
+
 	/** Filled with every variable read, in order. */
 	using VariableInputs = decltype( ElementDefinition::ResolvedProperty::inputs );
 
@@ -376,9 +385,11 @@ class EE_API UIStyle : public UIState {
 
 	void removeRelatedWidgets();
 
+	/** @param transient Whether only the current state declares it, as isTransientProperty() tells:
+	 * the value it replaces is kept, to return with the state. */
 	void applyStyleSheetProperty( const StyleSheetProperty& property,
 								  const std::shared_ptr<ElementDefinition>& prevDefinition,
-								  bool captureFallback = true );
+								  bool transient );
 
 	void capturePropertyFallback( const StyleSheetProperty& property );
 

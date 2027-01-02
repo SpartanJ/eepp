@@ -22,6 +22,8 @@ Node* Node::New() {
 	return eeNew( Node, () );
 }
 
+std::atomic<Uint64> Node::sParentChanges{ 0 };
+
 Node::Node() :
 	mIdHash( 0 ),
 	mSize( 0, 0 ),
@@ -261,7 +263,7 @@ Node* Node::setParent( Node* parent ) {
 	if ( NULL != mParentNode )
 		mParentNode->childRemove( this );
 
-	mParentNode = parent;
+	assignParent( parent );
 
 	updateDrawInvalidator();
 
@@ -710,7 +712,7 @@ void Node::childAddAt( Node* node, Uint32 index ) {
 	// Reparent directly at the requested index, not via setParent()'s intermediate append.
 	if ( node->mParentNode )
 		node->mParentNode->childRemove( node );
-	node->mParentNode = this;
+	node->assignParent( this );
 	if ( reparenting )
 		node->updateDrawInvalidator();
 
@@ -1101,7 +1103,7 @@ Node* Node::overFind( const Vector2f& point ) {
 void Node::detach() {
 	if ( mParentNode ) {
 		mParentNode->childRemove( this );
-		mParentNode = NULL;
+		assignParent( nullptr );
 	}
 }
 

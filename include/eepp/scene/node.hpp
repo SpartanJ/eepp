@@ -20,6 +20,7 @@ using namespace EE::Graphics;
 #include <eepp/math/vector2.hpp>
 using namespace EE::Math;
 
+#include <atomic>
 #include <eepp/system/color.hpp>
 using namespace EE::System;
 
@@ -372,6 +373,14 @@ class EE_API Node : public Transformable {
 	 * @return Pointer to the parent node or nullptr.
 	 */
 	inline Node* getParent() const { return mParentNode; }
+
+	/**
+	 * @brief Counts the parent changes of every node.
+	 *
+	 * What was found by walking up from a node stays true while the count does, as long as
+	 * nothing but the ancestors themselves decides it.
+	 */
+	static Uint64 getParentChanges() { return sParentChanges.load( std::memory_order_relaxed ); }
 
 	/**
 	 * @brief Sets the parent node.
@@ -1984,6 +1993,7 @@ class EE_API Node : public Transformable {
 	Float mAlpha{ 255.f };
 	UintPtr mData{ 0 };
 	Node* mParentNode{ nullptr };
+	static std::atomic<Uint64> sParentChanges;
 	SceneNode* mSceneNode{ nullptr };
 	Node* mNodeDrawInvalidator{ nullptr };
 	Node* mChild{ nullptr };
@@ -2301,6 +2311,13 @@ class EE_API Node : public Transformable {
 	inline void invalidateSubtreeFit() {
 		mSubtreeFit = SubtreeFit::Unknown;
 		invalidateParentSubtreeFit();
+	}
+
+	/** The only way to change the parent: it counts the change (see getParentChanges()), before
+	 * any hook can look at the new ancestors. */
+	void assignParent( Node* parent ) {
+		mParentNode = parent;
+		sParentChanges.fetch_add( 1, std::memory_order_relaxed );
 	}
 
 	/**

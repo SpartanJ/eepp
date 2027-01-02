@@ -64,6 +64,23 @@ class EE_API ElementDefinition : NonCopyable {
 		SmallVector<Input, 2> inputs;
 		ColorSchemePreference colorScheme;
 		Uint32 users{ 0 };
+		/** The value of mCheckedRound when the inputs were last found unchanged. */
+		Uint64 checkedRound{ 0 };
+	};
+
+	/** All that decides the values of the variables of an element without inline ones. */
+	struct VariableContext {
+		const void* parent{ nullptr };
+		/** The rules the element matches, which usually declare those of :root in each one. */
+		const void* definition{ nullptr };
+		const void* styleSheet{ nullptr };
+		Uint64 styleSheetVersion{ 0 };
+		/** Counts the changes of parent of every node. */
+		Uint64 parentChanges{ 0 };
+		/** Counts the changes of the variables declared by any element. */
+		Uint64 variableChanges{ 0 };
+
+		bool operator==( const VariableContext& ) const = default;
 	};
 
 	/** Shares a resolved property. Styles are only applied from one thread, and every property
@@ -118,10 +135,25 @@ class EE_API ElementDefinition : NonCopyable {
 	std::vector<const CSS::StyleSheetProperty*> mTransitionProperties;
 	ComputedTransitions mTransitions;
 	std::vector<const CSS::StyleSheetProperty*> mAnimationProperties;
-	/** Keyed as mProperties, whose values these are resolved from. Kept by UIStyle. */
-	UnorderedMap<Uint32, ResolvedPropertyPtr> mResolvedProperties;
+	static constexpr Uint16 NoSlot = 0xFFFF;
+	/** By PropertyId, the position of the property in the two lists below, or NoSlot. Applying a
+	 * style looks up each property several times, and this takes no hashing. */
+	std::vector<Uint16> mPropertySlots;
+	std::vector<StyleSheetProperty*> mSlotProperties;
+	/** What the property of each slot resolves to. Kept by UIStyle. */
+	std::vector<ResolvedPropertyPtr> mResolvedProperties;
+	/** Siblings matching the same rules get the same variables: the resolved properties already
+	 * checked for one of them in the current round, which another context ends, need no check for
+	 * the rest. */
+	VariableContext mCheckedContext;
+	Uint64 mCheckedRound{ 0 };
 	bool mStructurallyVolatile;
 	bool mUsesDirection{ false };
+
+	Uint16 getPropertySlot( PropertyId id ) const {
+		const auto index = static_cast<size_t>( id );
+		return index < mPropertySlots.size() ? mPropertySlots[index] : NoSlot;
+	}
 
 	void findVariables( const CSS::StyleSheetStyle* style );
 

@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <eepp/system/functionstring.hpp>
 #include <eepp/ui/css/elementdefinition.hpp>
-#include <eepp/ui/css/stylesheetspecification.hpp>
 
 namespace EE { namespace UI { namespace CSS {
 
@@ -12,11 +11,8 @@ ElementDefinition::ElementDefinition( const StyleSheetStyleVector& styleSheetSty
 }
 
 StyleSheetProperty* ElementDefinition::getProperty( const PropertyId& id ) {
-	const auto* def = StyleSheetSpecification::instance()->getProperty( id );
-	if ( nullptr == def )
-		return nullptr;
-	auto it = mProperties.find( def->getId() );
-	return it != mProperties.end() ? &it->second : nullptr;
+	const Uint16 slot = getPropertySlot( id );
+	return slot != NoSlot ? mSlotProperties[slot] : nullptr;
 }
 
 StyleSheetProperty* ElementDefinition::getPropertyByNameHash( const String::HashType& id ) {
@@ -58,6 +54,8 @@ const StyleSheetStyleVector& ElementDefinition::getStyles() const {
 
 void ElementDefinition::refresh() {
 	mProperties.clear();
+	mPropertySlots.clear();
+	mSlotProperties.clear();
 	mResolvedProperties.clear();
 	mTransitionProperties.clear();
 	mAnimationProperties.clear();
@@ -103,9 +101,17 @@ void ElementDefinition::refresh() {
 		// Only registered properties participate in the dense ID set. Unknown
 		// and data-* properties stay keyed by their own name hash in
 		// mProperties but never occupy a PropertyIdSet bit.
-		if ( property.second.getPropertyDefinition() )
-			mPropertyIds.insert( property.second.getPropertyDefinition()->getPropertyId() );
+		const auto* definition = property.second.getPropertyDefinition();
+		if ( nullptr == definition || definition->getPropertyId() == PropertyId::Invalid )
+			continue;
+		mPropertyIds.insert( definition->getPropertyId() );
+		const auto index = static_cast<size_t>( definition->getPropertyId() );
+		if ( index >= mPropertySlots.size() )
+			mPropertySlots.resize( index + 1, NoSlot );
+		mPropertySlots[index] = static_cast<Uint16>( mSlotProperties.size() );
+		mSlotProperties.push_back( &property.second );
 	}
+	mResolvedProperties.resize( mSlotProperties.size() );
 }
 
 void ElementDefinition::findVariables( const StyleSheetStyle* style ) {

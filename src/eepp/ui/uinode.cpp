@@ -1278,6 +1278,7 @@ UINode* UINode::setFlags( const Uint64& flags ) {
 	if ( NULL == mBorder && ( flags & UI_BORDER ) )
 		setBorderEnabled( true );
 
+	UIStyle::onFlagsChange( mFlags, mFlags | flags );
 	mFlags |= flags;
 
 	// Setting physical alignment bits replaces a logical (start/end) alignment. UI_HALIGN_LEFT
@@ -1295,8 +1296,8 @@ UINode* UINode::setFlags( const Uint64& flags ) {
 UINode* UINode::unsetFlags( const Uint64& flags ) {
 	if ( flags & UI_HALIGN_MASK )
 		setLogicalAlignSlot( LogicalAlignSlot::Gravity, UIHorizontalAlignment::Left );
-	if ( mFlags & flags )
-		mFlags &= ~flags;
+	UIStyle::onFlagsChange( mFlags, mFlags & ~flags );
+	mFlags &= ~flags;
 
 	if ( Font::getHorizontalAlign( flags ) || Font::getVerticalAlign( flags ) ) {
 		onAlignChange();
@@ -1307,6 +1308,7 @@ UINode* UINode::unsetFlags( const Uint64& flags ) {
 
 UINode* UINode::resetFlags( Uint64 newFlags ) {
 	setLogicalAlignSlot( LogicalAlignSlot::Gravity, UIHorizontalAlignment::Left );
+	UIStyle::onFlagsChange( mFlags, newFlags );
 	mFlags = newFlags;
 	return this;
 }
@@ -1890,12 +1892,9 @@ UISkin* UINode::getSkin() const {
 }
 
 void UINode::writeFlag( const Uint64& Flag, const Uint32& Val ) {
-	if ( Val )
-		mFlags |= Flag;
-	else {
-		if ( mFlags & Flag )
-			mFlags &= ~Flag;
-	}
+	const Uint64 flags = Val ? mFlags | Flag : mFlags & ~Flag;
+	UIStyle::onFlagsChange( mFlags, flags );
+	mFlags = flags;
 }
 
 void UINode::applyDefaultTheme() {

@@ -158,12 +158,28 @@ void UIStyle::setStyleSheetVariable( const StyleSheetVariable& variable ) {
 	StyleSheetVariable inlineVariable( variable );
 	inlineVariable.setSpecificity( StyleSheetSelectorRule::SpecificityInline );
 	ensureElementStyle().setVariable( inlineVariable, false );
+	sVariableChanges.fetch_add( 1, std::memory_order_relaxed );
+}
+
+std::atomic<Uint64> UIStyle::sVariableChanges{ 1 };
+
+void UIStyle::onFlagsChange( Uint64 before, Uint64 after ) {
+	if ( ( before ^ after ) & UI_IGNORE_GLOBAL_CSS )
+		sVariableChanges.fetch_add( 1, std::memory_order_relaxed );
 }
 
 void UIStyle::resetGlobalDefinition( bool force ) {
+	const auto setDefinition = [this]( std::shared_ptr<ElementDefinition> definition ) {
+		if ( definition == mGlobalDefinition )
+			return;
+		if ( ( mGlobalDefinition && !mGlobalDefinition->getVariables().empty() ) ||
+			 ( definition && !definition->getVariables().empty() ) )
+			sVariableChanges.fetch_add( 1, std::memory_order_relaxed );
+		mGlobalDefinition = std::move( definition );
+	};
 	const auto& stylesheet = mWidget->getUISceneNode()->getStyleSheet();
 	if ( mWidget->getFlags() & UI_IGNORE_GLOBAL_CSS ) {
-		mGlobalDefinition = nullptr;
+		setDefinition( nullptr );
 		mLoadedStyleSheet = &stylesheet;
 		mLoadedVersion = stylesheet.getVersion();
 		return;
@@ -172,9 +188,7 @@ void UIStyle::resetGlobalDefinition( bool force ) {
 	if ( !force && &stylesheet == mLoadedStyleSheet && stylesheet.getVersion() == mLoadedVersion )
 		return;
 
-	auto prefDef = mGlobalDefinition;
-
-	mGlobalDefinition = stylesheet.getElementStyles( mWidget, false );
+	setDefinition( stylesheet.getElementStyles( mWidget, false ) );
 
 	mLoadedStyleSheet = &stylesheet;
 	mLoadedVersion = stylesheet.getVersion();
@@ -357,7 +371,8 @@ void UIStyle::reloadFontFamily() {
 	if ( mDefinition && mDefinition->getPropertyIds().contains( PropertyId::FontFamily ) ) {
 		StyleSheetProperty* fontProp = mDefinition->getProperty( PropertyId::FontFamily );
 		if ( fontProp )
-			applyStyleSheetProperty( *fontProp, nullptr );
+			applyStyleSheetProperty( *fontProp, nullptr,
+									 isTransientProperty( PropertyId::FontFamily ) );
 	}
 }
 
@@ -548,9 +563,10 @@ void UIStyle::setVariableFromValue( StyleSheetProperty* property, VariableInputs
 			for ( const auto& var : varCache )
 				ordered.push_back( &var );
 			if ( ordered.size() > 1 ) {
-				std::stable_sort( ordered.begin(), ordered.end(), []( const auto* a, const auto* b ) {
-					return a->definition.size() > b->definition.size();
-				} );
+				std::stable_sort( ordered.begin(), ordered.end(),
+								  []( const auto* a, const auto* b ) {
+									  return a->definition.size() > b->definition.size();
+								  } );
 			}
 			for ( const auto* var : ordered ) {
 				for ( const auto& val : var->variableList ) {
@@ -1012,7 +1028,7 @@ void UIStyle::onStateChange() {
 						removeUndeclaredLayers( prop, static_cast<int>( ownEnd ) );
 					}
 				} else {
-					applyStyleSheetProperty( *property, prevDefinition );
+					applyStyleSheetProperty( *property, prevDefinition, transient );
 					if ( !transient )
 						clearPropertyFallbacks( prop );
 				}
@@ -1679,13 +1695,13 @@ void UIStyle::removeRelatedWidgets() {
 
 void UIStyle::applyStyleSheetProperty( const StyleSheetProperty& originalProperty,
 									   const std::shared_ptr<ElementDefinition>& prevDefinition,
-									   bool captureFallback ) {
+									   bool transient ) {
 	auto resolvedProperty = resolveProperty( &originalProperty );
 	const StyleSheetProperty* property = resolvedProperty.get();
 
 	const PropertyDefinition* propertyDefinition = property->getPropertyDefinition();
 
-	if ( captureFallback && isTransientProperty( property->getPropertyId() ) )
+	if ( transient )
 		capturePropertyFallback( *property );
 
 	if ( !mDisableAnimations && !mFirstState && !mWidget->isSceneNodeLoading() &&
@@ -2008,12 +2024,8 @@ void UIStyle::removeAnimation( const PropertyDefinition* propertyDefinition,
 
 StyleSheetProperty* UIStyle::getLocalProperty( PropertyId propId ) {
 	StyleSheetProperty* defProperty = mDefinition ? mDefinition->getProperty( propId ) : nullptr;
-	StyleSheetProperty* elemProperty = nullptr;
-	if ( mElementStyle ) {
-		const auto* def = StyleSheetSpecification::instance()->getProperty( propId );
-		if ( def )
-			elemProperty = mElementStyle->getPropertyById( def->getPropertyId() );
-	}
+	StyleSheetProperty* elemProperty =
+		mElementStyle ? mElementStyle->getPropertyById( propId ) : nullptr;
 	if ( defProperty && elemProperty )
 		return defProperty->getSpecificity() > elemProperty->getSpecificity() ? defProperty
 																			  : elemProperty;
@@ -2050,14 +2062,38 @@ UIStyle::PropertyResolution UIStyle::resolveProperty( const StyleSheetProperty* 
 
 ElementDefinition::ResolvedPropertyPtr
 UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
-	if ( !mDefinition || !mWidget || !mWidget->getUISceneNode() ||
-		 mDefinition->getPropertyByNameHash( property->getId() ) != property )
+	if ( !mDefinition || !mWidget || !mWidget->getUISceneNode() )
+		return {};
+	ElementDefinition& definition = *mDefinition;
+	const Uint16 slot = definition.getPropertySlot( property->getPropertyId() );
+	if ( slot == ElementDefinition::NoSlot || definition.mSlotProperties[slot] != property )
 		return {};
 
+	// Inline variables are of this element alone: it gets every check.
+	resetGlobalDefinition();
+	const bool ownVariables = mElementStyle && !mElementStyle->getVariables().empty();
+	if ( !ownVariables ) {
+		// Taken before any check: a change made meanwhile ends the round.
+		const auto& styleSheet = mWidget->getUISceneNode()->getStyleSheet();
+		const ElementDefinition::VariableContext context{
+			mWidget->getParentWidget(),
+			mGlobalDefinition.get(),
+			&styleSheet,
+			styleSheet.getVersion(),
+			Node::getParentChanges(),
+			sVariableChanges.load( std::memory_order_relaxed ) };
+		if ( !( context == definition.mCheckedContext ) ) {
+			definition.mCheckedContext = context;
+			++definition.mCheckedRound;
+		}
+	}
+
 	const auto colorScheme = mWidget->getUISceneNode()->getColorSchemePreference();
-	const auto isCurrent = [this, colorScheme]( const ElementDefinition::ResolvedProperty& kept ) {
+	const auto isCurrent = [&]( const ElementDefinition::ResolvedProperty& kept ) {
 		if ( kept.colorScheme != colorScheme )
 			return false;
+		if ( !ownVariables && kept.checkedRound == definition.mCheckedRound )
+			return true;
 		SmallVector<UIStyle*, 8> owners;
 		for ( const auto& input : kept.inputs ) {
 			UIStyle* owner = nullptr;
@@ -2070,9 +2106,12 @@ UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
 		return true;
 	};
 
-	auto& shared = mDefinition->mResolvedProperties[property->getId()];
-	if ( shared && isCurrent( *shared ) )
+	auto& shared = definition.mResolvedProperties[slot];
+	if ( shared && isCurrent( *shared ) ) {
+		if ( !ownVariables )
+			shared->checkedRound = definition.mCheckedRound;
 		return shared;
+	}
 
 	// A result still being read is left as it is.
 	if ( !shared || shared.isShared() )
@@ -2081,6 +2120,7 @@ UIStyle::resolveSharedProperty( const StyleSheetProperty* property ) {
 	shared->property = *property;
 	shared->colorScheme = colorScheme;
 	shared->inputs.clear();
+	shared->checkedRound = ownVariables ? 0 : definition.mCheckedRound;
 	substituteVarValues( &shared->property, &shared->inputs );
 	return shared;
 }

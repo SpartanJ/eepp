@@ -4704,6 +4704,110 @@ UTEST( UIHTMLTable, CellsReadTheirTextProperties ) {
 	EXPECT_STDSTREQ( std::string( "17dp" ), cell->getPropertyString( "font-size" ) );
 }
 
+// Elements matching the same rules share what their variables resolve to, which must still be the
+// value of each one's own ancestors, whatever changes in them.
+UTEST( UIStyle, SharedVariablesFollowTheAncestors ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		:root { --sv-other: #123456; }
+		.red { --sv-color: #ff0000; }
+		.blue { --sv-color: #0000ff; }
+		.item { background-color: var(--sv-color, #000001); foreground-color: var(--sv-other); }
+	)css" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox>
+			<vbox id="sv_red" class="red">
+				<vbox id="sv_middle">
+					<Widget class="item" /><Widget class="item" />
+					<Widget class="item blue" /><Widget class="item" />
+				</vbox>
+			</vbox>
+			<vbox id="sv_blue" class="blue"><Widget class="item" /><Widget class="item" /></vbox>
+			<vbox id="sv_none"><Widget class="item" /><Widget class="item" /></vbox>
+		</vbox>)xml" );
+	auto* red = ui->find<UIWidget>( "sv_red" );
+	auto* middle = ui->find<UIWidget>( "sv_middle" );
+	auto* blue = ui->find<UIWidget>( "sv_blue" );
+	auto* none = ui->find<UIWidget>( "sv_none" );
+	ASSERT_TRUE( red && middle && blue && none );
+	const auto colors = [ui]( UIWidget* box ) {
+		ui->update( Milliseconds( 16 ) );
+		std::string all;
+		for ( Node* item = box->getFirstChild(); item; item = item->getNextNode() )
+			all += item->asType<UIWidget>()->getBackgroundColor().toHexString() + " ";
+		return all;
+	};
+	EXPECT_STDSTREQ( std::string( "#ff0000 #ff0000 #0000ff #ff0000 " ), colors( middle ) );
+	EXPECT_STDSTREQ( std::string( "#0000ff #0000ff " ), colors( blue ) );
+	EXPECT_STDSTREQ( std::string( "#000001 #000001 " ), colors( none ) );
+
+	// Only an ancestor further up changes: the parent is the same.
+	middle->setParent( none );
+	middle->reloadStyle( true, true, true, true );
+	EXPECT_STDSTREQ( std::string( "#000001 #000001 #0000ff #000001 " ), colors( middle ) );
+	middle->setParent( blue );
+	middle->reloadStyle( true, true, true, true );
+	EXPECT_STDSTREQ( std::string( "#0000ff #0000ff #0000ff #0000ff " ), colors( middle ) );
+
+	// A variable of the ancestor itself, and its rules.
+	blue->getUIStyle()->setStyleSheetVariable( StyleSheetVariable( "--sv-color", "#00ffff" ) );
+	blue->reloadStyle( true, true, true, true );
+	EXPECT_STDSTREQ( std::string( "#00ffff #00ffff #0000ff #00ffff " ), colors( middle ) );
+	none->addClass( "red" );
+	EXPECT_STDSTREQ( std::string( "#ff0000 #ff0000 " ), colors( none ) );
+	none->removeClass( "red" );
+	EXPECT_STDSTREQ( std::string( "#000001 #000001 " ), colors( none ) );
+
+	// A variable of one of the siblings is its own.
+	auto* own = none->getFirstChild()->asType<UIWidget>();
+	own->getUIStyle()->setStyleSheetVariable( StyleSheetVariable( "--sv-color", "#ffffff" ) );
+	none->reloadStyle( true, true, true, true );
+	EXPECT_STDSTREQ( std::string( "#ffffff #000001 " ), colors( none ) );
+
+	// Styled while detached, where no ancestor declares it, and then attached.
+	auto* item = UIWidget::New();
+	item->addClass( "item" );
+	auto* holder = UIWidget::New();
+	item->setParent( holder );
+	holder->detach();
+	holder->reloadStyle( true, true, true );
+	holder->setParent( red );
+	holder->reloadStyle( true, true, true, true );
+	EXPECT_STDSTREQ( std::string( "#ff0000 " ), colors( holder ) );
+	holder->setParent( blue );
+	holder->reloadStyle( true, true, true, true );
+	EXPECT_STDSTREQ( std::string( "#00ffff " ), colors( holder ) );
+}
+
+// The variables of a widget told to ignore the style sheet are gone for its children, even when it
+// did not apply its own style again.
+UTEST( UIStyle, SharedVariablesFollowTheIgnoredStyleSheet ) {
+	UIApplication app( themeSwitchWindow(), themeSwitchSettings() );
+	UISceneNode* ui = app.getUI();
+	ui->setStyleSheet( R"css(
+		#iv_parent { --review: #ff0000; }
+		.item { background-color: var(--review, #0000ff); }
+	)css" );
+	ui->loadLayoutFromString( R"xml(
+		<vbox id="iv_parent"><Widget class="item" /><Widget class="item" /></vbox>)xml" );
+	auto* parent = ui->find<UIWidget>( "iv_parent" );
+	ASSERT_TRUE( parent != nullptr );
+	const auto allAre = [parent]( const Color& color ) {
+		for ( Node* item = parent->getFirstChild(); item; item = item->getNextNode() )
+			if ( item->asType<UIWidget>()->getBackgroundColor() != color )
+				return false;
+		return true;
+	};
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( allAre( Color( 255, 0, 0 ) ) );
+	parent->setFlags( UI_IGNORE_GLOBAL_CSS );
+	for ( Node* item = parent->getFirstChild(); item; item = item->getNextNode() )
+		item->asType<UIWidget>()->reloadStyle( false, true, true, true );
+	ui->update( Milliseconds( 16 ) );
+	EXPECT_TRUE( allAre( Color( 0, 0, 255 ) ) );
+}
+
 namespace {
 
 // What a custom widget may do: a value of its own, which it only gives and takes as text.
