@@ -2793,3 +2793,11 @@ UTEST( Text, AsciiMetricsMatchTheGlyphsAndKernings ) {
 	font.reset();
 	Engine::destroySingleton();
 }
+
+UTEST( FontRendering, fontExtensions ) {
+	for ( const auto* ext : { "ttf", "otf", "ttc", "otc", "woff", "woff2", "bdf", "otb" } )
+		EXPECT_TRUE( Font::isFontExtension( std::string( "fonts/Name.Bold." ) + ext ) );
+	EXPECT_TRUE( Font::isFontExtension( "NAME.TTF" ) );
+	EXPECT_FALSE( Font::isFontExtension( "ttf" ) );
+	EXPECT_FALSE( Font::isFontExtension( "fonts.ttf/readme.txt" ) );
+}

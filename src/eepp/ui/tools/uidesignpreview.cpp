@@ -31,12 +31,6 @@ class PreviewScene : public UISceneNode {
 	}
 };
 
-bool isFont( const std::string& path ) {
-	std::string ext = FileSystem::fileExtension( path );
-	return ext == "ttf" || ext == "otf" || ext == "woff" || ext == "woff2" || ext == "otb" ||
-		   ext == "bdf" || ext == "ttc";
-}
-
 } // namespace
 
 struct UIDesignPreview::Impl {
@@ -247,7 +241,7 @@ void UIDesignPreview::loadResources( const DesignProject::Resources& resources )
 			}
 		}
 	};
-	loadPaths( resources.fonts, isFont, loadFont );
+	loadPaths( resources.fonts, Font::isFontExtension, loadFont );
 	loadPaths(
 		resources.images, []( const std::string& path ) { return Image::isImageExtension( path ); },
 		loadImage );

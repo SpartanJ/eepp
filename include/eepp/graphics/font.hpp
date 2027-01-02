@@ -121,6 +121,11 @@ class EE_API Font {
 
 	static std::vector<std::size_t> emojiCodePointsPositions( const String& string );
 
+	/** @return If the path or file name has a supported font file extension
+	 *   @param path the font path or file name
+	 */
+	static bool isFontExtension( const std::string& path );
+
 	virtual ~Font();
 
 	/** @return The current font height */

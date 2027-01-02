@@ -1,6 +1,7 @@
 #include <eepp/graphics/font.hpp>
 #include <eepp/graphics/globalbatchrenderer.hpp>
 #include <eepp/graphics/text.hpp>
+#include <eepp/system/filesystem.hpp>
 #include <eepp/window/engine.hpp>
 
 #include <bitset>
@@ -82,6 +83,12 @@ Font::Font( const FontType& Type, const std::string& Name ) : mType( Type ), mNu
 }
 
 Font::~Font() {}
+
+bool Font::isFontExtension( const std::string& path ) {
+	const std::string ext( System::FileSystem::fileExtension( path ) );
+	return ext == "ttf" || ext == "otf" || ext == "ttc" || ext == "otc" || ext == "woff" ||
+		   ext == "woff2" || ext == "bdf" || ext == "otb";
+}
 
 const FontType& Font::getType() const {
 	return mType;

@@ -2107,9 +2107,7 @@ void SystemFontResolver::populateFontListFallback() const {
 
 		auto files = FileSystem::filesGetInPath( dir, false, true );
 		for ( const auto& file : files ) {
-			std::string ext = FileSystem::fileExtension( file );
-			if ( ext != "ttf" && ext != "otf" && ext != "ttc" && ext != "otc" && ext != "woff" &&
-				 ext != "woff2" && ext != "bdf" && ext != "otb" )
+			if ( !Font::isFontExtension( file ) )
 				continue;
 
 			FileSystem::dirAddSlashAtEnd( dir );
