@@ -831,3 +831,46 @@ UTEST( DesignPreviewController, AttachedStylesSurviveManifestChanges ) {
 	EXPECT_TRUE( styles[0] == fixture.uri( "b.css" ) );
 	EXPECT_TRUE( styles[1] == fixture.uri( "attached.css" ) );
 }
+
+UTEST( DesignPreviewController, BaseThemeSuppliesItsStyleSheet ) {
+	UIApplication app(
+		WindowSettings{ 480, 320, "Design preview theme stylesheet" },
+		UIApplication::Settings( Sys::getProcessPath() + ".." + FileSystem::getOSSlash(), 1.f ) );
+	auto* preview = makePreview( app );
+	auto& controller = preview->getController();
+	controller.setRefreshDelay( Time::Zero );
+	// Themes can be generated in memory: there is no file to read the styles from.
+	auto makeTheme = []( const std::string& css ) {
+		return UITheme::loadFromString( "generated", "generated", "", nullptr, css );
+	};
+	controller.setBaseTheme( makeTheme( "#fixture { width: 111px; }" ) );
+	auto xml = buffer( "<widget id='fixture'/>" );
+	ASSERT_TRUE( controller.openDocument( xml ) );
+	EXPECT_EQ( width( preview ), 111.f );
+
+	controller.setBaseTheme( makeTheme( "#fixture { width: 122px; }" ) );
+	app.getUI()->update( Milliseconds( 16 ) );
+	EXPECT_EQ( width( preview ), 122.f );
+
+	controller.setUseBaseTheme( false );
+	app.getUI()->update( Milliseconds( 16 ) );
+	EXPECT_NE( width( preview ), 122.f );
+	controller.setUseBaseTheme( true );
+	app.getUI()->update( Milliseconds( 16 ) );
+	EXPECT_EQ( width( preview ), 122.f );
+
+	// Explicit sources replace it, and the project styles have precedence over both.
+	SourceFiles files;
+	const auto themePath = files.directory + "theme.css";
+	const auto stylePath = files.directory + "style.css";
+	FileSystem::fileWrite( themePath, "widget { height: 20px; }" );
+	FileSystem::fileWrite( stylePath, "#fixture { width: 133px; }" );
+	controller.setThemeSources( { URI::fromFSPath( themePath ) } );
+	app.getUI()->update( Milliseconds( 16 ) );
+	EXPECT_NE( width( preview ), 122.f );
+	controller.setThemeSources( {} );
+	controller.addStyleSheet( URI::fromFSPath( stylePath ) );
+	app.getUI()->update( Milliseconds( 16 ) );
+	EXPECT_EQ( width( preview ), 133.f );
+	EXPECT_EQ( width( preview, "widget" ), 133.f );
+}

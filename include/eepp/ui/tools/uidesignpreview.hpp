@@ -49,10 +49,11 @@ class EE_API UIDesignPreview : public UIWidget {
 
 	/** Validates XML before retiring the previous document. Resources, when supplied, replace
 	 * project assets after retiring widgets that borrow them. All relative URLs retain source URIs.
+	 * The stylesheet of the base theme, when used, is applied before the other styles.
 	 */
 	bool loadDocument( const Network::URI& layoutURI, const std::string& xml,
 					   const SmallVector<StyleSource, 4>& styles, std::string& error,
-					   const DesignProject::Resources* resources = nullptr );
+					   bool useThemeStyleSheet, const DesignProject::Resources* resources );
 
 	void setBaseTheme( UIThemePtr theme );
 

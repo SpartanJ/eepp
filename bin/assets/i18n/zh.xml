@@ -630,6 +630,7 @@ Restart ecode to see the changes.</string>
 	<string name="shell_configuration">外壳设置</string>
 	<string name="show_build_tab">显示构建页</string>
 	<string name="show_console">显示控制台</string>
+	<string name="show_design_preview">显示设计实时预览</string>
 	<string name="show_doc_info">显示文档信息</string>
 	<string name="show_folder_treeview_tab">显示文件夹树图</string>
 	<string name="show_hidden_files">显示隐藏文件</string>
@@ -1255,4 +1256,8 @@ file in the directory tree.</string>
 	<string name="ai_nothing_to_compact">没有可压缩的内容</string>
 	<string name="ai_compact_failed">无法压缩对话：{error}</string>
 	<string name="ai_empty_summary">模型没有写出摘要。</string>
+	<string name="design_live_preview_colon">设计实时预览：</string>
+	<string name="attach_stylesheet_ellipsis">附加样式表...</string>
+	<string name="detach">移除</string>
+	<string name="stylesheets">样式表</string>
 </resources>

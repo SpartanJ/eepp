@@ -113,6 +113,7 @@ void UIDesignPreview::scheduledUpdate( const Time& time ) {
 
 bool UIDesignPreview::loadDocument( const Network::URI& uri, const std::string& xml,
 									const SmallVector<StyleSource, 4>& styles, std::string& error,
+									bool useThemeStyleSheet,
 									const DesignProject::Resources* resources ) {
 	error.clear();
 	pugi::xml_document document;
@@ -136,6 +137,12 @@ bool UIDesignPreview::loadDocument( const Network::URI& uri, const std::string& 
 		loadResources( *resources );
 	}
 	mImpl->scene->setURIFromURL( uri );
+	if ( useThemeStyleSheet && mImpl->baseTheme ) {
+		const auto& path = mImpl->baseTheme->getStyleSheetPath();
+		mImpl->scene->combineStyleSheet( mImpl->baseTheme->getStyleSheet(), false,
+										 path.empty() ? Network::URI{}
+													  : Network::URI::fromFSPath( path ) );
+	}
 	for ( const auto& style : styles ) {
 		mImpl->scene->combineStyleSheet( style.contents, false,
 										 String::hash( style.uri.toString() ), style.uri );

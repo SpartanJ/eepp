@@ -163,10 +163,10 @@ The returned WebView summary includes `"documentScene":"scene:2"`. Then:
 
 ### Design previews
 
-A [design preview](ui_design_preview.md), such as the UIEditor one, works like a WebView. Its
-`designpreview` widget returns the `documentScene` with the previewed layout, and the `ui.contexts`
-entry of that scene includes the layout `uri` and its `owner`, which tell apart several open
-previews:
+A [design preview](ui_design_preview.md), such as the ecode *Design Live Preview* tab or the UIEditor
+one, works like a WebView. Its `designpreview` widget returns the `documentScene` with the previewed
+layout, and the `ui.contexts` entry of that scene includes the layout `uri` and its `owner`, which
+tell apart several open previews:
 
 ```sh
 python3 projects/scripts/eepp-inspect.py query designpreview
@@ -183,6 +183,16 @@ still be showing the last valid layout.
 
 The scene handle stays valid, but the widgets of the layout can be recreated: query them again by
 selector instead of keeping their handles.
+
+In ecode, open the preview of the focused layout with its context menu:
+
+```sh
+python3 projects/scripts/eepp-inspect.py click --button right 'codeeditor:focus'
+python3 projects/scripts/eepp-inspect.py click '#show-design-preview'
+```
+
+The files used by a preview are reloaded when other tools change them, also when they are open in an
+editor. A file with unsaved changes is not reloaded: the preview keeps showing the editor contents.
 
 ## Method reference
 

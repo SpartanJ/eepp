@@ -120,6 +120,7 @@ class SettingsPanel;
 class UITreeViewFS;
 class StatusDebuggerController;
 class UIRightPanel;
+class UIDesignPreviewTab;
 
 class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
   public:
@@ -164,7 +165,8 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void setAppTitle( const std::string& title ) override;
 
-	UIFileDialog* openFileDialog( bool registerEvents = true );
+	UIFileDialog* openFileDialog( bool registerEvents = true,
+								  const std::string& filePattern = "*" );
 
 	std::string getDefaultFileDialogFolder() const override;
 
@@ -450,6 +452,17 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 
 	void setTheme( const std::string& path );
 
+	/** Loads a theme as the application uses it, without applying it. */
+	UIThemePtr loadTheme( const std::string& path, const CSS::MediaFeatures& mediaFeatures ) const;
+
+	/** @return The color scheme forced by the theme, if it only supports one. */
+	std::optional<ColorSchemePreference>
+	getThemeColorScheme( const std::string& theme, const CSS::StyleSheet& styleSheet ) const;
+
+	const UIThemePtr& getTheme() const { return mTheme; }
+
+	FileSystemListener* getFileSystemListener() const { return mFileSystemListener; }
+
 	void loadImageFromMedium( const std::string& path, bool isMemory, bool forcePreview = false,
 							  bool forceTab = false ) override;
 
@@ -464,6 +477,14 @@ class App : public UICodeEditorSplitter::Client, public PluginContextProvider {
 								  bool focus = true );
 
 	void bindMarkdownPreviewSources();
+
+	UITab* createDesignPreview( UITabWidget* tabWidget, UICodeEditor* editor );
+
+	void forEachDesignPreview( const std::function<void( UIDesignPreviewTab* )>& run );
+
+	/** Calls the function with the tab widget at the side of the editors, and creates it if there
+	 * is only one. */
+	void createInSideTabWidget( const std::function<void( UITabWidget* )>& create );
 
 	void openOfflineManual();
 

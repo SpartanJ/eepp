@@ -825,6 +825,7 @@ Auf 0 setzen zum Deaktivieren.
 	<string name="show_build_tab">Build-Tab anzeigen</string>
 	<string name="show_console">Konsole anzeigen</string>
 	<string name="show_debugger_tab">Debugger-Tab anzeigen</string>
+	<string name="show_design_preview">Design-Livevorschau anzeigen</string>
 	<string name="show_doc_info">Dokumentinformationen anzeigen</string>
 	<string name="show_folder_treeview_tab">Ordner-Baumansicht-Tab öffnen</string>
 	<string name="show_hidden_files">Versteckte Dateien anzeigen</string>
@@ -1465,4 +1466,8 @@ Für sichtbare Änderung ecode neu starten.</string>
 	<string name="ai_nothing_to_compact">Es gibt nichts zu komprimieren</string>
 	<string name="ai_compact_failed">Die Unterhaltung konnte nicht komprimiert werden: {error}</string>
 	<string name="ai_empty_summary">Das Modell hat keine Zusammenfassung geschrieben.</string>
+	<string name="design_live_preview_colon">Design-Livevorschau:</string>
+	<string name="attach_stylesheet_ellipsis">Stylesheet anhängen...</string>
+	<string name="detach">Entfernen</string>
+	<string name="stylesheets">Stylesheets</string>
 </resources>

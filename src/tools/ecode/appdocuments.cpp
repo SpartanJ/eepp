@@ -4,6 +4,7 @@
 #include "keybindingscontroller.hpp"
 #include "pathhelper.hpp"
 #include "settingsmenu.hpp"
+#include "uidesignpreviewtab.hpp"
 #include "uifilenotdisplayed.hpp"
 #include "uimarkdownpreview.hpp"
 #include "uitreeviewfs.hpp"
@@ -586,6 +587,8 @@ void App::onRealDocumentLoaded( UICodeEditor* editor, const std::string& path ) 
 		UITab* tab = reinterpret_cast<UITab*>( editor->getData() );
 		tab->setTooltipText( path );
 	}
+
+	forEachDesignPreview( []( auto* preview ) { preview->onDocumentOpened(); } );
 
 	TextDocument& doc = editor->getDocument();
 	std::string filePath =
@@ -1233,6 +1236,35 @@ void App::bindMarkdownPreviewSources() {
 	} );
 }
 
+UITab* App::createDesignPreview( UITabWidget* tabWidget, UICodeEditor* editor ) {
+	auto* preview = eeNew( UIDesignPreviewTab, ( *this, editor->getDocumentRef() ) );
+	auto title = i18n( "design_live_preview_colon", "Design Live Preview:" ) + " " +
+				 editor->getDocument().getFilename();
+	auto [tab, _] = getSplitter()->createWidgetInTabWidget( tabWidget, preview, title, true );
+	tab->setIcon( findIcon( "filetype-xml" ) );
+	tab->setTooltipText( title );
+	registerUnlockedCommands( *preview );
+	return tab;
+}
+
+void App::forEachDesignPreview( const std::function<void( UIDesignPreviewTab* )>& run ) {
+	if ( mSplitter )
+		mSplitter->forEachWidgetClass( UIDesignPreviewTab::ClassName, [&run]( UIWidget* widget ) {
+			run( static_cast<UIDesignPreviewTab*>( widget ) );
+		} );
+}
+
+void App::createInSideTabWidget( const std::function<void( UITabWidget* )>& create ) {
+	const auto& tabWidgets = mSplitter->getTabWidgets();
+	const bool split = tabWidgets.size() == 1;
+	if ( split )
+		mSplitter->split( SplitDirection::Right, mSplitter->getCurWidget(), false );
+	auto* tabWidget = tabWidgets.size() >= 2 ? tabWidgets[1] : mSplitter->getCurTabWidget();
+	create( tabWidget );
+	if ( split )
+		mSplitter->removeUnusedTab( tabWidget );
+}
+
 void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 	if ( mStatusBuildOutputController )
 		mStatusBuildOutputController->registerEditor( editor );
@@ -1455,7 +1487,22 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 		TextDocument* doc = docEvent->getDoc();
 		if ( FileSystem::fileExists( doc->getFileInfo().getFilepath() ) ) { // File modified!
 			if ( doc->getFileInfo() != file ) {
-				if ( !mConfig.editor.autoReloadOnDiskChange || doc->isDirty() ) {
+				bool previewed = false;
+				forEachDesignPreview( [&previewed, doc]( auto* preview ) {
+					previewed = previewed || preview->usesDocument( *doc );
+				} );
+				if ( previewed && !doc->isDirty() ) {
+					// The preview shows the edits of other tools without asking: it reloads its
+					// sources. Ask only if it couldn't, as when the user started typing meanwhile.
+					const auto hash = String::hash( "OnPreviewedDocumentDirtyOnFileSystem" );
+					editor->removeActionsByTag( hash );
+					editor->runOnMainThread(
+						[this, editor] {
+							if ( editor->getDocument().isDirtyOnFileSystem() )
+								createDocDirtyAlert( editor );
+						},
+						Seconds( 1.f ), hash );
+				} else if ( !mConfig.editor.autoReloadOnDiskChange || doc->isDirty() ) {
 					editor->runOnMainThread( [this, editor]() { createDocDirtyAlert( editor ); } );
 				} else {
 					auto hash = String::hash( "OnDocumentDirtyOnFileSystem-" +
@@ -1583,26 +1630,19 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 		} else if ( ext == "md" || ext == "markdown" ) {
 			editor->getDocument().setCommand(
 				"show-markdown-preview", [this]( TextDocument::Client* client ) {
-					auto splitter = getSplitter();
 					auto editor = static_cast<UICodeEditor*>( client );
-					auto doc = editor->getDocumentRef();
-
-					auto tabWidget = splitter->getCurTabWidget();
-					bool removeUnusedEditor = false;
-
-					if ( splitter->getTabWidgets().size() >= 2 ) {
-						tabWidget = splitter->getTabWidgets()[1];
-					} else if ( splitter->getTabWidgets().size() == 1 ) {
-						splitter->split( SplitDirection::Right, splitter->getCurWidget(), false );
-						tabWidget = splitter->getTabWidgets()[1];
-						removeUnusedEditor = true;
-					}
-
-					createMarkdownPreview( tabWidget, doc->getFilePath(), doc->getFilePath(),
-										   editor );
-
-					if ( removeUnusedEditor )
-						splitter->removeUnusedTab( tabWidget );
+					createInSideTabWidget( [this, editor]( UITabWidget* tabWidget ) {
+						const auto& path = editor->getDocument().getFilePath();
+						createMarkdownPreview( tabWidget, path, path, editor );
+					} );
+				} );
+		} else if ( ext == "xml" ) {
+			editor->getDocument().setCommand(
+				"show-design-preview", [this]( TextDocument::Client* client ) {
+					auto editor = static_cast<UICodeEditor*>( client );
+					createInSideTabWidget( [this, editor]( UITabWidget* tabWidget ) {
+						createDesignPreview( tabWidget, editor );
+					} );
 				} );
 		} else if ( ext == "diff" || ext == "patch" ) {
 			editor->getDocument().setCommand(
@@ -1670,6 +1710,11 @@ void App::onCodeEditorCreated( UICodeEditor* editor, TextDocument& doc ) {
 				menu->add( i18n( "show_markdown_preview", "Show Markdown Live Preview" ),
 						   findIcon( "filetype-md" ), getKeybind( "show-markdown-preview" ) )
 					->setId( "show-markdown-preview" );
+			} else if ( ext == "xml" && UIDesignPreviewTab::isLayout( editor->getDocument() ) ) {
+				menu->addSeparator();
+				menu->add( i18n( "show_design_preview", "Show Design Live Preview" ),
+						   findIcon( "filetype-xml" ), getKeybind( "show-design-preview" ) )
+					->setId( "show-design-preview" );
 			} else if ( ext == "diff" || ext == "patch" ) {
 				menu->addSeparator();
 				menu->add( i18n( "show_diff_preview", "Show Diff Preview" ),

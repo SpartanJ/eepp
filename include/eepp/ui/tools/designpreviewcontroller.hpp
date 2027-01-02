@@ -71,9 +71,11 @@ class EE_API DesignPreviewController {
 
 	const SmallVector<URI, 4>& getLayouts() const;
 
+	/** Supplies the skins, fonts and stylesheet of the theme. Set another theme to update them. */
 	void setBaseTheme( UIThemePtr theme );
 
-	/** Ordered base stylesheet sources, observed just like layout/project styles. */
+	/** Ordered base stylesheet sources, observed just like layout/project styles. They replace the
+	 * stylesheet of the base theme: use them to preview the changes of its files. */
 	void setThemeSources( const SmallVector<URI, 2>& sources );
 
 	SmallVector<URI, 2> getThemeSources() const;

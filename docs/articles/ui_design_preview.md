@@ -16,12 +16,11 @@ view->setParent( container );
 auto& controller = view->getController();
 controller.setHostServices( hostServices );
 controller.setBaseTheme( theme );
-controller.setThemeSources( { URI::fromFSPath( theme->getStyleSheetPath() ) } );
 controller.openDocument( editor->getDocumentRef() );
 ```
 
-The view owns the session. Closing the view, or the tab that contains it, ends the session, so do not
-keep a reference to the controller longer than the view.
+The view owns the session. Closing the view, or the tab that contains it, ends the session, so do
+not keep a reference to the controller longer than the view.
 
 The controller pins the source document. Focusing a stylesheet or another editor does not switch
 the preview. `openDocument()` also supports untitled buffers without creating temporary files;
@@ -92,13 +91,17 @@ can also be parsed without a preview, with `DesignProject::parse()`. `getLayouts
 selects a discovered layout. If the selected layout is removed from the project, its first layout is
 selected. A layout opened from outside of the project stays selected. The host decides which sources to open in tabs.
 
-`setThemeSources()` defines an ordered base stylesheet layer, enabled by default.
-`setUseBaseTheme()` toggles that layer. `addStyleSheet()` attaches a stylesheet after the project ones,
-without duplicates, and `setStyleSheetSources()` replaces the project ones. Both survive changes in the
-manifest, until another project is opened or the session is closed. XML and external CSS buffers use
-the same notification and refresh path.
-The host supplies the theme's source URIs, including declared base-theme dependencies when needed;
-copying the host scene's stylesheet would also import host-specific rules.
+`setBaseTheme()` supplies the skins, fonts and stylesheet of a theme, including a theme generated in
+memory or merged with its base theme. Set the new theme when the host changes its own. To preview
+edits of the theme files, `setThemeSources()` replaces the theme's stylesheet with an ordered list
+of observed sources, including declared base-theme dependencies when needed. `setUseBaseTheme()`
+toggles the theme and is enabled by default. Do not copy the host scene's stylesheet: it also
+contains host-specific rules.
+
+`addStyleSheet()` attaches a stylesheet after the project ones, without duplicates, and
+`setStyleSheetSources()` replaces the project ones. Both survive changes in the manifest, until
+another project is opened or the session is closed. XML and external CSS buffers use the same
+notification and refresh path.
 
 Positive project dimensions automatically select a fixed logical viewport, scaled down and centered
 within the view. `setUseProjectViewport(false)` uses the split's size without scaling. Absent or

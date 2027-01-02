@@ -805,6 +805,7 @@ Choisir 0 pour la désactiver.</string>
 	<string name="show_build_tab">Afficher l'onglet de build</string>
 	<string name="show_console">Afficher la console</string>
 	<string name="show_debugger_tab">Afficher l'onglet du débogueur</string>
+	<string name="show_design_preview">Afficher l’aperçu en direct du design</string>
 	<string name="show_doc_info">Afficher les informations du document</string>
 	<string name="show_folder_treeview_tab">Afficher l'onglet de l'arborescence des dossiers</string>
 	<string name="show_hidden_files">Afficher les fichiers cachés</string>
@@ -1449,4 +1450,8 @@ Redémarrer ecode pour voir les changements.</string>
 	<string name="ai_nothing_to_compact">Il n’y a rien à compacter</string>
 	<string name="ai_compact_failed">La conversation n’a pas pu être compactée : {error}</string>
 	<string name="ai_empty_summary">Le modèle n’a pas écrit de résumé.</string>
+	<string name="design_live_preview_colon">Aperçu en direct du design :</string>
+	<string name="attach_stylesheet_ellipsis">Attacher une feuille de style...</string>
+	<string name="detach">Détacher</string>
+	<string name="stylesheets">Feuilles de style</string>
 </resources>

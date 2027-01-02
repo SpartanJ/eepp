@@ -815,6 +815,7 @@ Set 0 to disable it.
 	<string name="show_build_tab">Show Build Tab</string>
 	<string name="show_console">Show Console</string>
 	<string name="show_debugger_tab">Show Debugger Tab</string>
+	<string name="show_design_preview">Show Design Live Preview</string>
 	<string name="show_doc_info">Show Document Info</string>
 	<string name="show_folder_treeview_tab">Show Folder Treeview Tab</string>
 	<string name="show_hidden_files">Show hidden files</string>
@@ -1458,4 +1459,8 @@ Restart ecode to see the changes.</string>
 	<string name="ai_nothing_to_compact">There is nothing to compact</string>
 	<string name="ai_compact_failed">The conversation could not be compacted: {error}</string>
 	<string name="ai_empty_summary">The model did not write a summary.</string>
+	<string name="design_live_preview_colon">Design Live Preview:</string>
+	<string name="attach_stylesheet_ellipsis">Attach Stylesheet...</string>
+	<string name="detach">Detach</string>
+	<string name="stylesheets">Stylesheets</string>
 </resources>

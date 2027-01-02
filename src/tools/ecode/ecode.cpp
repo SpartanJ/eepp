@@ -11,6 +11,7 @@
 #include "settingsactions.hpp"
 #include "settingsmenu.hpp"
 #include "settingspanel.hpp"
+#include "uidesignpreviewtab.hpp"
 #include "uidownloadwindow.hpp"
 #include "uirightpanel.hpp"
 #include "uitreeviewfs.hpp"
@@ -161,11 +162,11 @@ void App::setAppTitle( const std::string& title ) {
 	}
 }
 
-UIFileDialog* App::openFileDialog( bool registerEvents ) {
+UIFileDialog* App::openFileDialog( bool registerEvents, const std::string& filePattern ) {
 	UIFileDialog* dialog = UIFileDialog::New(
 		UIFileDialog::DefaultFlags |
 			( mConfig.ui.nativeFileDialogs ? UIFileDialog::UseNativeFileDialog : 0 ),
-		"*", getDefaultFileDialogFolder() );
+		filePattern, getDefaultFileDialogFolder() );
 	dialog->setWindowFlags( UI_WIN_DEFAULT_FLAGS | UI_WIN_MAXIMIZE_BUTTON | UI_WIN_MODAL );
 	dialog->setTitle( i18n( "open_file", "Open File" ) );
 	dialog->setCloseShortcut( KEY_ESCAPE );
@@ -713,6 +714,8 @@ App::~App() {
 	sInstance = nullptr;
 	mDestroyingApp = true;
 	mIPC.close();
+	// The widgets are destroyed after the application, with their scene.
+	forEachDesignPreview( []( auto* preview ) { preview->disconnect(); } );
 
 	if ( mProjectBuildManager )
 		mProjectBuildManager.reset();
@@ -963,24 +966,24 @@ ColorSchemeExtPreference App::getUIColorScheme() const {
 	return mUIColorScheme;
 }
 
+std::optional<ColorSchemePreference>
+App::getThemeColorScheme( const std::string& theme, const CSS::StyleSheet& styleSheet ) const {
+	if ( theme == "syntax_color_scheme" ) {
+		if ( const auto* syntaxTheme = getCurrentColorScheme() )
+			return ColorSchemeTranslator::getColorSchemePreference( *syntaxTheme );
+	}
+	return UITheme::getFixedColorScheme( styleSheet );
+}
+
 void App::updateUIColorScheme( const std::string& theme ) {
-	auto apply = [this]( auto preference ) {
-		mUISceneNode->setColorSchemePreference( preference );
-		refreshOfflineManualAppearance();
-	};
 	// Fixed UI palettes need matching media rules, whether generated or explicitly declared.
 	// Keep the configured preference to restore it when returning to a regular UI theme.
-	if ( theme == "syntax_color_scheme" ) {
-		if ( const auto* syntaxTheme = getCurrentColorScheme() ) {
-			apply( ColorSchemeTranslator::getColorSchemePreference( *syntaxTheme ) );
-			return;
-		}
-	}
-	if ( auto fixed = UITheme::getFixedColorScheme( mUISceneNode->getStyleSheet() ) ) {
-		apply( *fixed );
-		return;
-	}
-	apply( mUIColorScheme );
+	if ( auto fixed = getThemeColorScheme( theme, mUISceneNode->getStyleSheet() ) )
+		mUISceneNode->setColorSchemePreference( *fixed );
+	else
+		mUISceneNode->setColorSchemePreference( mUIColorScheme );
+	refreshOfflineManualAppearance();
+	forEachDesignPreview( []( auto* preview ) { preview->refreshAppearance(); } );
 }
 
 EE::Window::Window* App::getWindow() const {
@@ -1126,6 +1129,7 @@ void App::debugDrawData() {
 
 void App::onColorSchemeChanged( const std::string& ) {
 	refreshOfflineManualAppearance();
+	forEachDesignPreview( []( auto* preview ) { preview->refreshAppearance(); } );
 	mSettings->updateColorSchemeMenu();
 	mGlobalSearchController->updateColorScheme( mSplitter->getCurrentColorScheme() );
 
@@ -1273,8 +1277,8 @@ const SyntaxColorScheme* App::getCurrentColorScheme() const {
 	return colorScheme;
 }
 
-void App::setTheme( const std::string& path ) {
-	auto context = mUISceneNode->makeCurrent();
+UIThemePtr App::loadTheme( const std::string& path,
+						   const CSS::MediaFeatures& mediaFeatures ) const {
 	UIThemePtr theme;
 
 	if ( path == "syntax_color_scheme" ) {
@@ -1292,9 +1296,15 @@ void App::setTheme( const std::string& path ) {
 							   mUISceneNode->getPixelDensity() );
 
 	if ( path != getDefaultThemePath() )
-		UITheme::inheritBaseTheme( *theme, getDefaultThemePath(), mUISceneNode->getMediaFeatures() );
+		UITheme::inheritBaseTheme( *theme, getDefaultThemePath(), mediaFeatures );
 
 	theme->getStyleSheet().invalidateCache();
+	return theme;
+}
+
+void App::setTheme( const std::string& path ) {
+	auto context = mUISceneNode->makeCurrent();
+	UIThemePtr theme = loadTheme( path, mUISceneNode->getMediaFeatures() );
 
 	auto oldMarkers = mUISceneNode->getStyleSheet().getAllWithMarkers();
 	oldMarkers.invalidateCache();
@@ -1325,6 +1335,7 @@ void App::setTheme( const std::string& path ) {
 		mUISceneNode->getUIThemeManager()->remove( mTheme.get() );
 
 	mTheme = theme;
+	forEachDesignPreview( []( auto* preview ) { preview->refreshAppearance(); } );
 
 	mUISceneNode->reloadStyle( true, true, true );
 

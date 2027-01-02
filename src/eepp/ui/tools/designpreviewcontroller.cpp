@@ -500,7 +500,7 @@ bool DesignPreviewController::Impl::commit( const Inputs& inputs ) {
 		resources.append( additionalResources );
 	}
 	std::string loadError;
-	if ( !view.loadDocument( inputs.base, inputs.layout, inputs.styles, loadError,
+	if ( !view.loadDocument( inputs.base, inputs.layout, inputs.styles, loadError, themes.empty(),
 							 resourcesDirty ? &resources : nullptr ) ) {
 		report( loadError );
 		return false;
