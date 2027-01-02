@@ -24,6 +24,9 @@ UTEST( UIFileDialog, OpenedDialogFollowsItsFilters ) {
 	ASSERT_TRUE( FileSystem::makeDir( path ) );
 	for ( const auto* name : { "a.css", "b.xml", "c.txt", ".hidden.css" } )
 		FileSystem::fileWrite( path + name, "x" );
+	// The name isn't enough on Windows, where being hidden is an attribute of the file.
+	FileSystem::fileHide( path + ".hidden.css" );
+	ASSERT_TRUE( FileSystem::fileIsHidden( path + ".hidden.css" ) );
 	FileSystem::makeDir( path + "folder" );
 
 	auto* dialog = UIFileDialog::New( UIFileDialog::DefaultFlags, "*.css", path );
